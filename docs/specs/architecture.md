@@ -1,0 +1,92 @@
+# Architecture proposal and decision frontier
+
+Status: candidate design based on the accepted direction, not a set of locked ADRs. Requirement IDs refer to the [baseline](baseline.md).
+
+## Deployment and module structure
+
+Use a Rust workspace with deep modules and selectable process roles. One native command can run the modules together; a server deployment can place archive and media workers in separate containers. A compiled browser frontend is served by the core, so Node.js is a build dependency rather than an end-user runtime.
+
+| Module | Responsibility and small external interface |
+|---|---|
+| Identity and access | Resolve an authenticated principal, workspace membership, and authorized operations; enforce them for every entry point. |
+| Account management | Begin/advance/cancel Telegram login, discover chats, pause/reconnect/revoke accounts; own encrypted session persistence and connection leases. |
+| Policy | Validate and preview a versioned policy; evaluate an item and return a decision with reasons. Keep evaluation pure. |
+| Archive | Commit normalized messages, observed revisions, relationships, and source positions; query authorized archive views. |
+| Jobs | Enqueue, lease, retry, cancel, and complete durable work with stable logical identity and attempt history. |
+| Blob storage | Stage, verify, publish, read ranges, relocate, and retire authorized objects; hide local/remote storage differences. |
+| Media processing | Probe and transform a source under a versioned profile; verify and publish a derivative. |
+| Content connectors | Submit/cancel/query a provider job; authenticate callbacks and normalize results with provenance. |
+| Delivery | Expose HTTP, browser updates, and MCP as adapters to shared application operations. |
+
+These are logical ownership boundaries, not a requirement for nine independently deployed services. Avoid introducing a distributed RPC hop where a Rust call suffices. A small installation must not require an orchestrator or a message broker.
+
+Candidate roles: `serve` (all local modules), `core`, `archive-worker`, `media-worker`, and `mcp-stdio` (a local adapter to the running application). Exact CLI names remain provisional. A Docker deployment uses persistent metadata/blob volumes and private internal connectivity; the core does not need the Docker socket to apply configuration.
+
+## Technology candidates and evidence
+
+- Tokio/Axum for async execution and HTTP: [official Axum docs](https://docs.rs/axum/latest/axum/).
+- Grammers first for a Rust-native Telegram implementation, with TDLib via FFI as the alternative. [Grammers API](https://docs.rs/grammers-client/latest/grammers_client/), [upstream migration notice](https://github.com/Lonami/grammers), [TDLib](https://core.telegram.org/tdlib/docs/). Validate current packages, session persistence, update gaps, downloads, login/2FA, and platform packaging before choosing.
+- SQLite for a single local process and PostgreSQL for server deployment, with SQLx as a candidate toolkit: [SQLx](https://docs.rs/sqlx/latest/sqlx/). Separate migrations and backend contract tests are required; this is not a promise of portable SQL or shared SQLite over network storage.
+- Local files and S3-compatible storage behind either [`object_store`](https://docs.rs/object_store/latest/object_store/) or [OpenDAL](https://opendal.apache.org/). Select one after testing range access, multipart failure recovery, checksums, conditional writes, and target storage behavior.
+- React with a generated/checked HTTP contract for the browser; framework and state management choices should follow the actual interaction needs.
+- FFmpeg/ffprobe subprocesses for codecs, packaged with a Rust job supervisor: [official docs](https://ffmpeg.org/ffmpeg.html). Codec availability, licenses, hardware access, and browser playback depend on the selected build and hosts.
+- Official Rust [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) for stdio and Streamable HTTP. Remote authentication and transport-version compatibility need a concrete contract.
+
+## Data and consistency
+
+Use explicit workspace ownership and account-relative source observations. Suggested conceptual records: workspace, membership, Telegram account, peer/chat observation, message, message revision, media reference, blob, derivative, policy revision, policy decision, job/attempt, account lease, committed event, and audit event.
+
+Telegram IDs alone are not globally unique archive keys. Define source identity with workspace, connected account, peer kind/ID, and message ID as appropriate. Decide when observations from two accounts can be linked without merging their authorization. Preserve provenance and migration aliases.
+
+Commit an archive update and an event/outbox record atomically. Process delivery at least once and make archive mutations and job completion duplicate-safe. Persist source checkpoints only with durable changes. Use bounded batches and reconciliation after reconnect; no end-to-end exactly-once claim.
+
+Blob storage and a database do not share a transaction. Use staging, content verification, durable references, and explicit publication state. Unreferenced uploads require delayed cleanup; garbage collection must account for revisions, derivatives, exports, and active jobs. Tenant-scoped deduplication is the conservative candidate; global deduplication needs a separate isolation and information-leak analysis.
+
+Account leases require a monotonically changing ownership generation checked on writes and job results. Losing ownership must stop the old worker; timeout alone cannot prevent stale writes. Every running job also records its policy revision and applicable cancellation semantics.
+
+## Live configuration and browser delivery
+
+Store operational settings in the database. Environment variables/bootstrap files provide listen addresses, database location, and secret-provider bootstrap. Configuration updates validate and save a new revision with optimistic concurrency, then notify workers. Workers reconcile persisted desired state, so a lost notification cannot leave them permanently stale. UI distinguishes saved, applying, applied, and rejected/failed state.
+
+Use authenticated SSE for server-to-browser events and HTTP for commands unless a demonstrated interaction needs bidirectional WebSockets. [SSE behavior](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events). Open the subscription only after application authentication; close it when access is revoked.
+
+Events have tenant-scoped cursors and a defined retention window. Reconnect replays authorized committed events or requests a new snapshot. Snapshot/stream handoff needs a race-free cursor protocol. Slow consumers get bounded buffering and explicit resync, not unlimited backlog. Multi-core deployments read the durable event log independently; PostgreSQL [NOTIFY](https://www.postgresql.org/docs/current/sql-notify.html) can wake listeners but must not be treated as durable delivery or carry private archive content.
+
+## Secure storage and processing
+
+Separate application-user authentication from Telegram authorization. Persist session secrets encrypted; handle OTP/2FA inputs transiently. Define local first-user bootstrap, session expiry, CSRF/origin protections, LAN/TLS deployment, remote MCP auth, and role/grant revocation before exposing administration.
+
+Define the threat model before selecting encryption: protection from a stolen disk, storage-provider access, other tenants, and a compromised processing host are different goals. A backend that searches plaintext or transcodes media necessarily accesses decrypted content. Secure full-text indexes and temporary files belong in that model.
+
+Candidate design: encrypted volumes/database storage plus envelope-encrypted secrets and optionally blobs, with a per-workspace key hierarchy protected by an OS keyring or external secret/KMS provider. Do not invent cryptography. Chunked authenticated encryption/range reads, key rotation, disaster recovery, and search behavior require evidence and decisions. Losing the only key must not be confused with losing a password.
+
+Workers process untrusted media with bounded CPU/RAM/time/temp space, controlled subprocess arguments, restricted filesystem access and minimal network access. Provider jobs use scoped credentials, explicit content-egress permission, cost limits, request/attempt identity, and authenticated replay-resistant callbacks. Callback identity is tied to a stored job/workspace, not trusted from a content hash in the body. Configured endpoints require a deliberate local-network/remote-network access policy.
+
+MCP tools use the same authorization and policy operations as HTTP. Candidate read tools: list accounts/chats, search messages, get conversation/transcript, inspect status. Candidate write tools: preview/apply policy, pause/resume, request processing. Scope read and admin access separately; treat archived content as untrusted data, not agent instructions. Secrets are never MCP resources.
+
+## Media and storage lifecycle
+
+Retain permitted metadata even when bytes are filtered or postponed. Model discovered, filtered, queued, downloading, verified, processing, available, retryable failure, source unavailable, and intentionally retired distinctly; settle the exact state machines before implementation.
+
+Keep originals and derivatives separate. A transform profile records codec/container, quality/size targets, resolution/frame-rate constraints, audio handling, tool version, and hardware capability requirements. Verify output and actual savings before optionally retiring an original under explicit retention policy. Avoid repeatedly encoding a derivative as if it were an original.
+
+Provide disk quotas/free-space thresholds, temporary-space reservations, per-tenant fairness, account-level Telegram backoff, and live-capture priority over backfill. Storage migration is a resumable copy/verify/cutover operation; replicated objects still require a backup strategy. Backup metadata, blobs, and recoverable keys with a consistent manifest and an exercised restore.
+
+## Decisions for Wayfinder
+
+| Key | Decision question | Depends on |
+|---|---|---|
+| D01 | What is the release destination: platform/CPU matrix, users/accounts/data scale, latency and recovery targets? | Existing user requirements |
+| D02 | Which license/distribution model permits the intended source reuse and FFmpeg packaging? | Reference inventory |
+| D03 | Does current Grammers meet login, updates, recovery and downloads needs, or is TDLib justified? | D01, D02 |
+| D04 | What workspace membership, app authentication, Telegram-account ownership, and MCP scopes are required? | D01 |
+| D05 | What threat model and key recovery model govern metadata, search, blobs, and temporary files? | D04 |
+| D06 | Which metadata/blob implementations satisfy native simplicity and distributed correctness? | D01, D05 |
+| D07 | What are exact policy precedence, reprocessing, retention and unknown-sender semantics? | Baseline journeys; D04 |
+| D08 | Which archive identity/revision/checkpoint and lease contracts prevent cross-account errors and stale writes? | D03, D04, D06 |
+| D09 | What durable job and event contracts support crash recovery, browser replay, and fairness? | D06, D08 |
+| D10 | Which transcode presets and provider contracts are needed first, with what egress permissions and budgets? | D01, D02, D05, D07 |
+| D11 | What export/import, verification and backup/restore guarantees define archive ownership? | D05, D06, D08 |
+| D12 | What coherent first release and incremental milestones demonstrate all mandatory requirements? | D01–D11, with further questions surfaced as needed |
+
+These are seed questions, not published issues or predetermined answers. Some require live human preference; others require research or a focused prototype. Keep visual polish secondary to login, discovery, policy application, tenant isolation, and recovery. Do not reopen an explicit user requirement merely because implementation is difficult.

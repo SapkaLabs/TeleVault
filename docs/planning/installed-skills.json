@@ -1,0 +1,80 @@
+{
+  "verified": "2026-11-10",
+  "skills": [
+    {
+      "name": "wayfinder",
+      "path": "C:/Users/Bonda/.agents/skills/wayfinder/SKILL.md",
+      "sha256": "0efeec3d47d2fdd3d9b677f19ca7360a3e1e2034ff23bfee33765a74c5d27d22"
+    },
+    {
+      "name": "grilling",
+      "path": "C:/Users/Bonda/.agents/skills/grilling/SKILL.md",
+      "sha256": "26d225ea8a36f4acacbe267e789cfb97d73964412f4243dd4b65b6cb806ddebc"
+    },
+    {
+      "name": "domain-modeling",
+      "path": "C:/Users/Bonda/.agents/skills/domain-modeling/SKILL.md",
+      "sha256": "b62d997256cc073e123d4303da8e9db00db0e28de9739660ca3e55ab76e09cdb"
+    },
+    {
+      "name": "research",
+      "path": "C:/Users/Bonda/.agents/skills/research/SKILL.md",
+      "sha256": "524b404b1ca373a8b00f63a64667ec4b0a61c3c9cf4e8f246e639be859bb6979"
+    },
+    {
+      "name": "prototype",
+      "path": "C:/Users/Bonda/.agents/skills/prototype/SKILL.md",
+      "sha256": "f74ae01f4fc454d3a4ef21271920f1706e626271e715dda0559e489f45c792c3"
+    },
+    {
+      "name": "codebase-design",
+      "path": "C:/Users/Bonda/.agents/skills/codebase-design/SKILL.md",
+      "sha256": "362b0bec828219d9f4b08ca7c466164e67253bdd817359258e60d2e9c5692a8f"
+    },
+    {
+      "name": "principle-type-system-discipline",
+      "path": "C:/Users/Bonda/.agents/skills/principle-type-system-discipline/SKILL.md",
+      "sha256": "a8348a5e6f6b855a348032a0204f77db64bb61f04470f7fe26db972bad4ee1b7"
+    },
+    {
+      "name": "principle-model-the-domain",
+      "path": "C:/Users/Bonda/.agents/skills/principle-model-the-domain/SKILL.md",
+      "sha256": "3cd35fc4269b87edb3067cfd80a41c72d8f878328a7d87de183f9a31f3453c98"
+    },
+    {
+      "name": "principle-boundary-discipline",
+      "path": "C:/Users/Bonda/.agents/skills/principle-boundary-discipline/SKILL.md",
+      "sha256": "99c74b6676a4ca8e55f17f5db1264244b97b58c953d32bd305744a193a995305"
+    },
+    {
+      "name": "frontend-design",
+      "path": "C:/Users/Bonda/.agents/skills/frontend-design/SKILL.md",
+      "sha256": "b8009ae690dfa69edc7f08bb8715f32db8817112cfa4388741dbaf876c237df8"
+    },
+    {
+      "name": "typescript-best-practices",
+      "path": "C:/Users/Bonda/.agents/skills/typescript-best-practices/SKILL.md",
+      "sha256": "3b895e480f067d9888ad1ebe6ec63e385dc39c463b6a6386dd7467fe92efffba"
+    },
+    {
+      "name": "tdd",
+      "path": "C:/Users/Bonda/.agents/skills/tdd/SKILL.md",
+      "sha256": "969583080caf842ae86a53501a0091eced13fd89cad65d3aa75c09112318ff33"
+    },
+    {
+      "name": "code-review",
+      "path": "C:/Users/Bonda/.agents/skills/code-review/SKILL.md",
+      "sha256": "9e6d1b00c31e10a002ac3e5fb49014c9589166f668c62996e80a36d23ca21e70"
+    },
+    {
+      "name": "writing-for-agents",
+      "path": "C:/Users/Bonda/.agents/skills/writing-for-agents/SKILL.md",
+      "sha256": "1c0c4ebf2d221917591144f0ced4fe46dae13301cb3d6d93fc88ecf0dda6aed2"
+    },
+    {
+      "name": "cybersecurity",
+      "path": "C:/Users/Bonda/.agents/skills/cybersecurity/SKILL.md",
+      "sha256": "c410ae8f6cab937d3615d5e826557c40a1963cfa8b35171ee8041f6574afe1ef"
+    }
+  ]
+}

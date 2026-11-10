@@ -1,0 +1,21 @@
+# Application data and credentials
+.env
+.env.*
+!.env.example
+*.session
+*.session-journal
+*.db
+*.db-shm
+*.db-wal
+/data/
+/secrets/
+/scratch/
+# Build and editor artifacts
+/target/
+node_modules/
+dist/
+.DS_Store
+.idea/
+.vscode/
+__pycache__/
+*.pyc

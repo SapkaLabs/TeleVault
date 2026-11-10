@@ -1,0 +1,7 @@
+* text=auto
+*.md text eol=lf
+*.json text eol=lf
+# Preserve exact upstream bytes for the provenance manifest on every platform.
+third_party/telegram-archive/telegram_archive/** -text
+third_party/telegram-archive/tests/** -text
+third_party/telegram-archive/LICENSE -text

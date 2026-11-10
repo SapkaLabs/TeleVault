@@ -1,0 +1,60 @@
+# Dialog Vault
+
+The language of Telegram archiving, access, and media processing. These terms distinguish archive ownership from Telegram identities.
+
+## Language
+
+**Workspace**:
+An independent owner of an archive, connected Telegram accounts, policies, integrations, and access grants. A workspace is the product's tenant.
+_Avoid_: Account when referring to archive ownership.
+
+**Application user**:
+A person who signs into Dialog Vault and receives permissions in one or more workspaces.
+_Avoid_: Telegram user when referring to application access.
+
+**Telegram account**:
+A Telegram identity connected to a workspace to supply accessible chats and messages.
+_Avoid_: Tenant, application user.
+
+**Telegram session**:
+Persistent authorization permitting Dialog Vault to act as a particular connected Telegram account.
+_Avoid_: Browser session.
+
+**Peer**:
+A Telegram person, group, or channel identified in its Telegram context.
+
+**Chat**:
+A conversation accessible through a connected Telegram account, including private conversations, groups, and channels.
+
+**Sender**:
+The Telegram person or channel attributed as the author of a message. A sender is not necessarily an application user or connected account.
+
+**Archive**:
+The retained messages, observed changes, media references, and related metadata owned by a workspace. An archive does not imply the ability to restore a conversation into Telegram.
+
+**Capture policy**:
+Rules determining which accessible chats and messages enter the archive.
+
+**Media policy**:
+Rules determining which discovered media are downloaded, transformed, retained, or sent to a processor.
+
+**Policy decision**:
+The recorded result and explanation of evaluating an item against a particular policy revision.
+
+**Original**:
+The media bytes obtained from Telegram, before Dialog Vault transforms them. Telegram may already have compressed the uploaded file.
+
+**Derivative**:
+A rendition or extracted result produced from archived media, such as a compact video, thumbnail, or transcript.
+
+**Blob**:
+A stored object containing file bytes. Ownership and permission to read a blob come from archive references, not possession of its identifier.
+
+**Backfill**:
+The acquisition of accessible historical messages and media preceding the live archive position.
+
+**Reconciliation**:
+A later check of accessible Telegram state against recorded archive state to identify missed or changed information.
+
+**Connector**:
+An integration with a content-processing provider, such as a transcription or OCR engine, using explicitly configured credentials and data-transfer permissions.

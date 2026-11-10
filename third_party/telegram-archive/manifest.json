@@ -1,0 +1,52 @@
+{
+  "project": "GeiserX/Telegram-Archive",
+  "tag": "v9.7.0",
+  "commit": "f12a676785f0b8dae75feab53ac1d4217cc27bfe",
+  "retrieved": "2026-11-10",
+  "license_declaration": "GPL-3.0-or-later (upstream README)",
+  "modified": false,
+  "files": [
+    {
+      "path": "LICENSE",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "bytes": 35149,
+      "source": "https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/LICENSE"
+    },
+    {
+      "path": "telegram_archive/media_errors.py",
+      "sha256": "a15862343039e2cc5e735c599c0d6271cd70544b91a4c321eae3fe181c618066",
+      "bytes": 1962,
+      "source": "https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/telegram_archive/media_errors.py"
+    },
+    {
+      "path": "telegram_archive/folder_utils.py",
+      "sha256": "b965ded7898c1d1d7e50945d1624d7544146f8e5716e48de87e4bd41d1559e70",
+      "bytes": 7017,
+      "source": "https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/telegram_archive/folder_utils.py"
+    },
+    {
+      "path": "telegram_archive/transcription_contract.py",
+      "sha256": "bf1b9c6b31bd97cfdec293a964ccbabfd4fb77dffc0e7a1edd8a6729e4231527",
+      "bytes": 20338,
+      "source": "https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/telegram_archive/transcription_contract.py"
+    },
+    {
+      "path": "telegram_archive/message_utils.py",
+      "sha256": "47ca0ee6539b2a76a6a0bffef2927fad1f7b13242774297e78a303b77a0f2afa",
+      "bytes": 116167,
+      "source": "https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/telegram_archive/message_utils.py"
+    },
+    {
+      "path": "tests/test_atomic_download_helpers.py",
+      "sha256": "86f013193f48748df1be5c2e191383aca71f1f33efe460445b73b9d4e2e16c69",
+      "bytes": 4177,
+      "source": "https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/tests/test_atomic_download_helpers.py"
+    },
+    {
+      "path": "tests/test_folder_utils.py",
+      "sha256": "71e05c29df25af1e45d62970072d69bbd57d56fb56f994aa8fda6ecbe54cc5dc",
+      "bytes": 7095,
+      "source": "https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/tests/test_folder_utils.py"
+    }
+  ]
+}
