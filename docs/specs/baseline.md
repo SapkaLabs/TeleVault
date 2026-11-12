@@ -46,6 +46,12 @@ Messages, metadata/search and media remain ordinary files/records in that privat
 
 Concrete browser credential transport and protected local handoff require a focused protocol experiment before the MVP interface is frozen; policy approval is not a security test. Server/remote encryption, provider egress and broader key-recovery mechanisms remain later-stage choices.
 
+## Windows MVP storage (2026-11-12)
+
+The user agreed to SQLite for archive/configuration/work records, FTS5 for text search and managed local media files in [Choose native and server metadata, search and blob implementations](https://github.com/SapkaLabs/TeleVault/issues/11). Default to a private Windows-profile archive folder and allow another suitable local folder/drive during setup; archive data remains separate from the executable. Network/shared and cloud-synced database folders are unsupported for the MVP.
+
+The [local storage specification](windows-mvp-storage.md) records the derived ownership, publication, pressure and recovery rules. Missing/full storage must fail visibly without resetting the archive or automatically deleting retained media. A documented offline copy/verify/cutover procedure supports a larger drive; live migration, PostgreSQL, remote blobs and their adapter selection remain later planning. Actual package/build compatibility, persistence and recovery tests are still pending.
+
 ## Requirement provenance
 
 `U` = explicitly requested by the user. `D` = derived design requirement from the accepted architectural discussion, subject to Wayfinder refinement. `E` = evidence-informed addition proposed after inspecting upstream; not silently promoted to a user commitment.
