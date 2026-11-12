@@ -40,6 +40,19 @@ The Telegram person or channel attributed as the author of a message. A sender i
 **Archive**:
 The retained messages, observed changes, media references, and related metadata owned by a workspace. An archive does not imply the ability to restore a conversation into Telegram.
 
+**Message observation**:
+A captured message state or source-deletion notice seen through a connected Telegram account, with its observation time and source provenance.
+
+**Captured change history**:
+The retained chronology of distinct observed message and media changes, including source deletions. It contains captured observations, not changes that TeleVault never saw.
+
+**Media revision**:
+The media associated with a particular observed version of a message, together with its retained bytes or recorded availability. Replacing media in Telegram does not replace an earlier archived revision.
+
+**Source deletion**:
+A removal observed in Telegram and recorded in captured change history, separate from deleting retained archive content.
+_Avoid_: Archive deletion when only the Telegram source changed.
+
 **Capture policy**:
 Rules determining which accessible chats and messages enter the archive.
 

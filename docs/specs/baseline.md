@@ -52,6 +52,16 @@ The user agreed to SQLite for archive/configuration/work records, FTS5 for text 
 
 The [local storage specification](windows-mvp-storage.md) records the derived ownership, publication, pressure and recovery rules. Missing/full storage must fail visibly without resetting the archive or automatically deleting retained media. A documented offline copy/verify/cutover procedure supports a larger drive; live migration, PostgreSQL, remote blobs and their adapter selection remain later planning. Actual package/build compatibility, persistence and recovery tests are still pending.
 
+## Captured history clarification (2026-11-12)
+
+The user explicitly requires full captured edit history for messages and media, including deletion observations. Preserve each distinct observed transition in append-only history and derive the current view from it: a synthetic message can retain `abc`, then `abc123`, then a source-deletion observation under the same scoped message identity. Media replacements/removals likewise retain earlier observed revisions and any already captured bytes. Ordinary source changes do not overwrite that history or delete its referenced originals.
+
+Record observation time separately from source-provided timestamps; do not invent a source edit/deletion time when it is unknown. Retrying delivery of the same source transition must not create a fake edit, while a genuinely later transition back to earlier content must remain a new observation. Exact identity, ordering and projection contracts remain in [Choose archive identity, observed revisions and checkpoint invariants](https://github.com/SapkaLabs/TeleVault/issues/12).
+
+The user also approved deselection stopping new capture and pausing unfinished downloads, while retaining archived content and progress; reselecting resumes work and checks accessible gaps. These changes apply live without losing Telegram authorization. After clarification, the user approved initial selection starting immediate live capture plus backfill of all currently accessible older messages/media, with live work prioritized. [Choose policy precedence, live application and retention semantics](https://github.com/SapkaLabs/TeleVault/issues/10) records the decision; the [MVP policy contract](windows-mvp-policy.md) defines the selected behavior and derived checks.
+
+This is a new explicit user clarification of the history portion of R20, which originally entered as evidence-informed scope. It does not claim Telegram exposes edits/deletions from before capture or during unobserved intervals. Earlier media bytes that were never acquired may be unavailable; record that state instead of substituting a newer media version. The requirement fits the selected SQLite archive and does not itself select a broker or event-sourcing framework.
+
 ## Requirement provenance
 
 `U` = explicitly requested by the user. `D` = derived design requirement from the accepted architectural discussion, subject to Wayfinder refinement. `E` = evidence-informed addition proposed after inspecting upstream; not silently promoted to a user commitment.
@@ -77,7 +87,7 @@ The [local storage specification](windows-mvp-storage.md) records the derived ow
 | R17 | D | Durable synchronization and processing recover after interruption. | Injected crashes and retries preserve checkpoints, avoid duplicate logical records, and expose incomplete work. |
 | R18 | D | Share authorization and application behavior across UI, HTTP, MCP, and callbacks. | Contract tests exercise identical permissions and commands through the supported entry points. |
 | R19 | D | Protect credentials and sessions; provide auditability and recoverable key management. | Secrets are encrypted and redacted; role changes and administrative actions audited; recovery is exercised. |
-| R20 | E | Preserve observed edits/deletions, meaningful media metadata, and processing provenance. | History and unavailable/filtered/pending/failed distinctions survive re-ingestion; retention semantics are decided explicitly. |
+| R20 | E; U history clarification (2026-11-12) | Preserve full captured text/media change history, including deletion observations, as explicitly clarified above. Meaningful metadata and processing provenance remain evidence-informed additions. | Distinct observed revisions and source deletions survive re-ingestion without overwriting prior observations/media; duplicate delivery does not create fake history; availability states remain explicit. |
 | R21 | E | Provide export/import and archive verification appropriate to long-term ownership. | A defined portable export/import path and metadata/blob verification exercise are specified before claiming archival completeness. |
 
 ## User journeys
@@ -111,7 +121,9 @@ These scenarios specify observable behavior, not a required internal framework. 
 
 ## Policy semantics to decide explicitly
 
-Capture, download, transformation, retention, and external-processing permission are separate decisions. The proposed hierarchy is workspace defaults, account overrides, chat overrides, and explicitly ordered conditional rules. Wayfinder must settle precedence, tie-breaking, missing/unknown sender behavior, and whether exceptions override or restrict inherited policy.
+Capture, download, transformation, retention, and external-processing permission are separate decisions. The MVP selects chats explicitly per connected account, captures all accessible senders/text/media, starts live capture plus accessible-history backfill, and preserves full captured message/media history. Account pause/disconnect and safe storage/work admission restrict activity. The [MVP policy contract](windows-mvp-policy.md) records live revision/application and deselection semantics.
+
+For later advanced policies, workspace defaults, account overrides, chat overrides and ordered conditional rules remain a proposed hierarchy. Wayfinder must still settle advanced precedence, tie-breaking, missing/unknown sender conditions and whether exceptions override or restrict inherited rules; this proposal is not silently implemented as the MVP default.
 
 An example requirement is: selected chats keep all text and media metadata, download photos and voice notes, produce smaller versions of large videos, transcribe voice notes through an allowed provider, and optionally retire originals after a verified derivative and a grace period. This example is not the shipped default. The user's earlier preference remains all media for explicitly selected chats.
 
