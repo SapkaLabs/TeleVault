@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Target repository: **SapkaLabs/televault**. Verify `git remote -v` and `gh repo view --json nameWithOwner` from the current clone before publishing. Repository visibility is private at preparation time. No map or decision issues were created by the baseline preparation.
+Target repository: **SapkaLabs/TeleVault**. Verify `git remote -v` and `gh repo view --json nameWithOwner` from the current clone before publishing. Repository visibility is private at preparation time. No map or decision issues were created by the baseline preparation.
 
 The locally installed reference for tracker mechanics is `C:/Users/Bonda/.agents/skills/setup-matt-pocock-skills/issue-tracker-github.md`. Check available CLI flags with `gh --version` and the command's help rather than assuming a version. Use a temporary UTF-8 body file with `--body-file` for multiline issue text.
 

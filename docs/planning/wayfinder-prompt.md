@@ -1,10 +1,10 @@
 # Wayfinder handoff prompt
 
-Use the following prompt in an agent session opened at `D:/src/televault` (or another clone of `SapkaLabs/televault`). This file was prepared for the user; Wayfinder has not yet been launched.
+Use the following prompt in an agent session opened at `D:/src/TeleVault` (or another clone of `SapkaLabs/TeleVault`). This file was prepared for the user; Wayfinder has not yet been launched.
 
 ---
 
-Use **$wayfinder** to chart the decision map for **TeleVault** in `SapkaLabs/televault`.
+Use **$wayfinder** to chart the decision map for **TeleVault** in `SapkaLabs/TeleVault`.
 
 Read the installed skill at `C:/Users/Bonda/.agents/skills/wayfinder/SKILL.md` and follow its charting workflow. If this machine differs, resolve the skill by name first. Use the GitHub tracker configured in `docs/planning/issue-tracker.md`; this invocation authorizes creation of the Wayfinder map and decision tickets in this repository.
 
