@@ -10,9 +10,9 @@ A Rust-first Telegram archive with browser-managed accounts and policies, multip
 2. [Architecture proposal](docs/specs/architecture.md) — candidate design, alternatives, and unresolved decisions.
 3. [Upstream feature and logic inventory](docs/research/telegram-archive.md) — pinned Telegram-Archive source references and reuse guidance.
 4. [Alternative projects](docs/research/alternatives.md) — six archive/client projects and related components, researched on 2026-11-10.
-5. [Wayfinder handoff prompt](docs/planning/wayfinder-prompt.md) — ready to use from this repository.
+5. [Wayfinder decision map](https://github.com/SapkaLabs/TeleVault/issues/1) — ongoing planning, with the [handoff prompt](docs/planning/wayfinder-prompt.md) as baseline context.
 
-[Glossary](GLOSSARY.md) defines domain vocabulary. [Installed skills](docs/planning/installed-skills.md) records relevant skills on the preparation machine. [Tracker instructions](docs/planning/issue-tracker.md) configure GitHub for a future Wayfinder run.
+[Glossary](GLOSSARY.md) defines domain vocabulary. [Installed skills](docs/planning/installed-skills.md) records relevant skills on the preparation machine. [Agent configuration](docs/agents/issue-tracker.md) defines GitHub tracker operations, with [triage labels](docs/agents/triage-labels.md) and [domain documentation rules](docs/agents/domain.md).
 
 ## Intended experience
 
@@ -22,4 +22,4 @@ Run locally and open a browser, or deploy with Docker. Sign into Telegram throug
 
 The small [Telegram-Archive reference snapshot](third_party/telegram-archive/README.md) contains unmodified upstream source and tests under their original GPL-3.0-or-later declaration, with the upstream license and a SHA-256 manifest. It is research material, not an application dependency or a complete upstream installation. No Rust port has been made.
 
-The license for future original TeleVault application code has not been selected. Reusing or translating reference code must retain attribution and be evaluated against the chosen distribution/license model. See [third-party notices](THIRD_PARTY_NOTICES.md).
+Original TeleVault code and documentation are licensed under [MIT](LICENSE). The application will be independently implemented; the upstream GPL source and tests are research references, not code to copy, adapt or translate into the application. Third-party material retains its own license. See [third-party notices](THIRD_PARTY_NOTICES.md) and the [licensing decision](https://github.com/SapkaLabs/TeleVault/issues/6).

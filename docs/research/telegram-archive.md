@@ -2,11 +2,13 @@
 
 Inspected on 2026-11-10. Source release: **v9.7.0**, exact commit **f12a676785f0b8dae75feab53ac1d4217cc27bfe**. This is the release relevant to the earlier installation. The broader [alternatives report](alternatives.md) also inspected a later default-branch commit; findings there are separately pinned.
 
+Decision update (2026-11-12): [original TeleVault code uses MIT and independent implementation](https://github.com/SapkaLabs/TeleVault/issues/6). This inventory is behavioral research, not authorization to copy, adapt or translate upstream source or tests into the application. The attributed GPL snapshot remains unchanged.
+
 ## What was actually taken
 
 Seven unmodified source/test/license files (191,905 bytes total) are included under [third_party/telegram-archive](../../third_party/telegram-archive/README.md), with a cryptographic provenance manifest. No Python runtime, database, credentials, chat content, or deployment configuration was imported. No Rust translation has been claimed.
 
-The snapshot is useful both as a source-reading reference and as input to Rust acceptance scenarios after a licensing decision. Its presence does not make the new application a working fork.
+The snapshot is a source-reading reference. New Rust acceptance scenarios must be independently authored from the agreed TeleVault behavior; upstream test code is not reused. Its presence does not make the new application a working fork.
 
 ## Features to retain or improve
 
@@ -21,7 +23,7 @@ The snapshot is useful both as a source-reading reference and as input to Rust a
 | Normalized transcripts, callbacks, retry identity: [retained contract](../../third_party/telegram-archive/telegram_archive/transcription_contract.py), [provider docs](https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/docs/configuration/transcription.md) | Generalize to typed connector results, workspace/provider/job identity, replay protection, egress permissions, and cost controls. | R12, R18, R19 |
 | Existing viewer updates, search and export: [project overview](https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/README.md) | Retain usable archive navigation and export ideas; add replayable browser events and browser-driven capture administration. | R07, R10, R14, R21 |
 
-## Concrete logic worth understanding before a port
+## Concrete behavior relevant to independent implementation
 
 1. **Temporary downloads are not completed objects.** `finalize_atomic_download` handles paths returned by Telethon, intended final names, and missing temporary files. `check_complete_download` compares known declared size. TeleVault needs the same invariant across local rename and remote multipart publication, with metadata committed only after verification. The [retained tests](../../third_party/telegram-archive/tests/test_atomic_download_helpers.py) cover temporary suffix leakage and path traversal.
 
@@ -48,6 +50,6 @@ The snapshot is useful both as a source-reading reference and as input to Rust a
 
 ## Licensing and validation limits
 
-The upstream README declares GPL-3.0-or-later. Original license text and exact source are retained. Select the TeleVault license/distribution approach before copying or translating these files into runtime code. A Rust translation remains attributable derivative work; studying behavior is not a license decision.
+The upstream README declares GPL-3.0-or-later. Original license text and exact source are retained. The selected TeleVault approach is MIT for original material and independent implementation, without copying/adapting/translating these source or test files into the application. The snapshot retains its GPL license and is not part of the runtime package; other dependencies keep their own terms and notices.
 
 This preparation inspected code and docs but did not execute the upstream suite, connect Telegram accounts, benchmark the application, or validate every implementation detail. Snapshot hashes are checked independently. New tests must exercise TeleVault's public behavior, not blindly mirror these Python functions.

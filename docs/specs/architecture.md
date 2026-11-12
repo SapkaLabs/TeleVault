@@ -2,6 +2,8 @@
 
 Status: candidate design based on the accepted direction, not a set of locked ADRs. Requirement IDs refer to the [baseline](baseline.md).
 
+Delivery priority: the user confirmed a Windows-tested MVP, packaged as a portable executable folder whose launch starts the backend and opens the browser. The first workflow is one local owner/workspace with multiple Telegram accounts, browser login and named chat selection, local text/all-media capture, live viewing, pause/resume and restart recovery. Other platforms, Docker/server operation, larger-scale validation, MCP, transcoding, external transcription, advanced rules, remote storage and multi-user administration remain later planning concerns. Preserve the workspace/account/session and durable-state foundations; full distributed/provider implementations are not prerequisites to the MVP. See the [MVP sequencing clarification](baseline.md#mvp-sequencing-clarification-2026-11-12). Technology and security mechanisms remain decisions.
+
 ## Deployment and module structure
 
 Use a Rust workspace with deep modules and selectable process roles. One native command can run the modules together; a server deployment can place archive and media workers in separate containers. A compiled browser frontend is served by the core, so Node.js is a build dependency rather than an end-user runtime.
@@ -54,11 +56,13 @@ Events have tenant-scoped cursors and a defined retention window. Reconnect repl
 
 ## Secure storage and processing
 
-Separate application-user authentication from Telegram authorization. Persist session secrets encrypted; handle OTP/2FA inputs transiently. Define local first-user bootstrap, session expiry, CSRF/origin protections, LAN/TLS deployment, remote MCP auth, and role/grant revocation before exposing administration.
+Separate application-user authentication from Telegram authorization. The Windows MVP uses the selected [local access and account-control contract](local-access.md): a legitimate executable launch authorizes the browser, with a loopback-only backend and no separate TeleVault password. Bootstrap/session validation and origin/CSRF protections remain required; the specification does not claim implemented security. Persist Telegram-session secrets under the separately decided protection model; handle OTP/2FA inputs transiently. Server/LAN/TLS deployment, multi-user membership and remote MCP authorization remain later-stage decisions.
 
 Define the threat model before selecting encryption: protection from a stolen disk, storage-provider access, other tenants, and a compromised processing host are different goals. A backend that searches plaintext or transcodes media necessarily accesses decrypted content. Secure full-text indexes and temporary files belong in that model.
 
-Candidate design: encrypted volumes/database storage plus envelope-encrypted secrets and optionally blobs, with a per-workspace key hierarchy protected by an OS keyring or external secret/KMS provider. Do not invent cryptography. Chunked authenticated encryption/range reads, key rotation, disaster recovery, and search behavior require evidence and decisions. Losing the only key must not be confused with losing a password.
+Selected Windows MVP policy: current-user Windows DPAPI protects persisted Telegram authorization; metadata/search and media use a private per-user local directory without application-wide archive encryption. After Windows-profile loss or a PC move, recover archive data and reauthorize Telegram. Offline confidentiality depends on verified disk/destination encryption, not merely Windows file permissions. See the [Windows MVP threat model](windows-mvp-threat-model.md); actual SDK persistence and browser/IPC mechanisms still require the specified evidence.
+
+For later server/remote stages, encrypted volumes/database storage, envelope-encrypted blobs and a per-workspace key hierarchy with an external secret/KMS provider remain candidates. Established seekable encryption, rotation, backup key custody and search behavior need their own later decisions; they are not prerequisites to the local MVP. Do not invent cryptography or confuse a lost archive key with a forgotten password.
 
 Workers process untrusted media with bounded CPU/RAM/time/temp space, controlled subprocess arguments, restricted filesystem access and minimal network access. Provider jobs use scoped credentials, explicit content-egress permission, cost limits, request/attempt identity, and authenticated replay-resistant callbacks. Callback identity is tied to a stored job/workspace, not trusted from a content hash in the body. Configured endpoints require a deliberate local-network/remote-network access policy.
 
@@ -77,10 +81,10 @@ Provide disk quotas/free-space thresholds, temporary-space reservations, per-ten
 | Key | Decision question | Depends on |
 |---|---|---|
 | D01 | What is the release destination: platform/CPU matrix, users/accounts/data scale, latency and recovery targets? | Existing user requirements |
-| D02 | Which license/distribution model permits the intended source reuse and FFmpeg packaging? | Reference inventory |
+| D02 | Original TeleVault code/documentation use MIT with independent implementation; no upstream GPL source/test adaptation. Exact dependency and later FFmpeg packaging remain component-specific decisions. | [Licensing decision](https://github.com/SapkaLabs/TeleVault/issues/6); reference inventory |
 | D03 | Does current Grammers meet login, updates, recovery and downloads needs, or is TDLib justified? | D01, D02 |
-| D04 | What workspace membership, app authentication, Telegram-account ownership, and MCP scopes are required? | D01 |
-| D05 | What threat model and key recovery model govern metadata, search, blobs, and temporary files? | D04 |
+| D04 | Local MVP access and account-control behavior are selected; [the local access contract](local-access.md) records the boundary. Multi-user membership and MCP grants are deferred. | [Access decision](https://github.com/SapkaLabs/TeleVault/issues/7); D01 |
+| D05 | MVP: Windows user-scoped protection for authorization, private archive directory without whole-archive application encryption, and fresh Telegram login after profile loss/new PC. Concrete browser handoff and later remote/key models remain separate follow-ups. | [Security decision](https://github.com/SapkaLabs/TeleVault/issues/8); [MVP threat model](windows-mvp-threat-model.md) |
 | D06 | Which metadata/blob implementations satisfy native simplicity and distributed correctness? | D01, D05 |
 | D07 | What are exact policy precedence, reprocessing, retention and unknown-sender semantics? | Baseline journeys; D04 |
 | D08 | Which archive identity/revision/checkpoint and lease contracts prevent cross-account errors and stale writes? | D03, D04, D06 |

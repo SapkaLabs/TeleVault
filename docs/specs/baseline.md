@@ -10,6 +10,42 @@ The user accepted the architectural direction and requested a repository, upstre
 
 The original archive preference was messages plus **all media for selected chats**. Chat selection and Telegram login were deliberately deferred. No actual account, chat list, or credentials belong in this specification. Earlier Proxmox provisioning and clustering discussions are deployment context, not features of this product.
 
+## MVP sequencing clarification (2026-11-12)
+
+The user prioritizes a usable MVP as soon as possible: Windows-only testing and launch through an executable, retaining the browser interface. Other platforms and Docker/server delivery stay in the product plan rather than blocking the Windows MVP. The proposed larger workload envelope belongs in later planning; it is not an MVP acceptance target or an established capacity guarantee.
+
+The user confirmed the MVP feature boundary in [Choose release platforms, workload envelope and service targets](https://github.com/SapkaLabs/TeleVault/issues/2): one local owner/workspace, multiple connected Telegram accounts, browser-driven Telegram login, chat discovery and selection by name, local text/all-media capture, live archive viewing, pause/resume and restart recovery. Ordinary Telegram cloud chats are included; secret-chat support is deferred.
+
+The accepted packaging is a portable folder containing the executable and any required helper binaries. One launch starts the backend and opens the browser; required runtime dependencies are bundled. A physically single-file executable and installer polish are not MVP requirements. Support claims must identify the Windows version/build and CPU configuration actually tested; a broader Windows compatibility matrix is not yet promised.
+
+MCP, transcoding, external transcription, advanced rules, remote storage and multi-user administration follow the MVP. Preserve workspace ownership, independent Telegram-account/session identity and durable state in the foundation so these capabilities can extend it. Their full implementations and distributed deployment tests must not become prerequisites to the Windows MVP.
+
+Derived MVP acceptance evidence is the approved workflow on the documented Windows test configuration: executable launch and browser setup; two independent account lifecycles; named chat selection before capture; text/media capture and live viewing; visible pause/resume and recoverable interrupted work. Reuse applicable portions of A01/A02/A05/A06/A09/A11 without imposing the entire later-stage scenario suite. Exact local authentication, source checkpoint/recovery, low-disk handling and packaging mechanisms remain their respective technical decisions. No numerical latency, capacity or recovery-time commitment was accepted for the MVP.
+
+This changes delivery order, not the provenance of the requirements below. Long-term requirements remain recorded; planned complete-product scenarios are not automatically all Windows MVP release gates. The Wayfinder invocation still produces a design and staged plan rather than authorizing production implementation or deployment.
+
+## Licensing and reuse decision (2026-11-12)
+
+The user selected MIT and no direct upstream code reuse in [Choose TeleVault licensing and permitted upstream reuse](https://github.com/SapkaLabs/TeleVault/issues/6). Original TeleVault code and documentation use the root [MIT license](../../LICENSE); the Rust application is independently implemented. Do not copy, adapt or translate the GPL reference source or tests into MIT application material. Keep the attributed snapshot unchanged under its own license.
+
+Dependencies and bundled helper binaries retain their own terms and notices; selecting MIT is not a blanket license for a future package. Record source/version/license provenance for incorporated components as described in [third-party notices](../../THIRD_PARTY_NOTICES.md). Exact FFmpeg/codec packaging is later-stage work because transcoding is deferred from the MVP.
+
+## Local access and account controls (2026-11-12)
+
+The user delegated the simplest local access approach that preserves security and approved the account-control meanings in [Choose workspace access, Telegram ownership and MCP permissions](https://github.com/SapkaLabs/TeleVault/issues/7). The selected direction uses a legitimate executable launch to authorize a browser session, with a loopback-only backend and one local owner/workspace. It adds no separate TeleVault password; it retains authentication and browser-origin/CSRF controls. Exact transport, timeout and protected-storage mechanisms remain technical security decisions rather than proven safeguards.
+
+A capture pause retains Telegram authorization and archive state. Account disconnection stops capture and revokes TeleVault's Telegram session, retaining the archive; unconfirmed revocation remains visibly pending/failed. Archive deletion is a separate confirmed action. Each Telegram account is controlled independently. See the [local access specification](local-access.md) for the selected behavior, trust boundary and proposed verification evidence.
+
+## Windows MVP security and recovery (2026-11-12)
+
+The user approved Windows user-scoped protection for Telegram secrets, a private local data folder without application-level encryption of the whole archive, and fresh Telegram login after losing the Windows profile or moving PCs. This resolves the MVP protection/recovery policy in [Choose threat boundaries, encryption and key recovery](https://github.com/SapkaLabs/TeleVault/issues/8); see the [Windows MVP threat model](windows-mvp-threat-model.md) for the boundaries and planned checks.
+
+Use current-user Windows DPAPI for actual persisted client authorization, not a machine-wide key or a plaintext SDK session database hidden behind an encrypted configuration file. Keep archive data and account provenance recoverable independently of the old Telegram authorization. Protect the per-user data directory and keep secrets out of logs, launch URLs and archive recovery copies.
+
+Messages, metadata/search and media remain ordinary files/records in that private directory. Copied data is readable without destination/disk encryption, and offline/stolen-disk protection depends on verified Windows volume encryption; it is not assumed enabled. The MVP does not promise protection from a compromised owning profile, administrator or browser, nor portable Telegram-session export.
+
+Concrete browser credential transport and protected local handoff require a focused protocol experiment before the MVP interface is frozen; policy approval is not a security test. Server/remote encryption, provider egress and broader key-recovery mechanisms remain later-stage choices.
+
 ## Requirement provenance
 
 `U` = explicitly requested by the user. `D` = derived design requirement from the accepted architectural discussion, subject to Wayfinder refinement. `E` = evidence-informed addition proposed after inspecting upstream; not silently promoted to a user commitment.
@@ -88,6 +124,6 @@ Newly discovered chats should be reviewable before automatic inclusion unless an
 
 The initial product is an archive and reader with administration. Sending Telegram messages, joining chats automatically, a desktop shell, pixel-perfect Telegram cloning, billing, Kubernetes operators, and custom codec/storage engines are outside the proposed first release.
 
-Wayfinder must decide supported native OS/CPU targets; release milestones and quantitative scale/latency goals; license and upstream-code reuse; Telegram library and app-registration provisioning; isolation and identity/auth model; metadata/search backends; encryption/key recovery; policy precedence; edit/delete retention; transcoder profiles/hardware support; provider priorities; import scope; MCP permissions/authentication; and operational backup/restore objectives.
+Wayfinder must decide remaining platform support evidence; release milestones and later quantitative scale/latency goals; concrete dependency and artifact packaging under the selected license; Telegram library and app-registration provisioning; isolation and identity/auth model; metadata/search backends; encryption/key recovery; policy precedence; edit/delete retention; transcoder profiles/hardware support; provider priorities; import scope; MCP permissions/authentication; and operational backup/restore objectives.
 
 See [architecture](architecture.md) for candidate answers and decision questions. The earlier two-port addon idea is historical context, not a requirement for this replacement to expose two ports or retain the old app.

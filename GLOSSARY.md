@@ -20,6 +20,14 @@ _Avoid_: Tenant, application user.
 Persistent authorization permitting TeleVault to act as a particular connected Telegram account.
 _Avoid_: Browser session.
 
+**Capture pause**:
+Suspension of capture for a connected Telegram account while retaining its authorization and archived content.
+_Avoid_: Disconnect when authorization remains active.
+
+**Account disconnection**:
+Termination of TeleVault's authorization for a connected Telegram account, separate from deleting its archived content.
+_Avoid_: Archive deletion, capture pause.
+
 **Peer**:
 A Telegram person, group, or channel identified in its Telegram context.
 
