@@ -10,7 +10,7 @@ The snapshot is useful both as a source-reading reference and as input to Rust a
 
 ## Features to retain or improve
 
-| Upstream behavior and source | Dialog Vault treatment | Baseline link |
+| Upstream behavior and source | TeleVault treatment | Baseline link |
 |---|---|---|
 | Scheduled/incremental history capture plus live listeners: [backup](https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/telegram_archive/telegram_backup.py), [listener docs](https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/docs/configuration/listener.md) | Keep distinct backfill/live/reconciliation responsibilities; add durable ownership and event recovery across distributed workers. | R10, R17 |
 | Account-specific chat filters and scoped records: [configuration](https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/telegram_archive/config.py), [identity regression tests](https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/tests/test_media_row_identity.py) | Preserve account context and add independent workspace ownership; a shared viewer grant is not a full tenant. | R05, R06, R18 |
@@ -23,19 +23,19 @@ The snapshot is useful both as a source-reading reference and as input to Rust a
 
 ## Concrete logic worth understanding before a port
 
-1. **Temporary downloads are not completed objects.** `finalize_atomic_download` handles paths returned by Telethon, intended final names, and missing temporary files. `check_complete_download` compares known declared size. Dialog Vault needs the same invariant across local rename and remote multipart publication, with metadata committed only after verification. The [retained tests](../../third_party/telegram-archive/tests/test_atomic_download_helpers.py) cover temporary suffix leakage and path traversal.
+1. **Temporary downloads are not completed objects.** `finalize_atomic_download` handles paths returned by Telethon, intended final names, and missing temporary files. `check_complete_download` compares known declared size. TeleVault needs the same invariant across local rename and remote multipart publication, with metadata committed only after verification. The [retained tests](../../third_party/telegram-archive/tests/test_atomic_download_helpers.py) cover temporary suffix leakage and path traversal.
 
-2. **Filename and object identity are different.** `sanitize_media_filename` strips unsafe path components, while hashes help identify bytes. Dialog Vault should use generated storage keys, preserve original names as metadata, and authorize reads through tenant-owned references. A content hash is not a capability or a globally authorized file path.
+2. **Filename and object identity are different.** `sanitize_media_filename` strips unsafe path components, while hashes help identify bytes. TeleVault should use generated storage keys, preserve original names as metadata, and authorize reads through tenant-owned references. A content hash is not a capability or a globally authorized file path.
 
 3. **Retry only refreshable failures.** `is_media_location_error` matches known Telegram RPC types/codes precisely. Re-fetch the originating message to refresh a stale media reference, retry with bounded backoff, and isolate failure to that item. Adapt the logic to the chosen Rust client's actual errors; do not assume Telethon exception types exist there.
 
 4. **Folder admission is not the same as a displayed folder.** `resolve_include_folder_chat_ids` unions explicit peers for selected folders. `resolve_folder_member_ids` additionally considers known chat categories and some state. Explicit include/pinned entries take precedence in that implementation. Dynamic folder flags depend on available metadata. This is an optional selector reference, not a requirement to make the user organize Telegram folders.
 
-5. **Processing identity includes options.** `options_tag` canonicalizes options; `attempt_key` includes media content identity, options and the logical attempt. Dialog Vault must also scope identity to workspace/provider and distinguish retrying the same request from deliberately starting a new attempt. Using only a global content hash would risk cross-tenant result sharing.
+5. **Processing identity includes options.** `options_tag` canonicalizes options; `attempt_key` includes media content identity, options and the logical attempt. TeleVault must also scope identity to workspace/provider and distinguish retrying the same request from deliberately starting a new attempt. Using only a global content hash would risk cross-tenant result sharing.
 
 6. **Callbacks must bind the original request.** `verify_webhook` checks timestamp, raw-body signature and constant-time comparison; `apply_job_outcome` centralizes terminal processing outcomes. Signature verification alone does not prevent replay: persist callback identity and match the stored provider job, workspace, source and policy revision before accepting state changes.
 
-7. **Missing storage is not evidence of deleted content.** The upstream integrity module distinguishes inaccessible roots from missing individual files. Dialog Vault should check backend health and object-reference state before marking blobs absent or scheduling garbage collection. Use declared sizes and checksums; upstream format-specific truncation heuristics are useful repair evidence, not universal proof of integrity.
+7. **Missing storage is not evidence of deleted content.** The upstream integrity module distinguishes inaccessible roots from missing individual files. TeleVault should check backend health and object-reference state before marking blobs absent or scheduling garbage collection. Use declared sizes and checksums; upstream format-specific truncation heuristics are useful repair evidence, not universal proof of integrity.
 
 ## Behavior to change rather than reproduce
 
@@ -48,6 +48,6 @@ The snapshot is useful both as a source-reading reference and as input to Rust a
 
 ## Licensing and validation limits
 
-The upstream README declares GPL-3.0-or-later. Original license text and exact source are retained. Select the Dialog Vault license/distribution approach before copying or translating these files into runtime code. A Rust translation remains attributable derivative work; studying behavior is not a license decision.
+The upstream README declares GPL-3.0-or-later. Original license text and exact source are retained. Select the TeleVault license/distribution approach before copying or translating these files into runtime code. A Rust translation remains attributable derivative work; studying behavior is not a license decision.
 
-This preparation inspected code and docs but did not execute the upstream suite, connect Telegram accounts, benchmark the application, or validate every implementation detail. Snapshot hashes are checked independently. New tests must exercise Dialog Vault's public behavior, not blindly mirror these Python functions.
+This preparation inspected code and docs but did not execute the upstream suite, connect Telegram accounts, benchmark the application, or validate every implementation detail. Snapshot hashes are checked independently. New tests must exercise TeleVault's public behavior, not blindly mirror these Python functions.

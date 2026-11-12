@@ -2,7 +2,7 @@
 
 Unmodified selected files from GeiserX/Telegram-Archive `v9.7.0`, commit `f12a676785f0b8dae75feab53ac1d4217cc27bfe`, retrieved on 2026-11-10.
 
-This is a deliberately incomplete research snapshot. It is not a Python application dependency and its tests are not runnable as a standalone Dialog Vault test suite. Full imports and dependencies remain upstream.
+This is a deliberately incomplete research snapshot. It is not a Python application dependency and its tests are not runnable as a standalone TeleVault test suite. Full imports and dependencies remain upstream.
 
 | Included file | Why it was retained |
 |---|---|

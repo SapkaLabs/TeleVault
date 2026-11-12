@@ -1,4 +1,4 @@
-# Dialog Vault
+# TeleVault
 
 A Rust-first Telegram archive with browser-managed accounts and policies, multiple tenants, local or distributed blob storage, live updates, media processing, and MCP access.
 
@@ -22,4 +22,4 @@ Run locally and open a browser, or deploy with Docker. Sign into Telegram throug
 
 The small [Telegram-Archive reference snapshot](third_party/telegram-archive/README.md) contains unmodified upstream source and tests under their original GPL-3.0-or-later declaration, with the upstream license and a SHA-256 manifest. It is research material, not an application dependency or a complete upstream installation. No Rust port has been made.
 
-The license for future original Dialog Vault application code has not been selected. Reusing or translating reference code must retain attribution and be evaluated against the chosen distribution/license model. See [third-party notices](THIRD_PARTY_NOTICES.md).
+The license for future original TeleVault application code has not been selected. Reusing or translating reference code must retain attribution and be evaluated against the chosen distribution/license model. See [third-party notices](THIRD_PARTY_NOTICES.md).

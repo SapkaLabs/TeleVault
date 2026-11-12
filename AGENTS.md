@@ -1,4 +1,4 @@
-# Working in Dialog Vault
+# Working in TeleVault
 
 This repository currently contains specifications, research, and an attributed upstream reference snapshot. No application or build system exists yet.
 
@@ -9,4 +9,4 @@ This repository currently contains specifications, research, and an attributed u
 - Relevant local skills and their trigger conditions are in `docs/planning/installed-skills.md`. Resolve paths on the current machine before use.
 - Keep real sessions, account identifiers, chat content, credentials, and deployment addresses out of fixtures, logs, and committed examples. Use synthetic tenants and Telegram peers.
 - Preserve the existing external Telegram-Archive installation. This repository does not authorize migration, deployment, or changes to that installation.
-- Validate documentation links and reference hashes after edits. There are no application tests to run until an implementation is added; upstream sample tests are not Dialog Vault tests.
+- Validate documentation links and reference hashes after edits. There are no application tests to run until an implementation is added; upstream sample tests are not TeleVault tests.

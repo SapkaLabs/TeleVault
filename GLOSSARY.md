@@ -1,4 +1,4 @@
-# Dialog Vault
+# TeleVault
 
 The language of Telegram archiving, access, and media processing. These terms distinguish archive ownership from Telegram identities.
 
@@ -9,7 +9,7 @@ An independent owner of an archive, connected Telegram accounts, policies, integ
 _Avoid_: Account when referring to archive ownership.
 
 **Application user**:
-A person who signs into Dialog Vault and receives permissions in one or more workspaces.
+A person who signs into TeleVault and receives permissions in one or more workspaces.
 _Avoid_: Telegram user when referring to application access.
 
 **Telegram account**:
@@ -17,7 +17,7 @@ A Telegram identity connected to a workspace to supply accessible chats and mess
 _Avoid_: Tenant, application user.
 
 **Telegram session**:
-Persistent authorization permitting Dialog Vault to act as a particular connected Telegram account.
+Persistent authorization permitting TeleVault to act as a particular connected Telegram account.
 _Avoid_: Browser session.
 
 **Peer**:
@@ -42,7 +42,7 @@ Rules determining which discovered media are downloaded, transformed, retained, 
 The recorded result and explanation of evaluating an item against a particular policy revision.
 
 **Original**:
-The media bytes obtained from Telegram, before Dialog Vault transforms them. Telegram may already have compressed the uploaded file.
+The media bytes obtained from Telegram, before TeleVault transforms them. Telegram may already have compressed the uploaded file.
 
 **Derivative**:
 A rendition or extracted result produced from archived media, such as a compact video, thumbnail, or transcript.
