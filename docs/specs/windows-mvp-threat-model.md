@@ -137,6 +137,8 @@ Abuse cases: a malicious page tries to control an already-running archive; a loc
 
 For a new PC or lost Windows profile: recover a consistent supported archive copy, preserve its workspace/account provenance, establish the new local owner access context and perform a fresh Telegram login. A revoked/unavailable Telegram session does not delete retained messages/media. Reconnecting must map authorization explicitly to the recorded account rather than merge histories by chat title or guessed identity.
 
+Fresh login is not proof that the previous installation's Telegram session was revoked. Loss/recovery instructions must distinguish reconnecting from revoking an old session through Telegram's session management, subject to Telegram's current restrictions. Do not automatically revoke unrelated devices or claim a failed/restricted revocation succeeded.
+
 The supported recovery procedure excludes live authorization and browser grants. Restored `connected` flags, queued source jobs, callback references and pending revocation actions are historical data, not permission to resume source work. Keep recovered accounts/source work disabled until fresh Telegram identity is verified against the recorded account and a new authorization generation is established; quarantine old-generation control actions so they cannot revoke or reactivate the new session. Identity mismatch must preserve separate history and require explicit correction. Verify the recovered directory's ownership/permissions before opening it. This recovery reset is distinct from an ordinary restart in the same valid owner context.
 
 No portable live Telegram session export, key escrow service or archive-encryption recovery password is introduced. The fuller export/backup/restore decision remains a later stage; the MVP still needs a documented consistent local recovery check for the archive it claims to retain.
@@ -170,6 +172,7 @@ Inspected 2026-11-12. No source statement is treated as tested TeleVault behavio
 - [Microsoft BitLocker overview](https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/): volume-level offline data protection; no claim that it is enabled on a particular machine.
 - [OWASP Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) and [CSRF Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html): input to the browser-control requirements.
 - [RFC 6265, section 8.5](https://www.rfc-editor.org/rfc/rfc6265.html#section-8.5): HTTP cookies do not supply port isolation.
+- [Telegram session revocation](https://core.telegram.org/method/account.resetAuthorization): revocation targets a particular authorization and may be restricted; a new login is a different operation.
 
 
 ## 9. Follow-up decision ownership
