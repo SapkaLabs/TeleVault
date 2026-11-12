@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TeleVault intake — throwaway decision prototype</title>
+<style>
+body{margin:0;color:var(--foreground,#20252b);font:14px/1.5 var(--font-sans,system-ui,sans-serif)}
+h1{font-size:22px;margin:0 0 8px}h2{font-size:16px;margin:0 0 10px}h3{font-size:14px;margin:0 0 8px}
+p{margin:6px 0 12px}.muted,small{color:var(--muted-foreground,#666)}
+.box{background:var(--card,#f6f7f8);border:1px solid var(--border,#d4d8dc);border-radius:var(--radius,8px);padding:16px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px}.grid .box{margin:0}
+button,select{font:inherit;color:inherit;background:var(--secondary,#edf0f2);border:1px solid var(--border,#c9cfd5);border-radius:6px;padding:8px 10px;cursor:pointer}
+button:hover,button[aria-selected="true"]{border-color:var(--primary,#336ecb);color:var(--primary,#336ecb)}
+button:disabled{opacity:.5;cursor:default}.actions{display:flex;flex-wrap:wrap;gap:7px}.steps{display:grid;gap:8px;margin-top:12px}.steps button{text-align:left}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0}dt{color:var(--muted-foreground,#666)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+ul,ol{padding-left:20px;margin:8px 0}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;border-bottom:1px solid var(--border,#ddd);padding:8px;vertical-align:top;overflow-wrap:anywhere}.scroll{overflow-x:auto}
+code{font-family:var(--font-mono,monospace)}.notice{border-left:3px solid var(--primary,#336ecb);padding-left:12px}.history{min-width:540px}
+</style>
+<h1>What survives an intake crash?</h1>
+<p>Explore when an update becomes safely captured, and why a latest-history scan cannot recover every missed edit or deletion.</p>
+<p class="notice"><strong>Throwaway, synthetic model.</strong> No Telegram connection, files or real messages. The numbered source positions and transition IDs are invented inputs, not Telegram PTS or a proven deduplication algorithm. Grammers and TDLib are <strong>not running</strong>. SQLite process-exit evidence is a separate experiment.</p>
+<div class="box"><label>Inspect workspace / Telegram account <select id="scope"></select></label><p id="changed" role="status"></p></div>
+<div class="grid">
+ <section class="box"><h2>Intake and ownership</h2><dl id="intake"></dl><h3 style="margin-top:14px">Received but unsaved</h3><div id="queue"></div></section>
+ <section class="box"><h2>Durable capture</h2><dl id="durable"></dl><h3 style="margin-top:14px">Coverage and uncertainty</h3><div id="coverage"></div></section>
+</div>
+<section class="box"><h2>Saved observations and media</h2><p id="current"></p><div class="scroll"><table class="history"><thead><tr><th>Observation</th><th>Message / origin</th><th>Text / media</th><th>Source time</th><th>Observed time</th></tr></thead><tbody id="history"></tbody></table></div><p id="media"></p><details><summary>Durable intake waiting for projection</summary><div id="journal"></div></details></section>
+<section class="box"><h2>Free play</h2><p class="muted">Actions affect the inspected account. You can use them at any time; unavailable work leaves state unchanged.</p><div class="actions" id="actions"></div></section>
+<section class="box"><h2>Guided cases</h2><div class="actions" role="tablist" aria-label="Scenarios" id="tabs"></div><p id="description"></p><div class="steps" id="steps"></div><p id="verdict"></p></section>
+<section class="box"><h2>Trace</h2><ol id="trace"></ol></section>
+<script>
+// Pure decision model. No DOM, storage, network, Telegram client or production adapter.
+const IntakePrototype = (() => {
+ const scopes=['Workshop / Pine','Workshop / Cedar','Studio / Pine'];
+ const source=[
+  {id:'transition-1',pos:1,kind:'live',text:'abc',media:'photo-A',sourceTime:'10:00:00'},
+  {id:'transition-2',pos:2,kind:'live',text:'abc123',media:'photo-B',sourceTime:'10:01:00'},
+  {id:'transition-3',pos:3,kind:'deletion',text:null,media:null,sourceTime:null},
+  {id:'transition-4',pos:4,kind:'live',text:'abc',media:'photo-A',sourceTime:'10:03:00'}
+ ];
+ const account=()=>({generation:1,workerGeneration:1,queue:[],journal:[],history:[],checkpoint:0,clientPosition:0,receiverPosition:0,current:null,media:[],gaps:[],rejected:0,dropped:0});
+ const initial=()=>({selected:scopes[0],clock:0,accounts:Object.fromEntries(scopes.map(k=>[k,account()])),trace:[],changed:'Choose a guided case or receive a batch.'});
+ const gap=(a,message)=>{if(!a.gaps.includes(message))a.gaps.push(message)};
+ const enqueue=(s,a,events,capacity=100)=>{
+  for(const e of events){a.receiverPosition=Math.max(a.receiverPosition,e.pos||0);if(a.queue.length>=capacity){a.dropped++;gap(a,'Injected queue overflow: at least one transition was not saved.');continue}a.queue.push({...e,scope:s.selected,observed:s.clock,generation:a.workerGeneration})}
+ };
+ const persist=(s,a,all)=>{
+  let n=0;
+  while(a.queue.length&&(all||n===0)){
+   const e=a.queue.shift();
+   if(e.scope!==s.selected||e.generation!==a.generation){a.rejected++;continue}
+   if(!a.journal.some(x=>x.id===e.id))a.journal.push({...e,applied:false});
+   n++;
+  }
+  // Contiguous synthetic stream ONLY: actual Telegram has multiple message boxes.
+  while(a.journal.some(e=>e.pos===a.checkpoint+1&&e.kind!=='snapshot'))a.checkpoint++;
+  a.clientPosition=Math.max(a.clientPosition,a.checkpoint);
+  return n;
+ };
+ const project=a=>{
+  for(const e of a.journal.filter(e=>!e.applied)){
+   a.history.push({...e}); e.applied=true;
+   if(e.media&&!a.media.includes(e.media))a.media.push(e.media);
+   if(e.kind!=='snapshot'&&(!a.current||e.pos>a.current.pos))a.current={...e};
+   else if(e.kind==='snapshot'&&!a.current)a.current={...e};
+  }
+ };
+ function reduce(state,action){
+  const s=structuredClone(state);s.clock++;const a=s.accounts[s.selected];let message='';
+  switch(action.type){
+   case 'scope':s.selected=action.value;message='Inspecting another independent workspace/account.';break;
+   case 'batch':enqueue(s,a,source.slice(0,3));message='Received create, edit and deletion. They are only in memory.';break;
+   case 'one':enqueue(s,a,[source[0]]);message='Received the original text and photo A.';break;
+   case 'two':enqueue(s,a,[source[1]]);message='Received the edit before the original delivery.';break;
+   case 'three':enqueue(s,a,[source[2]]);message='Received a source-deletion observation.';break;
+   case 'return':enqueue(s,a,[source[3]]);message='Received a genuinely later return to abc / photo A.';break;
+   case 'duplicate':enqueue(s,a,[source[1]]);message='Redelivered transition-2 with the same synthetic identity.';break;
+   case 'saveOne':message=`Journaled ${persist(s,a,false)} delivery; only the contiguous saved prefix can advance.`;break;
+   case 'saveAll':message=`Journaled ${persist(s,a,true)} deliveries atomically with the model checkpoint.`;break;
+   case 'project':project(a);message='Derived the view from durable intake. Saved media references remain.';break;
+   case 'badSync':a.clientPosition=a.receiverPosition;gap(a,'Unsafe client-state advance may skip unsaved transitions after restart.');message='Deliberately unsafe: saved the receiver position rather than the durable prefix.';break;
+   case 'discovery':a.receiverPosition=Math.max(3,a.receiverPosition);message='Discovery reported a newer channel position; archive checkpoint did not move. A real session adapter must enforce this separation.';break;
+   case 'badDiscovery':a.clientPosition=Math.max(3,a.clientPosition);gap(a,'Uncontrolled discovery advanced client state without intake.');message='Deliberately unsafe: discovery changed the saved client position.';break;
+   case 'crash':a.queue=[];a.generation++;a.workerGeneration=a.generation;gap(a,'Restart: callback-to-journal coverage is unverified; latest history cannot certify missed revisions.');message='Lost unsaved deliveries. Journal/history/checkpoints survived; a new ownership generation started.';break;
+   case 'replay':enqueue(s,a,source.slice(0,3).filter(e=>e.pos>a.clientPosition));message='Assumed replay from saved client position. This is a synthetic source, NOT a client replay guarantee.';break;
+   case 'history':enqueue(s,a,[{id:'snapshot-old',pos:0,kind:'snapshot',text:'abc',media:'photo-A',sourceTime:'10:00:00'}]);message='An older backfill snapshot arrived. It cannot replace an already known live state.';break;
+   case 'latestAbsent':gap(a,'Reconciliation found no current message. It cannot recreate unseen text, media or deletion time.');message='An absent latest-history row is not a fabricated deletion event.';break;
+   case 'overflow':enqueue(s,a,source.slice(0,3),2);message='Injected two-slot queue: deletion was dropped. The injection reports the loss; a real client might not.';break;
+   case 'tooLong':gap(a,'Injected too-long difference: older transitions may be unavailable. Reconciliation does not clear this warning.');message='Source reported a gap beyond the modeled replay window; history remains uncertain.';break;
+   case 'stale':a.workerGeneration=Math.max(0,a.generation-1);message='Simulated an old worker retaining an earlier ownership generation.';break;
+   case 'owner':a.workerGeneration=a.generation;message='Returned to the current owner generation.';break;
+   case 'foreign':enqueue(s,a,[{...source[0],scope:'wrong'}]);a.queue[a.queue.length-1].scope='another-workspace';message='Injected a foreign-workspace delivery. Saving must reject it.';break;
+   default:throw Error('Unknown model action');
+  }
+  s.changed=message;s.trace.push(`${s.clock}. ${s.selected}: ${message}`);return s;
+ }
+ return {scopes,initial,reduce};
+})();
+</script>
+<script>
+// Thin page shell: render state and dispatch actions to the pure model.
+const actions=[['batch','Receive 3 changes'],['saveOne','Save one delivery'],['saveAll','Save all deliveries'],['project','Refresh saved view'],['crash','Crash + restart'],['replay','Assume source replay'],['badSync','Unsafe bulk sync'],['discovery','Discover chats safely'],['badDiscovery','Unsafe discovery sync'],['history','Older backfill snapshot'],['latestAbsent','Reconcile absent message'],['duplicate','Duplicate edit'],['return','Later return to abc'],['overflow','Overflow queue'],['tooLong','Too-long gap'],['stale','Use old worker'],['owner','Use current owner'],['foreign','Foreign workspace'],['one','Receive original'],['two','Receive edit first'],['three','Receive deletion']];
+const scenarios=[
+ {name:'Unsaved callback',description:'A client callback arrives, then the process dies before TeleVault saves it. Current Telegram history no longer contains the message.',steps:[['batch','Receive the transient changes'],['crash','Crash before any journal commit'],['latestAbsent','Inspect latest history: message absent']],verdict:'No saved history exists. Reconciliation cannot invent the missed create/edit/delete chain. Keep coverage explicitly uncertain.'},
+ {name:'Unsafe batch sync',description:'Only the first item is saved, but a bulk client sync advances past the whole batch. Watch the remaining items disappear on assumed replay.',steps:[['batch','Receive create, edit and deletion'],['saveOne','Save only the original'],['project','Show saved original'],['badSync','Save the full receiver position (unsafe)'],['crash','Crash with edit and deletion still unsaved'],['replay','Attempt replay after the saved client position']],verdict:'Client position 3 with archive prefix 1 is unsafe. The model has lost edit/deletion evidence; this reproduces the shape of the source risk, not a library runtime result.'},
+ {name:'Journal before advance',description:'Save every delivery before advancing the recoverable position. A crash before projection should leave enough durable work to reconstruct the view.',steps:[['batch','Receive create, edit and deletion'],['saveAll','Save all intake + contiguous checkpoint'],['crash','Crash before updating the viewer'],['project','Recover the view from saved intake']],verdict:'The deletion and preceding text/media revisions survive projection recovery. This only covers deliveries that reached the journal.'},
+ {name:'Edit and media history',description:'Retain original, edit, deletion and a later return to the same text. Duplicate deliveries and old backfill must not corrupt the current view.',steps:[['batch','Receive original → edit → deletion'],['saveAll','Save intake'],['project','Show all saved observations'],['duplicate','Redeliver the same edit'],['saveAll','Save the duplicate'],['project','Confirm no fake extra edit'],['return','Receive genuinely later abc / photo A'],['saveAll','Save the new transition'],['project','Show the later return'],['history','Receive an older backfill snapshot'],['saveAll','Save the snapshot evidence'],['project','Keep the newer live view']],verdict:'Four distinct live transitions remain; photo A and B references are retained. The old snapshot is provenance, not a replacement for newer live state. Actual identity/order rules remain undecided.'},
+ {name:'Order and pressure',description:'Out-of-order delivery must not jump a checkpoint over missing data. Queue drops and too-long gaps need visible uncertainty.',steps:[['two','Receive edit before original'],['saveAll','Save edit: contiguous prefix stays at zero'],['one','Receive missing original'],['saveAll','Save original: prefix can now reach two'],['project','Derive view using known synthetic source order'],['overflow','Inject a queue overflow'],['saveAll','Save what actually arrived'],['tooLong','Inject a too-long gap'],['project','Inspect retained evidence and warnings']],verdict:'Saved prefix is not a message ID or a maximum received counter. Known loss stays visible. Real clients may conceal some losses, so absence of a warning does not establish completeness.'},
+ {name:'Discovery boundary',description:'Chat discovery is needed before capture, but must not silently acknowledge archive updates.',steps:[['discovery','Discover chats without archive acknowledgement'],['batch','Receive a batch'],['saveOne','Save only its first item'],['badDiscovery','Demonstrate uncontrolled discovery state write'],['crash','Restart'],['replay','Attempt assumed replay']],verdict:'Archive and client synchronization state must be separate. This UI cannot establish whether the pinned client exposes every necessary control seam.'},
+ {name:'Owner and isolation',description:'An old worker and a foreign workspace must not save an update or move a checkpoint. Other accounts have independent state; inspect them with the selector.',steps:[['crash','Restart into a new ownership generation'],['stale','Use the former owner'],['one','Receive with the former generation'],['saveAll','Reject its intake and checkpoint'],['owner','Return to current owner'],['foreign','Inject another workspace’s delivery'],['saveAll','Reject that scope'],['batch','Receive correctly scoped changes'],['saveAll','Save as the current owner'],['project','Show the scoped archive']],verdict:'Rejected deliveries leave no journal/history/checkpoint effects. This is a modeled boundary; database fencing is separately exercised in the scratch SQLite probe.'}
+];
+let state=IntakePrototype.initial(),scenario=0,step=0;
+const $=id=>document.getElementById(id),escape=value=>String(value??'unknown').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const list=items=>items.length?'<ul>'+items.map(x=>'<li>'+escape(x)+'</li>').join('')+'</ul>':'<p class="muted">None</p>';
+const fields=items=>items.map(([k,v])=>`<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('');
+function dispatch(type){state=IntakePrototype.reduce(state,{type});render()}
+function start(index){scenario=index;step=0;state=IntakePrototype.initial();render()}
+function render(){
+ const a=state.accounts[state.selected];$('scope').value=state.selected;$('changed').textContent=state.changed;
+ $('intake').innerHTML=fields([['Owner generation',a.generation],['Worker generation',a.workerGeneration],['Receiver position (model)',a.receiverPosition],['Saved client position (model)',a.clientPosition],['Unsaved deliveries',a.queue.length],['Rejected writes',a.rejected],['Injected drops',a.dropped]]);
+ $('durable').innerHTML=fields([['Saved contiguous prefix',a.checkpoint],['Saved intake deliveries',a.journal.length],['Unprojected intake',a.journal.filter(e=>!e.applied).length],['Saved observations',a.history.length],['Retained media references',a.media.length],['Backfill progress','Not modeled'],['Replay availability','Assumed only when clicked']]);
+ $('queue').innerHTML=list(a.queue.map(e=>`${e.id}: ${e.text??'deleted'} / ${e.media??'no current media'}; received tick ${e.observed}; worker ${e.generation}; ${e.scope}`));
+ $('coverage').innerHTML=a.gaps.length?list(a.gaps):'<p>No injected gap yet. Complete Telegram history is <strong>not established</strong>.</p>';
+ $('current').textContent=a.current?`Current view: message 123 — ${a.current.text??'source deleted'}; media: ${a.current.media??'none'}.`:'Current view: no captured message.';
+ $('history').innerHTML=a.history.map((e,i)=>`<tr><td>${i+1}</td><td>123 / ${escape(e.kind)}<br><small>${escape(e.id)}</small></td><td>${escape(e.text??'source deleted')}<br>${escape(e.media??'no current media')}</td><td>${escape(e.sourceTime)}</td><td>tick ${e.observed}</td></tr>`).join('')||'<tr><td colspan="5">No saved observations.</td></tr>';
+ $('media').textContent=`Retained media references: ${a.media.join(', ')||'none'}. Bytes are synthetic, not downloaded or verified.`;
+ $('journal').innerHTML=list(a.journal.map(e=>`${e.id} / ${e.kind}: ${e.applied?'projected':'waiting'}; saved observation tick ${e.observed}`));
+ $('tabs').innerHTML=scenarios.map((x,i)=>`<button role="tab" aria-selected="${i===scenario}" data-scenario="${i}">${escape(x.name)}</button>`).join('');
+ const c=scenarios[scenario];$('description').textContent=c.description+' Selecting a tab resets the model.';
+ $('steps').innerHTML=c.steps.map(([type,label],i)=>`<button data-step="${i}" ${i===step?'':'disabled'}>${i<step?'✓ ':''}${i+1}. ${escape(label)}</button>`).join('');
+ $('verdict').textContent=step===c.steps.length?c.verdict:'Work through the enabled steps, then inspect the result.';
+ $('trace').innerHTML=state.trace.map(x=>'<li>'+escape(x)+'</li>').join('')||'<li>No actions yet.</li>';
+}
+$('scope').innerHTML=IntakePrototype.scopes.map(x=>`<option>${escape(x)}</option>`).join('');
+$('scope').onchange=e=>{state=IntakePrototype.reduce(state,{type:'scope',value:e.target.value});render()};
+$('actions').innerHTML=actions.map(([type,label])=>`<button data-action="${type}">${escape(label)}</button>`).join('')+'<button data-reset="1">Reset all</button>';
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.action)dispatch(b.dataset.action);if(b.dataset.reset)start(scenario);if(b.dataset.scenario!==undefined)start(Number(b.dataset.scenario));if(b.dataset.step!==undefined){const index=Number(b.dataset.step);if(index===step){const type=scenarios[scenario].steps[index][0];step++;dispatch(type)}}});
+render();
+</script></html>

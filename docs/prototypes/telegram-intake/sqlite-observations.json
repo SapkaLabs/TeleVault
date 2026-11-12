@@ -1,0 +1,882 @@
+{
+  "purpose": "Throwaway local SQLite process-exit observations, not Telegram runtime evidence",
+  "environment": {
+    "python": "3.12.10",
+    "sqlite": "3.49.1",
+    "os": "Windows",
+    "os_release": "11",
+    "os_version": "10.0.26300",
+    "machine": "AMD64"
+  },
+  "settings_read_back": {
+    "journal_mode": "wal",
+    "synchronous": 2,
+    "foreign_keys": 1,
+    "busy_timeout": 2000
+  },
+  "scratch_directory": "PROTOTYPE-WIPEME-televault-intake-446qwn9a",
+  "limitations": [
+    "No power-loss, kernel, filesystem, hardware or volume-encryption test",
+    "No Grammers, TDLib, Telegram connection, source replay or media bytes",
+    "Synthetic contiguous counter and stable transition IDs; not MTProto state",
+    "SQL scope supplied by a trusted adapter; not an authorization middleware test",
+    "Python SQLite build is not a selected Rust package or release build"
+  ],
+  "observations": [
+    {
+      "case": "receipt-before-journal",
+      "child_exit": 71,
+      "after_reopen": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          }
+        ],
+        "intake": [],
+        "observations": [],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      },
+      "after_projection_recovery": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          }
+        ],
+        "intake": [],
+        "observations": [],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      }
+    },
+    {
+      "case": "journal-before-commit",
+      "child_exit": 71,
+      "after_reopen": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          }
+        ],
+        "intake": [],
+        "observations": [],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      },
+      "after_projection_recovery": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          }
+        ],
+        "intake": [],
+        "observations": [],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      }
+    },
+    {
+      "case": "first-item-committed",
+      "child_exit": 71,
+      "after_reopen": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 1,
+            "client_position": 1
+          }
+        ],
+        "intake": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ]
+        ],
+        "observations": [],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      },
+      "after_projection_recovery": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 1,
+            "client_position": 1
+          }
+        ],
+        "intake": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ]
+        ],
+        "observations": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ]
+        ],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      }
+    },
+    {
+      "case": "all-intake-committed",
+      "child_exit": 71,
+      "after_reopen": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 3,
+            "client_position": 3
+          }
+        ],
+        "intake": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "observations": [],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      },
+      "after_projection_recovery": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 3,
+            "client_position": 3
+          }
+        ],
+        "intake": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "observations": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      }
+    },
+    {
+      "case": "projection-before-commit",
+      "child_exit": 71,
+      "after_reopen": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 3,
+            "client_position": 3
+          }
+        ],
+        "intake": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "observations": [],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      },
+      "after_projection_recovery": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 3,
+            "client_position": 3
+          }
+        ],
+        "intake": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "observations": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      }
+    },
+    {
+      "case": "projection-committed",
+      "child_exit": 71,
+      "after_reopen": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 3,
+            "client_position": 3
+          }
+        ],
+        "intake": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "observations": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      },
+      "after_projection_recovery": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 3,
+            "client_position": 3
+          }
+        ],
+        "intake": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "observations": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      }
+    },
+    {
+      "case": "unsafe-bulk-position",
+      "child_exit": 71,
+      "after_reopen": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 1,
+            "client_position": 3
+          }
+        ],
+        "intake": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ]
+        ],
+        "observations": [],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      },
+      "after_projection_recovery": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 0,
+            "client_position": 0
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 1,
+            "client_position": 3
+          }
+        ],
+        "intake": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ]
+        ],
+        "observations": [
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ]
+        ],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      }
+    },
+    {
+      "case": "owner-fence-and-independent-scopes",
+      "old_owner_accepted": false,
+      "unknown_workspace_accepted": false,
+      "current_owner_accepted": true,
+      "state": {
+        "accounts": [
+          {
+            "workspace": "studio",
+            "account": "pine",
+            "generation": 1,
+            "checkpoint": 1,
+            "client_position": 1
+          },
+          {
+            "workspace": "workshop",
+            "account": "cedar",
+            "generation": 1,
+            "checkpoint": 1,
+            "client_position": 1
+          },
+          {
+            "workspace": "workshop",
+            "account": "pine",
+            "generation": 2,
+            "checkpoint": 3,
+            "client_position": 3
+          }
+        ],
+        "intake": [
+          [
+            "studio",
+            "pine",
+            1,
+            "independent studio",
+            null,
+            101
+          ],
+          [
+            "workshop",
+            "cedar",
+            1,
+            "independent cedar",
+            null,
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "observations": [
+          [
+            "studio",
+            "pine",
+            1,
+            "independent studio",
+            null,
+            101
+          ],
+          [
+            "workshop",
+            "cedar",
+            1,
+            "independent cedar",
+            null,
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            1,
+            "abc",
+            "photo-A",
+            101
+          ],
+          [
+            "workshop",
+            "pine",
+            2,
+            "abc123",
+            "photo-B",
+            102
+          ],
+          [
+            "workshop",
+            "pine",
+            3,
+            null,
+            null,
+            103
+          ]
+        ],
+        "integrity": "ok",
+        "foreign_key_violations": []
+      }
+    }
+  ]
+}

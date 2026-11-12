@@ -1,0 +1,171 @@
+[
+  {
+    "scenario": "Unsaved callback",
+    "journal": 0,
+    "history": 0,
+    "checkpoint": 0,
+    "clientPosition": 0,
+    "unsaved": 0,
+    "current": null,
+    "media": [],
+    "rejected": 0,
+    "gaps": [
+      "Restart: callback-to-journal coverage is unverified; latest history cannot certify missed revisions.",
+      "Reconciliation found no current message. It cannot recreate unseen text, media or deletion time."
+    ]
+  },
+  {
+    "scenario": "Unsafe batch sync",
+    "journal": 1,
+    "history": 1,
+    "checkpoint": 1,
+    "clientPosition": 3,
+    "unsaved": 0,
+    "current": {
+      "id": "transition-1",
+      "pos": 1,
+      "kind": "live",
+      "text": "abc",
+      "media": "photo-A",
+      "sourceTime": "10:00:00",
+      "scope": "Workshop / Pine",
+      "observed": 1,
+      "generation": 1,
+      "applied": true
+    },
+    "media": [
+      "photo-A"
+    ],
+    "rejected": 0,
+    "gaps": [
+      "Unsafe client-state advance may skip unsaved transitions after restart.",
+      "Restart: callback-to-journal coverage is unverified; latest history cannot certify missed revisions."
+    ]
+  },
+  {
+    "scenario": "Journal before advance",
+    "journal": 3,
+    "history": 3,
+    "checkpoint": 3,
+    "clientPosition": 3,
+    "unsaved": 0,
+    "current": {
+      "id": "transition-3",
+      "pos": 3,
+      "kind": "deletion",
+      "text": null,
+      "media": null,
+      "sourceTime": null,
+      "scope": "Workshop / Pine",
+      "observed": 1,
+      "generation": 1,
+      "applied": true
+    },
+    "media": [
+      "photo-A",
+      "photo-B"
+    ],
+    "rejected": 0,
+    "gaps": [
+      "Restart: callback-to-journal coverage is unverified; latest history cannot certify missed revisions."
+    ]
+  },
+  {
+    "scenario": "Edit and media history",
+    "journal": 5,
+    "history": 5,
+    "checkpoint": 4,
+    "clientPosition": 4,
+    "unsaved": 0,
+    "current": {
+      "id": "transition-4",
+      "pos": 4,
+      "kind": "live",
+      "text": "abc",
+      "media": "photo-A",
+      "sourceTime": "10:03:00",
+      "scope": "Workshop / Pine",
+      "observed": 7,
+      "generation": 1,
+      "applied": true
+    },
+    "media": [
+      "photo-A",
+      "photo-B"
+    ],
+    "rejected": 0,
+    "gaps": []
+  },
+  {
+    "scenario": "Order and pressure",
+    "journal": 2,
+    "history": 2,
+    "checkpoint": 2,
+    "clientPosition": 2,
+    "unsaved": 0,
+    "current": {
+      "id": "transition-2",
+      "pos": 2,
+      "kind": "live",
+      "text": "abc123",
+      "media": "photo-B",
+      "sourceTime": "10:01:00",
+      "scope": "Workshop / Pine",
+      "observed": 1,
+      "generation": 1,
+      "applied": true
+    },
+    "media": [
+      "photo-B",
+      "photo-A"
+    ],
+    "rejected": 0,
+    "gaps": [
+      "Injected queue overflow: at least one transition was not saved.",
+      "Injected too-long difference: older transitions may be unavailable. Reconciliation does not clear this warning."
+    ]
+  },
+  {
+    "scenario": "Discovery boundary",
+    "journal": 1,
+    "history": 0,
+    "checkpoint": 1,
+    "clientPosition": 3,
+    "unsaved": 0,
+    "current": null,
+    "media": [],
+    "rejected": 0,
+    "gaps": [
+      "Uncontrolled discovery advanced client state without intake.",
+      "Restart: callback-to-journal coverage is unverified; latest history cannot certify missed revisions."
+    ]
+  },
+  {
+    "scenario": "Owner and isolation",
+    "journal": 3,
+    "history": 3,
+    "checkpoint": 3,
+    "clientPosition": 3,
+    "unsaved": 0,
+    "current": {
+      "id": "transition-3",
+      "pos": 3,
+      "kind": "deletion",
+      "text": null,
+      "media": null,
+      "sourceTime": null,
+      "scope": "Workshop / Pine",
+      "observed": 8,
+      "generation": 2,
+      "applied": true
+    },
+    "media": [
+      "photo-A",
+      "photo-B"
+    ],
+    "rejected": 2,
+    "gaps": [
+      "Restart: callback-to-journal coverage is unverified; latest history cannot certify missed revisions."
+    ]
+  }
+]
