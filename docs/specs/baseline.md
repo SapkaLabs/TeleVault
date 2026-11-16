@@ -62,6 +62,12 @@ The user also approved deselection stopping new capture and pausing unfinished d
 
 This is a new explicit user clarification of the history portion of R20, which originally entered as evidence-informed scope. It does not claim Telegram exposes edits/deletions from before capture or during unobserved intervals. Earlier media bytes that were never acquired may be unavailable; record that state instead of substituting a newer media version. The requirement fits the selected SQLite archive and does not itself select a broker or event-sourcing framework.
 
+## Telegram transport and provisioning clarification (2026-11-16)
+
+The user accepted Grammers as the Windows MVP transport direction, subject to protected-session, login, recovery and media checks; TDLib is the alternative to reconsider if a required check fails. They also accepted entering their own Telegram application registration once through browser setup, separate from each account's login, and prioritizing existing-account code/2FA login with retry, resend and cancellation. Optional methods such as QR are deferred, while a method necessary for the intended owner's account remains an MVP blocker.
+
+The [MVP Telegram contract](windows-mvp-telegram.md) records the selected direction and derived ownership/interface obligations. [Choose Telegram transport and session ownership contract](https://github.com/SapkaLabs/TeleVault/issues/9) is the decision authority. Actual client persistence/recovery remains unproven and requires the [Grammers seam experiment](https://github.com/SapkaLabs/TeleVault/issues/24); the earlier SQLite/model experiment does not establish it. The accepted recovery promise preserves all durably captured revisions and displays explicit uncertainty for potentially missed changes. These technical choices do not retroactively change the original U/D/E markers or authorize real-account login or production implementation.
+
 ## Requirement provenance
 
 `U` = explicitly requested by the user. `D` = derived design requirement from the accepted architectural discussion, subject to Wayfinder refinement. `E` = evidence-informed addition proposed after inspecting upstream; not silently promoted to a user commitment.
