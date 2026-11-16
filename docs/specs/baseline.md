@@ -70,6 +70,8 @@ The [MVP Telegram contract](windows-mvp-telegram.md) records the selected direct
 
 ## Requirement provenance
 
+Archive identity clarification (2026-11-17): the user accepted separate account archive views for the MVP, visible “Deleted in Telegram” markers with prior content/media in history, and continued capture through verified accessible chat migrations without conflicting explicit selections. The [archive identity contract](windows-mvp-archive.md) records these choices and derived identity/revision/checkpoint obligations; [the decision ticket](https://github.com/SapkaLabs/TeleVault/issues/12) is authoritative. This does not weaken retained-history requirements or promote implementation evidence that has not run.
+
 `U` = explicitly requested by the user. `D` = derived design requirement from the accepted architectural discussion, subject to Wayfinder refinement. `E` = evidence-informed addition proposed after inspecting upstream; not silently promoted to a user commitment.
 
 | ID | Origin | Requirement | Completion evidence |

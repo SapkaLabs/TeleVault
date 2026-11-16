@@ -6,6 +6,8 @@ Status: user-confirmed MVP policy, 2026-11-12. Resolution: [Choose policy preced
 
 A connected account initially captures no chats until the owner selects them by name. Persist selection using scoped account/chat identity; names are display data, not keys. Renaming a chat must not silently change its selection. Newly discovered chats remain unselected unless explicitly chosen.
 
+The user accepted one narrow continuity exception on 2026-11-17: a selected chat's verified, accessible migration successor can inherit selection within the same connected account, provided no explicit successor policy conflicts. Record the relationship and policy revision; never infer continuity from names or auto-join a chat. See the [archive identity contract](windows-mvp-archive.md).
+
 Selecting a chat starts both:
 - immediate live capture of new accessible messages and observed changes;
 - background backfill of all currently accessible older messages and media, with live work prioritized.

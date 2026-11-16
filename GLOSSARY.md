@@ -43,6 +43,15 @@ The retained messages, observed changes, media references, and related metadata 
 **Message observation**:
 A captured message state or source-deletion notice seen through a connected Telegram account, with its observation time and source provenance.
 
+**Account archive**:
+The captured history and coverage belonging to one connected Telegram account within a workspace. Another account's observations do not silently fill or replace it, even when both observe the same chat.
+
+**Chat migration**:
+A verified source relationship between a predecessor chat and its successor. Their histories remain attributable to their original chats even when presented as a continuous conversation.
+
+**Capture coverage**:
+The recorded extent and limitations of what an account archive observed, including known gaps and intervals whose completeness is uncertain.
+
 **Captured change history**:
 The retained chronology of distinct observed message and media changes, including source deletions. It contains captured observations, not changes that TeleVault never saw.
 
