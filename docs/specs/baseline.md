@@ -78,6 +78,8 @@ Adapt the interface to archive browsing and application administration, includin
 
 The [Telegram-style UI research](../research/telegram-style-ui.md) records pinned source and published-image observations, a proposed account/chat/conversation/detail layout, settings categories and synthetic acceptance scenarios. These recommendations remain D; research does not approve an exact screen design or establish runtime behavior.
 
+Following the user's delegation on 2026-11-17 to settle routine specification choices and ask only at serious trade-offs/blockers, the agent selected the [Windows reader and settings specification](windows-mvp-ui.md) in [Choose Telegram-style reader navigation and configuration flows](https://github.com/SapkaLabs/TeleVault/issues/25). It defines account-scoped reading, contextual history/media, discovery, capture status and sectioned configuration with observable acceptance scenarios. These are D decisions under delegated authority, not additional user answers or implemented/tested UI claims. Reversible presentation choices remain delegated; scope, security, isolation and retained-history constraints remain binding.
+
 Preserve the accepted multiple-connected-account MVP foundation and separate account archive views. The user's mention of future multi-account support motivates an extensible interface; it does not explicitly withdraw the already agreed MVP account behavior or bring later multi-user/workspace administration forward. Visual and behavioral inspiration does not change the independent MIT implementation/no upstream code adaptation decision.
 
 ## Requirement provenance
