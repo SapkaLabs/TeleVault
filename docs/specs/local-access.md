@@ -1,6 +1,6 @@
 # Windows MVP access and Telegram-account ownership
 
-Status: access policy resolved on 2026-11-12 in [Choose workspace access, Telegram ownership and MCP permissions](https://github.com/SapkaLabs/TeleVault/issues/7). Protocol safeguards and checks below are derived design requirements, not implemented or tested controls. The human delegated the simplest approach that preserves security and approved the account-control meanings.
+Status: access policy resolved on 2026-11-12 in [Choose workspace access, Telegram ownership and MCP permissions](https://github.com/SapkaLabs/TeleVault/issues/7); browser relaunch/expiry behavior accepted on 2026-11-17 in [Prototype Windows browser authorization and local handoff](https://github.com/SapkaLabs/TeleVault/issues/20). The selected protocol direction has bounded synthetic Windows/browser evidence, not a production implementation or completed security validation. The human delegated the simplest approach that preserves security and approved the account-control meanings.
 
 ## Identity and access boundary
 
@@ -21,7 +21,36 @@ The initial UI has no account sharing, workspace transfer or multi-user administ
 - When an instance is already running, reopening the UI must use an owner-authorized local handoff. Do not add an unauthenticated HTTP endpoint that hands out a fresh owner token.
 - Failure to establish an authorized browser session must fail closed; no password-free mode may disable authorization as a fallback.
 
-The exact transport/middleware, bootstrap expiry, protected local handoff, cookie/header handling and idle/absolute timeout policy must be chosen and exercised by the bounded protocol experiment required in the [MVP threat model](windows-mvp-threat-model.md#4-browser-and-local-handoff-contract), then reflected in delivery contracts. In particular, cookie/SameSite behavior must not be assumed to isolate different loopback ports or local services. A successful automatic launch alone is not security evidence.
+The selected protocol direction and its remaining release gates follow below. Cookie/SameSite behavior must not be assumed to isolate different loopback ports or local services. A successful automatic launch alone is not security evidence.
+
+## Accepted browser behavior and selected protocol direction (2026-11-17)
+
+The human explicitly accepted reopening TeleVault's executable after refreshing/closing the tab or reaching a 12-hour browser-access limit, while capture and Telegram authorization continue in the backend. Reopening contacts the existing instance; it does not start a second archive owner or require Telegram login again merely because browser access expired. After authorization, resume the existing server-side login/configuration/work state. Do not restart a Telegram login attempt on browser refresh.
+
+The following are the derived protocol choices supported by the [immutable prototype report](https://github.com/SapkaLabs/TeleVault/blob/aab8f9af131e6edc1c6f55bd6a9ad38d101a6c2c/docs/prototypes/windows-browser-auth/README.md), subject to the release gates below. The human's verdict accepts the behavior and outstanding checks; it is not a claim that they specified or tested each API or numerical implementation default.
+
+- Exclusively own both `127.0.0.1` and `::1` listeners on the same port before opening a browser or minting a bootstrap. Use a fresh CSPRNG 128-bit `tv-<random>.localhost` hostname per backend process and exact Host/Origin validation. A previously registered service worker at a reused origin must not control the new instance. Fail closed if required listeners cannot be owned; an IPv6-disabled fallback is not established.
+- Reopen through a local-only named pipe with an explicit protected current-user DACL, first/sole-instance ownership, remote-client rejection and client identity/elevation checks. Keep its handle across requests. The client validates the server owner and grants Identification-level impersonation only. This trusts the Windows owner, not an independently authenticated executable identity.
+- Mint a CSPRNG 32-byte bootstrap valid once for 60 monotonic seconds. A distinct nonsecret launch path forces document navigation even if the browser reuses a tab. The first page script removes the fragment with `history.replaceState`, then exchanges the bootstrap by exact-origin POST. Production launch/HTTP logs must never record the full launch URL, fragment or request body. Minimized transient exposure is not forensic erasure.
+- Exchange for a separate CSPRNG 32-byte bearer held only in that tab's memory, with a 43,200-second absolute lifetime, no idle timer and no automatic renewal. No authentication cookie, localStorage, sessionStorage, IndexedDB, CacheStorage or worker-wide grant map. A bare visit or another tab cannot inherit the grant. Process restart/revocation invalidates it.
+- Use explicit Authorization headers for API commands, snapshots and fetch-based SSE; omit cookies, prohibit redirects and prevent caching. Mutating requests require the exact non-null Origin. Resolve permitted workspace/account operations server-side; the URL/resource ID never grants access.
+- For supported native media requests, a narrowly scoped service worker obtains the grant only from the initiating authorized window through a MessageChannel. It forwards authorized same-origin Range requests without cookies or URL credentials. Missing client/grant/controller response fails closed; the prototype used a 1.5-second bridge timeout. Worker registration/code may persist, but credentials do not. Active/unknown content still follows the attachment-only/safe-preview boundary.
+- Authorize command publication atomically with the state change. Stop admitting new stream frames after revocation and check retention floors throughout a subscription. Bounded transport writes stay outside archive/state locks. Already-admitted network bytes and already-buffered media cannot be recalled; subsequent protected requests fail.
+
+Cookie-only sessions were rejected because cookies do not isolate ports. Native EventSource does not provide the required arbitrary header interface. Whole-file Blob downloads do not provide the general large-media/range contract, and URL media capabilities introduce separate exposure/lifetime concerns. Persistent browser credentials or worker-wide grants would change the accepted lifecycle/isolation trade-off. These alternatives remain reasons to reopen the decision if the chosen bridge fails its supported-browser gates, not silent fallbacks.
+
+## Browser protocol release gates
+
+The prototype exercised Windows Chromium, owner-only IPC and synthetic data. It is not the Rust application. Keep these checks in the module/delivery acceptance plan; approval does not waive them:
+
+1. Actual executable/default-browser launch/reopen on the supported Windows/browser versions and profiles; localhost/proxy/address-family behavior, occupied-port handling and IPv6-disabled failure behavior.
+2. Browser history/session restoration, copied/expired/replayed launch links, OS/browser URL exposure, old-origin cleanup and forced worker termination. Controller replacement was exercised; forced termination and restoration were not.
+3. True second-user, alternate-elevation and remote-pipe cases. Restricted-token denial and actual DACL inspection are narrower completed evidence.
+4. Blocked TCP writes, byte/count/connection ceilings, disconnect/header-write failures and response-admission races. Backlog resync was exercised; network saturation and the full resource envelope were not.
+5. Persisted SQLite snapshot/high-water/replay and archive epoch across an actual restart, including authentication loss, foreign/future/expired cursors and resnapshot backoff. The prototype's event store was in memory.
+6. The full authorized media/download allowlist, all required Range behavior, UI lock/reopen recovery, and production HTTP input/deadline/rate limits plus bounded bootstrap/grant storage. Replay and buffer limits follow the [jobs/events contract](windows-mvp-jobs-events.md).
+
+Failure of a required gate reopens the mechanism before release; it never justifies disabling authorization. Preserve the [MVP threat model](windows-mvp-threat-model.md#4-browser-and-local-handoff-contract) and broader account-control checks below.
 
 ## Account controls
 
@@ -47,7 +76,7 @@ These are proposed acceptance checks under R05–R08/R18/R19 and applicable A01/
 
 ## Limits and later work
 
-This personal local-access model does not isolate people sharing an unlocked Windows profile or defend against compromise of the host, browser/extensions or the owning user. The browser authorization does not itself encrypt archive files. The [security decision](https://github.com/SapkaLabs/TeleVault/issues/8) selects Windows user-scoped protection for Telegram authorization and a private local archive directory without whole-archive application encryption. Stolen-disk/copy confidentiality depends on verified disk/destination encryption; a new PC or lost profile may require Telegram reauthorization while retaining recovered archive data. The [threat model](windows-mvp-threat-model.md) records planned checks and the still-required protocol experiment; loopback binding proves none of these controls by itself.
+This personal local-access model does not isolate people sharing an unlocked Windows profile or defend against compromise of the host, browser/extensions or the owning user. The browser authorization does not itself encrypt archive files. The [security decision](https://github.com/SapkaLabs/TeleVault/issues/8) selects Windows user-scoped protection for Telegram authorization and a private local archive directory without whole-archive application encryption. Stolen-disk/copy confidentiality depends on verified disk/destination encryption; a new PC or lost profile may require Telegram reauthorization while retaining recovered archive data. The [threat model](windows-mvp-threat-model.md) records planned checks and the bounded protocol evidence; loopback binding proves none of these controls by itself.
 
 MCP and server/multi-user access remain deferred under the [MVP scope](https://github.com/SapkaLabs/TeleVault/issues/2). Future MCP clients need explicit workspace/operation authorization rather than inheriting a browser session or arbitrary owner access. Secrets are never resources; archive content is data, not instructions. Concrete transports, scopes and remote authentication are deliberately not selected for the MVP.
 

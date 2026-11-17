@@ -36,6 +36,8 @@ The user delegated the simplest local access approach that preserves security an
 
 A capture pause retains Telegram authorization and archive state. Account disconnection stops capture and revokes TeleVault's Telegram session, retaining the archive; unconfirmed revocation remains visibly pending/failed. Archive deletion is a separate confirmed action. Each Telegram account is controlled independently. See the [local access specification](local-access.md) for the selected behavior, trust boundary and proposed verification evidence.
 
+Browser lifecycle clarification (2026-11-17): the user accepted reopening the executable after refreshing/closing the tab or reaching a 12-hour browser-access limit. Capture and Telegram authorization continue in the existing backend. [Prototype Windows browser authorization and local handoff](https://github.com/SapkaLabs/TeleVault/issues/20) records the verdict; [selected protocol and release gates](local-access.md#accepted-browser-behavior-and-selected-protocol-direction-2026-11-17) distinguish derived mechanisms and bounded evidence from the still-required production checks. No remaining security check is waived.
+
 ## Windows MVP security and recovery (2026-11-12)
 
 The user approved Windows user-scoped protection for Telegram secrets, a private local data folder without application-level encryption of the whole archive, and fresh Telegram login after losing the Windows profile or moving PCs. This resolves the MVP protection/recovery policy in [Choose threat boundaries, encryption and key recovery](https://github.com/SapkaLabs/TeleVault/issues/8); see the [Windows MVP threat model](windows-mvp-threat-model.md) for the boundaries and planned checks.
@@ -44,7 +46,7 @@ Use current-user Windows DPAPI for actual persisted client authorization, not a 
 
 Messages, metadata/search and media remain ordinary files/records in that private directory. Copied data is readable without destination/disk encryption, and offline/stolen-disk protection depends on verified Windows volume encryption; it is not assumed enabled. The MVP does not promise protection from a compromised owning profile, administrator or browser, nor portable Telegram-session export.
 
-Concrete browser credential transport and protected local handoff require a focused protocol experiment before the MVP interface is frozen; policy approval is not a security test. Server/remote encryption, provider egress and broader key-recovery mechanisms remain later-stage choices.
+Concrete browser credential transport and protected local handoff now have a selected direction and bounded prototype evidence; the remaining [browser release gates](local-access.md#browser-protocol-release-gates) must be carried into interface/delivery acceptance. Policy approval is not a security test. Server/remote encryption, provider egress and broader key-recovery mechanisms remain later-stage choices.
 
 ## Windows MVP storage (2026-11-12)
 
