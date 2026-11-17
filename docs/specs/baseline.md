@@ -68,6 +68,16 @@ The user accepted Grammers as the Windows MVP transport direction, subject to pr
 
 The [MVP Telegram contract](windows-mvp-telegram.md) records the selected direction and derived ownership/interface obligations. [Choose Telegram transport and session ownership contract](https://github.com/SapkaLabs/TeleVault/issues/9) is the decision authority. Actual client persistence/recovery remains unproven and requires the [Grammers seam experiment](https://github.com/SapkaLabs/TeleVault/issues/24); the earlier SQLite/model experiment does not establish it. The accepted recovery promise preserves all durably captured revisions and displays explicit uncertainty for potentially missed changes. These technical choices do not retroactively change the original U/D/E markers or authorize real-account login or production implementation.
 
+## Main interface clarification (2026-11-17)
+
+The user explicitly wants TeleVault's main interface to recreate, to a reasonable degree, the familiar Telegram Web experience, using Telegram-Archive's viewer as another behavioral and visual reference. This strengthens R14 from a secondary resemblance preference to the main UI direction. It does not require pixel-perfect reproduction or change the priority of a usable Windows MVP.
+
+Adapt the interface to archive browsing and application administration, including account-related controls and browser settings for credentials/tokens and configuration. Exact navigation, screen layouts, settings categories and the handling of archive-specific states remain design proposals to establish through UI research and review. Follow the existing secret-handling contracts rather than treating credentials as ordinary readable configuration.
+
+The [Telegram-style UI research](../research/telegram-style-ui.md) records pinned source and published-image observations, a proposed account/chat/conversation/detail layout, settings categories and synthetic acceptance scenarios. These recommendations remain D; research does not approve an exact screen design or establish runtime behavior.
+
+Preserve the accepted multiple-connected-account MVP foundation and separate account archive views. The user's mention of future multi-account support motivates an extensible interface; it does not explicitly withdraw the already agreed MVP account behavior or bring later multi-user/workspace administration forward. Visual and behavioral inspiration does not change the independent MIT implementation/no upstream code adaptation decision.
+
 ## Requirement provenance
 
 Durable-work clarification (2026-11-17): the user accepted automatic retries with increasing delays, visible Needs attention outcomes for persistent unexpected failures and manual Retry; known waits resume only when resolved and explicit pauses stay paused. They also accepted a bounded recent browser notification log, replay on reconnect when retained, and automatic authorized snapshot refresh when replay has expired. Notification pruning never prunes captured history/media. The [jobs and browser catch-up contract](windows-mvp-jobs-events.md) records these choices and derived engineering defaults; [the decision ticket](https://github.com/SapkaLabs/TeleVault/issues/13) is authoritative. Default counts/timings are implementation settings requiring validation, not user-specified performance targets or completed tests.
@@ -91,7 +101,7 @@ Archive identity clarification (2026-11-17): the user accepted separate account 
 | R11 | U | Provide an MCP server. | An MCP client can access authorized archive capabilities; unauthorized workspace and administrative requests fail. |
 | R12 | U | Integrate third-party media-to-text processing. | At least one selected provider works through the common connector contract; results are linked to source media. |
 | R13 | U | Built-in media transcoder. | Installation packages the transcoder integration; jobs can progress, fail, retry, and be cancelled visibly. |
-| R14 | U | Telegram-like viewer UX is desirable but secondary. | Chat list, conversation, media and progress views are usable before visual fidelity work. |
+| R14 | U | Use a familiar Telegram Web-like main interface, informed by Telegram-Archive and adapted for archive browsing, account controls and application settings; pixel-perfect reproduction is not required. | Review the chat-list/conversation/media navigation and archive-specific states against the UI direction; retain a usable Windows MVP before fine visual polish. See the dated clarification above. |
 | R15 | U | Preserve the ability to archive all media in chosen chats; storage will grow later. | No hidden universal media cutoff; explicit quotas/free-space policy and a verified storage relocation procedure. |
 | R16 | D | Apply normal configuration changes live, retaining Telegram authorization and archive content. | Saved and applied configuration revisions are visible; routine policy changes require no container recreation. |
 | R17 | D | Durable synchronization and processing recover after interruption. | Injected crashes and retries preserve checkpoints, avoid duplicate logical records, and expose incomplete work. |

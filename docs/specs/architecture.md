@@ -50,6 +50,8 @@ Account leases require a monotonically changing ownership generation checked on 
 
 ## Live configuration and browser delivery
 
+The [main-interface clarification](baseline.md#main-interface-clarification-2026-11-17) makes a familiar Telegram Web-like reader the user-selected direction. The [UI research](../research/telegram-style-ui.md) proposes account-scoped chat/conversation navigation, optional history/details, discovery, capture status and sectioned settings. Exact placements remain candidates; distinguish Telegram application registration, per-account authorization and later integration credentials. Preserve the accepted account isolation, captured-history and live-policy contracts in every view.
+
 Store operational settings in the database. Environment variables/bootstrap files provide listen addresses, database location, and secret-provider bootstrap. Configuration updates validate and save a new revision with optimistic concurrency, then notify workers. Workers reconcile persisted desired state, so a lost notification cannot leave them permanently stale. UI distinguishes saved, applying, applied, and rejected/failed state.
 
 Use authenticated one-way browser streaming with SSE framing and HTTP commands. The [jobs/events contract](windows-mvp-jobs-events.md) selects durable replay/resync semantics; the [browser protocol experiment](https://github.com/SapkaLabs/TeleVault/issues/20) must settle native EventSource versus fetch-based streaming and compatible credential transport. Open subscriptions only after authentication and close on revocation; do not weaken security for a convenient stream API.

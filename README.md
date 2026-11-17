@@ -11,6 +11,7 @@ A Rust-first Telegram archive with browser-managed accounts and policies, multip
 3. [Upstream feature and logic inventory](docs/research/telegram-archive.md) — pinned Telegram-Archive source references and reuse guidance.
 4. [Alternative projects](docs/research/alternatives.md) — six archive/client projects and related components, researched on 2026-11-10.
 5. [Wayfinder decision map](https://github.com/SapkaLabs/TeleVault/issues/1) — ongoing planning, with the [handoff prompt](docs/planning/wayfinder-prompt.md) as baseline context.
+6. [Telegram-style UI research](docs/research/telegram-style-ui.md) — inspected Telegram-Archive/WebA/WebK interfaces and proposed archive-reader, account and settings navigation.
 
 [Glossary](GLOSSARY.md) defines domain vocabulary. [Installed skills](docs/planning/installed-skills.md) records relevant skills on the preparation machine. [Agent configuration](docs/agents/issue-tracker.md) defines GitHub tracker operations, with [triage labels](docs/agents/triage-labels.md) and [domain documentation rules](docs/agents/domain.md).
 
