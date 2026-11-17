@@ -1,0 +1,22 @@
+{
+  "native_output": "synthetic native link smoke",
+  "grammers_binary_sha256": "f309ca4db477bff958eaf0a9e511b686ad2d2d9f3234ec80efccff3eb8e10a46",
+  "native_binary_sha256": "138034e5c0760808c1d6f32db9738318661bc47f2a98dc606c62c56d1cd3a2ba",
+  "os": "Windows 11 Pro 10.0.26300 x64",
+  "toolset": "14.51.36231",
+  "grammers_binary_exit": 0,
+  "windows_sdk": "10.0.26100.0",
+  "grammers_build_exit": 0,
+  "cargo": "1.100.0 (3acc79c0c 2026-11-05)",
+  "date": "2026-11-17",
+  "llvm": "23.1.5",
+  "cargo_lock_sha256": "2331faf919ac74db2eb87af842884d280cae24a625252d0d2a70400c5ae20da7",
+  "license_notice_records": 164,
+  "grammers_output": "Synthetic tooling smoke: grammers_client::client::client::Client",
+  "installer_sha256": "38027d51d69a5d05493627a0634dbea52d6cd793c8f072d2373d3f4163eec7db",
+  "target": "x86_64-pc-windows-msvc",
+  "lock_entries_including_harness": 111,
+  "filtered_target_dependencies": 82,
+  "rustc": "1.100.0 (0ef1bc386 2026-11-09)",
+  "native_link_exit": 0
+}

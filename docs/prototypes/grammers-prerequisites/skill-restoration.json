@@ -1,0 +1,29 @@
+[
+  {
+    "restored_at": "2026-11-17T18:14:37.8844877Z",
+    "restored_sha256": "a8348a5e6f6b855a348032a0204f77db64bb61f04470f7fe26db972bad4ee1b7",
+    "transformation": "UTF-8 without BOM, LF to CRLF",
+    "source_path": "pstack/skills/principle-type-system-discipline/SKILL.md",
+    "raw_sha256": "5cdaf79785e3c12b2592b9469ee8c272143eb86ab7a18d8382197cea5fd30106",
+    "repository": "https://github.com/cursor/plugins",
+    "commit": "99743e9c151c8537cbbf1f98bb38f34ef3368453"
+  },
+  {
+    "restored_at": "2026-11-17T18:14:37.9139388Z",
+    "restored_sha256": "3cd35fc4269b87edb3067cfd80a41c72d8f878328a7d87de183f9a31f3453c98",
+    "transformation": "UTF-8 without BOM, LF to CRLF",
+    "source_path": "pstack/skills/principle-model-the-domain/SKILL.md",
+    "raw_sha256": "52c0d85e0c3827c41c18299b642657d7b47eaf77b7b31609e42e0df42b84c75f",
+    "repository": "https://github.com/cursor/plugins",
+    "commit": "99743e9c151c8537cbbf1f98bb38f34ef3368453"
+  },
+  {
+    "restored_at": "2026-11-17T18:14:37.9291804Z",
+    "restored_sha256": "99c74b6676a4ca8e55f17f5db1264244b97b58c953d32bd305744a193a995305",
+    "transformation": "UTF-8 without BOM, LF to CRLF",
+    "source_path": "pstack/skills/principle-boundary-discipline/SKILL.md",
+    "raw_sha256": "62ac2862c2caa22dd14531f51c9c6bb445ceb198ca98a687e25b4d47c1f10a28",
+    "repository": "https://github.com/cursor/plugins",
+    "commit": "99743e9c151c8537cbbf1f98bb38f34ef3368453"
+  }
+]
