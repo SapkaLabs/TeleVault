@@ -52,6 +52,15 @@ A verified source relationship between a predecessor chat and its successor. The
 **Capture coverage**:
 The recorded extent and limitations of what an account archive observed, including known gaps and intervals whose completeness is uncertain.
 
+**Archive job**:
+A recorded obligation to perform work for an owned archive target, such as acquiring one media revision. Its identity survives retries and worker restarts.
+
+**Job attempt**:
+One claimed execution of an archive job, with its own owner, progress and outcome. Repeating an attempt does not create a new logical archive target.
+
+**Browser notification**:
+A delivery record informing an authorized browser that committed archive or work state changed. Its delivery lifetime is separate from retained captured history.
+
 **Captured change history**:
 The retained chronology of distinct observed message and media changes, including source deletions. It contains captured observations, not changes that TeleVault never saw.
 
