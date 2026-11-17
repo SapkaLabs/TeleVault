@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TeleVault · local browser access decision</title>
+<style>
+:root{color-scheme:light dark;font-family:system-ui,sans-serif;color:var(--foreground,#253147)}*{box-sizing:border-box}body{margin:0}main{max-width:900px;margin:auto}h1{font-size:25px;margin:0 0 12px}p{line-height:1.55}small{color:var(--muted-foreground,#748095)}.panel{border:1px solid var(--border,#a7b2c5);border-radius:12px;padding:18px;margin:18px 0}.state{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.state strong{display:block;font-size:17px;margin-top:5px}button{font:inherit;padding:9px 12px;border:1px solid var(--border,#a7b2c5);background:transparent;color:inherit;border-radius:7px;cursor:pointer;margin:4px 4px 4px 0}button.selected{border-color:#367cbd;background:#367cbd22}#notice{min-height:2em;color:var(--foreground,#253147)}.actions{margin-bottom:10px}h2{font-size:17px}#steps button{display:block;width:100%;text-align:left} @media(max-width:600px){.state{grid-template-columns:1fr 1fr}}
+</style><main>
+<h1>Open TeleVault, then use your browser</h1>
+<p><strong>Decision to review:</strong> should a refreshed, closed or expired tab require reopening the executable? Capture and Telegram login continue. This proposed behavior avoids keeping owner credentials in browser storage.</p>
+<small>Throwaway state model, not security evidence. The separate Windows/browser probe checks real mechanisms. Proposed limits: one-use launch link expires after 60 seconds; browser access expires after 12 hours, without an idle timer.</small>
+<section class="panel"><div class="state" id="state"></div><p id="notice" aria-live="polite"></p></section>
+<div class="actions" id="actions"></div>
+<section class="panel"><h2>Walk through a case</h2><div id="tabs" role="tablist"></div><p id="description"></p><div id="steps"></div></section>
+<small>Already received text or buffered media cannot be erased by revoking access. Subsequent protected requests are rejected. No production application, Telegram session or real archive is involved.</small>
+</main>
+<script>
+// Pure transition model: no DOM, network, storage or secrets.
+const initial=()=>({instance:1,tab:'Locked',ticket:'None',capture:'Running',archive:100,telegram:'Connected',notice:'The backend is running; visiting its address grants no owner access.'});
+function reduce(s,a){const n={...s};switch(a){
+ case 'launch':n.ticket='Ready · 60 seconds';n.tab='Locked';n.notice='The executable contacts the existing backend through the protected Windows handoff.';break;
+ case 'exchange':if(n.ticket==='Ready · 60 seconds'){n.ticket='Used';n.tab='Authorized · 12 hours';n.notice='One-use exchange succeeded. This tab can read and administer its workspace.';}else{n.notice='Exchange rejected: no unused, unexpired launch link.';}break;
+ case 'refresh':n.tab='Locked';n.notice='Refresh lost this tab’s in-memory grant. Reopen the executable; Telegram login and capture remain intact.';break;
+ case 'close':n.tab='Closed';n.notice='Closing the browser leaves capture running.';break;
+ case 'visit':n.tab='Locked';n.notice='A bare visit or a separate tab does not inherit another tab’s grant.';break;
+ case 'expire-link':if(n.ticket==='Ready · 60 seconds')n.ticket='Expired';n.notice='An unused launch link is now too old to exchange.';break;
+ case 'expire-access':n.tab='Locked';n.notice='The 12-hour browser grant expired. Future reads, media requests and live updates require a fresh authorized launch.';break;
+ case 'restart':n.instance++;n.ticket='None';n.tab='Locked';n.notice='The backend restarted with a new origin and no old browser grants. The archive and protected Telegram authorization are retained; capture resumes after recovery.';break;
+ case 'capture':n.archive++;n.notice='A synthetic captured item was retained independently of browser access.';break;
+ }return n;}
+</script>
+<script>
+const labels={'launch':'Reopen executable','exchange':'Exchange launch link','refresh':'Refresh tab','close':'Close tab','visit':'Visit bare address','expire-link':'Wait 61 seconds','expire-access':'Reach 12-hour limit','restart':'Restart backend','capture':'Capture one item'};
+const cases=[['Normal launch','Owner authorization is automatic after launching the executable.',['launch','exchange','capture']],['Refresh or close','Browser access changes; capture and Telegram authorization remain.',['launch','exchange','refresh','capture','launch','exchange']],['Replay or expiry','A link works once and only briefly.',['launch','exchange','exchange','launch','expire-link','exchange']],['Backend restart','A new instance accepts no old browser grant.',['launch','exchange','restart','visit','launch','exchange']]];
+let state=initial(),selected=0,step=0;
+function draw(){document.querySelector('#state').innerHTML=[['Current tab',state.tab],['Launch link',state.ticket],['Backend instance',state.instance],['Capture',state.capture],['Captured items',state.archive],['Telegram account',state.telegram]].map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join('');document.querySelector('#notice').textContent=state.notice;}
+function act(a){state=reduce(state,a);draw();}
+document.querySelector('#actions').innerHTML=Object.entries(labels).map(([a,l])=>`<button data-action="${a}">${l}</button>`).join('');
+document.querySelector('#actions').onclick=e=>{if(e.target.dataset.action)act(e.target.dataset.action);};
+function scenario(i){selected=i;step=0;state=initial();draw();document.querySelector('#tabs').innerHTML=cases.map(([name],j)=>`<button role="tab" aria-selected="${i===j}" class="${i===j?'selected':''}" data-case="${j}">${name}</button>`).join('');document.querySelector('#description').textContent=cases[i][1];steps();}
+function steps(){document.querySelector('#steps').innerHTML=cases[selected][2].map((a,i)=>`<button data-step="${i}" class="${i===step?'selected':''}">${i<step?'✓ ':''}${i+1}. ${labels[a]}</button>`).join('');}
+document.querySelector('#tabs').onclick=e=>{if(e.target.dataset.case!==undefined)scenario(Number(e.target.dataset.case));};
+document.querySelector('#steps').onclick=e=>{if(e.target.dataset.step!==undefined){const i=Number(e.target.dataset.step);act(cases[selected][2][i]);step=i+1;steps();}};
+scenario(0);
+</script></html>

@@ -1,0 +1,239 @@
+{
+  "httpBoundaries": {
+    "replay": {
+      "status": 401,
+      "body": "{\"error\": \"bootstrap-expired-or-used\"}"
+    },
+    "expired": {
+      "status": 401,
+      "body": "{\"error\": \"bootstrap-expired-or-used\"}"
+    },
+    "host": {
+      "status": 421,
+      "body": "{\"error\": \"host\"}"
+    },
+    "missingOrigin": {
+      "status": 403,
+      "body": "{\"error\": \"origin\"}"
+    },
+    "nullOrigin": {
+      "status": 403,
+      "body": "{\"error\": \"origin\"}"
+    },
+    "foreignOrigin": {
+      "status": 403,
+      "body": "{\"error\": \"origin\"}"
+    }
+  },
+  "socketChecks": [
+    {
+      "address": "127.0.0.1",
+      "competingBind": "EADDRINUSE"
+    },
+    {
+      "address": "::1",
+      "competingBind": "EADDRINUSE"
+    }
+  ],
+  "collisionResult": {
+    "exit": 1,
+    "issuedReadyOrGrant": false,
+    "bindError": true
+  },
+  "endpointResults": {
+    "ipv4": {
+      "status": 200,
+      "body": "{\"workspace\": \"demo\", \"text\": \"Synthetic captured text\", \"cursor\": \"demo:synthetic-archive-1:0\"}"
+    },
+    "ipv6": {
+      "status": 200,
+      "body": "{\"workspace\": \"demo\", \"text\": \"Synthetic captured text\", \"cursor\": \"demo:synthetic-archive-1:0\"}"
+    }
+  },
+  "revocationBarrier": {
+    "result": {
+      "status": 401,
+      "body": "{\"error\": \"relaunch-executable\"}"
+    },
+    "sequence": 0,
+    "waiters": 1
+  },
+  "oldGrantAfterActualProcessRestart": {
+    "status": 401,
+    "body": "{\"error\": \"relaunch-executable\"}"
+  },
+  "otherPortRequests": [
+    {
+      "cookie": "synthetic_cookie_probe=nonsecret",
+      "authorization": false,
+      "referrer": false,
+      "method": "GET"
+    },
+    {
+      "cookie": "synthetic_cookie_probe=nonsecret",
+      "authorization": false,
+      "referrer": false,
+      "method": "GET"
+    }
+  ],
+  "finalBackendTrace": {
+    "requests": [
+      {
+        "method": "GET",
+        "route": "unknown",
+        "authorization": false,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "GET",
+        "route": "/app.js",
+        "authorization": false,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "GET",
+        "route": "/sw.js",
+        "authorization": false,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "POST",
+        "route": "/bootstrap",
+        "authorization": false,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "same"
+      },
+      {
+        "method": "GET",
+        "route": "/api/snapshot",
+        "authorization": true,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "GET",
+        "route": "/api/snapshot",
+        "authorization": true,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "GET",
+        "route": "/events",
+        "authorization": true,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "GET",
+        "route": "unknown",
+        "authorization": false,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "GET",
+        "route": "/app.js",
+        "authorization": false,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "POST",
+        "route": "/bootstrap",
+        "authorization": false,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "same"
+      },
+      {
+        "method": "GET",
+        "route": "/api/snapshot",
+        "authorization": true,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "GET",
+        "route": "/sw.js",
+        "authorization": false,
+        "cookie": false,
+        "range": false,
+        "referrer": true,
+        "origin": "missing"
+      },
+      {
+        "method": "GET",
+        "route": "/sw.js",
+        "authorization": false,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "GET",
+        "route": "/media/tone.wav",
+        "authorization": true,
+        "cookie": false,
+        "range": true,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "GET",
+        "route": "/api/snapshot",
+        "authorization": true,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "GET",
+        "route": "/media/tone.wav",
+        "authorization": true,
+        "cookie": false,
+        "range": true,
+        "referrer": false,
+        "origin": "missing"
+      },
+      {
+        "method": "POST",
+        "route": "/bootstrap",
+        "authorization": false,
+        "cookie": false,
+        "range": false,
+        "referrer": false,
+        "origin": "same"
+      }
+    ],
+    "streams": 0,
+    "sequence": 1,
+    "command_waiters": 0
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "canonicalUrl": "/",
+  "hashCleared": true,
+  "nativeMedia": {
+    "duration": 30,
+    "ready": 4
+  },
+  "report": {
+    "authorized": true,
+    "change": {},
+    "checkPath": {},
+    "checks": [
+      {
+        "bootstrap": 200
+      },
+      {
+        "cursor": "demo:synthetic-archive-1:0",
+        "snapshot": 200,
+        "text": "Synthetic captured text",
+        "workspace": "demo"
+      },
+      {
+        "duration": 30,
+        "nativeMedia": "loaded"
+      }
+    ],
+    "cursor": {},
+    "events": [],
+    "read": {},
+    "ready": true,
+    "startEvents": {},
+    "stopEvents": {}
+  },
+  "secure": true,
+  "storage": {
+    "caches": [],
+    "cookies": "",
+    "databases": [],
+    "local": 0,
+    "session": 0
+  }
+}
