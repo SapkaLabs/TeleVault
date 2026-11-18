@@ -1,0 +1,10 @@
+PASS fresh process restored scoped DC key, self/peer capabilities and committed stream positions
+PASS current-user DPAPI, four wrong bindings, damaged envelope, discovery/bulk proposals, failed write isolation and stale write fencing
+updates first cut: first returned pts 11/seq 2; SDK sync already pts 13/seq 2
+updates restart: 2 retained rows, GetDifference.pts=10, four distinct scoped transitions after synthetic redelivery
+updates restart: 4 retained rows, GetDifference.pts=13, four distinct scoped transitions after synthetic redelivery
+updates identity: common deletion unresolved; channel 8 scoped; incomparable history retained beside current A
+updates difference: two distinct messages shared endpoint pts 20
+account recovery: Empty and TooLong both returned 0 items; resumed positions were 40 and 70
+channel recovery: raw too-long reply held 1 snapshot message; normalized batch held 0 updates; channel position moved from 40 to 70
+auth: App -> SMS metadata and replacement hash; retries/2FA, local SRP proof, unsupported challenges, cancel replies and late-success quarantine passed

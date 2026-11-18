@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recover a captured edit batch</title>
+<style>
+:root{font:100%/1.55 "Segoe UI",system-ui,sans-serif;color:#162c3c;background:#f6f8fa}
+body{max-width:48rem;margin:5vh auto;padding:1rem}h1{line-height:1.1}fieldset{margin-block:1.4rem;border:1px solid #99acba}label,button{font:inherit}
+button{padding:.45rem .8rem;margin:.2rem;border:1px solid #728795;background:white;border-radius:.3rem;cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #00789b}
+dl{display:grid;grid-template-columns:auto 1fr;gap:.5rem 1rem;padding:1rem;background:#e2edf2}dd{margin:0;font-weight:600}
+</style>
+<main><h1>Recover a captured edit batch</h1>
+<p>What survives if TeleVault stops between three edits? Explore the Windows probe’s recorded cases. Positions 11, 12 and 13 correspond to edits A, B and A to the same message.</p>
+<fieldset><legend>Choose a walkthrough</legend>
+<label><input name="case" type="radio" value="first" checked> Save the first edit</label>
+<label><input name="case" type="radio" value="full"> Save the whole batch</label>
+</fieldset>
+<section aria-live="polite"><dl><dt>Retained message history</dt><dd id="history"></dd><dt>Archive restart position</dt><dd id="position"></dd><dt>Receiver position</dt><dd id="receiver"></dd></dl>
+<p id="note"></p></section>
+<button id="step" type="button"></button><button id="reset" type="button">Start over</button>
+<p><a href="README.md">Read the Windows experiment and release checks</a></p></main>
+<script>
+const baseline = ['Baseline', '10', '10', 'Baseline is durable. The next batch contains three edits.'];
+const cases = {
+ first: [
+  baseline,
+  ['Baseline → A', '10', '13', 'Only the first edit is durable. Saving receiver position 13 here could skip B and the return to A.'],
+  ['Baseline → A', '10', 'Restart requested from 10', 'The previous complete checkpoint survives. Recovery still depends on which updates Telegram can return.'],
+  ['Baseline → A on disk', '10 on disk', '13 after replay', 'Synthetic redelivery rebuilt Baseline → A → B → A in memory. The repeated first edit had the same scoped evidence. A further archive commit would be needed to save this recovery.']
+ ],
+ full: [
+  baseline,
+  ['Baseline → A → B → A', '13', '13', 'The archive saves every edit and the batch end together.'],
+  ['Baseline → A → B → A', '13', 'Restart requested from 13', 'Each revision is already durable when the process restarts.'],
+  ['Baseline → A → B → A', '13', '13', 'The fixture replays the same envelope. Grammers yields no additional edits for this case.']
+ ]
+};
+const labels = ['Capture edits', 'Restart', 'Replay the fixture'];
+let selected = 'first', index = 0;
+function render(){
+ const values = cases[selected][index];
+ ['history','position','receiver','note'].forEach((id,i)=>document.getElementById(id).textContent=values[i]);
+ const step=document.getElementById('step');
+ step.textContent=labels[index]||'Walkthrough complete';step.disabled=index===3;
+}
+document.querySelectorAll('input').forEach(input=>input.onchange=()=>{selected=input.value;index=0;render()});
+document.getElementById('step').onclick=()=>{index=Math.min(index+1,3);render()};
+document.getElementById('reset').onclick=()=>{index=0;render()};
+render();
+</script></html>
