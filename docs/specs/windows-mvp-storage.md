@@ -6,7 +6,7 @@ Status: selected on 2026-11-12 in [Choose native and server metadata, search and
 
 Use embedded SQLite for authoritative archive records, configuration and durable-work/event records; use FTS5 for basic text search. Store media bytes as managed local files, not database BLOBs. The executable package includes its needed database support; no separately installed database/search server or SQLite shell is required.
 
-PostgreSQL, remote object stores and the choice between object_store/OpenDAL are later-stage planning. A remote-storage abstraction is not an MVP runtime dependency. Choose the concrete Rust database access package and pin the actual SQLite build/FTS5 features with the implementation; this decision selects the storage engines, not an untested lockfile.
+PostgreSQL, remote object stores and the choice between object_store/OpenDAL are later-stage planning. A remote-storage abstraction is not an MVP runtime dependency. The [module decision](module-interfaces.md) selects rusqlite with bundled SQLite. Pin the actual build and verify FTS5 in the Windows package.
 
 ## Data location and ownership
 

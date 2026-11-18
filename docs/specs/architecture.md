@@ -6,31 +6,15 @@ Delivery priority: the user confirmed a Windows-tested MVP, packaged as a portab
 
 ## Deployment and module structure
 
-Use a Rust workspace with deep modules and selectable process roles. One native command can run the modules together; a server deployment can place archive and media workers in separate containers. A compiled browser frontend is served by the core, so Node.js is a build dependency rather than an end-user runtime.
-
-| Module | Responsibility and small external interface |
-|---|---|
-| Identity and access | Resolve an authenticated principal, workspace membership, and authorized operations; enforce them for every entry point. |
-| Account management | Begin/advance/cancel Telegram login, discover chats, pause/reconnect/revoke accounts; own encrypted session persistence and connection leases. |
-| Policy | Validate and preview a versioned policy; evaluate an item and return a decision with reasons. Keep evaluation pure. |
-| Archive | Commit normalized messages, observed revisions, relationships, and source positions; query authorized archive views. |
-| Jobs | Enqueue, lease, retry, cancel, and complete durable work with stable logical identity and attempt history. |
-| Blob storage | Stage, verify, publish, read ranges, relocate, and retire authorized objects; hide local/remote storage differences. |
-| Media processing | Probe and transform a source under a versioned profile; verify and publish a derivative. |
-| Content connectors | Submit/cancel/query a provider job; authenticate callbacks and normalize results with provenance. |
-| Delivery | Expose HTTP, browser updates, and MCP as adapters to shared application operations. |
-
-These are logical ownership boundaries, not a requirement for nine independently deployed services. Avoid introducing a distributed RPC hop where a Rust call suffices. A small installation must not require an orchestrator or a message broker.
-
-Candidate roles: `serve` (all local modules), `core`, `archive-worker`, `media-worker`, and `mcp-stdio` (a local adapter to the running application). Exact CLI names remain provisional. A Docker deployment uses persistent metadata/blob volumes and private internal connectivity; the core does not need the Docker socket to apply configuration.
+The selected Windows architecture uses one Rust backend per archive, one runtime per connected account and one SQLite writer. Browser commands, capture and worker results each have scoped authority at publication. The executable serves the compiled UI, and later server roles reuse the application operations. See the [module interfaces and deployment roles](module-interfaces.md) for the ownership table, example exchanges, technology decisions, deferred role boundaries and acceptance handoff.
 
 ## Technology candidates and evidence
 
 - Tokio/Axum for async execution and HTTP: [official Axum docs](https://docs.rs/axum/latest/axum/).
 - Selected Windows MVP direction: Grammers, subject to protected-session, login, recovery and media evidence; reconsider TDLib via FFI if a required gate fails. The [Telegram contract](windows-mvp-telegram.md) specifies owner-provided application registration, code/2FA-first login and scoped session ownership. The owner accepted stock Grammers for Windows after the [public-interface experiment](https://github.com/SapkaLabs/TeleVault/issues/24). The archive commits whole batches with their restart positions and reports uncertain coverage even during live capture. [Grammers API](https://docs.rs/grammers-client/latest/grammers_client/), [upstream migration notice](https://github.com/Lonami/grammers), [TDLib](https://core.telegram.org/tdlib/docs/).
-- Selected Windows MVP: SQLite with FTS5 for authoritative metadata and basic search, plus managed local media files in a private selectable data directory. The [local storage contract](windows-mvp-storage.md) defines derived publication/recovery rules; the concrete Rust access package/build still needs implementation evidence. [SQLx](https://docs.rs/sqlx/latest/sqlx/) remains a toolkit candidate, not a selected lockfile.
+- Selected Windows MVP: SQLite with FTS5 for authoritative metadata and basic search, plus managed local media files in a private selectable data directory. The [local storage contract](windows-mvp-storage.md) defines derived publication/recovery rules; rusqlite with bundled SQLite is the selected implementation target. Verify the packaged build and FTS5 on Windows.
 - PostgreSQL and concrete S3-compatible targets remain later planning. [`object_store`](https://docs.rs/object_store/latest/object_store/) and [OpenDAL](https://opendal.apache.org/) are future adapter alternatives; neither is required for the local MVP. Separate migrations, backend contract tests and actual range/multipart/checksum/conditional-write evidence are needed before supporting those deployments; no portable-SQL or shared network SQLite guarantee is made.
-- React with a generated/checked HTTP contract for the browser; framework and state management choices should follow the actual interaction needs.
+- React/TypeScript with a versioned, checked HTTP contract and same-origin static assets served by the Rust backend.
 - FFmpeg/ffprobe subprocesses for codecs, packaged with a Rust job supervisor: [official docs](https://ffmpeg.org/ffmpeg.html). Codec availability, licenses, hardware access, and browser playback depend on the selected build and hosts.
 - Official Rust [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) for stdio and Streamable HTTP. Remote authentication and transport-version compatibility need a concrete contract.
 
@@ -38,9 +22,9 @@ Candidate roles: `serve` (all local modules), `core`, `archive-worker`, `media-w
 
 Use explicit workspace ownership and account-relative source observations. Suggested conceptual records: workspace, membership, Telegram account, peer/chat observation, message, message revision, media reference, blob, derivative, policy revision, policy decision, job/attempt, account lease, committed event, and audit event.
 
-The user requires full captured change history for messages and media, including source deletions. Append distinct message observations and media revisions; derive current query/search views without overwriting the history. Retain already captured media bytes while historical references need them. Separate observation time, source-provided times and source ordering; replay of the same transition must not create a false edit, and a later return to earlier content must not be collapsed by content hash. This uses the selected SQLite archive and the [decided archive identity/projection contract](windows-mvp-archive.md); actual client ordering evidence remains an explicit feasibility gate. Archive observations are distinct from browser-delivery/outbox records and need not have the same lifetime.
+The user requires full captured change history for messages and media, including source deletions. Append distinct message observations and media revisions; derive current query/search views without overwriting the history. Retain already captured media bytes while historical references need them. Separate observation time, source-provided times and source ordering; replay of the same transition must not create a false edit, and a later return to earlier content must not be collapsed by content hash. This uses the selected SQLite archive and the [decided archive identity/projection contract](windows-mvp-archive.md); the [Grammers experiment](https://github.com/SapkaLabs/TeleVault/issues/24) supplies bounded ordering evidence. Archive observations are distinct from browser-delivery/outbox records and need not have the same lifetime.
 
-Selected MVP archive semantics use separate account archives and scoped workspace/account/peer-kind/peer/message identities. Visible source-deletion markers retain history, and verified accessible non-conflicting migrations link predecessor/successor histories without rewriting source keys. The [archive contract](windows-mvp-archive.md) defines observation provenance, duplicate/ambiguity handling, live/backfill ordering and generation-fenced checkpoints; actual client feasibility remains separately gated.
+Selected MVP archive semantics use separate account archives and scoped workspace/account/peer-kind/peer/message identities. Visible source-deletion markers retain history, and verified accessible non-conflicting migrations link predecessor/successor histories without rewriting source keys. The [archive contract](windows-mvp-archive.md) defines observation provenance, duplicate/ambiguity handling, live/backfill ordering and generation-fenced checkpoints; live interoperability and packaged recovery remain release checks.
 
 Commit archive updates, required work and event/outbox intent atomically under the [durable jobs/events contract](windows-mvp-jobs-events.md). SQLite logical jobs and fenced attempts support automatic bounded retries, condition waits and visible Needs attention outcomes. Process delivery at least once and make archive mutations and job completion duplicate-safe. Persist source checkpoints only with durable changes; no end-to-end exactly-once claim.
 
