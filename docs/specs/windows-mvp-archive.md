@@ -43,7 +43,7 @@ Equal content alone is not a duplicate rule: `abc → abc123 → abc` retains th
 
 The current conversation and search are rebuildable projections of retained observations plus their resolutions. Apply source ordering only where the adapter establishes comparable order. Preserve an older backfill snapshot as historical evidence without replacing a newer live edit/deletion. A reconciliation response can establish a newer accessible current state only under a documented request/response synchronization rule; its later arrival time alone is insufficient. An unresolved ordering conflict remains visible and cannot silently change the confirmed current state. Resolutions append provenance rather than rewriting original captured evidence.
 
-This contract chooses conservative ambiguity handling instead of inventing missing source facts. Exact Grammers transition/ordering evidence is a required output of the [public-seam experiment](https://github.com/SapkaLabs/TeleVault/issues/24). If that evidence cannot support the intended rules, refine the adapter or reopen the design before claiming implementation readiness.
+This contract chooses conservative ambiguity handling instead of inventing missing source facts. The [Grammers experiment](https://github.com/SapkaLabs/TeleVault/issues/24) observed two difference messages sharing an endpoint and an account-wide deletion without a peer. Preserve each admitted revision and leave ambiguous deletions unresolved. A completed receiver batch can advance the archive checkpoint only after every outcome is durable.
 
 ## Deletion and loss of access
 
