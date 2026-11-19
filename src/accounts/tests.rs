@@ -81,6 +81,32 @@ impl FixtureAccount {
 }
 
 impl Transport for FixtureAccount {
+    fn discover(&self, restart: bool) -> super::transport::DiscoveryResult<'_> {
+        use crate::policy::{DiscoveredChat, DiscoveryPage, PeerKey, PeerKind};
+        Box::pin(async move {
+            let (target, more) = if restart {
+                (
+                    vec![
+                        (1, PeerKind::Group, "Sketchbook"),
+                        (1, PeerKind::Channel, "Sketchbook"),
+                    ],
+                    true,
+                )
+            } else {
+                (vec![(2, PeerKind::Group, "Later discovery")], false)
+            };
+            Ok(DiscoveryPage {
+                more,
+                chats: target
+                    .into_iter()
+                    .map(|(id, kind, name)| DiscoveredChat {
+                        key: PeerKey { kind, id },
+                        name: name.into(),
+                    })
+                    .collect(),
+            })
+        })
+    }
     fn run(&self, request: Request) -> RemoteResult<'_> {
         Box::pin(async move {
             match request {

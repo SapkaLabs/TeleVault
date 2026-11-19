@@ -139,7 +139,7 @@ test("Windows executable path: named selection, live commit, rollback, relaunch,
       Origin: new URL(launch.url).origin,
       Authorization: auth,
       "Content-Type": "application/json",
-      body: JSON.stringify({ selected: true }),
+      body: JSON.stringify({ selected: true, expected_revision: 0 }),
     }), 404);
     assert.equal(await page.getByRole("button", { name: /Private chat/ }).count(), 0);
     await page.getByRole("button", { name: /Field Notes/ }).click();
@@ -294,6 +294,56 @@ test("browser Telegram setup and independent account recovery use protected test
     await first.getByRole("button", { name: "Verify password" }).click();
     await first.getByText("Telegram connected").waitFor();
     await second.getByText("Telegram connected").waitFor();
+    phase = "discovering same-name chats and retaining a stale selection draft";
+    await page.getByRole("button", { name: "Discover chats" }).click();
+    await page.getByLabel("Telegram account").selectOption({ label: "Fixture A" });
+    await page.getByRole("button", { name: "Find chats", exact: true }).click();
+    await page.getByRole("heading", { name: "Sketchbook", exact: true }).first().waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Sketchbook", exact: true }).count(), 2);
+    await page.getByRole("button", { name: "Load more from Telegram" }).click();
+    await page.getByRole("heading", { name: "Later discovery", exact: true }).waitFor();
+    await page.getByLabel("Find by name").fill("Sketch");
+    await page.getByRole("heading", { name: "Later discovery", exact: true }).waitFor({ state: "hidden" });
+
+    const group = page.getByRole("listitem").filter({ hasText: "Fixture A · group" });
+    const channel = page.getByRole("listitem").filter({ hasText: "Fixture A · channel" });
+    let inFlight;
+    let sent;
+    const held = new Promise(resolve => { sent = resolve; });
+    await page.route("**/chats/*/selection", route => {
+      inFlight = route;
+      sent();
+    }, { times: 1 });
+    const pressed = group.getByRole("button", { name: "Select for capture" }).click();
+    await held;
+
+    const competing = fixture();
+    const otherLaunch = await backend.next("launch");
+    assert.equal((await competing.exited).code, 0);
+    const otherPage = await open(context, otherLaunch.url);
+    await otherPage.getByRole("button", { name: "Discover chats" }).click();
+    await otherPage.getByLabel("Telegram account").selectOption({ label: "Fixture A" });
+    await otherPage.getByRole("listitem").filter({ hasText: "Fixture A · channel" })
+      .getByRole("button", { name: "Select for capture" }).click();
+    await otherPage.getByText("Desired 1 · Applied 1", { exact: false }).waitFor();
+    await inFlight.continue();
+    await pressed;
+    await group.getByText("Draft choice: select this chat.").waitFor();
+    await channel.getByRole("button", { name: "Stop capturing this chat" }).waitFor();
+    await group.getByRole("button", { name: "Reapply selection" }).click();
+    await page.getByText("Desired 2 · Applied 2", { exact: false }).waitFor();
+    await group.getByRole("button", { name: "Stop capturing this chat" }).click();
+    await page.getByText("Desired 3 · Applied 3", { exact: false }).waitFor();
+    await group.getByRole("button", { name: "Select for capture" }).click();
+    await page.getByText("Desired 4 · Applied 4", { exact: false }).waitFor();
+
+    await page.getByLabel("Telegram account").selectOption({ label: "Fixture B" });
+    await page.getByRole("button", { name: "Find chats", exact: true }).click();
+    const otherGroup = page.getByRole("listitem").filter({ hasText: "Fixture B · group" });
+    await otherGroup.getByRole("button", { name: "Select for capture" }).waitFor();
+    await page.getByText("Desired 0 · Applied 0", { exact: false }).waitFor();
+    await otherPage.close();
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
     await first.getByRole("button", { name: "Pause capture" }).click();
     await first.getByText("Capture paused").waitFor();
 
@@ -334,6 +384,14 @@ test("browser Telegram setup and independent account recovery use protected test
     second = page.getByRole("article", { name: "Fixture B", exact: true });
     await first.getByText("Capture paused").waitFor();
     await second.getByText("Telegram connected").waitFor();
+
+    await page.getByRole("button", { name: "Discover chats" }).click();
+    await page.getByLabel("Telegram account").selectOption({ label: "Fixture A" });
+    await page.getByText("Desired 4 · Applied 4", { exact: false }).waitFor();
+    await page.getByRole("listitem").filter({ hasText: "Fixture A · group" })
+      .getByRole("button", { name: "Stop capturing this chat" }).waitFor();
+    assert.ok(await page.getByRole("button", { name: "Find chats", exact: true }).isDisabled());
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
 
     phase = "leaving the second account connected during revocation retry";
     page.once("dialog", dialog => dialog.accept());
@@ -476,7 +534,7 @@ test("retained replay crosses a process restart and resnapshots an expired strea
     await first.page.getByRole("button", { name: "Archive work" }).click();
     await first.page.getByText("Source unavailable", { exact: true }).waitFor();
     await first.page.getByRole("button", { name: "Retry", exact: true }).click();
-    await first.page.getByText("Ready", { exact: true }).waitFor();
+    await first.page.getByRole("listitem").filter({ hasText: "Save original media" }).getByText("Ready", { exact: true }).waitFor();
     backend.send({ op: "seed_work", crashed: true });
     await backend.next("work");
     await first.page.getByText("Running", { exact: true }).waitFor();

@@ -149,7 +149,7 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     let credentials = Credentials::new(private, archive.identity().to_string())?;
     owner.private_directory(credentials.directory(), true)?;
     let accounts = Accounts::open(archive.clone(), credentials, factory).await?;
-    let router = http::router(Arc::clone(&access), archive, accounts);
+    let router = http::router(Arc::clone(&access), archive.clone(), accounts);
 
     let browser = Arc::new(browser);
     let reopen = || async {
@@ -162,6 +162,7 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
 
     tokio::select! {
         result = listeners.serve(router) => result?,
+        result = reconcile_policy(archive) => result?,
         result = async {
             reopen().await?;
             pipe::serve(owner, pipe, reopen).await
@@ -169,6 +170,22 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
         result = shutdown => result?,
     }
     Ok(())
+}
+
+async fn reconcile_policy(archive: crate::archive::Archive) -> Result<(), ArchiveError> {
+    let mut ticks = tokio::time::interval(std::time::Duration::from_secs(1));
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut changes = archive.subscribe();
+    loop {
+        match archive.acknowledge_policies().await {
+            Ok(()) | Err(ArchiveError::WriterUnavailable) => {}
+            Err(error) => return Err(error),
+        }
+        tokio::select! {
+            _ = ticks.tick() => {}
+            _ = changes.recv() => {}
+        }
+    }
 }
 
 fn open_browser(url: &str) -> io::Result<()> {

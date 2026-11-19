@@ -116,3 +116,11 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .account-card h3 { margin: 0; }
 .account-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .7rem; }
 .account-card > button { margin: .5rem .5rem 0 0; }
+
+.discovery-list li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .8rem; }
+.discovery-list h2 { font-size: 1rem; }
+.chat-search { display: grid; gap: .35rem; width: min(20rem, 100%); }
+.chat-search input, .settings-form select { padding: .55rem; border: 1px solid var(--line); border-radius: .25rem; font: inherit; }
+.policy-status { margin-top: 1rem; color: var(--muted); }
+.selection-control > p, .selection-draft { margin-top: .45rem; }
+.selection-draft button { margin: .4rem .35rem 0 0; }

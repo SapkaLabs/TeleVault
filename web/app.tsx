@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  authorize, followChanges, HttpError, loadSnapshot, ReplayReset, revoke, setSelection,
+  authorize, followChanges, HttpError, loadSnapshot, ReplayReset, revoke,
   type BrowserGrant, type Chat, type ChatScope, type ReplayCursor, type Snapshot,
 } from "./protocol";
 
 import { TelegramSettings } from "./telegram-settings";
 import { WorkPanel } from "./work";
+import { Discovery, SelectionControl } from "./discovery";
 
 declare function takeBootstrap(): string;
 
@@ -52,13 +53,12 @@ function App() {
 }
 
 function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
-  const [view, setView] = useState<"archive" | "accounts" | "work">("archive");
+  const [view, setView] = useState<"archive" | "accounts" | "work" | "discovery">("archive");
   const [refreshNotice, setRefreshNotice] = useState("");
   const [retryRevision, setRetryRevision] = useState(0);
   const [chat, setChat] = useState<ChatScope | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [connection, setConnection] = useState<Connection>("Connecting");
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const name = snapshot?.chats.find(item => sameChat(item, chat));
 
@@ -127,19 +127,6 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
     setChat({ account: item.account, chat: item.chat });
   }
 
-  async function toggle(item: Chat) {
-    setSaving(true);
-    setError("");
-    try {
-      await setSelection(grant, item, !item.selected);
-    } catch (failure) {
-      if (isLocked(failure)) lock();
-      else setError("Could not save the chat selection. Try again.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function lockTab() {
     try {
       await revoke(grant);
@@ -158,11 +145,13 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
           <span className="connection" data-connected={connection === "Connected"} role="status">{connection}</span>
           {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetryRevision(value => value + 1)}>Refresh archive</button>}
           <button className="quiet" onClick={() => setView(view === "accounts" ? "archive" : "accounts")}>{view === "accounts" ? "Back to archive" : "Telegram accounts"}</button>
+          <button className="quiet" onClick={() => setView(view === "discovery" ? "archive" : "discovery")}>{view === "discovery" ? "Back to archive" : "Discover chats"}</button>
           <button className="quiet" onClick={() => setView(view === "work" ? "archive" : "work")}>{view === "work" ? "Back to archive" : "Archive work"}</button>
           <button className="quiet" onClick={lockTab}>Lock tab</button>
         </div>
       </header>
       {view === "accounts" ? <TelegramSettings grant={grant} cursor={snapshot?.cursor.sequence} lock={lock} />
+        : view === "discovery" ? <Discovery grant={grant} sequence={snapshot?.cursor.sequence} lock={lock} />
         : view === "work" ? <WorkPanel grant={grant} sequence={snapshot?.cursor.sequence} lock={lock} /> : <>
       <nav className="chats" aria-label="Chats">
         <h2>Chats</h2>
@@ -186,9 +175,7 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
               <h1>{name.name}</h1>
               <p>{name.account_name}</p>
             </div>
-            <button className="primary" disabled={saving} onClick={() => toggle(name)}>
-              {name.selected ? "Stop capturing this chat" : "Select for capture"}
-            </button>
+            <SelectionControl key={`${name.account}:${name.chat}`} grant={grant} item={name} lock={lock} />
           </header>
           {error && <p className="error" role="alert">{error}</p>}
           {snapshot?.messages.length === 0 && <p className="empty">No archived messages yet.</p>}

@@ -6,13 +6,14 @@ use axum::{
     http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response, Sse, sse::Event},
-    routing::{delete, get, post, put},
+    routing::{delete, get, post},
 };
 use futures_util::stream;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
 
 mod accounts;
+mod policy;
 mod work;
 
 use crate::{
@@ -42,6 +43,7 @@ pub fn router(access: Arc<Access>, archive: Archive, accounts: Accounts) -> Rout
     Router::new()
         .merge(work::routes())
         .merge(accounts::routes())
+        .merge(policy::routes())
         .route("/", get(page))
         .route("/open/{navigation}", get(launch_page))
         .route(
@@ -70,10 +72,6 @@ pub fn router(access: Arc<Access>, archive: Archive, accounts: Accounts) -> Rout
         .route("/api/v1/access", delete(revoke))
         .route("/api/v1/archive", get(overview))
         .route("/api/v1/accounts/{account}/chats/{chat}", get(conversation))
-        .route(
-            "/api/v1/accounts/{account}/chats/{chat}/selection",
-            put(select),
-        )
         .route("/api/v1/events", get(events))
         .layer(DefaultBodyLimit::max(1024))
         .layer(middleware::from_fn_with_state(state.clone(), protect))
@@ -197,31 +195,6 @@ async fn conversation(
         return Err(HttpError(StatusCode::UNAUTHORIZED));
     }
     Ok(Json(view))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Selection {
-    selected: bool,
-}
-
-async fn select(
-    State(state): State<App>,
-    headers: HeaderMap,
-    Path((account, chat)): Path<(AccountId, ChatId)>,
-    Json(selection): Json<Selection>,
-) -> Result<StatusCode, HttpError> {
-    let grant = state.access.authorize(bearer(&headers)?).await?;
-    state
-        .archive
-        .set_selection(
-            grant.workspace(),
-            ChatScope { account, chat },
-            selection.selected,
-            move || grant.permit().map_err(|_| ArchiveError::AccessExpired),
-        )
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn events(
