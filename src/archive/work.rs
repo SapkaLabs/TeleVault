@@ -327,7 +327,8 @@ pub(super) fn update_controls(
         "INSERT INTO work_account (workspace_id, account_id, generation, policy_revision, source_enabled, paused)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT (workspace_id, account_id) DO UPDATE SET generation = excluded.generation,
-         policy_revision = excluded.policy_revision, source_enabled = excluded.source_enabled, paused = excluded.paused",
+         policy_revision = excluded.policy_revision, source_enabled = excluded.source_enabled, paused = excluded.paused,
+            control_revision = work_account.control_revision + 1",
         params![scope.workspace.0, scope.account.0, next.generation, next.policy_revision, next.source_enabled, next.paused],
     )?;
     connection.execute(

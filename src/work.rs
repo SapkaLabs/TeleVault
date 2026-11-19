@@ -5,7 +5,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::archive::{AccountScope, Archive, ArchiveError};
+use crate::{
+    archive::{AccountScope, Archive, ArchiveError},
+    capture::HistoryPage,
+};
 
 pub const LEASE_DURATION: Duration = Duration::from_secs(30);
 const RENEW_INTERVAL: Duration = Duration::from_secs(10);
@@ -180,6 +183,17 @@ pub(crate) fn utc_now() -> i64 {
     i64::try_from(seconds).unwrap_or(i64::MAX)
 }
 
+pub enum WorkResult {
+    Outcome(Outcome),
+    History(HistoryPage),
+}
+
+impl From<Outcome> for WorkResult {
+    fn from(outcome: Outcome) -> Self {
+        Self::Outcome(outcome)
+    }
+}
+
 pub struct Scheduler {
     archive: Archive,
     worker: Arc<dyn Worker>,
@@ -187,7 +201,7 @@ pub struct Scheduler {
 
 pub trait Worker: Send + Sync + 'static {
     fn supported(&self) -> &[WorkKind];
-    fn run(&self, lease: Lease) -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send + '_>>;
+    fn run(&self, lease: Lease) -> std::pin::Pin<Box<dyn Future<Output = WorkResult> + Send + '_>>;
 }
 
 impl Scheduler {
@@ -274,16 +288,24 @@ async fn execute(
         tokio::time::interval_at(tokio::time::Instant::now() + RENEW_INTERVAL, RENEW_INTERVAL);
     let outcome = loop {
         if *shutdown.borrow() {
-            break Outcome::Yield;
+            break Outcome::Yield.into();
         }
         tokio::select! {
             outcome = &mut task => break outcome,
             _ = renewal.tick() => archive.renew_work(&mut lease).await?,
             changed = shutdown.changed() => {
-                if changed.is_err() || *shutdown.borrow() { break Outcome::Yield; }
+                if changed.is_err() || *shutdown.borrow() { break Outcome::Yield.into(); }
             }
         }
     };
-    archive.finish_work(lease, outcome).await?;
+    match outcome {
+        WorkResult::Outcome(outcome) => archive.finish_work(lease, outcome).await?,
+        WorkResult::History(page) => match archive.finish_history(lease.clone(), page).await {
+            Err(ArchiveError::InvalidBatch | ArchiveError::InvalidWork) => {
+                archive.finish_work(lease, Outcome::Unexpected).await?
+            }
+            outcome => outcome?,
+        },
+    };
     Ok(())
 }

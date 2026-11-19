@@ -42,6 +42,12 @@ function inlineError(failure: unknown) {
   return "TeleVault could not save this change. Try again.";
 }
 
+const captureConnection = {
+  connecting: "Connecting for live capture…",
+  receiving: "Receiving Telegram updates",
+  interrupted: "Live capture interrupted",
+};
+
 export function TelegramSettings({
   grant, cursor, lock,
 }: {
@@ -218,6 +224,12 @@ function AccountCard({
     </form>}
     {phase.kind === "connected" && <>
       <p>{phase.paused ? "Capture paused" : "Telegram connected"}</p>
+      {account.capture && <div role="status">
+        <p>{captureConnection[account.capture.connection]}</p>
+        <p>{account.capture.known_gap
+          ? "Archive coverage includes gaps or unresolved updates."
+          : "Archive coverage is unverified. Some Telegram changes may be missed."}</p>
+      </div>}
       <div className="account-actions">
         <button className="quiet" disabled={disabled} onClick={() => void control(phase.paused ? "resume" : "pause")}>
           {phase.paused ? "Resume capture" : "Pause capture"}

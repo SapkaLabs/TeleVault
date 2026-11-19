@@ -178,9 +178,26 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
             <SelectionControl key={`${name.account}:${name.chat}`} grant={grant} item={name} lock={lock} />
           </header>
           {error && <p className="error" role="alert">{error}</p>}
+          {snapshot?.migration && <p className="note" role="status">
+            {snapshot.migration.successor_name
+              ? `${snapshot.migration.predecessor_name} moved to ${snapshot.migration.successor_name}.`
+              : "TeleVault could not verify the chat migration."}
+            {snapshot.migration.state === "kept_unselected" && " The successor is unselected. Select it to continue capture."}
+            {snapshot.migration.state === "needs_selection" && " Review chat selection before continuing capture."}
+          </p>}
           {snapshot?.messages.length === 0 && <p className="empty">No archived messages yet.</p>}
           <ol className="messages" aria-label="Archived messages" aria-live="polite">
-            {snapshot?.messages.map(message => <li key={message.id}>{message.text}</li>)}
+            {snapshot?.messages.map((message, index, messages) => {
+              const migration = snapshot.migration;
+              const sourceChanged = message.source_chat !== undefined
+                && message.source_chat !== messages[index - 1]?.source_chat;
+              const sourceName = message.source_chat === migration?.predecessor
+                ? migration?.predecessor_name : migration?.successor_name;
+              return <li key={message.id}>
+                {sourceChanged && sourceName && <p className="note">{sourceName}</p>}
+                {message.text}
+              </li>;
+            })}
           </ol>
         </> : <>
           <h1>Archive</h1>

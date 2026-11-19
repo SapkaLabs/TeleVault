@@ -24,9 +24,17 @@ use crate::{
     policy::{DiscoveredChat, DiscoveryPage, PeerKey, PeerKind},
 };
 
+mod capture;
+mod intake;
+mod migration;
+
 pub struct Telegram;
 
 impl TransportFactory for Telegram {
+    fn supports_capture(&self) -> bool {
+        true
+    }
+
     fn mount(
         &self,
         credentials: Credentials,
@@ -36,11 +44,16 @@ impl TransportFactory for Telegram {
     ) -> io::Result<Arc<dyn Transport>> {
         let session = Arc::new(ProtectedSession::mount(
             credentials.clone(),
-            ownership.session,
+            ownership.session.clone(),
             create,
         )?);
         let pool = SenderPool::new(Arc::clone(&session), registration.api_id);
         let handle = pool.handle.thin.clone();
+        let feed = capture::Feed {
+            source: tokio::sync::Mutex::new(pool.updates),
+            session: Arc::clone(&pool.handle.session),
+            codec: intake::IntakeCodec::new(credentials.clone(), &ownership.session)?,
+        };
         let client = Client::new(pool.handle);
         let runner = tokio::spawn(pool.runner.run());
         Ok(Arc::new(TelegramAccount {
@@ -48,6 +61,7 @@ impl TransportFactory for Telegram {
             handle,
             session,
             runner,
+            feed,
             dialogs: tokio::sync::Mutex::new(None),
             credentials,
             challenge: ownership.challenge,
@@ -67,6 +81,7 @@ struct TelegramAccount {
     handle: SenderPoolHandle,
     session: Arc<ProtectedSession>,
     runner: JoinHandle<()>,
+    feed: capture::Feed,
     dialogs: tokio::sync::Mutex<Option<DialogIter>>,
     credentials: Credentials,
     challenge: SecretIdentity,
@@ -74,6 +89,22 @@ struct TelegramAccount {
 }
 
 impl Transport for TelegramAccount {
+    fn capture(
+        &self,
+        archive: crate::archive::Archive,
+        authority: crate::capture::LiveAuthority,
+        resume: crate::capture::Resume,
+    ) -> super::transport::CaptureResult<'_> {
+        Box::pin(self.capture_messages(archive, authority, resume))
+    }
+
+    fn history(
+        &self,
+        request: crate::capture::HistoryRequest,
+    ) -> super::transport::HistoryResult<'_> {
+        Box::pin(self.read_history(request))
+    }
+
     fn discover(&self, restart: bool) -> super::transport::DiscoveryResult<'_> {
         Box::pin(async move {
             let mut cursor = self

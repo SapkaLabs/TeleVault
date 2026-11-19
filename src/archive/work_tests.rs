@@ -282,8 +282,8 @@ async fn scheduler_serves_committed_work_with_a_registered_worker() {
         fn run(
             &self,
             _lease: Lease,
-        ) -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send + '_>> {
-            Box::pin(async { Outcome::Complete })
+        ) -> std::pin::Pin<Box<dyn Future<Output = crate::work::WorkResult> + Send + '_>> {
+            Box::pin(async { Outcome::Complete.into() })
         }
     }
     let directory = tempfile::tempdir().expect("disposable archive");

@@ -44,9 +44,30 @@ pub struct ProtectedSession {
     storage: Credentials,
     identity: SecretIdentity,
     data: Arc<Mutex<Option<Data>>>,
+    capture: Arc<Mutex<CaptureState>>,
+}
+
+#[derive(Default)]
+struct CaptureState {
+    restart: UpdatesState,
+    proposal: Option<UpdatesState>,
 }
 
 impl ProtectedSession {
+    pub fn restart_capture(&self, position: UpdatesState) {
+        *self.capture.lock().expect("Telegram capture lock poisoned") = CaptureState {
+            restart: position,
+            proposal: None,
+        };
+    }
+
+    pub fn take_capture_proposal(&self) -> Option<UpdatesState> {
+        self.capture
+            .lock()
+            .expect("Telegram capture lock poisoned")
+            .proposal
+            .take()
+    }
     pub fn mount(storage: Credentials, identity: SecretIdentity, create: bool) -> io::Result<Self> {
         let data = match storage.read::<Data>(&identity)? {
             Some(_) if create => return Err(io::ErrorKind::AlreadyExists.into()),
@@ -62,6 +83,7 @@ impl ProtectedSession {
             storage,
             identity,
             data: Arc::new(Mutex::new(Some(data))),
+            capture: Arc::default(),
         })
     }
 
@@ -165,12 +187,29 @@ impl Session for ProtectedSession {
     }
 
     fn updates_state(&self) -> BoxFuture<'_, io::Result<UpdatesState>> {
-        Box::pin(async { self.read(|_| UpdatesState::default()) })
+        Box::pin(async {
+            self.read(|_| ())?;
+            Ok(self
+                .capture
+                .lock()
+                .expect("Telegram capture lock poisoned")
+                .restart
+                .clone())
+        })
     }
 
-    fn set_update_state(&self, _proposed: UpdateState) -> BoxFuture<'_, io::Result<()>> {
-        // The archive writer owns intake checkpoints. The login and discovery client
-        // cannot advance them through Grammers session callbacks.
-        Box::pin(async { self.read(|_| ()) })
+    fn set_update_state(&self, proposed: UpdateState) -> BoxFuture<'_, io::Result<()>> {
+        Box::pin(async move {
+            self.read(|_| ())?;
+            // Discovery can supply a channel-only proposal. Only the complete receiver
+            // synchronizes this private slot. The archive transaction owns the checkpoint.
+            if let UpdateState::All(state) = proposed {
+                self.capture
+                    .lock()
+                    .expect("Telegram capture lock poisoned")
+                    .proposal = Some(state);
+            }
+            Ok(())
+        })
     }
 }

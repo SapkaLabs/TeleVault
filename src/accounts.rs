@@ -14,6 +14,7 @@ use model::{
 };
 use transport::{Ownership, Reply, Request, Transport, TransportFactory};
 
+mod capture;
 pub mod credentials;
 mod discovery;
 pub mod model;
@@ -56,6 +57,7 @@ impl Entry {
             name: self.name.clone(),
             attempt: self.record.attempt.clone(),
             phase: self.record.phase.clone(),
+            capture: None,
         }
     }
 }
@@ -185,16 +187,31 @@ impl Accounts {
     }
 
     pub async fn view(&self) -> SetupView {
-        let state = self.state.lock().await;
-        SetupView {
-            registered: state.mounted.is_some(),
-            registration_unavailable: state.registration.is_some() && state.mounted.is_none(),
-            accounts: state
-                .entries
-                .iter()
-                .map(|(&id, entry)| entry.view(id))
-                .collect(),
+        let mut view = {
+            let state = self.state.lock().await;
+            SetupView {
+                registered: state.mounted.is_some(),
+                registration_unavailable: state.registration.is_some() && state.mounted.is_none(),
+                accounts: state
+                    .entries
+                    .iter()
+                    .map(|(&id, entry)| entry.view(id))
+                    .collect(),
+            }
+        };
+        if let Ok(states) = self
+            .archive
+            .capture_status(crate::archive::WorkspaceId::LOCAL)
+            .await
+        {
+            let by_account: BTreeMap<_, _> = states.into_iter().collect();
+            for account in &mut view.accounts {
+                if matches!(account.phase, Phase::Connected { paused: false }) {
+                    account.capture = by_account.get(&account.id).copied();
+                }
+            }
         }
+        view
     }
 
     pub async fn register(&self, grant: Grant, data: Registration) -> Result<()> {

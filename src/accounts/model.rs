@@ -134,6 +134,8 @@ pub struct AccountView {
     pub name: String,
     pub attempt: Option<String>,
     pub phase: Phase,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture: Option<crate::capture::CaptureStatus>,
 }
 
 #[derive(Serialize)]

@@ -46,6 +46,24 @@ pub enum SecretIdentity {
         registration: String,
         attempt: String,
     },
+    CapturePeers {
+        workspace: i64,
+        account: i64,
+        generation: i64,
+    },
+    CaptureEvidence {
+        workspace: i64,
+        account: i64,
+    },
+    MediaLocator {
+        workspace: i64,
+        account: i64,
+        peer_kind: i64,
+        peer_id: i64,
+        message_id: i32,
+        source_id: i64,
+        media_kind: i64,
+    },
 }
 
 impl SecretIdentity {
@@ -118,23 +136,10 @@ impl Credentials {
         File::open(path)?
             .take(MAX_CIPHERTEXT + 1)
             .read_to_end(&mut encrypted)?;
-        if encrypted.len() as u64 > MAX_CIPHERTEXT {
-            return Err(invalid_data());
-        }
-        let plaintext = dpapi(&mut encrypted, false)?;
-        let envelope: Unseal<T> = serde_json::from_slice(&plaintext).map_err(|_| invalid_data())?;
-        if envelope.version != VERSION
-            || envelope.archive != *self.archive
-            || &envelope.identity != identity
-        {
-            return Err(invalid_data());
-        }
-        Ok(Some(envelope.value))
+        self.unseal(identity, &mut encrypted).map(Some)
     }
 
-    pub fn write<T: Serialize>(&self, identity: &SecretIdentity, value: &T) -> io::Result<()> {
-        let path = self.root.join(identity.file_name()?);
-        regular_file(&path)?;
+    pub fn seal<T: Serialize>(&self, identity: &SecretIdentity, value: &T) -> io::Result<Vec<u8>> {
         let mut plaintext = Zeroizing::new(
             serde_json::to_vec(&Seal {
                 version: VERSION,
@@ -148,6 +153,32 @@ impl Credentials {
         if encrypted.len() as u64 > MAX_CIPHERTEXT {
             return Err(invalid_data());
         }
+        Ok(encrypted.to_vec())
+    }
+
+    pub fn unseal<T: DeserializeOwned>(
+        &self,
+        identity: &SecretIdentity,
+        encrypted: &mut [u8],
+    ) -> io::Result<T> {
+        if encrypted.len() as u64 > MAX_CIPHERTEXT {
+            return Err(invalid_data());
+        }
+        let plaintext = dpapi(encrypted, false)?;
+        let envelope: Unseal<T> = serde_json::from_slice(&plaintext).map_err(|_| invalid_data())?;
+        if envelope.version != VERSION
+            || envelope.archive != *self.archive
+            || &envelope.identity != identity
+        {
+            return Err(invalid_data());
+        }
+        Ok(envelope.value)
+    }
+
+    pub fn write<T: Serialize>(&self, identity: &SecretIdentity, value: &T) -> io::Result<()> {
+        let path = self.root.join(identity.file_name()?);
+        regular_file(&path)?;
+        let encrypted = self.seal(identity, value)?;
         let random = access::random::<16>().map_err(io::Error::other)?;
         let staging = self.root.join(format!(".stage-{}", hex::encode(random)));
         let save = (|| {
