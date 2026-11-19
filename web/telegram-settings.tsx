@@ -1,0 +1,246 @@
+import { useEffect, useState, type FormEvent } from "react";
+
+import { HttpError, type BrowserGrant } from "./protocol";
+import {
+  addAccount, advanceLogin, beginLogin, controlAccount, loadSetup, saveRegistration,
+  type Control, type Delivery, type LoginAction, type Setup, type TelegramAccount, type TelegramProblem,
+} from "./telegram";
+
+function field(form: HTMLFormElement, name: string) {
+  const value = new FormData(form).get(name);
+  form.reset();
+  return typeof value === "string" ? value : "";
+}
+
+const delivery: Record<Delivery, string> = { telegram: "Telegram", sms: "SMS", call: "phone call" };
+
+function problemMessage(problem: TelegramProblem | null, now: number) {
+  if (!problem) return null;
+  switch (problem.kind) {
+    case "invalid_code": return "Telegram rejected this code. Check it and try again.";
+    case "code_expired": return "This code has expired. Request another when available or cancel this attempt.";
+    case "wrong_password": return "Telegram rejected this password. Try again.";
+    case "unsupported_challenge": return "This Telegram login method is unavailable here. Cancel the attempt to continue.";
+    case "service_unavailable": return "The account service is unavailable. Check the connection and try again.";
+    case "outcome_unknown": return "TeleVault could not confirm what Telegram did. Check authorization or cancel the attempt.";
+    case "fresh_login_required": return "Sign in again to restore access to this account. Its archive is still available.";
+    case "identity_mismatch": return "This Telegram identity cannot be attached to this account. TeleVault is closing the new session.";
+    case "revocation_unconfirmed": return "Telegram has not confirmed revocation. Source work is stopped and the archive is still available.";
+    case "wait": {
+      const seconds = Math.max(0, problem.retry_at - now);
+      return seconds ? `Telegram asked you to wait ${seconds} seconds.` : "You can retry now.";
+    }
+  }
+}
+
+function inlineError(failure: unknown) {
+  if (failure instanceof HttpError) {
+    if (failure.status === 400) return "Check the values and try again.";
+    if (failure.status === 404) return "This account or login attempt changed. Use the current account status.";
+    if (failure.status === 409) return "This action is unavailable in the current account state.";
+  }
+  return "TeleVault could not save this change. Try again.";
+}
+
+export function TelegramSettings({
+  grant, cursor, lock,
+}: {
+  grant: BrowserGrant;
+  cursor: number | undefined;
+  lock: () => void;
+}) {
+  const [view, setView] = useState<Setup | null>(null);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [now, setNow] = useState(Math.floor(Date.now() / 1_000));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadSetup(grant, controller.signal).then(setView).catch((failure: unknown) => {
+      if (!controller.signal.aborted) {
+        if (failure instanceof HttpError && failure.status === 401) lock();
+        else setError(inlineError(failure));
+      }
+    });
+    return () => controller.abort();
+  }, [grant, cursor, refresh, lock]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Math.floor(Date.now() / 1_000)), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function send(action: () => Promise<void>, conflict?: string) {
+    setSaving(true);
+    setError("");
+    try {
+      await action();
+      setRefresh(value => value + 1);
+    } catch (failure) {
+      if (failure instanceof HttpError && failure.status === 401) lock();
+      else if (failure instanceof HttpError && failure.status === 409 && conflict) setError(conflict);
+      else setError(inlineError(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function registration(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    form.reset();
+    const apiId = data.get("apiId");
+    const apiHash = data.get("apiHash");
+    if (typeof apiId === "string" && typeof apiHash === "string") {
+      void send(() => saveRegistration(grant, Number(apiId), apiHash.trim()),
+        "Disconnect accounts and finish pending login or revocation before changing registration.");
+    }
+  }
+
+  return (
+    <section className="account-settings" aria-label="Telegram accounts">
+      <h1>Telegram accounts</h1>
+      {error && <p role="alert" className="error">{error}</p>}
+      {!view ? <p role="status">Loading accounts…</p> : <>
+        <section className="settings-section">
+          {view.registered ? <p>Telegram application registration is configured.</p> : <>
+            <p>{view.registration_unavailable
+              ? "Windows could not unlock the saved registration. Enter your Telegram application credentials again."
+              : "Enter your Telegram application credentials to connect accounts."}</p>
+            <RegistrationForm save={registration} saving={saving} />
+          </>}
+          {view.registered && <details>
+            <summary>Change registration</summary>
+            <RegistrationForm save={registration} saving={saving} />
+          </details>}
+        </section>
+        <section className="settings-section">
+          <h2>Accounts</h2>
+          {view.accounts.map(account => <AccountCard
+            key={account.id}
+            account={account}
+            configured={view.registered}
+            now={now}
+            disabled={saving}
+            login={phone => send(() => beginLogin(grant, account, phone))}
+            advance={action => {
+              if (account.attempt) {
+                const attempt = account.attempt;
+                return send(() => advanceLogin(grant, account, attempt, action));
+              }
+              return Promise.resolve();
+            }}
+            control={action => send(() => controlAccount(grant, account, action))}
+          />)}
+          {view.registered && <form className="settings-form" onSubmit={event => {
+            event.preventDefault();
+            const name = field(event.currentTarget, "name").trim();
+            void send(() => addAccount(grant, name));
+          }}>
+            <label>Account label<input name="name" required maxLength={96} /></label>
+            <button className="primary" type="submit" disabled={saving}>Add account</button>
+          </form>}
+        </section>
+      </>}
+    </section>
+  );
+}
+
+function RegistrationForm({
+  save, saving,
+}: {
+  save: (event: FormEvent<HTMLFormElement>) => void;
+  saving: boolean;
+}) {
+  return <form className="settings-form" onSubmit={save}>
+    <label>Application API ID<input name="apiId" inputMode="numeric" pattern="[0-9]+" required autoComplete="off" /></label>
+    <label>Application API hash<input name="apiHash" type="password" pattern="[A-Fa-f0-9]{32}" required autoComplete="off" /></label>
+    <button className="primary" type="submit" disabled={saving}>Save registration</button>
+  </form>;
+}
+
+function AccountCard({
+  account, configured, now, disabled, login, advance, control,
+}: {
+  account: TelegramAccount;
+  configured: boolean;
+  now: number;
+  disabled: boolean;
+  login: (phone: string) => Promise<void>;
+  advance: (action: LoginAction) => Promise<void>;
+  control: (action: Control) => Promise<void>;
+}) {
+  const phase = account.phase;
+  const problem = "problem" in phase ? phase.problem : null;
+  const waiting = problem?.kind === "wait" && problem.retry_at > now;
+  const showLogin = configured && (phase.kind === "disconnected" ||
+    (phase.kind === "interrupted" && phase.problem.kind === "fresh_login_required"));
+  const cancel = account.attempt && (
+    phase.kind === "code" || phase.kind === "password" || phase.kind === "requesting" ||
+    (phase.kind === "interrupted" && phase.problem.kind !== "fresh_login_required")
+  );
+
+  return <article className="account-card" aria-label={account.name}>
+    <h3>{account.name}</h3>
+    {problem && <p role="status">{problemMessage(problem, now)}</p>}
+    {showLogin && <form className="settings-form" onSubmit={event => {
+      event.preventDefault();
+      void login(field(event.currentTarget, "phone").trim());
+    }}>
+      <label>Telegram phone number<input name="phone" type="tel" placeholder="+ country code and number" required autoComplete="off" /></label>
+      <button type="submit" className="primary" disabled={disabled}>Request login code</button>
+    </form>}
+    {phase.kind === "requesting" && <p role="status">Waiting for Telegram…</p>}
+    {phase.kind === "checking" && <p role="status">Checking Telegram authorization…</p>}
+    {phase.kind === "code" && <>
+      <p>Enter the code from {delivery[phase.prompt.delivery]}.</p>
+      <form className="settings-form" onSubmit={event => {
+        event.preventDefault();
+        void advance({ kind: "code", code: field(event.currentTarget, "code").trim() });
+      }}>
+        <label>Login code<input name="code" inputMode="numeric" pattern={`[0-9]{${phase.prompt.digits}}`} required autoComplete="one-time-code" /></label>
+        <button className="primary" type="submit" disabled={disabled || waiting || problem?.kind === "code_expired"}>Verify code</button>
+      </form>
+      {phase.prompt.next_delivery && phase.prompt.resend_at !== null && <button className="quiet"
+        disabled={disabled || waiting || phase.prompt.resend_at > now}
+        onClick={() => void advance({ kind: "resend" })}>
+        Resend by {delivery[phase.prompt.next_delivery]}{phase.prompt.resend_at > now ? ` in ${phase.prompt.resend_at - now}s` : ""}
+      </button>}
+    </>}
+    {phase.kind === "password" && <form className="settings-form" onSubmit={event => {
+      event.preventDefault();
+      void advance({ kind: "password", password: field(event.currentTarget, "password") });
+    }}>
+      <label>Telegram two-factor password<input name="password" type="password" required autoComplete="off" /></label>
+      <button className="primary" type="submit" disabled={disabled || waiting}>Verify password</button>
+    </form>}
+    {phase.kind === "connected" && <>
+      <p>{phase.paused ? "Capture paused" : "Telegram connected"}</p>
+      <div className="account-actions">
+        <button className="quiet" disabled={disabled} onClick={() => void control(phase.paused ? "resume" : "pause")}>
+          {phase.paused ? "Resume capture" : "Pause capture"}
+        </button>
+        <button className="quiet" disabled={disabled} onClick={() => {
+          if (window.confirm("Disconnect this Telegram account? TeleVault will keep its archive.")) void control("disconnect");
+        }}>Disconnect</button>
+      </div>
+    </>}
+    {phase.kind === "interrupted" && !waiting && <>
+      {phase.problem.kind === "outcome_unknown" || phase.problem.kind === "service_unavailable"
+        ? <button className="quiet" disabled={disabled} onClick={() => void control("retry_verification")}>Check authorization</button>
+        : null}
+      {phase.problem.kind === "wait" && account.attempt &&
+        <button className="quiet" disabled={disabled} onClick={() => void advance({ kind: "retry_send" })}>Retry code request</button>}
+    </>}
+    {phase.kind === "revoking" && <>
+      <p role="status">Waiting for Telegram to revoke this session.</p>
+      {problem && <button className="quiet" disabled={disabled || waiting}
+        onClick={() => void control("retry_revocation")}>Retry revocation</button>}
+    </>}
+    {cancel && <button className="quiet" disabled={disabled} onClick={() => void advance({ kind: "cancel" })}>
+      Cancel login
+    </button>}
+  </article>;
+}

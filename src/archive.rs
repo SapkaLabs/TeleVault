@@ -4,7 +4,10 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
-const SCHEMA_VERSION: i64 = 1;
+#[cfg(windows)]
+mod authorization;
+
+const SCHEMA_VERSION: i64 = 2;
 const APPLICATION_ID: i64 = 0x5445_4c56;
 const MAX_BATCH_ITEMS: usize = 64;
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
@@ -17,7 +20,7 @@ impl WorkspaceId {
     pub const LOCAL: Self = Self(1);
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(transparent)]
 pub struct AccountId(pub i64);
 
@@ -88,6 +91,8 @@ pub enum ArchiveError {
     InvalidBatch,
     #[error("browser access expired")]
     AccessExpired,
+    #[error("saved Telegram authorization state could not be read")]
+    AuthorizationState,
     #[cfg(test)]
     #[error("injected failure before commit")]
     InjectedFailure,
@@ -100,6 +105,7 @@ type Work = Box<dyn FnOnce(&mut Connection) + Send>;
 pub struct Archive {
     writer: mpsc::Sender<Work>,
     notifications: broadcast::Sender<()>,
+    identity: std::sync::Arc<str>,
 }
 
 impl Archive {
@@ -111,6 +117,7 @@ impl Archive {
     ) -> Result<Self> {
         let (writer, mut queue) = mpsc::channel::<Work>(32);
         let (ready, opened) = oneshot::channel();
+        let archive_identity: std::sync::Arc<str> = std::sync::Arc::from(identity.clone());
         std::thread::Builder::new()
             .name("archive-writer".into())
             .spawn(move || {
@@ -135,6 +142,7 @@ impl Archive {
         Ok(Self {
             writer,
             notifications,
+            identity: archive_identity,
         })
     }
 
@@ -151,6 +159,10 @@ impl Archive {
         completed
             .await
             .map_err(|_| ArchiveError::WriterUnavailable)?
+    }
+
+    pub fn identity(&self) -> &str {
+        &self.identity
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<()> {
@@ -334,7 +346,7 @@ fn open_database(root: PathBuf, initialize: bool, identity: &str) -> Result<Conn
     let application: i64 = read_pragma(&connection, "application_id")?;
     let version: i64 = read_pragma(&connection, "user_version")?;
     match (application, version) {
-        (APPLICATION_ID, SCHEMA_VERSION) => {
+        (APPLICATION_ID, 1..=SCHEMA_VERSION) => {
             let stored: String =
                 connection.query_row("SELECT id FROM store_identity", [], |row| row.get(0))?;
             if stored != identity {
@@ -364,11 +376,14 @@ fn open_database(root: PathBuf, initialize: bool, identity: &str) -> Result<Conn
         "CREATE VIRTUAL TABLE temp.fts5_check USING fts5(text); DROP TABLE temp.fts5_check;",
     )?;
 
-    if version == 0 {
+    if version < SCHEMA_VERSION {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute_batch(include_str!("archive/schema.sql"))?;
-        transaction.execute("INSERT INTO store_identity VALUES (?1)", [identity])?;
-        transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
+        if version == 0 {
+            transaction.execute_batch(include_str!("archive/schema.sql"))?;
+            transaction.execute("INSERT INTO store_identity VALUES (?1)", [identity])?;
+            transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
+        }
+        transaction.execute_batch(include_str!("archive/authorization.sql"))?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction.commit()?;
     }

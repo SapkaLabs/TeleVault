@@ -5,6 +5,8 @@ import {
   type BrowserGrant, type Chat, type ChatScope, type Snapshot,
 } from "./protocol";
 
+import { TelegramSettings } from "./telegram-settings";
+
 declare function takeBootstrap(): string;
 
 type Access =
@@ -49,6 +51,7 @@ function App() {
 }
 
 function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
+  const [settings, setSettings] = useState(false);
   const [chat, setChat] = useState<ChatScope | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [connection, setConnection] = useState<Connection>("Connecting");
@@ -132,9 +135,11 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
         <span className="wordmark">TeleVault</span>
         <div className="session">
           <span className="connection" data-connected={connection === "Connected"} role="status">{connection}</span>
+          <button className="quiet" onClick={() => setSettings(value => !value)}>{settings ? "Back to archive" : "Telegram accounts"}</button>
           <button className="quiet" onClick={lockTab}>Lock tab</button>
         </div>
       </header>
+      {settings ? <TelegramSettings grant={grant} cursor={snapshot?.cursor} lock={lock} /> : <>
       <nav className="chats" aria-label="Chats">
         <h2>Chats</h2>
         <ul>
@@ -171,6 +176,7 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
           <p className="note">{snapshot?.chats.length ? "Choose a chat to open its conversation." : "Connected accounts will appear here."}</p>
         </>}
       </section>
+      </>}
     </main>
   );
 }

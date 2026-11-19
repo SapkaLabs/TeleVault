@@ -21,13 +21,16 @@ use windows_sys::Win32::{
 
 use crate::{
     access::{Access, AccessError},
+    accounts::{
+        Accounts, credentials::Credentials, telegram::Telegram, transport::TransportFactory,
+    },
     archive::ArchiveError,
     http,
 };
 use security::{WindowsOwner, wide};
 
 mod pipe;
-mod security;
+pub(crate) mod security;
 mod storage;
 
 #[cfg(test)]
@@ -112,6 +115,7 @@ pub async fn launch() -> Result<(), LaunchError> {
         &owner,
         &name,
         &profile,
+        Arc::new(Telegram),
         |_| async { Ok(()) },
         |url| open_browser(&url),
         tokio::signal::ctrl_c(),
@@ -123,6 +127,7 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     owner: &WindowsOwner,
     name: &str,
     profile: &std::path::Path,
+    factory: Arc<dyn TransportFactory>,
     prepare: impl FnOnce(crate::archive::Archive) -> P,
     browser: impl Fn(String) -> io::Result<()> + Send + Sync + 'static,
     shutdown: impl std::future::Future<Output = io::Result<()>>,
@@ -134,7 +139,12 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     let access = Arc::new(Access::for_port(listeners.port)?);
     let archive = storage::open(owner, profile).await?;
     prepare(archive.clone()).await?;
-    let router = http::router(Arc::clone(&access), archive);
+    let private = profile.join("protected");
+    owner.private_directory(&private, true)?;
+    let credentials = Credentials::new(private, archive.identity().to_string())?;
+    owner.private_directory(credentials.directory(), true)?;
+    let accounts = Accounts::open(archive.clone(), credentials, factory).await?;
+    let router = http::router(Arc::clone(&access), archive, accounts);
 
     let browser = Arc::new(browser);
     let reopen = || async {
