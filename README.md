@@ -2,7 +2,7 @@
 
 A Rust-first Telegram archive with browser-managed accounts and policies, multiple tenants, local or distributed blob storage, live updates, media processing, and MCP access.
 
-**Status: specification and research.** There is no runnable application yet. This repository records the product baseline and the decisions needed before implementation.
+**Status:** The Windows MVP is in development. The [W1 build and evidence](docs/implementation/windows-w1.md) covers local launch, browser authorization and the first durable message through a synthetic test source.
 
 ## Start here
 
@@ -22,4 +22,4 @@ Run locally and open a browser, or deploy with Docker. Sign into Telegram throug
 
 The small [Telegram-Archive reference snapshot](third_party/telegram-archive/README.md) contains unmodified upstream source and tests under their original GPL-3.0-or-later declaration, with the upstream license and a SHA-256 manifest. It is research material, not an application dependency or a complete upstream installation. No Rust port has been made.
 
-The license for future original TeleVault application code has not been selected. Reusing or translating reference code must retain attribution and be evaluated against the chosen distribution/license model. See [third-party notices](THIRD_PARTY_NOTICES.md).
+TeleVault is independently implemented under the [MIT license](LICENSE). Third-party sources retain their own terms. See [third-party notices](THIRD_PARTY_NOTICES.md).
