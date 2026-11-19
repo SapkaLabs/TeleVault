@@ -13,6 +13,7 @@ A Rust-first Telegram archive with browser-managed accounts and policies, multip
 5. [Wayfinder decision map](https://github.com/SapkaLabs/TeleVault/issues/1) — ongoing planning, with the [handoff prompt](docs/planning/wayfinder-prompt.md) as baseline context.
 6. [Windows reader and settings specification](docs/specs/windows-mvp-ui.md) — selected navigation and acceptance scenarios, informed by the [Telegram-style UI research](docs/research/telegram-style-ui.md).
 7. [Module interfaces and deployment roles](docs/specs/module-interfaces.md) — Windows runtime, ownership, transaction boundaries and later server roles.
+8. [Staged delivery and release gates](docs/planning/staged-delivery.md) — first runnable slice, Windows MVP walkthrough, later milestones and requirement coverage.
 
 [Glossary](GLOSSARY.md) defines domain vocabulary. [Installed skills](docs/planning/installed-skills.md) records relevant skills on the preparation machine. [Agent configuration](docs/agents/issue-tracker.md) defines GitHub tracker operations, with [triage labels](docs/agents/triage-labels.md) and [domain documentation rules](docs/agents/domain.md).
 
