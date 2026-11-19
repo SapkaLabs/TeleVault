@@ -1,0 +1,205 @@
+use std::{
+    io,
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6},
+    os::windows::io::AsRawSocket,
+    ptr::null,
+    sync::Arc,
+};
+
+use socket2::{Domain, Protocol, Socket, Type};
+use tokio::net::TcpListener;
+use windows_sys::Win32::{
+    Networking::WinSock::{SO_EXCLUSIVEADDRUSE, SOL_SOCKET, setsockopt},
+    System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    },
+    UI::{
+        Shell::ShellExecuteW,
+        WindowsAndMessaging::{MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL},
+    },
+};
+
+use crate::{
+    access::{Access, AccessError},
+    archive::ArchiveError,
+    http,
+};
+use security::{WindowsOwner, wide};
+
+mod pipe;
+mod security;
+mod storage;
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, thiserror::Error)]
+pub enum LaunchError {
+    #[error(
+        "TeleVault could not launch safely. Check the Windows profile, archive access, and local networking. Windows error: {0}"
+    )]
+    Windows(#[from] io::Error),
+    #[error(transparent)]
+    BrowserAccess(#[from] AccessError),
+    #[error(transparent)]
+    Archive(#[from] ArchiveError),
+    #[error(
+        "The archive already has a writer. Close the other TeleVault process before opening it again."
+    )]
+    ArchiveBusy,
+    #[error(
+        "The archive or its identity could not be verified. Restore the configured archive before retrying."
+    )]
+    ArchiveIdentity,
+}
+
+struct Listeners {
+    ipv4: TcpListener,
+    ipv6: TcpListener,
+    port: u16,
+}
+
+impl Listeners {
+    fn bind() -> io::Result<Self> {
+        let ipv4 = bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0).into())?;
+        let port = ipv4.local_addr()?.port();
+        let ipv6 = bind(SocketAddrV6::new(Ipv6Addr::LOCALHOST, port, 0, 0).into())?;
+        Ok(Self { ipv4, ipv6, port })
+    }
+
+    async fn serve(self, router: axum::Router) -> io::Result<()> {
+        tokio::try_join!(
+            axum::serve(self.ipv4, router.clone()),
+            axum::serve(self.ipv6, router)
+        )?;
+        Ok(())
+    }
+}
+
+fn bind(address: SocketAddr) -> io::Result<TcpListener> {
+    let socket = Socket::new(
+        Domain::for_address(address),
+        Type::STREAM,
+        Some(Protocol::TCP),
+    )?;
+    let flag = 1_i32;
+    let status = unsafe {
+        setsockopt(
+            socket.as_raw_socket() as usize,
+            SOL_SOCKET,
+            SO_EXCLUSIVEADDRUSE,
+            (&raw const flag).cast(),
+            size_of::<i32>() as i32,
+        )
+    };
+    if status != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if address.is_ipv6() {
+        socket.set_only_v6(true)?;
+    }
+    socket.set_nonblocking(true)?;
+    socket.bind(&address.into())?;
+    socket.listen(64)?;
+    TcpListener::from_std(socket.into())
+}
+
+pub async fn launch() -> Result<(), LaunchError> {
+    let owner = WindowsOwner::current()?;
+    let name = owner.pipe_name();
+    let profile = security::local_app_data()?.join("TeleVault");
+    run_instance(
+        &owner,
+        &name,
+        &profile,
+        |_| async { Ok(()) },
+        |url| open_browser(&url),
+        tokio::signal::ctrl_c(),
+    )
+    .await
+}
+
+async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
+    owner: &WindowsOwner,
+    name: &str,
+    profile: &std::path::Path,
+    prepare: impl FnOnce(crate::archive::Archive) -> P,
+    browser: impl Fn(String) -> io::Result<()> + Send + Sync + 'static,
+    shutdown: impl std::future::Future<Output = io::Result<()>>,
+) -> Result<(), LaunchError> {
+    let pipe::Instance::First(pipe) = pipe::connect_or_claim(owner, name).await? else {
+        return Ok(());
+    };
+    let listeners = Listeners::bind()?;
+    let access = Arc::new(Access::for_port(listeners.port)?);
+    let archive = storage::open(owner, profile).await?;
+    prepare(archive.clone()).await?;
+    let router = http::router(Arc::clone(&access), archive);
+
+    let browser = Arc::new(browser);
+    let reopen = || async {
+        let url = access.launch_url().map_err(io::Error::other)?;
+        let browser = Arc::clone(&browser);
+        tokio::task::spawn_blocking(move || browser(url))
+            .await
+            .map_err(io::Error::other)?
+    };
+
+    tokio::select! {
+        result = listeners.serve(router) => result?,
+        result = async {
+            reopen().await?;
+            pipe::serve(owner, pipe, reopen).await
+        } => result?,
+        result = shutdown => result?,
+    }
+    Ok(())
+}
+
+fn open_browser(url: &str) -> io::Result<()> {
+    let url = wide(url);
+    let operation = wide("open");
+    // ShellExecuteW can delegate to the default handler through COM.
+    let status = unsafe {
+        CoInitializeEx(
+            null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        )
+    };
+    if status < 0 {
+        return Err(io::Error::other(
+            "Windows could not initialize the default browser handler",
+        ));
+    }
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            url.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    unsafe { CoUninitialize() };
+    if result as usize > 32 {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "Windows could not open the default browser",
+        ))
+    }
+}
+
+pub fn show_launch_error(message: &str) {
+    let message = wide(message);
+    let title = wide("TeleVault could not start");
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_ICONERROR,
+        )
+    };
+}

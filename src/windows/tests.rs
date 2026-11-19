@@ -1,0 +1,135 @@
+use std::{
+    env,
+    io::{self, BufRead, Write},
+    path::PathBuf,
+};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+use super::{LaunchError, WindowsOwner, run_instance};
+use crate::archive::{ArchiveError, SyntheticSource};
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Action {
+    Commit { text: String },
+    Rollback { text: String },
+    Shutdown,
+}
+
+// Intentionally run as a separate process. The parent gives this test a disposable Windows profile
+// directory and keeps its child IPC pipes private. Shipping binaries have no fixture entry point.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "invoked by the browser harness"]
+async fn fixture_process() {
+    let profile = PathBuf::from(env::var_os("TV_W1_ROOT").expect("harness profile"));
+    let instance = env::var("TV_W1_PIPE_INSTANCE").expect("harness pipe name");
+    assert!(profile.is_absolute());
+    assert!(instance.len() == 32 && instance.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let owner = WindowsOwner::current().expect("Windows owner");
+    let name = format!("{}-{}", owner.pipe_name(), instance);
+    let (exit, stop) = oneshot::channel();
+
+    let result = run_instance(
+        &owner,
+        &name,
+        &profile,
+        |archive| async move {
+            let source = SyntheticSource::mount(archive).await?;
+            let runtime = tokio::runtime::Handle::current();
+            std::thread::Builder::new()
+                .name("fixture-input".into())
+                .spawn(move || {
+                    runtime.block_on(async {
+                        for line in io::stdin().lock().lines().map_while(Result::ok) {
+                            let result = match serde_json::from_str::<Action>(&line) {
+                                Ok(Action::Commit { text }) => {
+                                    source.emit(text, "commit").await.map(|position| {
+                                        json!({
+                                            "kind": "commit", "position": position,
+                                        })
+                                    })
+                                }
+                                Ok(Action::Rollback { text }) => {
+                                    match source.emit(text, "rollback").await {
+                                        Err(ArchiveError::InjectedFailure) => {
+                                            source.checkpoint().await.map(|position| {
+                                                json!({
+                                                    "kind": "rollback", "position": position,
+                                                })
+                                            })
+                                        }
+                                        _ => Err(ArchiveError::InvalidBatch),
+                                    }
+                                }
+                                Ok(Action::Shutdown) => break,
+                                Err(_) => Err(ArchiveError::InvalidBatch),
+                            };
+                            let result = match (result, source.cursor().await) {
+                                (Ok(mut outcome), Ok(cursor)) => {
+                                    outcome["cursor"] = json!(cursor);
+                                    outcome
+                                }
+                                _ => json!({ "kind": "fixture_error" }),
+                            };
+                            if respond(result).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    let _ = exit.send(());
+                })?;
+            Ok::<_, LaunchError>(())
+        },
+        |url| respond(json!({ "kind": "launch", "url": url })),
+        async { stop.await.map_err(io::Error::other) },
+    )
+    .await;
+    assert!(result.is_ok(), "{result:?}");
+}
+
+fn respond(message: Value) -> io::Result<()> {
+    let mut stream = io::stdout().lock();
+    writeln!(stream, "TV_W1 {message}")?;
+    stream.flush()
+}
+
+#[tokio::test]
+async fn local_grants_are_one_use_and_can_be_revoked() {
+    let access = crate::access::Access::for_port(54321).expect("first instance");
+    let other = crate::access::Access::for_port(54321).expect("other instance");
+    assert_ne!(access.origin(), other.origin());
+    let launch = access.launch_url().expect("launch url");
+    let (_, code) = launch.split_once('#').expect("fragment");
+    assert!(other.exchange(code).is_err());
+    let bearer = access.exchange(code).expect("valid bootstrap");
+    assert!(access.exchange(code).is_err());
+    let grant = access.authorize(&bearer).await.expect("valid grant");
+    access.revoke(&bearer).await.expect("revoke");
+    assert!(!grant.is_active().await);
+    assert!(access.authorize(&bearer).await.is_err());
+}
+
+#[tokio::test]
+async fn archive_rejects_a_missing_previously_initialized_root() {
+    let owner = WindowsOwner::current().expect("Windows owner");
+    let temporary = tempfile::tempdir().expect("disposable profile parent");
+    let profile = temporary.path().join("profile");
+    let archive = super::storage::open(&owner, &profile)
+        .await
+        .expect("private archive");
+    drop(archive);
+    let archive_root = profile.join("archive");
+    let moved = profile.join("offline");
+    for _ in 0..100 {
+        if std::fs::rename(&archive_root, &moved).is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(moved.exists());
+    assert!(super::storage::open(&owner, &profile).await.is_err());
+    assert!(!archive_root.exists());
+}

@@ -19,3 +19,7 @@ dist/
 .vscode/
 __pycache__/
 *.pyc
+
+/target/
+/web/node_modules/
+/web/dist/

@@ -1,0 +1,42 @@
+name: Windows archive slice
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-slice.yml'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - 'src/**'
+      - 'web/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-slice.yml'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - 'src/**'
+      - 'web/**'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: 24.12.0
+          package-manager-cache: false
+      - run: npm ci --prefix web
+      - run: npm run --prefix web build
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: npm run --prefix web test:browser
+      - run: cargo build --locked --release

@@ -1,0 +1,324 @@
+use std::{convert::Infallible, sync::Arc, time::Duration};
+
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response, Sse, sse::Event},
+    routing::{delete, get, post, put},
+};
+use futures_util::stream;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
+
+use crate::{
+    access::{Access, AccessError},
+    archive::{AccountId, Archive, ArchiveError, ChatId, ChatScope, Snapshot},
+};
+
+#[derive(Clone)]
+struct App {
+    access: Arc<Access>,
+    archive: Archive,
+    streams: Arc<Semaphore>,
+}
+
+pub fn router(access: Arc<Access>, archive: Archive) -> Router {
+    let state = App {
+        access,
+        archive,
+        streams: Arc::new(Semaphore::new(12)),
+    };
+    Router::new()
+        .route("/", get(page))
+        .route("/open/{navigation}", get(launch_page))
+        .route(
+            "/start.js",
+            get(|| {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_str!("../web/start.js"),
+                )
+            }),
+        )
+        .route(
+            "/app.js",
+            get(|| {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_str!("../web/dist/app.js"),
+                )
+            }),
+        )
+        .route(
+            "/app.css",
+            get(|| asset("text/css; charset=utf-8", include_str!("../web/app.css"))),
+        )
+        .route("/api/v1/access/bootstrap", post(exchange))
+        .route("/api/v1/access", delete(revoke))
+        .route("/api/v1/archive", get(overview))
+        .route("/api/v1/accounts/{account}/chats/{chat}", get(conversation))
+        .route(
+            "/api/v1/accounts/{account}/chats/{chat}/selection",
+            put(select),
+        )
+        .route("/api/v1/events", get(events))
+        .layer(DefaultBodyLimit::max(1024))
+        .layer(middleware::from_fn_with_state(state.clone(), protect))
+        .with_state(state)
+}
+
+async fn protect(State(state): State<App>, request: Request, next: Next) -> Response {
+    let trusted_host = request.uri().authority().is_none()
+        && exactly(request.headers(), header::HOST, state.access.host());
+    let trusted_origin = matches!(*request.method(), Method::GET | Method::HEAD)
+        || exactly(request.headers(), header::ORIGIN, state.access.origin());
+    let mut response = if trusted_host && trusted_origin {
+        next.run(request).await
+    } else {
+        StatusCode::FORBIDDEN.into_response()
+    };
+
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    ));
+    headers.insert(
+        HeaderName::from_static("cross-origin-resource-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
+    response
+}
+
+fn exactly(headers: &HeaderMap, name: HeaderName, expected: &str) -> bool {
+    let mut values = headers.get_all(name).iter();
+    values
+        .next()
+        .is_some_and(|value| value.as_bytes() == expected.as_bytes())
+        && values.next().is_none()
+}
+
+async fn page() -> Html<&'static str> {
+    Html(include_str!("../web/index.html"))
+}
+
+async fn launch_page(Path(navigation): Path<String>) -> Result<Html<&'static str>, HttpError> {
+    if navigation.len() != 32 || !navigation.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(HttpError(StatusCode::NOT_FOUND));
+    }
+    Ok(page().await)
+}
+
+async fn asset(content_type: &'static str, contents: &'static str) -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, content_type)], contents)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Bootstrap {
+    bootstrap: String,
+}
+
+#[derive(Serialize)]
+struct BrowserGrant {
+    bearer: String,
+}
+
+async fn exchange(
+    State(state): State<App>,
+    Json(input): Json<Bootstrap>,
+) -> Result<Json<BrowserGrant>, HttpError> {
+    let bearer = state.access.exchange(&input.bootstrap)?;
+    Ok(Json(BrowserGrant { bearer }))
+}
+
+async fn revoke(State(state): State<App>, headers: HeaderMap) -> Result<StatusCode, HttpError> {
+    state.access.revoke(bearer(&headers)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn bearer(headers: &HeaderMap) -> Result<&str, HttpError> {
+    let mut values = headers.get_all(header::AUTHORIZATION).iter();
+    let token = values
+        .next()
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .ok_or(HttpError(StatusCode::UNAUTHORIZED))?;
+    if values.next().is_some() {
+        return Err(HttpError(StatusCode::UNAUTHORIZED));
+    }
+    Ok(token)
+}
+
+async fn overview(
+    State(state): State<App>,
+    headers: HeaderMap,
+) -> Result<Json<Snapshot>, HttpError> {
+    let grant = state.access.authorize(bearer(&headers)?).await?;
+    let view = state.archive.snapshot(grant.workspace(), None).await?;
+    if !grant.is_active().await {
+        return Err(HttpError(StatusCode::UNAUTHORIZED));
+    }
+    Ok(Json(view))
+}
+
+async fn conversation(
+    State(state): State<App>,
+    headers: HeaderMap,
+    Path((account, chat)): Path<(AccountId, ChatId)>,
+) -> Result<Json<Snapshot>, HttpError> {
+    let grant = state.access.authorize(bearer(&headers)?).await?;
+    let view = state
+        .archive
+        .snapshot(grant.workspace(), Some(ChatScope { account, chat }))
+        .await?;
+    if !grant.is_active().await {
+        return Err(HttpError(StatusCode::UNAUTHORIZED));
+    }
+    Ok(Json(view))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Selection {
+    selected: bool,
+}
+
+async fn select(
+    State(state): State<App>,
+    headers: HeaderMap,
+    Path((account, chat)): Path<(AccountId, ChatId)>,
+    Json(selection): Json<Selection>,
+) -> Result<StatusCode, HttpError> {
+    let grant = state.access.authorize(bearer(&headers)?).await?;
+    state
+        .archive
+        .set_selection(
+            grant.workspace(),
+            ChatScope { account, chat },
+            selection.selected,
+            move || grant.permit().map_err(|_| ArchiveError::AccessExpired),
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EventQuery {
+    after: i64,
+}
+
+async fn events(
+    State(state): State<App>,
+    headers: HeaderMap,
+    Query(query): Query<EventQuery>,
+) -> Result<impl IntoResponse, HttpError> {
+    let grant = state.access.authorize(bearer(&headers)?).await?;
+    let permit = Arc::clone(&state.streams)
+        .try_acquire_owned()
+        .map_err(|_| HttpError(StatusCode::SERVICE_UNAVAILABLE))?;
+    let notifications = state.archive.subscribe();
+    let current = state.archive.cursor(grant.workspace()).await?;
+    if query.after < 0 || query.after > current {
+        return Err(HttpError(StatusCode::CONFLICT));
+    }
+
+    let feed = EventFeed {
+        state,
+        notifications,
+        cursor: query.after,
+        pending: true,
+        initial: true,
+        _permit: permit,
+        grant,
+    };
+    Ok(Sse::new(stream::unfold(feed, |mut feed| async move {
+        let event = feed.next().await?;
+        Some((Ok::<_, Infallible>(event), feed))
+    })))
+}
+
+struct EventFeed {
+    state: App,
+    grant: crate::access::Grant,
+    notifications: broadcast::Receiver<()>,
+    cursor: i64,
+    pending: bool,
+    initial: bool,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl EventFeed {
+    async fn next(&mut self) -> Option<Event> {
+        loop {
+            if !self.grant.is_active().await {
+                return None;
+            }
+            if self.pending {
+                self.pending = false;
+                let latest = self
+                    .state
+                    .archive
+                    .cursor(self.grant.workspace())
+                    .await
+                    .ok()?;
+                if latest > self.cursor && self.grant.is_active().await {
+                    self.cursor = latest;
+                    return Some(Event::default().event("archive").data(latest.to_string()));
+                }
+            }
+
+            if std::mem::take(&mut self.initial) {
+                return Some(Event::default().comment("connected"));
+            }
+
+            match tokio::time::timeout(Duration::from_secs(10), self.notifications.recv()).await {
+                Ok(Ok(()) | Err(broadcast::error::RecvError::Lagged(_))) => self.pending = true,
+                Ok(Err(broadcast::error::RecvError::Closed)) => return None,
+                Err(_) if self.grant.is_active().await => {
+                    return Some(Event::default().comment("connected"));
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+}
+
+struct HttpError(StatusCode);
+
+impl IntoResponse for HttpError {
+    fn into_response(self) -> Response {
+        self.0.into_response()
+    }
+}
+
+impl From<AccessError> for HttpError {
+    fn from(error: AccessError) -> Self {
+        Self(match error {
+            AccessError::Expired => StatusCode::UNAUTHORIZED,
+            AccessError::Capacity => StatusCode::TOO_MANY_REQUESTS,
+            AccessError::Entropy(_) => StatusCode::SERVICE_UNAVAILABLE,
+        })
+    }
+}
+
+impl From<ArchiveError> for HttpError {
+    fn from(error: ArchiveError) -> Self {
+        Self(match error {
+            ArchiveError::NotFound => StatusCode::NOT_FOUND,
+            ArchiveError::AccessExpired => StatusCode::UNAUTHORIZED,
+            _ => StatusCode::SERVICE_UNAVAILABLE,
+        })
+    }
+}

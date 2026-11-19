@@ -1,0 +1,179 @@
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  authorize, followChanges, HttpError, loadSnapshot, revoke, setSelection,
+  type BrowserGrant, type Chat, type ChatScope, type Snapshot,
+} from "./protocol";
+
+declare function takeBootstrap(): string;
+
+type Access =
+  | { kind: "opening" }
+  | { kind: "locked" }
+  | { kind: "open"; grant: BrowserGrant };
+
+type Connection = "Connecting" | "Connected" | "Reconnecting";
+
+function sameChat(left: ChatScope, right: ChatScope | null) {
+  return right !== null && left.account === right.account && left.chat === right.chat;
+}
+
+function isLocked(error: unknown) {
+  return error instanceof HttpError && error.status === 401;
+}
+
+function App() {
+  const [access, setAccess] = useState<Access>({ kind: "opening" });
+  useEffect(() => {
+    let active = true;
+    authorize(takeBootstrap()).then(
+      grant => { if (active) setAccess({ kind: "open", grant }); },
+      () => { if (active) setAccess({ kind: "locked" }); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  if (access.kind === "open") {
+    return <Reader grant={access.grant} lock={() => setAccess({ kind: "locked" })} />;
+  }
+
+  return (
+    <main className="entry">
+      <div className="wordmark">TeleVault</div>
+      {access.kind === "opening" ? <p role="status">Opening your archive…</p> : <>
+        <h1>Archive locked</h1>
+        <p>Open TeleVault.exe to access your archive in a new browser tab.</p>
+      </>}
+    </main>
+  );
+}
+
+function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
+  const [chat, setChat] = useState<ChatScope | null>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [connection, setConnection] = useState<Connection>("Connecting");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const name = snapshot?.chats.find(item => sameChat(item, chat));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let retry: number | undefined;
+
+    async function synchronize() {
+      try {
+        let view = await loadSnapshot(grant, chat, signal);
+        if (signal.aborted) return;
+        setSnapshot(view);
+        await followChanges({
+          grant,
+          cursor: view.cursor,
+          signal,
+          connected: () => setConnection("Connected"),
+          changed: async () => {
+            view = await loadSnapshot(grant, chat, signal);
+            if (!signal.aborted) setSnapshot(view);
+          },
+        });
+      } catch (failure) {
+        if (signal.aborted) return;
+        if (isLocked(failure)) {
+          lock();
+          return;
+        }
+      }
+      if (!signal.aborted) {
+        setConnection("Reconnecting");
+        retry = window.setTimeout(synchronize, 1_000);
+      }
+    }
+
+    void synchronize();
+    return () => {
+      controller.abort();
+      window.clearTimeout(retry);
+    };
+  }, [grant, chat, lock]);
+
+  function open(item: Chat) {
+    if (sameChat(item, chat)) return;
+    setError("");
+    setSnapshot(current => current && { ...current, messages: [] });
+    setChat({ account: item.account, chat: item.chat });
+  }
+
+  async function toggle(item: Chat) {
+    setSaving(true);
+    setError("");
+    try {
+      await setSelection(grant, item, !item.selected);
+    } catch (failure) {
+      if (isLocked(failure)) lock();
+      else setError("Could not save the chat selection. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function lockTab() {
+    try {
+      await revoke(grant);
+      lock();
+    } catch (failure) {
+      if (isLocked(failure)) lock();
+      else setError("Could not lock this tab. Close it to clear access here.");
+    }
+  }
+
+  return (
+    <main className="archive">
+      <header className="masthead">
+        <span className="wordmark">TeleVault</span>
+        <div className="session">
+          <span className="connection" data-connected={connection === "Connected"} role="status">{connection}</span>
+          <button className="quiet" onClick={lockTab}>Lock tab</button>
+        </div>
+      </header>
+      <nav className="chats" aria-label="Chats">
+        <h2>Chats</h2>
+        <ul>
+          {snapshot?.chats.map(item => (
+            <li key={`${item.account}:${item.chat}`}>
+              <button className="chat" aria-current={sameChat(item, chat) ? "true" : undefined} onClick={() => open(item)}>
+                <span>{item.name}</span>
+                <small>{item.account_name}{item.selected ? " · Selected" : ""}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {snapshot?.chats.length === 0 && <p className="note">No chats are available yet.</p>}
+      </nav>
+      <section className="conversation" aria-label="Conversation">
+        {name ? <>
+          <header className="conversation-heading">
+            <div>
+              <h1>{name.name}</h1>
+              <p>{name.account_name}</p>
+            </div>
+            <button className="primary" disabled={saving} onClick={() => toggle(name)}>
+              {name.selected ? "Stop capturing this chat" : "Select for capture"}
+            </button>
+          </header>
+          {error && <p className="error" role="alert">{error}</p>}
+          {snapshot?.messages.length === 0 && <p className="empty">No archived messages yet.</p>}
+          <ol className="messages" aria-label="Archived messages" aria-live="polite">
+            {snapshot?.messages.map(message => <li key={message.id}>{message.text}</li>)}
+          </ol>
+        </> : <>
+          <h1>Archive</h1>
+          {error && <p className="error" role="alert">{error}</p>}
+          <p className="note">{snapshot?.chats.length ? "Choose a chat to open its conversation." : "Connected accounts will appear here."}</p>
+        </>}
+      </section>
+    </main>
+  );
+}
+
+const container = document.getElementById("app");
+if (container) createRoot(container).render(<App />);
