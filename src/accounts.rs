@@ -15,6 +15,7 @@ use model::{
 use transport::{Ownership, Reply, Request, Transport, TransportFactory};
 
 pub mod credentials;
+mod discovery;
 pub mod model;
 mod session;
 pub mod telegram;

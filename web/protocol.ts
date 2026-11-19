@@ -3,12 +3,15 @@ import { z } from "zod/mini";
 export const accountId = z.int().brand<"AccountId">();
 const chatId = z.int().brand<"ChatId">();
 const bearer = z.string().check(z.regex(/^[a-f0-9]{64}$/)).brand<"BrowserGrant">();
-const chat = z.object({
+export const chatView = z.object({
   account: accountId,
   account_name: z.string(),
   chat: chatId,
   name: z.string(),
   selected: z.boolean(),
+  desired_revision: z.int(),
+  applied_revision: z.int(),
+  peer_kind: z.nullable(z.enum(["person", "group", "channel"])),
 });
 const streamId = z.string().check(z.regex(/^[a-f0-9]{32}$/));
 const cursor = z.object({
@@ -24,12 +27,12 @@ const notification = z.object({
   resource: z.enum(["archive", "account", "work"]),
 });
 const snapshot = z.object({
-  chats: z.array(chat),
+  chats: z.array(chatView),
   messages: z.array(z.object({ id: z.int(), text: z.string() })),
   cursor,
 });
 
-export type Chat = z.infer<typeof chat>;
+export type Chat = z.infer<typeof chatView>;
 export type ChatScope = Pick<Chat, "account" | "chat">;
 export type Snapshot = z.infer<typeof snapshot>;
 export type ReplayCursor = z.infer<typeof cursor>;
@@ -77,11 +80,11 @@ export async function loadSnapshot(grant: BrowserGrant, scope: ChatScope | null,
   return snapshot.parse(await response.json());
 }
 
-export async function setSelection(grant: BrowserGrant, scope: ChatScope, selected: boolean) {
+export async function setSelection(grant: BrowserGrant, scope: ChatScope, selected: boolean, expectedRevision: number) {
   await request(`${conversationPath(scope)}/selection`, {
     method: "PUT",
     headers: { ...auth(grant), "Content-Type": "application/json" },
-    body: JSON.stringify({ selected }),
+    body: JSON.stringify({ selected, expected_revision: expectedRevision }),
   });
 }
 

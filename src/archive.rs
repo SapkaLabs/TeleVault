@@ -7,9 +7,10 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 #[cfg(windows)]
 mod authorization;
 pub mod events;
+mod policy;
 mod work;
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const APPLICATION_ID: i64 = 0x5445_4c56;
 const MAX_BATCH_ITEMS: usize = 64;
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
@@ -62,6 +63,9 @@ pub struct Chat {
     chat: ChatId,
     name: String,
     selected: bool,
+    desired_revision: i64,
+    applied_revision: i64,
+    peer_kind: Option<crate::policy::PeerKind>,
 }
 
 #[derive(Serialize)]
@@ -194,21 +198,18 @@ impl Archive {
             let transaction = connection.transaction()?;
             let chats = transaction
                 .prepare(
-                    "SELECT chat.account_id, account.name, chat.id, chat.name, chat.selected
+                    "SELECT chat.account_id, account.name, chat.id, chat.name, chat.selected,
+                        COALESCE(policy.desired_revision, 0), COALESCE(policy.applied_revision, 0), source.peer_kind
                  FROM chats AS chat JOIN accounts AS account
                    ON account.workspace_id = chat.workspace_id AND account.id = chat.account_id
-                 WHERE chat.workspace_id = ?1
+                 LEFT JOIN capture_policy AS policy ON policy.workspace_id = chat.workspace_id AND policy.account_id = chat.account_id
+                 LEFT JOIN chat_source AS source ON source.workspace_id = chat.workspace_id AND source.account_id = chat.account_id AND source.chat_id = chat.id
+                 WHERE chat.workspace_id = ?1 AND (source.chat_id IS NULL OR chat.selected = 1 OR EXISTS(
+                    SELECT 1 FROM message_observations AS observation WHERE observation.workspace_id = chat.workspace_id
+                    AND observation.account_id = chat.account_id AND observation.chat_id = chat.id))
                  ORDER BY chat.name COLLATE NOCASE, chat.account_id, chat.id LIMIT 200",
                 )?
-                .query_map([workspace.0], |row| {
-                    Ok(Chat {
-                        account: AccountId(row.get(0)?),
-                        account_name: row.get(1)?,
-                        chat: ChatId(row.get(2)?),
-                        name: row.get(3)?,
-                        selected: row.get(4)?,
-                    })
-                })?
+                .query_map([workspace.0], policy::read_chat)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
 
             let mut messages = Vec::new();
@@ -249,6 +250,7 @@ impl Archive {
             .await
     }
 
+    #[cfg(test)]
     pub async fn set_selection<Permit>(
         &self,
         workspace: WorkspaceId,
@@ -424,8 +426,11 @@ fn open_database(root: PathBuf, initialize: bool, identity: &str) -> Result<Conn
         if version < 2 {
             transaction.execute_batch(include_str!("archive/authorization.sql"))?;
         }
-        transaction.execute_batch(include_str!("archive/events.sql"))?;
-        transaction.execute_batch(include_str!("archive/work.sql"))?;
+        if version < 3 {
+            transaction.execute_batch(include_str!("archive/events.sql"))?;
+            transaction.execute_batch(include_str!("archive/work.sql"))?;
+        }
+        transaction.execute_batch(include_str!("archive/policy.sql"))?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction.commit()?;
     }
@@ -542,7 +547,7 @@ mod harness {
                 )
                 .await?;
             let (kind, target) = if crashed {
-                (WorkKind::Backfill, "fixture:interruption")
+                (WorkKind::Reconciliation, "fixture:interruption")
             } else {
                 (WorkKind::Media, "fixture:unavailable")
             };

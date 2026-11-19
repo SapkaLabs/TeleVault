@@ -185,10 +185,12 @@ impl Archive {
             let mut statement = connection.prepare(
                 "SELECT j.id, j.account_id, a.name, j.kind, j.status, j.wait_reason,
                         j.progress, j.failures, j.eligible_at,
-                        COALESCE(c.paused, 0), COALESCE(c.source_enabled, 0)
+                        COALESCE(c.paused, 0), COALESCE(c.source_enabled, 0), COALESCE(peer.selected, 1)
                  FROM archive_jobs AS j
                  JOIN accounts AS a ON a.workspace_id = j.workspace_id AND a.id = j.account_id
                  LEFT JOIN work_account AS c ON c.workspace_id = j.workspace_id AND c.account_id = j.account_id
+                 LEFT JOIN work_chat AS bound ON bound.job_id = j.id
+                 LEFT JOIN chats AS peer ON peer.workspace_id = bound.workspace_id AND peer.account_id = bound.account_id AND peer.id = bound.chat_id
                  WHERE j.workspace_id = ?1 AND j.id > ?2 ORDER BY j.id LIMIT 100",
             )?;
             let views = statement.query_map(params![workspace.0, after.0], |row| {
@@ -196,7 +198,7 @@ impl Archive {
                 let mut status = Status::from_sql(row.get(4)?)?;
                 let mut condition = row.get::<_, Option<i64>>(5)?.map(Condition::from_sql).transpose()?;
                 if kind != WorkKind::Projection && matches!(status, Status::Ready | Status::RetryScheduled | Status::Waiting) {
-                    if row.get::<_, bool>(9)? { status = Status::Paused; }
+                    if row.get::<_, bool>(9)? || !row.get::<_, bool>(11)? { status = Status::Paused; }
                     else if !row.get::<_, bool>(10)? && condition.is_none() {
                         status = Status::Waiting;
                         condition = Some(Condition::Authorization);
@@ -347,7 +349,7 @@ fn allowed(kind: WorkKind, controls: Controls) -> bool {
     kind == WorkKind::Projection || (controls.source_enabled && !controls.paused)
 }
 
-fn gate(connection: &Connection, scope: AccountScope) -> Result<Option<Controls>> {
+pub(super) fn gate(connection: &Connection, scope: AccountScope) -> Result<Option<Controls>> {
     Ok(connection.query_row(
         "SELECT generation, policy_revision, source_enabled, paused FROM work_account WHERE workspace_id = ?1 AND account_id = ?2",
         params![scope.workspace.0, scope.account.0],
@@ -418,8 +420,10 @@ fn choose(
         "SELECT {COLUMNS}
          FROM archive_jobs AS j
          JOIN work_account AS c ON c.workspace_id = j.workspace_id AND c.account_id = j.account_id
+         LEFT JOIN work_chat AS bound ON bound.job_id = j.id
+         LEFT JOIN chats AS peer ON peer.workspace_id = bound.workspace_id AND peer.account_id = bound.account_id AND peer.id = bound.chat_id
          WHERE (?1 & (1 << (j.kind - 1))) != 0
-            AND (j.kind = 1 OR (c.source_enabled = 1 AND c.paused = 0))
+            AND (j.kind = 1 OR (c.source_enabled = 1 AND c.paused = 0 AND COALESCE(peer.selected, 1) = 1))
             AND j.eligible_at <= ?2
             AND (j.status IN (1, 3) OR (j.status = 4 AND j.wait_reason = 2))
             AND NOT EXISTS (SELECT 1 FROM archive_jobs AS live
@@ -498,6 +502,7 @@ fn confirm(connection: &Connection, lease: &Lease, process_epoch: &str, at: i64)
         || job.attempt != Some(lease.attempt)
         || gate(connection, job.scope)? != Some(lease.controls)
         || !allowed(job.kind, lease.controls)
+        || !target_selected(connection, &job)?
     {
         return Err(ArchiveError::StaleWork);
     }
@@ -510,6 +515,18 @@ fn confirm(connection: &Connection, lease: &Lease, process_epoch: &str, at: i64)
         return Err(ArchiveError::StaleWork);
     }
     Ok(job)
+}
+
+fn target_selected(connection: &Connection, job: &Job) -> Result<bool> {
+    if job.kind == WorkKind::Projection {
+        return Ok(true);
+    }
+    Ok(connection.query_row(
+        "SELECT chat.selected FROM work_chat AS bound JOIN chats AS chat
+         ON chat.workspace_id = bound.workspace_id AND chat.account_id = bound.account_id AND chat.id = bound.chat_id
+         WHERE bound.job_id = ?1 AND bound.workspace_id = ?2 AND bound.account_id = ?3",
+        params![job.id.0, job.scope.workspace.0, job.scope.account.0], |row| row.get(0),
+    ).optional()?.unwrap_or(true))
 }
 
 fn completed(connection: &Connection, lease: &Lease) -> Result<bool> {

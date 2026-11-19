@@ -1,6 +1,6 @@
 use std::{io, sync::Arc};
 
-use grammers_client::Client;
+use grammers_client::{Client, client::DialogIter};
 use grammers_crypto::two_factor_auth::{calculate_2fa, check_p_and_g};
 use grammers_mtsender::{InvocationError, SenderPool, SenderPoolHandle};
 use grammers_session::{
@@ -19,7 +19,10 @@ use super::{
     session::ProtectedSession,
     transport::{Ownership, RemoteResult, Reply, Request, Transport, TransportFactory},
 };
-use crate::access;
+use crate::{
+    access,
+    policy::{DiscoveredChat, DiscoveryPage, PeerKey, PeerKind},
+};
 
 pub struct Telegram;
 
@@ -45,6 +48,7 @@ impl TransportFactory for Telegram {
             handle,
             session,
             runner,
+            dialogs: tokio::sync::Mutex::new(None),
             credentials,
             challenge: ownership.challenge,
             registration,
@@ -63,12 +67,61 @@ struct TelegramAccount {
     handle: SenderPoolHandle,
     session: Arc<ProtectedSession>,
     runner: JoinHandle<()>,
+    dialogs: tokio::sync::Mutex<Option<DialogIter>>,
     credentials: Credentials,
     challenge: SecretIdentity,
     registration: Registration,
 }
 
 impl Transport for TelegramAccount {
+    fn discover(&self, restart: bool) -> super::transport::DiscoveryResult<'_> {
+        Box::pin(async move {
+            let mut cursor = self
+                .dialogs
+                .try_lock()
+                .map_err(|_| Problem::ServiceUnavailable)?;
+            if restart {
+                *cursor = Some(self.client.iter_dialogs());
+            }
+            let Some(iter) = cursor.as_mut() else {
+                return Ok(DiscoveryPage {
+                    chats: Vec::new(),
+                    more: false,
+                });
+            };
+
+            let mut chats = Vec::with_capacity(64);
+            for _ in 0..64 {
+                let Some(dialog) = iter.next().await.map_err(problem)? else {
+                    *cursor = None;
+                    return Ok(DiscoveryPage { chats, more: false });
+                };
+                let peer = dialog.peer();
+                let source = peer.id();
+                let Some(id) = source.bare_id().filter(|&value| value > 0) else {
+                    continue;
+                };
+                use grammers_session::types::PeerKind as Kind;
+                let (kind, fallback) = match source.kind() {
+                    Kind::User => (PeerKind::Person, "Telegram person"),
+                    Kind::Chat => (PeerKind::Group, "Telegram group"),
+                    Kind::Channel => (PeerKind::Channel, "Telegram channel"),
+                };
+                let name: String = peer
+                    .name()
+                    .filter(|value| !value.trim().is_empty())
+                    .unwrap_or(fallback)
+                    .chars()
+                    .take(256)
+                    .collect();
+                chats.push(DiscoveredChat {
+                    key: PeerKey { kind, id },
+                    name,
+                });
+            }
+            Ok(DiscoveryPage { chats, more: true })
+        })
+    }
     fn run(&self, request: Request) -> RemoteResult<'_> {
         Box::pin(async move {
             match request {
