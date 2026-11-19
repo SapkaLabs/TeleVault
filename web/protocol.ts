@@ -10,15 +10,29 @@ const chat = z.object({
   name: z.string(),
   selected: z.boolean(),
 });
+const streamId = z.string().check(z.regex(/^[a-f0-9]{32}$/));
+const cursor = z.object({
+  archive: streamId,
+  epoch: streamId,
+  workspace: z.int().check(z.positive()),
+  sequence: z.int().check(z.nonnegative()),
+});
+const notification = z.object({
+  version: z.literal(1),
+  cursor,
+  account: z.nullable(accountId),
+  resource: z.enum(["archive", "account", "work"]),
+});
 const snapshot = z.object({
   chats: z.array(chat),
   messages: z.array(z.object({ id: z.int(), text: z.string() })),
-  cursor: z.int().check(z.nonnegative()),
+  cursor,
 });
 
 export type Chat = z.infer<typeof chat>;
 export type ChatScope = Pick<Chat, "account" | "chat">;
 export type Snapshot = z.infer<typeof snapshot>;
+export type ReplayCursor = z.infer<typeof cursor>;
 export type BrowserGrant = z.infer<typeof bearer>;
 
 export class HttpError extends Error {
@@ -75,20 +89,32 @@ export async function revoke(grant: BrowserGrant) {
   await request("/api/v1/access", { method: "DELETE", headers: auth(grant) });
 }
 
+export class ReplayReset extends Error {
+  constructor() { super("The retained event window requires a fresh snapshot."); }
+}
+
 export async function followChanges({
-  grant, cursor, signal, connected, changed,
+  grant, mark, signal, connected, changed,
 }: {
   grant: BrowserGrant;
-  cursor: number;
+  mark: ReplayCursor;
   signal: AbortSignal;
   connected: () => void;
-  changed: () => Promise<void>;
+  changed: (position: ReplayCursor) => Promise<void>;
 }) {
-  const response = await request(`/api/v1/events?after=${cursor}`, { headers: auth(grant), signal });
+  const query = new URLSearchParams({
+    archive: mark.archive, epoch: mark.epoch,
+    workspace: String(mark.workspace), sequence: String(mark.sequence),
+  });
+  const response = await request(`/api/v1/events?${query}`, { headers: auth(grant), signal }).catch((failure: unknown) => {
+    if (failure instanceof HttpError && failure.status === 410) throw new ReplayReset();
+    throw failure;
+  });
   if (!response.body) throw new Error("Browser does not support live updates.");
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
+  let last = mark.sequence;
   try {
     connected();
     while (!signal.aborted) {
@@ -96,15 +122,26 @@ export async function followChanges({
       if (chunk.done) break;
       buffer += chunk.value;
       let boundary = buffer.indexOf("\n\n");
-      let dirty = false;
       while (boundary >= 0) {
+        if (boundary > 16_384) throw new Error("Browser event exceeded the size limit.");
         const frame = buffer.slice(0, boundary);
         buffer = buffer.slice(boundary + 2);
-        dirty ||= frame.startsWith("event: archive\n");
+        if (frame.startsWith("event: resnapshot\n")) throw new ReplayReset();
+        if (frame.startsWith("event: archive\n")) {
+          const data = frame.split("\n").find(line => line.startsWith("data: "));
+          const event = notification.parse(JSON.parse(data?.slice(6) ?? "null"));
+          const position = event.cursor;
+          if (position.archive !== mark.archive || position.epoch !== mark.epoch || position.workspace !== mark.workspace) {
+            throw new ReplayReset();
+          }
+          if (position.sequence > last) {
+            await changed(position);
+            last = position.sequence;
+          }
+        }
         boundary = buffer.indexOf("\n\n");
       }
-      if (buffer.length > 4_096) throw new Error("Invalid browser event.");
-      if (dirty) await changed();
+      if (buffer.length > 16_384) throw new Error("Invalid browser event.");
     }
   } finally {
     await reader.cancel().catch(() => undefined);

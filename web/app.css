@@ -96,6 +96,14 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
   .chats { border-right: 0; border-bottom: 1px solid var(--line); }
 }
 
+.work-panel { grid-column: 1 / -1; width: min(48rem, 100%); padding: clamp(1.25rem, 4vw, 3rem); }
+.work-panel h1 { margin-bottom: .8rem; }
+.work-list { list-style: none; margin: .75rem 0; padding: 0; }
+.work-list li { padding: .8rem 0; border-bottom: 1px solid var(--line); }
+.work-list li p { color: var(--muted); margin-top: .25rem; }
+.work-list button { margin-top: .5rem; }
+.replay-notice { margin-bottom: .65rem; }
+
 .account-settings { grid-column: 1 / -1; width: min(52rem, 100%); padding: clamp(1.25rem, 4vw, 3rem); }
 .settings-section { padding: 1.25rem 0; border-bottom: 1px solid var(--line); }
 .settings-section p, .account-card p { margin: .5rem 0; color: var(--muted); }

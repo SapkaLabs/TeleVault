@@ -1,7 +1,10 @@
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
-use super::{AccountId, Archive, ArchiveError, Result, WorkspaceId, notify};
-use crate::{access::Grant, accounts::model::Record};
+use super::{AccountId, AccountScope, Archive, ArchiveError, Result, WorkspaceId, events, work};
+use crate::{
+    access::Grant,
+    accounts::model::{Phase, Record},
+};
 
 pub struct StoredAuthorization {
     pub id: AccountId,
@@ -45,7 +48,7 @@ impl Archive {
                  ON CONFLICT (workspace_id) DO UPDATE SET credential_revision = excluded.credential_revision",
                 params![workspace.0, revision],
             )?;
-            notify(&transaction, workspace)?;
+            events::append(&transaction, workspace, None, events::Resource::Account)?;
             transaction.commit()?;
             let _ = notifications.send(());
             Ok(())
@@ -71,7 +74,12 @@ impl Archive {
                 "INSERT INTO telegram_accounts VALUES (?1, ?2, ?3)",
                 params![workspace.0, id, encoded],
             )?;
-            notify(&transaction, workspace)?;
+            events::append(
+                &transaction,
+                workspace,
+                Some(AccountId(id)),
+                events::Resource::Account,
+            )?;
             transaction.commit()?;
             let _ = notifications.send(());
             Ok(AccountId(id))
@@ -90,6 +98,9 @@ impl Archive {
             .map(Grant::workspace)
             .unwrap_or(WorkspaceId::LOCAL);
         let encoded = encode(record)?;
+        let generation = record.generation;
+        let source_enabled = matches!(record.phase, Phase::Connected { .. });
+        let paused = record.was_paused;
         let notifications = self.notifications.clone();
         self.execute(move |connection| {
             let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -101,7 +112,8 @@ impl Archive {
             if changed != 1 {
                 return Err(ArchiveError::NotFound);
             }
-            notify(&transaction, workspace)?;
+            work::apply_authorization(&transaction, AccountScope { workspace, account: id }, generation, source_enabled, paused)?;
+            events::append(&transaction, workspace, Some(id), events::Resource::Account)?;
             transaction.commit()?;
             let _ = notifications.send(());
             Ok(())

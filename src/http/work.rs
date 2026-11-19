@@ -1,0 +1,55 @@
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    routing::{get, post},
+};
+use serde::Deserialize;
+
+use super::{App, HttpError, bearer};
+use crate::{
+    archive::ArchiveError,
+    work::{JobId, JobView},
+};
+
+pub fn routes() -> Router<App> {
+    Router::new()
+        .route("/api/v1/work", get(list))
+        .route("/api/v1/work/{id}/retry", post(retry))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkQuery {
+    after: Option<JobId>,
+}
+
+async fn list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(query): Query<WorkQuery>,
+) -> Result<Json<Vec<JobView>>, HttpError> {
+    let grant = app.access.authorize(bearer(&headers)?).await?;
+    let jobs = app
+        .archive
+        .jobs(grant.workspace(), query.after.unwrap_or(JobId(0)))
+        .await?;
+    if !grant.is_active().await {
+        return Err(HttpError(StatusCode::UNAUTHORIZED));
+    }
+    Ok(Json(jobs))
+}
+
+async fn retry(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<JobId>,
+) -> Result<StatusCode, HttpError> {
+    let grant = app.access.authorize(bearer(&headers)?).await?;
+    app.archive
+        .retry_work(grant.workspace(), id, move || {
+            grant.permit().map_err(|_| ArchiveError::AccessExpired)
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  authorize, followChanges, HttpError, loadSnapshot, revoke, setSelection,
-  type BrowserGrant, type Chat, type ChatScope, type Snapshot,
+  authorize, followChanges, HttpError, loadSnapshot, ReplayReset, revoke, setSelection,
+  type BrowserGrant, type Chat, type ChatScope, type ReplayCursor, type Snapshot,
 } from "./protocol";
 
 import { TelegramSettings } from "./telegram-settings";
+import { WorkPanel } from "./work";
 
 declare function takeBootstrap(): string;
 
@@ -14,7 +15,7 @@ type Access =
   | { kind: "locked" }
   | { kind: "open"; grant: BrowserGrant };
 
-type Connection = "Connecting" | "Connected" | "Reconnecting";
+type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
 function sameChat(left: ChatScope, right: ChatScope | null) {
   return right !== null && left.account === right.account && left.chat === right.chat;
@@ -51,7 +52,9 @@ function App() {
 }
 
 function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
-  const [settings, setSettings] = useState(false);
+  const [view, setView] = useState<"archive" | "accounts" | "work">("archive");
+  const [refreshNotice, setRefreshNotice] = useState("");
+  const [retryRevision, setRetryRevision] = useState(0);
   const [chat, setChat] = useState<ChatScope | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [connection, setConnection] = useState<Connection>("Connecting");
@@ -63,20 +66,34 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
     const controller = new AbortController();
     const { signal } = controller;
     let retry: number | undefined;
+    let position: ReplayCursor | null = null;
+    let failures = 0;
+    let resnapshot = false;
 
     async function synchronize() {
       try {
-        let view = await loadSnapshot(grant, chat, signal);
-        if (signal.aborted) return;
-        setSnapshot(view);
+        if (!position) {
+          const view = await loadSnapshot(grant, chat, signal);
+          if (signal.aborted) return;
+          position = view.cursor;
+          setSnapshot(view);
+          if (resnapshot) {
+            setRefreshNotice("The archive view refreshed after a gap in live updates.");
+            resnapshot = false;
+          }
+        }
         await followChanges({
           grant,
-          cursor: view.cursor,
+          mark: position,
           signal,
           connected: () => setConnection("Connected"),
-          changed: async () => {
-            view = await loadSnapshot(grant, chat, signal);
-            if (!signal.aborted) setSnapshot(view);
+          changed: async next => {
+            const view = await loadSnapshot(grant, chat, signal);
+            if (!signal.aborted) {
+              setSnapshot(view);
+              position = next;
+              failures = 0;
+            }
           },
         });
       } catch (failure) {
@@ -85,10 +102,15 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
           lock();
           return;
         }
+        if (failure instanceof ReplayReset) {
+          position = null;
+          resnapshot = true;
+        }
       }
       if (!signal.aborted) {
-        setConnection("Reconnecting");
-        retry = window.setTimeout(synchronize, 1_000);
+        failures += 1;
+        setConnection(failures < 3 ? "Reconnecting" : "Refresh needed");
+        retry = window.setTimeout(synchronize, Math.min(8_000, resnapshot && failures === 1 ? 0 : 500 * 2 ** failures));
       }
     }
 
@@ -97,8 +119,7 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
       controller.abort();
       window.clearTimeout(retry);
     };
-  }, [grant, chat, lock]);
-
+  }, [grant, chat, lock, retryRevision]);
   function open(item: Chat) {
     if (sameChat(item, chat)) return;
     setError("");
@@ -135,11 +156,14 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
         <span className="wordmark">TeleVault</span>
         <div className="session">
           <span className="connection" data-connected={connection === "Connected"} role="status">{connection}</span>
-          <button className="quiet" onClick={() => setSettings(value => !value)}>{settings ? "Back to archive" : "Telegram accounts"}</button>
+          {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetryRevision(value => value + 1)}>Refresh archive</button>}
+          <button className="quiet" onClick={() => setView(view === "accounts" ? "archive" : "accounts")}>{view === "accounts" ? "Back to archive" : "Telegram accounts"}</button>
+          <button className="quiet" onClick={() => setView(view === "work" ? "archive" : "work")}>{view === "work" ? "Back to archive" : "Archive work"}</button>
           <button className="quiet" onClick={lockTab}>Lock tab</button>
         </div>
       </header>
-      {settings ? <TelegramSettings grant={grant} cursor={snapshot?.cursor} lock={lock} /> : <>
+      {view === "accounts" ? <TelegramSettings grant={grant} cursor={snapshot?.cursor.sequence} lock={lock} />
+        : view === "work" ? <WorkPanel grant={grant} sequence={snapshot?.cursor.sequence} lock={lock} /> : <>
       <nav className="chats" aria-label="Chats">
         <h2>Chats</h2>
         <ul>
@@ -155,6 +179,7 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
         {snapshot?.chats.length === 0 && <p className="note">No chats are available yet.</p>}
       </nav>
       <section className="conversation" aria-label="Conversation">
+        {refreshNotice && <p className="note replay-notice" role="status">{refreshNotice}</p>}
         {name ? <>
           <header className="conversation-heading">
             <div>

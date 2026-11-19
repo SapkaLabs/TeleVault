@@ -376,3 +376,178 @@ test("browser Telegram setup and independent account recovery use protected test
     await workspace.remove();
   }
 });
+
+function replayPath(cursor) {
+  return "/api/v1/events?" + new URLSearchParams({
+    archive: cursor.archive,
+    epoch: cursor.epoch,
+    workspace: String(cursor.workspace),
+    sequence: String(cursor.sequence),
+  });
+}
+
+async function authorizedPage(context, launch) {
+  let incoming;
+  const page = await open(context, launch.url, request => { incoming = request; });
+  const headers = await incoming;
+  const authorization = await headers.headerValue("authorization");
+  assert.ok(authorization?.startsWith("Bearer "), "fixture acquired a scoped tab grant");
+  const response = await headers.response();
+  const { cursor } = await response.json();
+  return { page, authorization, cursor };
+}
+
+function streamAt(origin, cursor, authorization) {
+  const { host, port } = new URL(origin);
+  return new Promise((resolve, reject) => {
+    const connection = request({
+      hostname: "127.0.0.1", port, path: replayPath(cursor),
+      headers: { Host: host, Authorization: authorization },
+    }, resolve);
+    connection.setTimeout(10_000, () => connection.destroy(new Error("Fixture stream did not respond")));
+    connection.once("error", () => reject(new Error("Could not open fixture replay")));
+    connection.end();
+  });
+}
+
+function matchingFrame(body, predicate) {
+  return new Promise((resolve, reject) => {
+    let text = "";
+    const deadline = setTimeout(() => {
+      body.destroy();
+      reject(new Error("Expected replay frame did not arrive"));
+    }, 8_000);
+    body.on("data", chunk => {
+      text += chunk.toString();
+      if (text.length > 16_384) {
+        clearTimeout(deadline);
+        body.destroy();
+        reject(new Error("Unexpected fixture replay volume"));
+      } else if (predicate(text)) {
+        clearTimeout(deadline);
+        body.destroy();
+        resolve(text);
+      }
+    });
+    body.once("error", () => {
+      clearTimeout(deadline);
+      reject(new Error("Fixture replay disconnected"));
+    });
+  });
+}
+
+test("retained replay crosses a process restart and resnapshots an expired stream", {
+  skip: process.platform !== "win32",
+  timeout: 90_000,
+}, async () => {
+  const { finished } = require("node:stream/promises");
+  const executable = fixtureExecutable();
+  const workspace = await mkdtempDisposable(join(tmpdir(), "televault-replay-"));
+  const env = {
+    ...process.env,
+    TV_W1_ROOT: join(workspace.path, "profile"),
+    TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
+  };
+  const processes = [];
+  const sockets = [];
+  const fixture = () => {
+    const backend = start(executable, env);
+    processes.push(backend);
+    return backend;
+  };
+  let browser;
+  let phase = "starting replay fixture";
+  try {
+    browser = await chromium.launch({ channel: "msedge" });
+    const context = await browser.newContext();
+    const backend = fixture();
+    const launch = await backend.next("launch");
+    const first = await authorizedPage(context, launch);
+    await first.page.getByRole("button", { name: /Field Notes/ }).click();
+    await first.page.getByRole("button", { name: "Select for capture" }).click();
+    await first.page.getByRole("button", { name: "Stop capturing this chat" }).waitFor();
+    backend.send({ op: "commit", text: "Replay survives the backend restart" });
+    await backend.next("commit");
+    await first.page.getByText("Replay survives the backend restart", { exact: true }).waitFor();
+
+    phase = "manual retry and recording an interrupted claim";
+    backend.send({ op: "seed_work", crashed: false });
+    await backend.next("work");
+    await first.page.getByRole("button", { name: "Archive work" }).click();
+    await first.page.getByText("Source unavailable", { exact: true }).waitFor();
+    await first.page.getByRole("button", { name: "Retry", exact: true }).click();
+    await first.page.getByText("Ready", { exact: true }).waitFor();
+    backend.send({ op: "seed_work", crashed: true });
+    await backend.next("work");
+    await first.page.getByText("Running", { exact: true }).waitFor();
+
+    phase = "replaying with a new grant and the original cursor";
+    backend.kill();
+    await backend.exited;
+    await first.page.close();
+    const restarted = fixture();
+    const fresh = await restarted.next("launch");
+    const second = await authorizedPage(context, fresh);
+    assert.equal(second.cursor.archive === first.cursor.archive, true, "archive identity survives");
+    assert.equal(second.cursor.epoch === first.cursor.epoch, true, "healthy restart preserves its epoch");
+    assert.ok(second.cursor.sequence > first.cursor.sequence);
+
+    const replay = await streamAt(fresh.url, first.cursor, second.authorization);
+    sockets.push(replay);
+    assert.equal(replay.statusCode, 200);
+    const frame = await matchingFrame(replay, text => text.includes("event: archive\n") && text.includes("\n\n"));
+    assert.ok(frame.includes(`id: ${first.cursor.sequence + 1}\n`), "replay starts after the supplied mark");
+    assert.equal(await status(fresh.url, replayPath({ ...first.cursor, workspace: 2 }), {
+      Authorization: second.authorization,
+    }), 403);
+    assert.equal(await status(fresh.url, replayPath({ ...first.cursor, epoch: "bad" }), {
+      Authorization: second.authorization,
+    }), 400);
+    assert.equal(await status(fresh.url, replayPath({ ...first.cursor, sequence: Number.MAX_SAFE_INTEGER }), {
+      Authorization: second.authorization,
+    }), 409);
+
+    await second.page.getByRole("button", { name: "Archive work" }).click();
+    await second.page.getByText("Retry scheduled", { exact: true }).waitFor();
+    await second.page.getByRole("button", { name: "Back to archive" }).click();
+    await second.page.getByRole("button", { name: /Field Notes/ }).click();
+    await second.page.getByText("Replay survives the backend restart", { exact: true }).waitFor();
+
+    phase = "resnapshotting a rotated epoch without losing the conversation";
+    restarted.send({ op: "rotate_stream" });
+    await restarted.next("rotated");
+    await second.page.getByText("The archive view refreshed after a gap in live updates.").waitFor();
+    await second.page.getByText("Replay survives the backend restart", { exact: true }).waitFor();
+    assert.equal(await status(fresh.url, replayPath(first.cursor), { Authorization: second.authorization }), 410);
+
+    phase = "enforcing stream limits and revoking existing streams";
+    const current = await second.page.evaluate(async authorization => {
+      const response = await fetch("/api/v1/archive", { headers: { Authorization: authorization } });
+      return (await response.json()).cursor;
+    }, second.authorization);
+    const openStreams = [];
+    for (let i = 0; i < 3; i += 1) {
+      const active = await streamAt(fresh.url, current, second.authorization);
+      assert.equal(active.statusCode, 200);
+      sockets.push(active);
+      active.resume();
+      openStreams.push(finished(active));
+    }
+    assert.equal(await status(fresh.url, replayPath(current), { Authorization: second.authorization }), 429);
+    await second.page.getByRole("button", { name: "Lock tab" }).click();
+    await second.page.getByRole("heading", { name: "Archive locked" }).waitFor();
+    await Promise.all(openStreams);
+    assert.equal(await status(fresh.url, replayPath(current), { Authorization: second.authorization }), 401);
+    restarted.send({ op: "shutdown" });
+    assert.equal((await restarted.exited).code, 0);
+    console.log("Persisted browser replay, interrupted work, resnapshot, and revoked stream limits passed.");
+  } catch (error) {
+    throw new Error(`Durable replay fixture failed during ${phase}`, { cause: error });
+  } finally {
+    for (const body of sockets) body.destroy();
+    await browser?.close();
+    for (const backend of processes) backend.kill();
+    await Promise.allSettled(processes.map(backend => backend.exited));
+    await workspace.remove();
+  }
+});

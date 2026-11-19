@@ -6,8 +6,10 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 
 #[cfg(windows)]
 mod authorization;
+pub mod events;
+mod work;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const APPLICATION_ID: i64 = 0x5445_4c56;
 const MAX_BATCH_ITEMS: usize = 64;
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
@@ -72,7 +74,7 @@ pub struct Message {
 pub struct Snapshot {
     pub chats: Vec<Chat>,
     pub messages: Vec<Message>,
-    pub cursor: i64,
+    pub cursor: events::Cursor,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -91,6 +93,10 @@ pub enum ArchiveError {
     InvalidBatch,
     #[error("browser access expired")]
     AccessExpired,
+    #[error("work input or publication is invalid")]
+    InvalidWork,
+    #[error("work authority expired or its input changed")]
+    StaleWork,
     #[error("saved Telegram authorization state could not be read")]
     AuthorizationState,
     #[cfg(test)]
@@ -106,6 +112,7 @@ pub struct Archive {
     writer: mpsc::Sender<Work>,
     notifications: broadcast::Sender<()>,
     identity: std::sync::Arc<str>,
+    process_epoch: std::sync::Arc<str>,
 }
 
 impl Archive {
@@ -117,12 +124,19 @@ impl Archive {
     ) -> Result<Self> {
         let (writer, mut queue) = mpsc::channel::<Work>(32);
         let (ready, opened) = oneshot::channel();
-        let archive_identity: std::sync::Arc<str> = std::sync::Arc::from(identity.clone());
+        let archive_identity: std::sync::Arc<str> = std::sync::Arc::from(identity.as_str());
+        let mut epoch = [0; 16];
+        getrandom::fill(&mut epoch).map_err(|_| ArchiveError::WriterUnavailable)?;
+        let process_epoch: std::sync::Arc<str> = std::sync::Arc::from(hex::encode(epoch));
+        let startup_epoch = std::sync::Arc::clone(&process_epoch);
         std::thread::Builder::new()
             .name("archive-writer".into())
             .spawn(move || {
                 let _owner_lock = owner_lock;
-                match open_database(root, initialize, &identity) {
+                match open_database(root, initialize, &identity).and_then(|mut connection| {
+                    work::recover_on_start(&mut connection, &startup_epoch)?;
+                    Ok(connection)
+                }) {
                     Ok(mut connection) => {
                         if ready.send(Ok(())).is_ok() {
                             while let Some(operation) = queue.blocking_recv() {
@@ -143,6 +157,7 @@ impl Archive {
             writer,
             notifications,
             identity: archive_identity,
+            process_epoch,
         })
     }
 
@@ -174,6 +189,7 @@ impl Archive {
         workspace: WorkspaceId,
         conversation: Option<ChatScope>,
     ) -> Result<Snapshot> {
+        let identity = std::sync::Arc::clone(&self.identity);
         self.execute(move |connection| {
             let transaction = connection.transaction()?;
             let chats = transaction
@@ -216,7 +232,7 @@ impl Archive {
                 messages.reverse();
             }
 
-            let cursor = notification_cursor(&transaction, workspace)?;
+            let cursor = events::snapshot_cursor(&transaction, &identity, workspace)?;
             transaction.commit()?;
             Ok(Snapshot {
                 chats,
@@ -227,8 +243,9 @@ impl Archive {
         .await
     }
 
-    pub async fn cursor(&self, workspace: WorkspaceId) -> Result<i64> {
-        self.execute(move |connection| notification_cursor(connection, workspace))
+    pub async fn cursor(&self, workspace: WorkspaceId) -> Result<events::Cursor> {
+        let identity = std::sync::Arc::clone(&self.identity);
+        self.execute(move |connection| events::snapshot_cursor(connection, &identity, workspace))
             .await
     }
 
@@ -252,7 +269,7 @@ impl Archive {
                 return Err(ArchiveError::NotFound);
             }
             if changed != 0 {
-                notify(&transaction, workspace)?;
+                events::append(&transaction, workspace, Some(scope.account), events::Resource::Archive)?;
             }
             transaction.commit()?;
             if changed != 0 {
@@ -263,10 +280,26 @@ impl Archive {
     }
 
     pub async fn commit_batch(&self, batch: CaptureBatch) -> Result<()> {
-        self.admit(batch, CommitMode::Commit).await
+        self.commit_with_work(batch, Vec::new()).await
     }
 
-    async fn admit(&self, batch: CaptureBatch, mode: CommitMode) -> Result<()> {
+    pub async fn commit_with_work(
+        &self,
+        batch: CaptureBatch,
+        jobs: Vec<crate::work::JobSpec>,
+    ) -> Result<()> {
+        self.admit(batch, CommitMode::Commit, jobs).await
+    }
+
+    async fn admit(
+        &self,
+        batch: CaptureBatch,
+        mode: CommitMode,
+        jobs: Vec<crate::work::JobSpec>,
+    ) -> Result<()> {
+        if jobs.len() > MAX_BATCH_ITEMS || jobs.iter().any(|job| job.scope != batch.owner) {
+            return Err(ArchiveError::InvalidWork);
+        }
         if batch.position <= batch.previous
             || batch.items.len() > MAX_BATCH_ITEMS
             || batch
@@ -311,7 +344,12 @@ impl Archive {
                 }
             }
             if captured {
-                notify(&transaction, workspace)?;
+                events::append(&transaction, workspace, Some(account), events::Resource::Archive)?;
+            }
+
+            let mut enqueued = false;
+            for job in &jobs {
+                enqueued |= work::enqueue(&transaction, job)?.1;
             }
 
             match mode {
@@ -322,7 +360,7 @@ impl Archive {
                     return Err(ArchiveError::InjectedFailure);
                 }
             }
-            if captured {
+            if captured || enqueued {
                 let _ = notifications.send(());
             }
             Ok(())
@@ -383,7 +421,11 @@ fn open_database(root: PathBuf, initialize: bool, identity: &str) -> Result<Conn
             transaction.execute("INSERT INTO store_identity VALUES (?1)", [identity])?;
             transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
         }
-        transaction.execute_batch(include_str!("archive/authorization.sql"))?;
+        if version < 2 {
+            transaction.execute_batch(include_str!("archive/authorization.sql"))?;
+        }
+        transaction.execute_batch(include_str!("archive/events.sql"))?;
+        transaction.execute_batch(include_str!("archive/work.sql"))?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction.commit()?;
     }
@@ -406,22 +448,6 @@ fn position(connection: &Connection, scope: AccountScope) -> Result<i64> {
         "SELECT COALESCE(MAX(position), 0) FROM intake_batches WHERE workspace_id = ?1 AND account_id = ?2",
         params![scope.workspace.0, scope.account.0], |row| row.get(0),
     )?)
-}
-
-fn notification_cursor(connection: &Connection, workspace: WorkspaceId) -> Result<i64> {
-    Ok(connection.query_row(
-        "SELECT COALESCE(MAX(id), 0) FROM browser_notifications WHERE workspace_id = ?1",
-        [workspace.0],
-        |row| row.get(0),
-    )?)
-}
-
-fn notify(connection: &Connection, workspace: WorkspaceId) -> Result<()> {
-    connection.execute(
-        "INSERT INTO browser_notifications (workspace_id) VALUES (?1)",
-        [workspace.0],
-    )?;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -476,7 +502,9 @@ mod harness {
                 ],
             };
             if mode == "rollback" {
-                self.archive.admit(batch, CommitMode::RollBack).await?;
+                self.archive
+                    .admit(batch, CommitMode::RollBack, Vec::new())
+                    .await?;
             } else {
                 self.archive.commit_batch(batch).await?;
             }
@@ -486,7 +514,58 @@ mod harness {
         }
 
         pub async fn cursor(&self) -> Result<i64> {
-            self.archive.cursor(WorkspaceId::LOCAL).await
+            Ok(self.archive.cursor(WorkspaceId::LOCAL).await?.sequence)
+        }
+
+        pub async fn rotate_stream(&self) -> Result<()> {
+            self.archive
+                .rotate_browser_stream(WorkspaceId::LOCAL)
+                .await?;
+            Ok(())
+        }
+
+        pub async fn seed_work(&self, crashed: bool) -> Result<i64> {
+            use crate::work::{Controls, JobSpec, Outcome, WorkKind};
+            let scope = AccountScope {
+                workspace: WorkspaceId::LOCAL,
+                account: AccountId(1),
+            };
+            self.archive
+                .set_work_controls(
+                    scope,
+                    Controls {
+                        generation: 1,
+                        policy_revision: 1,
+                        source_enabled: true,
+                        paused: false,
+                    },
+                )
+                .await?;
+            let (kind, target) = if crashed {
+                (WorkKind::Backfill, "fixture:interruption")
+            } else {
+                (WorkKind::Media, "fixture:unavailable")
+            };
+            let job = self
+                .archive
+                .enqueue_work(JobSpec {
+                    scope,
+                    kind,
+                    target: target.into(),
+                    parameters_version: 1,
+                })
+                .await?;
+            let lease = self
+                .archive
+                .claim_work(&[kind])
+                .await?
+                .ok_or(ArchiveError::StaleWork)?;
+            if !crashed {
+                self.archive
+                    .finish_work(lease, Outcome::SourceUnavailable)
+                    .await?;
+            }
+            Ok(job.0)
         }
 
         pub async fn checkpoint(&self) -> Result<i64> {

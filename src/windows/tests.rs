@@ -16,6 +16,8 @@ use crate::archive::{ArchiveError, SyntheticSource};
 enum Action {
     Commit { text: String },
     Rollback { text: String },
+    RotateStream,
+    SeedWork { crashed: bool },
     Shutdown,
 }
 
@@ -64,6 +66,17 @@ async fn fixture_process() {
                                         }
                                         _ => Err(ArchiveError::InvalidBatch),
                                     }
+                                }
+                                Ok(Action::RotateStream) => source
+                                    .rotate_stream()
+                                    .await
+                                    .map(|()| json!({ "kind": "rotated" })),
+                                Ok(Action::SeedWork { crashed }) => {
+                                    source.seed_work(crashed).await.map(|id| {
+                                        json!({
+                                            "kind": "work", "id": id,
+                                        })
+                                    })
                                 }
                                 Ok(Action::Shutdown) => break,
                                 Err(_) => Err(ArchiveError::InvalidBatch),
