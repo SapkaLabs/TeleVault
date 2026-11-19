@@ -5,6 +5,7 @@ import {
   type BrowserGrant, type Chat, type ChatScope, type ReplayCursor, type Snapshot,
 } from "./protocol";
 
+import { TelegramSettings } from "./telegram-settings";
 import { WorkPanel } from "./work";
 
 declare function takeBootstrap(): string;
@@ -51,7 +52,7 @@ function App() {
 }
 
 function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
-  const [showWork, setShowWork] = useState(false);
+  const [view, setView] = useState<"archive" | "accounts" | "work">("archive");
   const [refreshNotice, setRefreshNotice] = useState("");
   const [retryRevision, setRetryRevision] = useState(0);
   const [chat, setChat] = useState<ChatScope | null>(null);
@@ -156,11 +157,13 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
         <div className="session">
           <span className="connection" data-connected={connection === "Connected"} role="status">{connection}</span>
           {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetryRevision(value => value + 1)}>Refresh archive</button>}
-          <button className="quiet" onClick={() => setShowWork(current => !current)}>{showWork ? "Back to archive" : "Archive work"}</button>
+          <button className="quiet" onClick={() => setView(view === "accounts" ? "archive" : "accounts")}>{view === "accounts" ? "Back to archive" : "Telegram accounts"}</button>
+          <button className="quiet" onClick={() => setView(view === "work" ? "archive" : "work")}>{view === "work" ? "Back to archive" : "Archive work"}</button>
           <button className="quiet" onClick={lockTab}>Lock tab</button>
         </div>
       </header>
-      {showWork ? <WorkPanel grant={grant} sequence={snapshot?.cursor.sequence} lock={lock} /> : <>
+      {view === "accounts" ? <TelegramSettings grant={grant} cursor={snapshot?.cursor.sequence} lock={lock} />
+        : view === "work" ? <WorkPanel grant={grant} sequence={snapshot?.cursor.sequence} lock={lock} /> : <>
       <nav className="chats" aria-label="Chats">
         <h2>Chats</h2>
         <ul>

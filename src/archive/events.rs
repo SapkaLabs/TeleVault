@@ -28,9 +28,16 @@ pub struct Cursor {
 
 impl Cursor {
     fn formatted(&self) -> bool {
-        [self.archive.as_str(), self.epoch.as_str()].into_iter().all(|id| {
-            id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        }) && self.workspace > 0 && self.sequence >= 0
+        [self.archive.as_str(), self.epoch.as_str()]
+            .into_iter()
+            .all(|id| {
+                id.len() == 32
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+            })
+            && self.workspace > 0
+            && self.sequence >= 0
     }
 }
 
@@ -81,7 +88,8 @@ impl Archive {
                 return Ok(Replay::Foreign);
             }
 
-            let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             ensure(&transaction, workspace)?;
             prune(&transaction, workspace)?;
             let stream = read_stream(&transaction, workspace)?;
@@ -90,21 +98,33 @@ impl Archive {
             } else if after.sequence > stream.high_water {
                 Replay::Future
             } else {
-                let next = transaction.query_row(
-                    "SELECT id, account_id, resource FROM browser_notifications
+                let next = transaction
+                    .query_row(
+                        "SELECT id, account_id, resource FROM browser_notifications
                      WHERE workspace_id = ?1 AND id > ?2 ORDER BY id LIMIT 1",
-                    params![workspace.0, after.sequence],
-                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?, row.get::<_, i64>(2)?)),
-                ).optional()?;
+                        params![workspace.0, after.sequence],
+                        |row| {
+                            Ok((
+                                row.get::<_, i64>(0)?,
+                                row.get::<_, Option<i64>>(1)?,
+                                row.get::<_, i64>(2)?,
+                            ))
+                        },
+                    )
+                    .optional()?;
 
                 match next {
                     Some((sequence, account, resource)) => {
                         let mut cursor = stream.cursor(&identity, workspace);
                         cursor.sequence = sequence;
                         Replay::Event(Notification {
-                            version: 1, cursor, account: account.map(AccountId),
+                            version: 1,
+                            cursor,
+                            account: account.map(AccountId),
                             resource: match resource {
-                                1 => Resource::Archive, 2 => Resource::Account, 3 => Resource::Work,
+                                1 => Resource::Archive,
+                                2 => Resource::Account,
+                                3 => Resource::Work,
                                 _ => return Err(ArchiveError::UnsupportedArchive),
                             },
                         })
@@ -114,7 +134,8 @@ impl Archive {
             };
             transaction.commit()?;
             Ok(result)
-        }).await
+        })
+        .await
     }
 
     // Invoke as part of an explicit restore or stream reset. A healthy restart preserves the epoch.
@@ -137,13 +158,20 @@ impl Archive {
     }
 }
 
-pub(super) fn snapshot_cursor(connection: &Connection, identity: &str, workspace: WorkspaceId) -> Result<Cursor> {
+pub(super) fn snapshot_cursor(
+    connection: &Connection,
+    identity: &str,
+    workspace: WorkspaceId,
+) -> Result<Cursor> {
     ensure(connection, workspace)?;
     Ok(read_stream(connection, workspace)?.cursor(identity, workspace))
 }
 
 pub(super) fn append(
-    connection: &Connection, workspace: WorkspaceId, account: Option<AccountId>, resource: Resource,
+    connection: &Connection,
+    workspace: WorkspaceId,
+    account: Option<AccountId>,
+    resource: Resource,
 ) -> Result<()> {
     ensure(connection, workspace)?;
     connection.execute(
@@ -170,7 +198,13 @@ fn read_stream(connection: &Connection, workspace: WorkspaceId) -> Result<Stream
     Ok(connection.query_row(
         "SELECT epoch, floor, high_water FROM browser_streams WHERE workspace_id = ?1",
         [workspace.0],
-        |row| Ok(Stream { epoch: row.get(0)?, floor: row.get(1)?, high_water: row.get(2)? }),
+        |row| {
+            Ok(Stream {
+                epoch: row.get(0)?,
+                floor: row.get(1)?,
+                high_water: row.get(2)?,
+            })
+        },
     )?)
 }
 
@@ -183,8 +217,14 @@ fn prune(connection: &Connection, workspace: WorkspaceId) -> Result<()> {
         params![workspace.0, RETENTION_SECONDS, COUNT_LIMIT], |row| row.get(0),
     )?;
     if limit > 0 {
-        connection.execute("DELETE FROM browser_notifications WHERE workspace_id = ?1 AND id <= ?2", params![workspace.0, limit])?;
-        connection.execute("UPDATE browser_streams SET floor = max(floor, ?2) WHERE workspace_id = ?1", params![workspace.0, limit])?;
+        connection.execute(
+            "DELETE FROM browser_notifications WHERE workspace_id = ?1 AND id <= ?2",
+            params![workspace.0, limit],
+        )?;
+        connection.execute(
+            "UPDATE browser_streams SET floor = max(floor, ?2) WHERE workspace_id = ?1",
+            params![workspace.0, limit],
+        )?;
     }
     Ok(())
 }

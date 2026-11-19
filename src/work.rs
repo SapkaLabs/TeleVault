@@ -1,4 +1,7 @@
-use std::{sync::Arc, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -102,8 +105,12 @@ pub struct JobSpec {
 
 impl JobSpec {
     pub(crate) fn valid(&self) -> bool {
-        !self.target.is_empty() && self.target.len() <= 128
-            && self.target.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_:/.".contains(&byte))
+        !self.target.is_empty()
+            && self.target.len() <= 128
+            && self
+                .target
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_:/.".contains(&byte))
             && self.parameters_version > 0
     }
 }
@@ -136,7 +143,9 @@ pub enum Outcome {
     Progress(i64),
     Unexpected,
     Wait(Condition),
-    TelegramWait { until: i64 },
+    TelegramWait {
+        until: i64,
+    },
     SourceUnavailable,
     IntegrityFailure,
     /// A graceful shutdown or deliberate suspension keeps the retry budget.
@@ -164,7 +173,10 @@ pub struct JobView {
 }
 
 pub(crate) fn utc_now() -> i64 {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
     i64::try_from(seconds).unwrap_or(i64::MAX)
 }
 
@@ -183,9 +195,14 @@ impl Scheduler {
         Self { archive, worker }
     }
 
-    pub async fn run(self, mut shutdown: tokio::sync::watch::Receiver<bool>) -> Result<(), ArchiveError> {
+    pub async fn run(
+        self,
+        mut shutdown: tokio::sync::watch::Receiver<bool>,
+    ) -> Result<(), ArchiveError> {
         let mut changes = self.archive.subscribe();
         let mut active = tokio::task::JoinSet::new();
+        let mut running =
+            std::collections::HashMap::<tokio::task::Id, (AccountScope, WorkKind)>::new();
         let mut ticks = tokio::time::interval(SCAN_INTERVAL);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -193,8 +210,16 @@ impl Scheduler {
             // A busy writer leaves work in SQLite. The fallback timer reconciles even
             // after a lost notification or a transient queue-admission failure.
             while active.len() < 2 {
-                let supported = self.worker.supported();
-                let lease = match self.archive.claim_work(supported).await {
+                let mut accounts = running.values().map(|&(scope, _)| scope);
+                let busy = [accounts.next(), accounts.next()];
+                let backfill = running
+                    .values()
+                    .any(|&(_, kind)| kind == WorkKind::Backfill);
+                let lease = match self
+                    .archive
+                    .claim_available(self.worker.supported(), busy, backfill)
+                    .await
+                {
                     Ok(Some(lease)) => lease,
                     Ok(None) | Err(ArchiveError::WriterUnavailable) => break,
                     Err(error) => return Err(error),
@@ -202,7 +227,10 @@ impl Scheduler {
                 let archive = self.archive.clone();
                 let worker = Arc::clone(&self.worker);
                 let shutdown = shutdown.clone();
-                active.spawn(async move { execute(archive, worker, lease, shutdown).await });
+                let identity = (lease.scope, lease.kind);
+                let task =
+                    active.spawn(async move { execute(archive, worker, lease, shutdown).await });
+                running.insert(task.id(), identity);
             }
 
             tokio::select! {
@@ -211,11 +239,18 @@ impl Scheduler {
                 }
                 _ = changes.recv() => {}
                 _ = ticks.tick() => {}
-                result = active.join_next(), if !active.is_empty() => {
-                    if let Some(Ok(Err(error))) = result
-                        && !matches!(error, ArchiveError::StaleWork | ArchiveError::WriterUnavailable)
-                    {
-                        return Err(error);
+                result = active.join_next_with_id(), if !active.is_empty() => {
+                    match result {
+                        Some(Ok((id, outcome))) => {
+                            running.remove(&id);
+                            if let Err(error) = outcome
+                                && !matches!(error, ArchiveError::StaleWork | ArchiveError::WriterUnavailable)
+                            {
+                                return Err(error);
+                            }
+                        }
+                        Some(Err(error)) => { running.remove(&error.id()); }
+                        None => {}
                     }
                 }
             }
@@ -228,16 +263,19 @@ impl Scheduler {
 }
 
 async fn execute(
-    archive: Archive, worker: Arc<dyn Worker>, mut lease: Lease,
+    archive: Archive,
+    worker: Arc<dyn Worker>,
+    mut lease: Lease,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> Result<(), ArchiveError> {
     let task = worker.run(lease.clone());
     tokio::pin!(task);
-    let mut renewal = tokio::time::interval_at(
-        tokio::time::Instant::now() + RENEW_INTERVAL, RENEW_INTERVAL,
-    );
+    let mut renewal =
+        tokio::time::interval_at(tokio::time::Instant::now() + RENEW_INTERVAL, RENEW_INTERVAL);
     let outcome = loop {
-        if *shutdown.borrow() { break Outcome::Yield; }
+        if *shutdown.borrow() {
+            break Outcome::Yield;
+        }
         tokio::select! {
             outcome = &mut task => break outcome,
             _ = renewal.tick() => archive.renew_work(&mut lease).await?,

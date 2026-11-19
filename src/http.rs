@@ -12,10 +12,12 @@ use futures_util::stream;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
 
+mod accounts;
 mod work;
 
 use crate::{
     access::{Access, AccessError},
+    accounts::Accounts,
     archive::{
         AccountId, Archive, ArchiveError, ChatId, ChatScope, Snapshot,
         events::{Cursor, Replay},
@@ -26,17 +28,20 @@ use crate::{
 struct App {
     access: Arc<Access>,
     archive: Archive,
+    accounts: Accounts,
     streams: Arc<Semaphore>,
 }
 
-pub fn router(access: Arc<Access>, archive: Archive) -> Router {
+pub fn router(access: Arc<Access>, archive: Archive, accounts: Accounts) -> Router {
     let state = App {
         access,
         archive,
+        accounts,
         streams: Arc::new(Semaphore::new(8)),
     };
     Router::new()
         .merge(work::routes())
+        .merge(accounts::routes())
         .route("/", get(page))
         .route("/open/{navigation}", get(launch_page))
         .route(
@@ -225,13 +230,20 @@ async fn events(
     Query(cursor): Query<Cursor>,
 ) -> Result<impl IntoResponse, HttpError> {
     let grant = state.access.authorize(bearer(&headers)?).await?;
-    let instance_slot = Arc::clone(&state.streams).try_acquire_owned()
+    let instance_slot = Arc::clone(&state.streams)
+        .try_acquire_owned()
         .map_err(|_| HttpError(StatusCode::SERVICE_UNAVAILABLE))?;
-    let grant_slot = grant.stream_slots().try_acquire_owned()
+    let grant_slot = grant
+        .stream_slots()
+        .try_acquire_owned()
         .map_err(|_| HttpError(StatusCode::TOO_MANY_REQUESTS))?;
     let notifications = state.archive.subscribe();
 
-    match state.archive.replay(grant.workspace(), cursor.clone()).await? {
+    match state
+        .archive
+        .replay(grant.workspace(), cursor.clone())
+        .await?
+    {
         Replay::Event(_) | Replay::Current => {}
         Replay::Resnapshot => return Err(HttpError(StatusCode::GONE)),
         Replay::Foreign => return Err(HttpError(StatusCode::FORBIDDEN)),
@@ -240,8 +252,16 @@ async fn events(
     }
 
     let feed = EventFeed {
-        state, notifications, cursor, pending: true, initial: true, terminal: false,
-        revoked: grant.revoked(), grant, _instance_slot: instance_slot, _grant_slot: grant_slot,
+        state,
+        notifications,
+        cursor,
+        pending: true,
+        initial: true,
+        terminal: false,
+        revoked: grant.revoked(),
+        grant,
+        _instance_slot: instance_slot,
+        _grant_slot: grant_slot,
     };
     Ok(Sse::new(stream::unfold(feed, |mut feed| async move {
         let event = feed.next().await?;
@@ -265,28 +285,50 @@ struct EventFeed {
 impl EventFeed {
     async fn next(&mut self) -> Option<Event> {
         loop {
-            if self.terminal || !self.grant.is_active().await { return None; }
+            if self.terminal || !self.grant.is_active().await {
+                return None;
+            }
             if self.pending {
-                match self.state.archive.replay(self.grant.workspace(), self.cursor.clone()).await.ok()? {
+                match self
+                    .state
+                    .archive
+                    .replay(self.grant.workspace(), self.cursor.clone())
+                    .await
+                    .ok()?
+                {
                     Replay::Event(item) => {
-                        if !self.grant.is_active().await { return None; }
+                        if !self.grant.is_active().await {
+                            return None;
+                        }
                         self.initial = false;
                         self.cursor = item.cursor.clone();
-                        return Event::default().event("archive")
-                            .id(item.cursor.sequence.to_string()).json_data(item).ok();
+                        return Event::default()
+                            .event("archive")
+                            .id(item.cursor.sequence.to_string())
+                            .json_data(item)
+                            .ok();
                     }
-                    Replay::Current => { self.pending = false; }
+                    Replay::Current => {
+                        self.pending = false;
+                    }
                     Replay::Resnapshot => {
                         self.terminal = true;
-                        return self.grant.is_active().await
-                            .then(|| Event::default().event("resnapshot").data("retention_or_epoch"));
+                        return self.grant.is_active().await.then(|| {
+                            Event::default()
+                                .event("resnapshot")
+                                .data("retention_or_epoch")
+                        });
                     }
                     Replay::Foreign | Replay::Future | Replay::Malformed => return None,
                 }
             }
 
             if std::mem::take(&mut self.initial) {
-                return self.grant.is_active().await.then(|| Event::default().comment("connected"));
+                return self
+                    .grant
+                    .is_active()
+                    .await
+                    .then(|| Event::default().comment("connected"));
             }
 
             tokio::select! {

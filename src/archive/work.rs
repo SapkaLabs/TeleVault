@@ -18,9 +18,12 @@ impl Archive {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (id, created) = enqueue(&tx, &spec)?;
             tx.commit()?;
-            if created { let _ = notifications.send(()); }
+            if created {
+                let _ = notifications.send(());
+            }
             Ok(id)
-        }).await
+        })
+        .await
     }
 
     pub async fn set_work_controls(&self, scope: AccountScope, controls: Controls) -> Result<()> {
@@ -29,35 +32,67 @@ impl Archive {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let changed = update_controls(&tx, scope, controls)?;
             tx.commit()?;
-            if changed { let _ = notifications.send(()); }
+            if changed {
+                let _ = notifications.send(());
+            }
             Ok(())
-        }).await
+        })
+        .await
     }
 
     pub async fn claim_work(&self, supported: &[WorkKind]) -> Result<Option<Lease>> {
-        let kinds = supported.iter().fold(0_i64, |mask, kind| mask | (1 << (*kind as i64 - 1)));
-        self.claim_at(kinds, utc_now()).await
+        self.claim_available(supported, [None; 2], false).await
     }
 
+    pub(crate) async fn claim_available(
+        &self,
+        supported: &[WorkKind],
+        busy: [Option<AccountScope>; 2],
+        backfill_running: bool,
+    ) -> Result<Option<Lease>> {
+        let kinds = supported
+            .iter()
+            .filter(|&&kind| kind != WorkKind::Backfill || !backfill_running)
+            .fold(0_i64, |mask, kind| mask | (1 << (*kind as i64 - 1)));
+        self.claim_filtered(kinds, utc_now(), busy).await
+    }
+
+    #[cfg(test)]
     async fn claim_at(&self, kinds: i64, at: i64) -> Result<Option<Lease>> {
+        self.claim_filtered(kinds, at, [None; 2]).await
+    }
+
+    async fn claim_filtered(
+        &self,
+        kinds: i64,
+        at: i64,
+        busy: [Option<AccountScope>; 2],
+    ) -> Result<Option<Lease>> {
         let process_epoch = Arc::clone(&self.process_epoch);
         let notifications = self.notifications.clone();
         self.execute(move |connection| {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let expired = recover(&tx, &process_epoch, at)?;
             let active: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM archive_jobs WHERE status = 2", [], |row| row.get(0),
+                "SELECT COUNT(*) FROM archive_jobs WHERE status = 2",
+                [],
+                |row| row.get(0),
             )?;
             let selected = if active < MAX_RUNNING && kinds != 0 {
-                choose(&tx, kinds, at)?
+                choose(&tx, kinds, at, busy)?
             } else {
                 None
             };
-            let selected = selected.map(|job| create_claim(&tx, job, process_epoch, at)).transpose()?;
+            let selected = selected
+                .map(|job| create_claim(&tx, job, process_epoch, at))
+                .transpose()?;
             tx.commit()?;
-            if expired || selected.is_some() { let _ = notifications.send(()); }
+            if expired || selected.is_some() {
+                let _ = notifications.send(());
+            }
             Ok(selected)
-        }).await
+        })
+        .await
     }
 
     pub async fn renew_work(&self, lease: &mut Lease) -> Result<()> {
@@ -67,11 +102,14 @@ impl Archive {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let at = utc_now();
             confirm(&tx, &candidate, &process_epoch, at)?;
-            tx.execute("UPDATE work_attempt SET expires_at = ?2 WHERE id = ?1",
-                params![candidate.attempt, at.saturating_add(LEASE_SECONDS)])?;
+            tx.execute(
+                "UPDATE work_attempt SET expires_at = ?2 WHERE id = ?1",
+                params![candidate.attempt, at.saturating_add(LEASE_SECONDS)],
+            )?;
             tx.commit()?;
             Ok(())
-        }).await?;
+        })
+        .await?;
         lease.deadline = Instant::now() + LEASE_DURATION;
         Ok(())
     }
@@ -82,24 +120,33 @@ impl Archive {
 
     // Future storage and capture adapters attach verified results in this transaction.
     pub async fn finish_with(
-        &self, lease: Lease, outcome: Outcome,
+        &self,
+        lease: Lease,
+        outcome: Outcome,
         publish: impl FnOnce(&Connection, &Lease) -> Result<()> + Send + 'static,
     ) -> Result<Publication> {
         self.finish_at(lease, outcome, utc_now(), publish).await
     }
 
     async fn finish_at(
-        &self, lease: Lease, outcome: Outcome, at: i64,
+        &self,
+        lease: Lease,
+        outcome: Outcome,
+        at: i64,
         publish: impl FnOnce(&Connection, &Lease) -> Result<()> + Send + 'static,
     ) -> Result<Publication> {
         let process_epoch = Arc::clone(&self.process_epoch);
         let notifications = self.notifications.clone();
         self.execute(move |connection| {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            if completed(&tx, &lease)? { return Ok(Publication::AlreadyComplete); }
+            if completed(&tx, &lease)? {
+                return Ok(Publication::AlreadyComplete);
+            }
             let current = confirm(&tx, &lease, &process_epoch, at)?;
             let transition = transition(outcome, current.progress, current.failures, at);
-            if matches!(transition.status, Status::Complete) || transition.progress > current.progress {
+            if matches!(transition.status, Status::Complete)
+                || transition.progress > current.progress
+            {
                 publish(&tx, &lease)?;
             }
             save_transition(&tx, lease.job, lease.attempt, &transition)?;
@@ -107,10 +154,16 @@ impl Archive {
             tx.commit()?;
             let _ = notifications.send(());
             Ok(Publication::Applied)
-        }).await
+        })
+        .await
     }
 
-    pub async fn clear_work_condition(&self, scope: AccountScope, id: JobId, condition: Condition) -> Result<()> {
+    pub async fn clear_work_condition(
+        &self,
+        scope: AccountScope,
+        id: JobId,
+        condition: Condition,
+    ) -> Result<()> {
         let notifications = self.notifications.clone();
         self.execute(move |connection| {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -159,56 +212,114 @@ impl Archive {
     }
 
     pub async fn retry_work<Permit>(
-        &self, workspace: WorkspaceId, id: JobId,
+        &self,
+        workspace: WorkspaceId,
+        id: JobId,
         allow: impl FnOnce() -> Result<Permit> + Send + 'static,
     ) -> Result<()> {
         let notifications = self.notifications.clone();
         self.execute(move |connection| {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let _allow = allow()?;
-            let job = by_id(&tx, id)?.filter(|job| job.scope.workspace == workspace).ok_or(ArchiveError::NotFound)?;
+            let job = by_id(&tx, id)?
+                .filter(|job| job.scope.workspace == workspace)
+                .ok_or(ArchiveError::NotFound)?;
             let permitted = gate(&tx, job.scope)?.is_some_and(|gate| allowed(job.kind, gate));
             let repair = job.condition == Some(Condition::IntegrityRepair);
-            if !matches!(job.status, Status::NeedsAttention | Status::SourceUnavailable) || !permitted || repair {
+            if !matches!(
+                job.status,
+                Status::NeedsAttention | Status::SourceUnavailable
+            ) || !permitted
+                || repair
+            {
                 return Err(ArchiveError::StaleWork);
             }
             tx.execute(
                 "UPDATE archive_jobs SET status = 1, failures = 0, episode = episode + 1,
-                 wait_reason = NULL, eligible_at = 0, current_attempt = NULL WHERE id = ?1", [id.0],
+                 wait_reason = NULL, eligible_at = 0, current_attempt = NULL WHERE id = ?1",
+                [id.0],
             )?;
             emit(&tx, job.scope)?;
             tx.commit()?;
             let _ = notifications.send(());
             Ok(())
-        }).await
+        })
+        .await
     }
 }
 
 pub(super) fn enqueue(connection: &Connection, spec: &JobSpec) -> Result<(JobId, bool)> {
-    if !spec.valid() { return Err(ArchiveError::InvalidWork); }
+    if !spec.valid() {
+        return Err(ArchiveError::InvalidWork);
+    }
     let changed = connection.execute(
         "INSERT INTO archive_jobs (workspace_id, account_id, kind, target, parameters_version)
          VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (workspace_id, account_id, kind, target, parameters_version) DO NOTHING",
-        params![spec.scope.workspace.0, spec.scope.account.0, spec.kind as i64, spec.target, spec.parameters_version],
+        params![
+            spec.scope.workspace.0,
+            spec.scope.account.0,
+            spec.kind as i64,
+            spec.target,
+            spec.parameters_version
+        ],
     )?;
     let id = connection.query_row(
         "SELECT id FROM archive_jobs WHERE workspace_id = ?1 AND account_id = ?2 AND kind = ?3
          AND target = ?4 AND parameters_version = ?5",
-        params![spec.scope.workspace.0, spec.scope.account.0, spec.kind as i64, spec.target, spec.parameters_version],
+        params![
+            spec.scope.workspace.0,
+            spec.scope.account.0,
+            spec.kind as i64,
+            spec.target,
+            spec.parameters_version
+        ],
         |row| row.get(0),
     )?;
-    if changed != 0 { emit(connection, spec.scope)?; }
+    if changed != 0 {
+        emit(connection, spec.scope)?;
+    }
     Ok((JobId(id), changed != 0))
 }
 
-pub(super) fn update_controls(connection: &Connection, scope: AccountScope, next: Controls) -> Result<bool> {
+pub(super) fn apply_authorization(
+    connection: &Connection,
+    scope: AccountScope,
+    generation: i64,
+    source_enabled: bool,
+    paused: bool,
+) -> Result<()> {
+    let policy_revision = gate(connection, scope)?.map_or(0, |controls| controls.policy_revision);
+    update_controls(
+        connection,
+        scope,
+        Controls {
+            generation,
+            policy_revision,
+            source_enabled,
+            paused,
+        },
+    )?;
+    Ok(())
+}
+
+pub(super) fn update_controls(
+    connection: &Connection,
+    scope: AccountScope,
+    next: Controls,
+) -> Result<bool> {
     let previous = gate(connection, scope)?;
-    if next.generation < 0 || next.policy_revision < 0 ||
-        previous.is_some_and(|old| (next.generation, next.policy_revision) < (old.generation, old.policy_revision)) {
+    if next.generation < 0
+        || next.policy_revision < 0
+        || previous.is_some_and(|old| {
+            (next.generation, next.policy_revision) < (old.generation, old.policy_revision)
+        })
+    {
         return Err(ArchiveError::StaleWork);
     }
-    if previous == Some(next) { return Ok(false); }
+    if previous == Some(next) {
+        return Ok(false);
+    }
 
     connection.execute(
         "INSERT INTO work_account (workspace_id, account_id, generation, policy_revision, source_enabled, paused)
@@ -220,7 +331,8 @@ pub(super) fn update_controls(connection: &Connection, scope: AccountScope, next
     connection.execute(
         "UPDATE work_attempt SET result = 8 WHERE result IS NULL AND job_id IN (
             SELECT id FROM archive_jobs WHERE workspace_id = ?1 AND account_id = ?2 AND status = 2
-         )", params![scope.workspace.0, scope.account.0],
+         )",
+        params![scope.workspace.0, scope.account.0],
     )?;
     connection.execute(
         "UPDATE archive_jobs SET status = 1, current_attempt = NULL
@@ -261,19 +373,47 @@ const COLUMNS: &str = "j.id, j.workspace_id, j.account_id, j.kind, j.target, j.p
 
 fn read_job(row: &rusqlite::Row<'_>) -> rusqlite::Result<Job> {
     Ok(Job {
-        id: JobId(row.get(0)?), scope: AccountScope { workspace: WorkspaceId(row.get(1)?), account: AccountId(row.get(2)?) },
-        kind: WorkKind::from_sql(row.get(3)?)?, target: row.get(4)?, parameters_version: row.get(5)?,
-        status: Status::from_sql(row.get(6)?)?, progress: row.get(7)?, failures: row.get(8)?,
-        episode: row.get(9)?, attempt: row.get(10)?, condition: row.get::<_, Option<i64>>(11)?.map(Condition::from_sql).transpose()?,
+        id: JobId(row.get(0)?),
+        scope: AccountScope {
+            workspace: WorkspaceId(row.get(1)?),
+            account: AccountId(row.get(2)?),
+        },
+        kind: WorkKind::from_sql(row.get(3)?)?,
+        target: row.get(4)?,
+        parameters_version: row.get(5)?,
+        status: Status::from_sql(row.get(6)?)?,
+        progress: row.get(7)?,
+        failures: row.get(8)?,
+        episode: row.get(9)?,
+        attempt: row.get(10)?,
+        condition: row
+            .get::<_, Option<i64>>(11)?
+            .map(Condition::from_sql)
+            .transpose()?,
     })
 }
 
 fn by_id(connection: &Connection, id: JobId) -> Result<Option<Job>> {
-    Ok(connection.query_row(&format!("SELECT {COLUMNS} FROM archive_jobs AS j WHERE j.id = ?1"), [id.0], read_job).optional()?)
+    Ok(connection
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM archive_jobs AS j WHERE j.id = ?1"),
+            [id.0],
+            read_job,
+        )
+        .optional()?)
 }
 
-fn choose(connection: &Connection, kinds: i64, at: i64) -> Result<Option<Job>> {
-    let turns: i64 = connection.query_row("SELECT foreground_turns FROM work_scheduler WHERE id = 1", [], |row| row.get(0))?;
+fn choose(
+    connection: &Connection,
+    kinds: i64,
+    at: i64,
+    busy: [Option<AccountScope>; 2],
+) -> Result<Option<Job>> {
+    let turns: i64 = connection.query_row(
+        "SELECT foreground_turns FROM work_scheduler WHERE id = 1",
+        [],
+        |row| row.get(0),
+    )?;
     let sql = format!(
         "SELECT {COLUMNS}
          FROM archive_jobs AS j
@@ -285,13 +425,34 @@ fn choose(connection: &Connection, kinds: i64, at: i64) -> Result<Option<Job>> {
             AND NOT EXISTS (SELECT 1 FROM archive_jobs AS live
                 WHERE live.workspace_id = j.workspace_id AND live.account_id = j.account_id AND live.status = 2)
             AND (j.kind != 4 OR NOT EXISTS (SELECT 1 FROM archive_jobs WHERE status = 2 AND kind = 4))
+            AND (?4 IS NULL OR j.workspace_id != ?4 OR j.account_id != ?5)
+            AND (?6 IS NULL OR j.workspace_id != ?6 OR j.account_id != ?7)
          ORDER BY CASE WHEN ?3 >= 4 THEN j.kind <> 4 ELSE j.kind = 4 END,
                   c.last_claim, j.id LIMIT 1"
     );
-    Ok(connection.query_row(&sql, params![kinds, at, turns], read_job).optional()?)
+    Ok(connection
+        .query_row(
+            &sql,
+            params![
+                kinds,
+                at,
+                turns,
+                busy[0].map(|scope| scope.workspace.0),
+                busy[0].map(|scope| scope.account.0),
+                busy[1].map(|scope| scope.workspace.0),
+                busy[1].map(|scope| scope.account.0),
+            ],
+            read_job,
+        )
+        .optional()?)
 }
 
-fn create_claim(connection: &Connection, job: Job, process_epoch: Arc<str>, at: i64) -> Result<Lease> {
+fn create_claim(
+    connection: &Connection,
+    job: Job,
+    process_epoch: Arc<str>,
+    at: i64,
+) -> Result<Lease> {
     let controls = gate(connection, job.scope)?.ok_or(ArchiveError::StaleWork)?;
     let attempt = connection.query_row(
         "INSERT INTO work_attempt (job_id, process_epoch, generation, policy_revision, episode, expires_at)
@@ -314,8 +475,16 @@ fn create_claim(connection: &Connection, job: Job, process_epoch: Arc<str>, at: 
     )?;
     emit(connection, job.scope)?;
     Ok(Lease {
-        job: job.id, scope: job.scope, kind: job.kind, target: job.target, parameters_version: job.parameters_version,
-        progress: job.progress, attempt, process_epoch, controls, deadline: Instant::now() + LEASE_DURATION,
+        job: job.id,
+        scope: job.scope,
+        kind: job.kind,
+        target: job.target,
+        parameters_version: job.parameters_version,
+        progress: job.progress,
+        attempt,
+        process_epoch,
+        controls,
+        deadline: Instant::now() + LEASE_DURATION,
     })
 }
 
@@ -324,8 +493,11 @@ fn confirm(connection: &Connection, lease: &Lease, process_epoch: &str, at: i64)
         return Err(ArchiveError::StaleWork);
     }
     let job = by_id(connection, lease.job)?.ok_or(ArchiveError::StaleWork)?;
-    if job.scope != lease.scope || job.status != Status::Running || job.attempt != Some(lease.attempt)
-        || gate(connection, job.scope)? != Some(lease.controls) || !allowed(job.kind, lease.controls)
+    if job.scope != lease.scope
+        || job.status != Status::Running
+        || job.attempt != Some(lease.attempt)
+        || gate(connection, job.scope)? != Some(lease.controls)
+        || !allowed(job.kind, lease.controls)
     {
         return Err(ArchiveError::StaleWork);
     }
@@ -334,7 +506,9 @@ fn confirm(connection: &Connection, lease: &Lease, process_epoch: &str, at: i64)
          WHERE id = ?1 AND job_id = ?2 AND process_epoch = ?3 AND result IS NULL AND expires_at > ?4)",
         params![lease.attempt, lease.job.0, process_epoch, at], |row| row.get(0),
     )?;
-    if !eligible { return Err(ArchiveError::StaleWork); }
+    if !eligible {
+        return Err(ArchiveError::StaleWork);
+    }
     Ok(job)
 }
 
@@ -354,12 +528,19 @@ fn recover(connection: &Connection, process_epoch: &str, at: i64) -> Result<bool
          WHERE j.status = 2 AND a.result IS NULL AND (a.process_epoch != ?1 OR a.expires_at <= ?2)
          ORDER BY a.id LIMIT 100"
     );
-    let stale = connection.prepare(&sql)?.query_map(params![process_epoch, at], read_job)?
+    let stale = connection
+        .prepare(&sql)?
+        .query_map(params![process_epoch, at], read_job)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for job in &stale {
         let mut interrupted = transition(Outcome::Unexpected, job.progress, job.failures, at);
         interrupted.attempt_result = 9;
-        save_transition(connection, job.id, job.attempt.ok_or(ArchiveError::StaleWork)?, &interrupted)?;
+        save_transition(
+            connection,
+            job.id,
+            job.attempt.ok_or(ArchiveError::StaleWork)?,
+            &interrupted,
+        )?;
         emit(connection, job.scope)?;
     }
     Ok(!stale.is_empty())
@@ -376,12 +557,24 @@ struct Transition {
 }
 
 fn transition(outcome: Outcome, progress: i64, failures: i64, at: i64) -> Transition {
-    let mut state = Transition { status: Status::Ready, progress, failures, condition: None,
-        eligible_at: 0, new_episode: false, attempt_result: 7 };
+    let mut state = Transition {
+        status: Status::Ready,
+        progress,
+        failures,
+        condition: None,
+        eligible_at: 0,
+        new_episode: false,
+        attempt_result: 7,
+    };
     match outcome {
-        Outcome::Complete => { state.status = Status::Complete; state.attempt_result = 1; }
+        Outcome::Complete => {
+            state.status = Status::Complete;
+            state.attempt_result = 1;
+        }
         Outcome::Progress(verified) if verified > progress => {
-            state.progress = verified; state.failures = 0; state.new_episode = true;
+            state.progress = verified;
+            state.failures = 0;
+            state.new_episode = true;
             state.attempt_result = 2;
         }
         Outcome::Unexpected | Outcome::Progress(_) => {
@@ -391,36 +584,60 @@ fn transition(outcome: Outcome, progress: i64, failures: i64, at: i64) -> Transi
             if let Some(delay) = DELAYS.get(failures as usize) {
                 state.status = Status::RetryScheduled;
                 let mut entropy = [0];
-                let jitter = if getrandom::fill(&mut entropy).is_ok() { i64::from(entropy[0] % 21) } else { 0 };
+                let jitter = if getrandom::fill(&mut entropy).is_ok() {
+                    i64::from(entropy[0] % 21)
+                } else {
+                    0
+                };
                 state.eligible_at = at.saturating_add(*delay + *delay * jitter / 100);
             } else {
                 state.status = Status::NeedsAttention;
             }
         }
         Outcome::Wait(condition) => {
-            state.status = Status::Waiting; state.condition = Some(condition); state.attempt_result = 4;
+            state.status = Status::Waiting;
+            state.condition = Some(condition);
+            state.attempt_result = 4;
             // A Telegram wait requires an explicit deadline. A generic condition needs an authoritative clear.
-            if condition == Condition::Telegram { state.eligible_at = i64::MAX; }
+            if condition == Condition::Telegram {
+                state.eligible_at = i64::MAX;
+            }
         }
         Outcome::TelegramWait { until } => {
-            state.status = Status::Waiting; state.condition = Some(Condition::Telegram);
-            state.eligible_at = until.max(at); state.attempt_result = 4;
+            state.status = Status::Waiting;
+            state.condition = Some(Condition::Telegram);
+            state.eligible_at = until.max(at);
+            state.attempt_result = 4;
         }
         Outcome::SourceUnavailable => {
-            state.status = Status::SourceUnavailable; state.condition = Some(Condition::HistoricalBytes); state.attempt_result = 5;
+            state.status = Status::SourceUnavailable;
+            state.condition = Some(Condition::HistoricalBytes);
+            state.attempt_result = 5;
         }
         Outcome::IntegrityFailure => {
-            state.status = Status::NeedsAttention; state.condition = Some(Condition::IntegrityRepair); state.attempt_result = 6;
+            state.status = Status::NeedsAttention;
+            state.condition = Some(Condition::IntegrityRepair);
+            state.attempt_result = 6;
         }
         Outcome::Yield => {}
-        Outcome::Cancelled => { state.status = Status::Cancelled; state.attempt_result = 8; }
+        Outcome::Cancelled => {
+            state.status = Status::Cancelled;
+            state.attempt_result = 8;
+        }
     }
     state
 }
 
-fn save_transition(connection: &Connection, job: JobId, attempt: i64, state: &Transition) -> Result<()> {
-    connection.execute("UPDATE work_attempt SET result = ?2 WHERE id = ?1 AND result IS NULL",
-        params![attempt, state.attempt_result])?;
+fn save_transition(
+    connection: &Connection,
+    job: JobId,
+    attempt: i64,
+    state: &Transition,
+) -> Result<()> {
+    connection.execute(
+        "UPDATE work_attempt SET result = ?2 WHERE id = ?1 AND result IS NULL",
+        params![attempt, state.attempt_result],
+    )?;
     connection.execute(
         "UPDATE archive_jobs SET status = ?2, progress = ?3, failures = ?4, wait_reason = ?5, eligible_at = ?6,
          episode = episode + ?7, current_attempt = NULL WHERE id = ?1",
@@ -431,7 +648,12 @@ fn save_transition(connection: &Connection, job: JobId, attempt: i64, state: &Tr
 }
 
 fn emit(connection: &Connection, scope: AccountScope) -> Result<()> {
-    events::append(connection, scope.workspace, Some(scope.account), events::Resource::Work)
+    events::append(
+        connection,
+        scope.workspace,
+        Some(scope.account),
+        events::Resource::Work,
+    )
 }
 
 pub(super) fn recover_on_start(connection: &mut Connection, process_epoch: &str) -> Result<()> {

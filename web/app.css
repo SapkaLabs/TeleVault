@@ -103,3 +103,16 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .work-list li p { color: var(--muted); margin-top: .25rem; }
 .work-list button { margin-top: .5rem; }
 .replay-notice { margin-bottom: .65rem; }
+
+.account-settings { grid-column: 1 / -1; width: min(52rem, 100%); padding: clamp(1.25rem, 4vw, 3rem); }
+.settings-section { padding: 1.25rem 0; border-bottom: 1px solid var(--line); }
+.settings-section p, .account-card p { margin: .5rem 0; color: var(--muted); }
+.settings-section summary { cursor: pointer; margin: .75rem 0; }
+.settings-form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin: .9rem 0; }
+.settings-form label { display: grid; gap: .35rem; font-size: .9rem; min-width: min(16rem, 100%); }
+.settings-form input { color: var(--ink); padding: .55rem; border: 1px solid var(--line); border-radius: .25rem; font: inherit; }
+.settings-form input:focus-visible { outline: 2px solid #366977; outline-offset: 1px; }
+.account-card { margin: 1rem 0; padding: 1rem; border: 1px solid var(--line); background: var(--paper); }
+.account-card h3 { margin: 0; }
+.account-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .7rem; }
+.account-card > button { margin: .5rem .5rem 0 0; }

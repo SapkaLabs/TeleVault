@@ -1,4 +1,12 @@
-use std::{future::Future, io, net::SocketAddr, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
+use std::{
+    future::Future,
+    io,
+    net::SocketAddr,
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll},
+    time::Duration,
+};
 
 use axum::serve::Listener;
 use tokio::{
@@ -17,7 +25,10 @@ pub struct LocalListener {
 
 impl LocalListener {
     pub fn new(listener: TcpListener, connections: Arc<Semaphore>) -> Self {
-        Self { listener, connections }
+        Self {
+            listener,
+            connections,
+        }
     }
 }
 
@@ -36,7 +47,13 @@ impl Listener for LocalListener {
             if let Ok(permit) = Arc::clone(&self.connections).try_acquire_owned() {
                 let _ = socket.set_nodelay(true);
                 let _ = socket2::SockRef::from(&socket).set_send_buffer_size(64 * 1024);
-                return (Client { io: WriteDeadline::new(socket, WRITE_TIMEOUT), _connection: permit }, address);
+                return (
+                    Client {
+                        io: WriteDeadline::new(socket, WRITE_TIMEOUT),
+                        _connection: permit,
+                    },
+                    address,
+                );
             }
         }
     }
@@ -47,13 +64,21 @@ impl Listener for LocalListener {
 }
 
 impl AsyncRead for Client {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, data: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        data: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
         Pin::new(&mut self.io).poll_read(cx, data)
     }
 }
 
 impl AsyncWrite for Client {
-    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, data: &[u8]) -> Poll<io::Result<usize>> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<io::Result<usize>> {
         Pin::new(&mut self.io).poll_write(cx, data)
     }
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -72,7 +97,11 @@ struct WriteDeadline<T> {
 
 impl<T> WriteDeadline<T> {
     fn new(inner: T, timeout: Duration) -> Self {
-        Self { inner, timeout, stalled: None }
+        Self {
+            inner,
+            timeout,
+            stalled: None,
+        }
     }
 
     fn track<O>(&mut self, cx: &mut Context<'_>, poll: Poll<io::Result<O>>) -> Poll<io::Result<O>> {
@@ -80,7 +109,9 @@ impl<T> WriteDeadline<T> {
             self.stalled = None;
             return poll;
         }
-        let deadline = self.stalled.get_or_insert_with(|| Box::pin(tokio::time::sleep(self.timeout)));
+        let deadline = self
+            .stalled
+            .get_or_insert_with(|| Box::pin(tokio::time::sleep(self.timeout)));
         if deadline.as_mut().poll(cx).is_ready() {
             Poll::Ready(Err(io::ErrorKind::TimedOut.into()))
         } else {
@@ -90,13 +121,21 @@ impl<T> WriteDeadline<T> {
 }
 
 impl<T: AsyncRead + Unpin> AsyncRead for WriteDeadline<T> {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, data: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        data: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
         Pin::new(&mut self.inner).poll_read(cx, data)
     }
 }
 
 impl<T: AsyncWrite + Unpin> AsyncWrite for WriteDeadline<T> {
-    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, data: &[u8]) -> Poll<io::Result<usize>> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<io::Result<usize>> {
         let poll = Pin::new(&mut self.inner).poll_write(cx, data);
         self.track(cx, poll)
     }
@@ -121,7 +160,10 @@ mod tests {
     async fn stalled_transport_write_closes_with_a_deadline() {
         let (writer, _unread) = tokio::io::duplex(16);
         let mut bounded = WriteDeadline::new(writer, Duration::from_millis(25));
-        let failure = bounded.write_all(&[1; 128]).await.expect_err("unread stream stalls");
+        let failure = bounded
+            .write_all(&[1; 128])
+            .await
+            .expect_err("unread stream stalls");
         assert_eq!(failure.kind(), io::ErrorKind::TimedOut);
     }
 }

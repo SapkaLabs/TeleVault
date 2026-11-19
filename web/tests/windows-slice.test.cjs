@@ -206,3 +206,348 @@ test("Windows executable path: named selection, live commit, rollback, relaunch,
     await workspace.remove();
   }
 });
+
+test("browser Telegram setup and independent account recovery use protected test sessions", {
+  skip: process.platform !== "win32",
+  timeout: 120_000,
+}, async () => {
+  const { readdir, readFile, rename } = require("node:fs/promises");
+  const executable = fixtureExecutable();
+  const workspace = await mkdtempDisposable(join(tmpdir(), "televault-w2-"));
+  const env = {
+    ...process.env,
+    TV_W1_ROOT: join(workspace.path, "profile"),
+    TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
+  };
+  const processes = [];
+  const fixture = () => {
+    const backend = start(executable, env);
+    processes.push(backend);
+    return backend;
+  };
+  let browser;
+  let phase = "opening synthetic registration";
+  try {
+    browser = await chromium.launch({ channel: "msedge" });
+    const context = await browser.newContext();
+    const backend = fixture();
+    const launch = await backend.next("launch");
+    let page = await open(context, launch.url);
+    assert.equal(await status(launch.url, "/api/v1/telegram/setup"), 401);
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    const hash = "a18f4c02a18f4c02a18f4c02a18f4c02";
+    await page.getByLabel("Application API ID").fill("1001");
+    await page.getByLabel("Application API hash").fill(hash);
+    await page.getByRole("button", { name: "Save registration" }).click();
+    await page.getByText("Telegram application registration is configured.").waitFor();
+    assert.equal(await page.getByText(hash, { exact: true }).count(), 0);
+
+    async function add(name) {
+      await page.getByLabel("Account label").fill(name);
+      await page.getByRole("button", { name: "Add account" }).click();
+      const account = page.getByRole("article", { name, exact: true });
+      await account.waitFor();
+      return account;
+    }
+
+    async function phone(account, number) {
+      await account.getByLabel("Telegram phone number").fill(number);
+      await account.getByRole("button", { name: "Request login code" }).click();
+    }
+
+    async function submitCode(account, code) {
+      await account.getByLabel("Login code").fill(code);
+      await account.getByRole("button", { name: "Verify code" }).click();
+    }
+
+    phase = "running two independent login challenges";
+    let first = await add("Fixture A");
+    let second = await add("Fixture B");
+    await phone(first, "+15550100001");
+    await first.getByText("Enter the code from Telegram.").waitFor();
+    await submitCode(first, "12345");
+    await first.getByText("Telegram rejected this code.", { exact: false }).waitFor();
+    await submitCode(first, "00000");
+    await first.getByText("This code has expired.", { exact: false }).waitFor();
+    await first.getByRole("button", { name: "Resend by SMS" }).click();
+    await first.getByText("Enter the code from SMS.").waitFor();
+    await submitCode(first, "111111");
+    await first.getByLabel("Telegram two-factor password").waitFor();
+    await phone(second, "+15550100002");
+    await second.getByText("Enter the code from Telegram.").waitFor();
+    await submitCode(second, "22222");
+    await second.getByText("Telegram connected").waitFor();
+
+    phase = "resuming the same password challenge after tab closure";
+    await page.close();
+    const reopening = fixture();
+    const nextLaunch = await backend.next("launch");
+    assert.equal((await reopening.exited).code, 0);
+    page = await open(context, nextLaunch.url);
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    first = page.getByRole("article", { name: "Fixture A", exact: true });
+    second = page.getByRole("article", { name: "Fixture B", exact: true });
+    await first.getByLabel("Telegram two-factor password").fill("wrong fixture password");
+    await first.getByRole("button", { name: "Verify password" }).click();
+    await first.getByText("Telegram rejected this password.", { exact: false }).waitFor();
+    await first.getByLabel("Telegram two-factor password").fill("synthetic fixture only");
+    await first.getByRole("button", { name: "Verify password" }).click();
+    await first.getByText("Telegram connected").waitFor();
+    await second.getByText("Telegram connected").waitFor();
+    await first.getByRole("button", { name: "Pause capture" }).click();
+    await first.getByText("Capture paused").waitFor();
+
+    phase = "checking cancelled and unsupported attempts";
+    const late = await add("Fixture late");
+    await phone(late, "+15550100003");
+    await late.getByText("Waiting for Telegram…").waitFor();
+    await late.getByRole("button", { name: "Cancel login" }).click();
+    await late.getByText("Waiting for Telegram to revoke this session.").waitFor();
+    await late.getByRole("button", { name: "Request login code" }).waitFor();
+    assert.equal(await late.getByText("Telegram connected").count(), 0);
+
+    const unsupported = await add("Fixture unsupported");
+    await phone(unsupported, "+15550100009");
+    await unsupported.getByText("This Telegram login method is unavailable here.", { exact: false }).waitFor();
+    await unsupported.getByRole("button", { name: "Cancel login" }).click();
+    await unsupported.getByRole("button", { name: "Request login code" }).waitFor();
+
+    phase = "checking protected state and restarting the backend";
+    const privateRoot = join(env.TV_W1_ROOT, "protected");
+    const [archiveIdentity] = await readdir(privateRoot);
+    const credentials = join(privateRoot, archiveIdentity);
+    const files = await readdir(credentials);
+    assert.equal(files.filter(item => item.startsWith("session-")).length, 2);
+    for (const file of files.filter(item => item.endsWith(".dpapi"))) {
+      const bytes = await readFile(join(credentials, file));
+      assert.equal(bytes.includes(Buffer.from(hash)), false);
+      assert.equal(bytes.includes(Buffer.alloc(256, 0x4d)), false);
+    }
+    backend.kill();
+    await backend.exited;
+    const restarted = fixture();
+    const after = await restarted.next("launch");
+    await page.close();
+    page = await open(context, after.url);
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    first = page.getByRole("article", { name: "Fixture A", exact: true });
+    second = page.getByRole("article", { name: "Fixture B", exact: true });
+    await first.getByText("Capture paused").waitFor();
+    await second.getByText("Telegram connected").waitFor();
+
+    phase = "leaving the second account connected during revocation retry";
+    page.once("dialog", dialog => dialog.accept());
+    await first.getByRole("button", { name: "Disconnect", exact: true }).click();
+    await first.getByText("Telegram has not confirmed revocation.", { exact: false }).waitFor();
+    await second.getByText("Telegram connected").waitFor();
+    await first.getByRole("button", { name: "Retry revocation" }).click();
+    await first.getByRole("button", { name: "Request login code" }).waitFor();
+    await second.getByText("Telegram connected").waitFor();
+
+    restarted.send({ op: "shutdown" });
+    assert.equal((await restarted.exited).code, 0);
+
+    phase = "recovering the archive without the old protected session directory";
+    await rename(privateRoot, join(workspace.path, "disposable-protected-source"));
+    const restored = fixture();
+    const recovery = await restored.next("launch");
+    page = await open(context, recovery.url);
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByText("Windows could not unlock the saved registration.", { exact: false }).waitFor();
+    second = page.getByRole("article", { name: "Fixture B", exact: true });
+    await second.getByText("Sign in again to restore access to this account.", { exact: false }).waitFor();
+    assert.equal(await second.getByText("Telegram connected").count(), 0);
+    await page.getByLabel("Application API ID").fill("1001");
+    await page.getByLabel("Application API hash").fill(hash);
+    await page.getByRole("button", { name: "Save registration" }).click();
+    await phone(second, "+15550100002");
+    await second.getByText("Enter the code from Telegram.").waitFor();
+    await submitCode(second, "22222");
+    await second.getByText("Telegram connected").waitFor();
+    restored.send({ op: "shutdown" });
+    assert.equal((await restored.exited).code, 0);
+    console.log("Windows DPAPI account recovery, 2FA/resend, cancellation, revocation retry, and fresh login passed.");
+  } catch (error) {
+    throw new Error(`Protected account fixture failed during ${phase}`, { cause: error });
+  } finally {
+    await browser?.close();
+    for (const backend of processes) backend.kill();
+    await Promise.allSettled(processes.map(backend => backend.exited));
+    await workspace.remove();
+  }
+});
+
+function replayPath(cursor) {
+  return "/api/v1/events?" + new URLSearchParams({
+    archive: cursor.archive,
+    epoch: cursor.epoch,
+    workspace: String(cursor.workspace),
+    sequence: String(cursor.sequence),
+  });
+}
+
+async function authorizedPage(context, launch) {
+  let incoming;
+  const page = await open(context, launch.url, request => { incoming = request; });
+  const headers = await incoming;
+  const authorization = await headers.headerValue("authorization");
+  assert.ok(authorization?.startsWith("Bearer "), "fixture acquired a scoped tab grant");
+  const response = await headers.response();
+  const { cursor } = await response.json();
+  return { page, authorization, cursor };
+}
+
+function streamAt(origin, cursor, authorization) {
+  const { host, port } = new URL(origin);
+  return new Promise((resolve, reject) => {
+    const connection = request({
+      hostname: "127.0.0.1", port, path: replayPath(cursor),
+      headers: { Host: host, Authorization: authorization },
+    }, resolve);
+    connection.setTimeout(10_000, () => connection.destroy(new Error("Fixture stream did not respond")));
+    connection.once("error", () => reject(new Error("Could not open fixture replay")));
+    connection.end();
+  });
+}
+
+function matchingFrame(body, predicate) {
+  return new Promise((resolve, reject) => {
+    let text = "";
+    const deadline = setTimeout(() => {
+      body.destroy();
+      reject(new Error("Expected replay frame did not arrive"));
+    }, 8_000);
+    body.on("data", chunk => {
+      text += chunk.toString();
+      if (text.length > 16_384) {
+        clearTimeout(deadline);
+        body.destroy();
+        reject(new Error("Unexpected fixture replay volume"));
+      } else if (predicate(text)) {
+        clearTimeout(deadline);
+        body.destroy();
+        resolve(text);
+      }
+    });
+    body.once("error", () => {
+      clearTimeout(deadline);
+      reject(new Error("Fixture replay disconnected"));
+    });
+  });
+}
+
+test("retained replay crosses a process restart and resnapshots an expired stream", {
+  skip: process.platform !== "win32",
+  timeout: 90_000,
+}, async () => {
+  const { finished } = require("node:stream/promises");
+  const executable = fixtureExecutable();
+  const workspace = await mkdtempDisposable(join(tmpdir(), "televault-replay-"));
+  const env = {
+    ...process.env,
+    TV_W1_ROOT: join(workspace.path, "profile"),
+    TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
+  };
+  const processes = [];
+  const sockets = [];
+  const fixture = () => {
+    const backend = start(executable, env);
+    processes.push(backend);
+    return backend;
+  };
+  let browser;
+  let phase = "starting replay fixture";
+  try {
+    browser = await chromium.launch({ channel: "msedge" });
+    const context = await browser.newContext();
+    const backend = fixture();
+    const launch = await backend.next("launch");
+    const first = await authorizedPage(context, launch);
+    await first.page.getByRole("button", { name: /Field Notes/ }).click();
+    await first.page.getByRole("button", { name: "Select for capture" }).click();
+    await first.page.getByRole("button", { name: "Stop capturing this chat" }).waitFor();
+    backend.send({ op: "commit", text: "Replay survives the backend restart" });
+    await backend.next("commit");
+    await first.page.getByText("Replay survives the backend restart", { exact: true }).waitFor();
+
+    phase = "manual retry and recording an interrupted claim";
+    backend.send({ op: "seed_work", crashed: false });
+    await backend.next("work");
+    await first.page.getByRole("button", { name: "Archive work" }).click();
+    await first.page.getByText("Source unavailable", { exact: true }).waitFor();
+    await first.page.getByRole("button", { name: "Retry", exact: true }).click();
+    await first.page.getByText("Ready", { exact: true }).waitFor();
+    backend.send({ op: "seed_work", crashed: true });
+    await backend.next("work");
+    await first.page.getByText("Running", { exact: true }).waitFor();
+
+    phase = "replaying with a new grant and the original cursor";
+    backend.kill();
+    await backend.exited;
+    await first.page.close();
+    const restarted = fixture();
+    const fresh = await restarted.next("launch");
+    const second = await authorizedPage(context, fresh);
+    assert.equal(second.cursor.archive === first.cursor.archive, true, "archive identity survives");
+    assert.equal(second.cursor.epoch === first.cursor.epoch, true, "healthy restart preserves its epoch");
+    assert.ok(second.cursor.sequence > first.cursor.sequence);
+
+    const replay = await streamAt(fresh.url, first.cursor, second.authorization);
+    sockets.push(replay);
+    assert.equal(replay.statusCode, 200);
+    const frame = await matchingFrame(replay, text => text.includes("event: archive\n") && text.includes("\n\n"));
+    assert.ok(frame.includes(`id: ${first.cursor.sequence + 1}\n`), "replay starts after the supplied mark");
+    assert.equal(await status(fresh.url, replayPath({ ...first.cursor, workspace: 2 }), {
+      Authorization: second.authorization,
+    }), 403);
+    assert.equal(await status(fresh.url, replayPath({ ...first.cursor, epoch: "bad" }), {
+      Authorization: second.authorization,
+    }), 400);
+    assert.equal(await status(fresh.url, replayPath({ ...first.cursor, sequence: Number.MAX_SAFE_INTEGER }), {
+      Authorization: second.authorization,
+    }), 409);
+
+    await second.page.getByRole("button", { name: "Archive work" }).click();
+    await second.page.getByText("Retry scheduled", { exact: true }).waitFor();
+    await second.page.getByRole("button", { name: "Back to archive" }).click();
+    await second.page.getByRole("button", { name: /Field Notes/ }).click();
+    await second.page.getByText("Replay survives the backend restart", { exact: true }).waitFor();
+
+    phase = "resnapshotting a rotated epoch without losing the conversation";
+    restarted.send({ op: "rotate_stream" });
+    await restarted.next("rotated");
+    await second.page.getByText("The archive view refreshed after a gap in live updates.").waitFor();
+    await second.page.getByText("Replay survives the backend restart", { exact: true }).waitFor();
+    assert.equal(await status(fresh.url, replayPath(first.cursor), { Authorization: second.authorization }), 410);
+
+    phase = "enforcing stream limits and revoking existing streams";
+    const current = await second.page.evaluate(async authorization => {
+      const response = await fetch("/api/v1/archive", { headers: { Authorization: authorization } });
+      return (await response.json()).cursor;
+    }, second.authorization);
+    const openStreams = [];
+    for (let i = 0; i < 3; i += 1) {
+      const active = await streamAt(fresh.url, current, second.authorization);
+      assert.equal(active.statusCode, 200);
+      sockets.push(active);
+      active.resume();
+      openStreams.push(finished(active));
+    }
+    assert.equal(await status(fresh.url, replayPath(current), { Authorization: second.authorization }), 429);
+    await second.page.getByRole("button", { name: "Lock tab" }).click();
+    await second.page.getByRole("heading", { name: "Archive locked" }).waitFor();
+    await Promise.all(openStreams);
+    assert.equal(await status(fresh.url, replayPath(current), { Authorization: second.authorization }), 401);
+    restarted.send({ op: "shutdown" });
+    assert.equal((await restarted.exited).code, 0);
+    console.log("Persisted browser replay, interrupted work, resnapshot, and revoked stream limits passed.");
+  } catch (error) {
+    throw new Error(`Durable replay fixture failed during ${phase}`, { cause: error });
+  } finally {
+    for (const body of sockets) body.destroy();
+    await browser?.close();
+    for (const backend of processes) backend.kill();
+    await Promise.allSettled(processes.map(backend => backend.exited));
+    await workspace.remove();
+  }
+});

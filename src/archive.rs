@@ -4,6 +4,8 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
+#[cfg(windows)]
+mod authorization;
 pub mod events;
 mod work;
 
@@ -20,7 +22,7 @@ impl WorkspaceId {
     pub const LOCAL: Self = Self(1);
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(transparent)]
 pub struct AccountId(pub i64);
 
@@ -95,6 +97,8 @@ pub enum ArchiveError {
     InvalidWork,
     #[error("work authority expired or its input changed")]
     StaleWork,
+    #[error("saved Telegram authorization state could not be read")]
+    AuthorizationState,
     #[cfg(test)]
     #[error("injected failure before commit")]
     InjectedFailure,
@@ -120,7 +124,7 @@ impl Archive {
     ) -> Result<Self> {
         let (writer, mut queue) = mpsc::channel::<Work>(32);
         let (ready, opened) = oneshot::channel();
-        let archive_identity = std::sync::Arc::from(identity.as_str());
+        let archive_identity: std::sync::Arc<str> = std::sync::Arc::from(identity.as_str());
         let mut epoch = [0; 16];
         getrandom::fill(&mut epoch).map_err(|_| ArchiveError::WriterUnavailable)?;
         let process_epoch: std::sync::Arc<str> = std::sync::Arc::from(hex::encode(epoch));
@@ -172,7 +176,9 @@ impl Archive {
             .map_err(|_| ArchiveError::WriterUnavailable)?
     }
 
-    pub fn identity(&self) -> &str { &self.identity }
+    pub fn identity(&self) -> &str {
+        &self.identity
+    }
 
     pub fn subscribe(&self) -> broadcast::Receiver<()> {
         self.notifications.subscribe()
@@ -239,7 +245,8 @@ impl Archive {
 
     pub async fn cursor(&self, workspace: WorkspaceId) -> Result<events::Cursor> {
         let identity = std::sync::Arc::clone(&self.identity);
-        self.execute(move |connection| events::snapshot_cursor(connection, &identity, workspace)).await
+        self.execute(move |connection| events::snapshot_cursor(connection, &identity, workspace))
+            .await
     }
 
     pub async fn set_selection<Permit>(
@@ -276,11 +283,20 @@ impl Archive {
         self.commit_with_work(batch, Vec::new()).await
     }
 
-    pub async fn commit_with_work(&self, batch: CaptureBatch, jobs: Vec<crate::work::JobSpec>) -> Result<()> {
+    pub async fn commit_with_work(
+        &self,
+        batch: CaptureBatch,
+        jobs: Vec<crate::work::JobSpec>,
+    ) -> Result<()> {
         self.admit(batch, CommitMode::Commit, jobs).await
     }
 
-    async fn admit(&self, batch: CaptureBatch, mode: CommitMode, jobs: Vec<crate::work::JobSpec>) -> Result<()> {
+    async fn admit(
+        &self,
+        batch: CaptureBatch,
+        mode: CommitMode,
+        jobs: Vec<crate::work::JobSpec>,
+    ) -> Result<()> {
         if jobs.len() > MAX_BATCH_ITEMS || jobs.iter().any(|job| job.scope != batch.owner) {
             return Err(ArchiveError::InvalidWork);
         }
@@ -405,6 +421,9 @@ fn open_database(root: PathBuf, initialize: bool, identity: &str) -> Result<Conn
             transaction.execute("INSERT INTO store_identity VALUES (?1)", [identity])?;
             transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
         }
+        if version < 2 {
+            transaction.execute_batch(include_str!("archive/authorization.sql"))?;
+        }
         transaction.execute_batch(include_str!("archive/events.sql"))?;
         transaction.execute_batch(include_str!("archive/work.sql"))?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -483,7 +502,9 @@ mod harness {
                 ],
             };
             if mode == "rollback" {
-                self.archive.admit(batch, CommitMode::RollBack, Vec::new()).await?;
+                self.archive
+                    .admit(batch, CommitMode::RollBack, Vec::new())
+                    .await?;
             } else {
                 self.archive.commit_batch(batch).await?;
             }
@@ -494,6 +515,57 @@ mod harness {
 
         pub async fn cursor(&self) -> Result<i64> {
             Ok(self.archive.cursor(WorkspaceId::LOCAL).await?.sequence)
+        }
+
+        pub async fn rotate_stream(&self) -> Result<()> {
+            self.archive
+                .rotate_browser_stream(WorkspaceId::LOCAL)
+                .await?;
+            Ok(())
+        }
+
+        pub async fn seed_work(&self, crashed: bool) -> Result<i64> {
+            use crate::work::{Controls, JobSpec, Outcome, WorkKind};
+            let scope = AccountScope {
+                workspace: WorkspaceId::LOCAL,
+                account: AccountId(1),
+            };
+            self.archive
+                .set_work_controls(
+                    scope,
+                    Controls {
+                        generation: 1,
+                        policy_revision: 1,
+                        source_enabled: true,
+                        paused: false,
+                    },
+                )
+                .await?;
+            let (kind, target) = if crashed {
+                (WorkKind::Backfill, "fixture:interruption")
+            } else {
+                (WorkKind::Media, "fixture:unavailable")
+            };
+            let job = self
+                .archive
+                .enqueue_work(JobSpec {
+                    scope,
+                    kind,
+                    target: target.into(),
+                    parameters_version: 1,
+                })
+                .await?;
+            let lease = self
+                .archive
+                .claim_work(&[kind])
+                .await?
+                .ok_or(ArchiveError::StaleWork)?;
+            if !crashed {
+                self.archive
+                    .finish_work(lease, Outcome::SourceUnavailable)
+                    .await?;
+            }
+            Ok(job.0)
         }
 
         pub async fn checkpoint(&self) -> Result<i64> {
