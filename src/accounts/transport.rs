@@ -24,6 +24,16 @@ pub type HistoryResult<'a> =
     Pin<Box<dyn Future<Output = Result<HistoryPage, HistoryError>> + Send + 'a>>;
 pub type CaptureResult<'a> = Pin<Box<dyn Future<Output = Result<(), CaptureError>> + Send + 'a>>;
 
+pub type MediaResult<'a> =
+    Pin<Box<dyn Future<Output = Result<crate::media::SourceChunk, MediaError>> + Send + 'a>>;
+
+pub enum MediaError {
+    Inaccessible,
+    ReferenceExpired,
+    Integrity,
+    Temporary(Problem),
+}
+
 pub enum HistoryError {
     Inaccessible,
     Temporary(Problem),
@@ -48,6 +58,15 @@ pub trait Transport: Send + Sync {
         _resume: Resume,
     ) -> CaptureResult<'_> {
         Box::pin(async { Err(CaptureError::Transport(Problem::ServiceUnavailable)) })
+    }
+
+    fn media<'a>(
+        &'a self,
+        _source: &'a crate::media::MediaSource,
+        _offset: u64,
+        _variant: Option<crate::media::BlobDigest>,
+    ) -> MediaResult<'a> {
+        Box::pin(async { Err(MediaError::Inaccessible) })
     }
 
     fn history(&self, _request: HistoryRequest) -> HistoryResult<'_> {

@@ -185,12 +185,14 @@ impl Archive {
             let mut statement = connection.prepare(
                 "SELECT j.id, j.account_id, a.name, j.kind, j.status, j.wait_reason,
                         j.progress, j.failures, j.eligible_at,
-                        COALESCE(c.paused, 0), COALESCE(c.source_enabled, 0), COALESCE(peer.selected, 1)
+                        COALESCE(c.paused, 0), COALESCE(c.source_enabled, 0), COALESCE(peer.selected, 1),
+                        original.media_id, original.safe_type
                  FROM archive_jobs AS j
                  JOIN accounts AS a ON a.workspace_id = j.workspace_id AND a.id = j.account_id
                  LEFT JOIN work_account AS c ON c.workspace_id = j.workspace_id AND c.account_id = j.account_id
                  LEFT JOIN work_chat AS bound ON bound.job_id = j.id
                  LEFT JOIN chats AS peer ON peer.workspace_id = bound.workspace_id AND peer.account_id = bound.account_id AND peer.id = bound.chat_id
+                 LEFT JOIN retained_original original ON original.job_id = j.id AND original.phase = 5 AND NOT original.damaged
                  WHERE j.workspace_id = ?1 AND j.id > ?2 ORDER BY j.id LIMIT 100",
             )?;
             let views = statement.query_map(params![workspace.0, after.0], |row| {
@@ -204,7 +206,13 @@ impl Archive {
                         condition = Some(Condition::Authorization);
                     }
                 }
+                let original = row.get::<_, Option<i64>>(12)?.map(|id| -> rusqlite::Result<_> {
+                    let mime = row.get::<_, Option<i64>>(13)?
+                        .map(crate::media::SafeType::from_db).transpose()?.map(crate::media::SafeType::mime);
+                    Ok(crate::work::AvailableOriginal { id, mime })
+                }).transpose()?;
                 Ok(JobView {
+                    original,
                     id: JobId(row.get(0)?), account: AccountId(row.get(1)?), account_name: row.get(2)?,
                     kind, status, condition, progress: row.get(6)?, failures: row.get(7)?, eligible_at: row.get(8)?,
                 })
@@ -491,6 +499,14 @@ fn create_claim(
         controls,
         deadline: Instant::now() + LEASE_DURATION,
     })
+}
+
+pub(super) fn confirm_lease(
+    connection: &Connection,
+    lease: &Lease,
+    process_epoch: &str,
+) -> Result<()> {
+    confirm(connection, lease, process_epoch, utc_now()).map(|_| ())
 }
 
 fn confirm(connection: &Connection, lease: &Lease, process_epoch: &str, at: i64) -> Result<Job> {

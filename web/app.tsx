@@ -7,6 +7,7 @@ import {
 
 import { TelegramSettings } from "./telegram-settings";
 import { WorkPanel } from "./work";
+import { useMediaClient } from "./media";
 import { Discovery, SelectionControl } from "./discovery";
 
 declare function takeBootstrap(): string;
@@ -53,6 +54,7 @@ function App() {
 }
 
 function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
+  const mediaReady = useMediaClient(grant);
   const [view, setView] = useState<"archive" | "accounts" | "work" | "discovery">("archive");
   const [refreshNotice, setRefreshNotice] = useState("");
   const [retryRevision, setRetryRevision] = useState(0);
@@ -152,7 +154,7 @@ function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
       </header>
       {view === "accounts" ? <TelegramSettings grant={grant} cursor={snapshot?.cursor.sequence} lock={lock} />
         : view === "discovery" ? <Discovery grant={grant} sequence={snapshot?.cursor.sequence} lock={lock} />
-        : view === "work" ? <WorkPanel grant={grant} sequence={snapshot?.cursor.sequence} lock={lock} /> : <>
+        : view === "work" ? <WorkPanel grant={grant} sequence={snapshot?.cursor.sequence} lock={lock} mediaReady={mediaReady} /> : <>
       <nav className="chats" aria-label="Chats">
         <h2>Chats</h2>
         <ul>

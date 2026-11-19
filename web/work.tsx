@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { z } from "zod/mini";
 
-import { HttpError, auth, request, type BrowserGrant } from "./protocol";
+import { HttpError, accountId, auth, request, type BrowserGrant } from "./protocol";
+import { mediaUrl } from "./media";
 
 const kinds = z.enum(["projection", "reconciliation", "media", "backfill"]);
 const states = z.enum([
@@ -13,6 +14,11 @@ const waits = z.enum([
 ]);
 const job = z.object({
   id: z.int(),
+  account: accountId,
+  original: z.nullable(z.object({
+    id: z.int(),
+    mime: z.nullable(z.enum(["image/jpeg", "image/png", "audio/wav", "audio/ogg", "video/mp4"])),
+  })),
   account_name: z.string(),
   kind: kinds,
   status: states,
@@ -53,17 +59,19 @@ const conditionLabels: Record<NonNullable<Job["condition"]>, string> = {
 };
 
 export function WorkPanel({
-  grant, sequence, lock,
+  grant, sequence, lock, mediaReady,
 }: {
   grant: BrowserGrant;
   sequence: number | undefined;
   lock: () => void;
+  mediaReady: boolean;
 }) {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [after, setAfter] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [retrying, setRetrying] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [preview, setPreview] = useState<number | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -80,11 +88,12 @@ export function WorkPanel({
     return () => controller.abort();
   }, [grant, sequence, after, refresh, lock]);
 
-  async function retry(item: Job) {
+  async function retry(item: Job, recheck = false) {
     setError("");
     setRetrying(item.id);
     try {
-      await request(`/api/v1/work/${item.id}/retry`, { method: "POST", headers: auth(grant) });
+      const action = recheck ? "recheck-storage" : "retry";
+      await request(`/api/v1/work/${item.id}/${action}`, { method: "POST", headers: auth(grant) });
       setRefresh(value => value + 1);
     } catch (failure) {
       if (failure instanceof HttpError && failure.status === 401) lock();
@@ -108,6 +117,20 @@ export function WorkPanel({
             <p>{item.account_name}</p>
             <p role="status">{statusLabels[item.status]}</p>
             {item.condition && <p>{conditionLabels[item.condition]}</p>}
+            {item.original && mediaReady && <>
+              <a href={mediaUrl(item.account, item.original.id)}>Save original</a>
+              {item.original.mime && <button className="quiet" onClick={() =>
+                setPreview(current => current === item.id ? null : item.id)}>
+                {preview === item.id ? "Hide preview" : "Preview original"}
+              </button>}
+              {preview === item.id && item.original.mime && <OriginalPreview
+                source={mediaUrl(item.account, item.original.id, true)} mime={item.original.mime} />}
+            </>}
+            {item.kind === "media" && item.status === "waiting" &&
+              (item.condition === "storage_pressure" || item.condition === "storage_missing") &&
+              <button className="quiet" disabled={retrying !== null} onClick={() => void retry(item, true)}>
+                {retrying === item.id ? "Checking storage…" : "Recheck storage"}
+              </button>}
             {(item.status === "needs_attention" || item.status === "source_unavailable") &&
               item.condition !== "integrity_repair" &&
               <button className="quiet" disabled={retrying !== null} onClick={() => void retry(item)}>
@@ -120,4 +143,21 @@ export function WorkPanel({
     {jobs?.length === 100 && last &&
       <button className="quiet" onClick={() => setAfter(last.id)}>More work</button>}
   </section>;
+}
+
+
+function OriginalPreview({ source, mime }: {
+  source: string;
+  mime: NonNullable<NonNullable<Job["original"]>["mime"]>;
+}) {
+  switch (mime) {
+    case "image/jpeg":
+    case "image/png":
+      return <img className="original-preview" src={source} alt="Retained original" />;
+    case "audio/wav":
+    case "audio/ogg":
+      return <audio className="original-preview" src={source} controls preload="metadata" />;
+    case "video/mp4":
+      return <video className="original-preview" src={source} controls preload="metadata" />;
+  }
 }

@@ -16,6 +16,7 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route("/api/v1/work", get(list))
         .route("/api/v1/work/{id}/retry", post(retry))
+        .route("/api/v1/work/{id}/recheck-storage", post(recheck_storage))
 }
 
 #[derive(Deserialize)]
@@ -48,6 +49,22 @@ async fn retry(
     let grant = app.access.authorize(bearer(&headers)?).await?;
     app.archive
         .retry_work(grant.workspace(), id, move || {
+            grant.permit().map_err(|_| ArchiveError::AccessExpired)
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn recheck_storage(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<JobId>,
+) -> Result<StatusCode, HttpError> {
+    let grant = app.access.authorize(bearer(&headers)?).await?;
+    let free = tokio::task::block_in_place(|| app.media.free_space())
+        .map_err(|_| HttpError(StatusCode::CONFLICT))?;
+    app.archive
+        .recheck_media_wait(grant.workspace(), id, free, move || {
             grant.permit().map_err(|_| ArchiveError::AccessExpired)
         })
         .await?;

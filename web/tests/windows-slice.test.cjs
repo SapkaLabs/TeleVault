@@ -691,3 +691,158 @@ test("selected accounts receive live observations and history through the Window
     await workspace.remove();
   }
 });
+
+
+
+test("retained originals authorize native Edge media, ranges, downloads and revocation", {
+  skip: process.platform !== "win32",
+  timeout: 120_000,
+}, async () => {
+  const { readFile } = require("node:fs/promises");
+  const executable = fixtureExecutable();
+  const workspace = await mkdtempDisposable(join(tmpdir(), "televault-media-"));
+  const env = {
+    ...process.env,
+    TV_W1_ROOT: join(workspace.path, "profile"),
+    TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
+    TV_W2_CAPTURE: "1",
+    TV_W2_MEDIA: "1",
+  };
+  let browser;
+  const backend = start(executable, env);
+  const opened = [];
+  let phase = "launching the retained media fixture";
+  function read(origin, path, headers, method = "GET") {
+    const { host, port } = new URL(origin);
+    return new Promise((resolve, reject) => {
+      const connection = request({
+        hostname: "127.0.0.1", port, method, path, headers: { Host: host, ...headers },
+      }, answer => {
+        opened.push(answer);
+        resolve(answer);
+      });
+      connection.setTimeout(8_000, () => connection.destroy(new Error("Media endpoint timed out")));
+      connection.on("error", reject);
+      connection.end();
+    });
+  }
+  async function body(response) {
+    const chunks = [];
+    for await (const chunk of response) chunks.push(chunk);
+    return Buffer.concat(chunks);
+  }
+  try {
+    const launch = await backend.next("launch");
+    browser = await chromium.launch({ channel: "msedge" });
+    const context = await browser.newContext({ acceptDownloads: true });
+    const { page, authorization } = await authorizedPage(context, launch);
+    const auth = { Authorization: authorization };
+    const audioLength = 2 * 512 * 1024 + 8_192;
+    const attachmentLength = 16 * 1024 * 1024 + 167;
+
+    phase = "capturing selected synthetic originals";
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByLabel("Application API ID").fill("1001");
+    await page.getByLabel("Application API hash").fill("a18f4c02a18f4c02a18f4c02a18f4c02");
+    await page.getByRole("button", { name: "Save registration" }).click();
+    await page.getByText("Telegram application registration is configured.").waitFor();
+    await page.getByLabel("Account label").fill("Pine");
+    await page.getByRole("button", { name: "Add account" }).click();
+    const account = page.getByRole("article", { name: "Pine", exact: true });
+    await account.getByLabel("Telegram phone number").fill("+15550100001");
+    await account.getByRole("button", { name: "Request login code" }).click();
+    await account.getByLabel("Login code").fill("22222");
+    await account.getByRole("button", { name: "Verify code" }).click();
+    await account.getByText("Telegram connected").waitFor();
+    await page.getByRole("button", { name: "Discover chats" }).click();
+    await page.getByLabel("Telegram account").selectOption({ label: "Pine" });
+    await page.getByRole("button", { name: "Find chats", exact: true }).click();
+    await page.getByRole("listitem").filter({ hasText: "Pine · group" })
+      .getByRole("button", { name: "Select for capture" }).click();
+    await page.getByRole("button", { name: "Archive work" }).click();
+    const saveLinks = page.getByRole("link", { name: "Save original" });
+    await saveLinks.nth(1).waitFor();
+
+    phase = "checking native preview and original attachment behavior";
+    const audioRow = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Preview original" }) });
+    const audioPath = await audioRow.getByRole("link", { name: "Save original" }).getAttribute("href");
+    const attachmentLink = page.getByRole("listitem").filter({ has: saveLinks }).filter({ hasNot: page.getByRole("button", { name: /^(Preview original|Hide preview)$/ }) }).getByRole("link", { name: "Save original" });
+    const activePath = await attachmentLink.getAttribute("href");
+    assert.ok(audioPath && activePath && audioPath !== activePath);
+
+    const preview = page.waitForResponse(response => new URL(response.url()).pathname === audioPath && response.status() === 206);
+    await audioRow.getByRole("button", { name: "Preview original" }).click();
+    await preview;
+    await page.waitForFunction(() => document.querySelector("audio").readyState >= 1);
+    const activeResponse = await read(launch.url, activePath + "?preview=1", { ...auth, Range: "bytes=0-127" });
+    assert.equal(activeResponse.statusCode, 206);
+    assert.equal(activeResponse.headers["content-type"], "application/octet-stream");
+    assert.match(activeResponse.headers["content-disposition"], /^attachment/i);
+    assert.equal(activeResponse.headers["x-content-type-options"], "nosniff");
+    assert.match((await body(activeResponse)).toString("utf8"), /^<!doctype html>/);
+    const [download] = await Promise.all([page.waitForEvent("download"), attachmentLink.click()]);
+    assert.equal(await download.failure(), null);
+    assert.match(download.suggestedFilename(), /^synthetic\.html$/);
+    const retained = await readFile(await download.path());
+    assert.equal(retained.length, attachmentLength);
+    assert.match(retained.subarray(0, 96).toString("utf8"), /^<!doctype html>/);
+    assert.equal(await page.evaluate(() => globalThis.fixtureAttachmentExecuted === true), false);
+    await download.delete();
+
+    phase = "checking range framing and explicit account ownership";
+    const crossBlock = await read(launch.url, audioPath, { ...auth, Range: "bytes=524286-524291" });
+    assert.equal(crossBlock.statusCode, 206);
+    assert.equal(crossBlock.headers["content-range"], "bytes 524286-524291/" + audioLength);
+    assert.deepEqual(await body(crossBlock), Buffer.alloc(6));
+    const suffix = await read(launch.url, activePath, { ...auth, Range: "bytes=-7" });
+    assert.equal(suffix.statusCode, 206);
+    assert.equal((await body(suffix)).toString("utf8"), "xxxxxxx");
+    const unsatisfied = await read(launch.url, audioPath, { ...auth, Range: "bytes=0-1,4-5" });
+    assert.equal(unsatisfied.statusCode, 416);
+    assert.equal(unsatisfied.headers["content-range"], "bytes */" + audioLength);
+    unsatisfied.resume();
+    assert.equal(await status(launch.url, audioPath), 401);
+    assert.equal(await status(launch.url, audioPath.replace("/accounts/2/", "/accounts/3/"), auth), 404);
+    const head = await read(launch.url, audioPath, auth, "HEAD");
+    assert.equal(head.statusCode, 200);
+    assert.equal(Number(head.headers["content-length"]), audioLength);
+    assert.equal((await body(head)).length, 0);
+
+    const ungranted = await context.newPage();
+    await ungranted.goto(new URL("/", launch.url).href);
+    await ungranted.getByRole("heading", { name: "Archive locked" }).waitFor();
+    const statusFromOtherTab = await ungranted.evaluate(async path => (await fetch(path)).status, audioPath);
+    assert.equal(statusFromOtherTab, 401);
+    await ungranted.close();
+
+    phase = "revoking authorization during a bounded transfer";
+    const pending = await read(launch.url, activePath, auth);
+    assert.equal(pending.statusCode, 200);
+    let received = 0;
+    await new Promise(resolve => pending.once("data", bytes => {
+      received += bytes.length;
+      pending.pause();
+      resolve();
+    }));
+    pending.on("data", bytes => { received += bytes.length; });
+    const stopped = new Promise(resolve => {
+      for (const event of ["end", "aborted", "close", "error"]) pending.once(event, resolve);
+    });
+    await page.getByRole("button", { name: "Lock tab" }).click();
+    await page.getByRole("heading", { name: "Archive locked" }).waitFor();
+    pending.resume();
+    await stopped;
+    assert.ok(received < attachmentLength, "revocation stopped further chunk admission");
+    assert.equal(await status(launch.url, activePath, auth), 401);
+    backend.send({ op: "shutdown" });
+    assert.equal((await backend.exited).code, 0);
+  } catch (error) {
+    throw new Error("Retained media fixture failed while " + phase, { cause: error });
+  } finally {
+    for (const response of opened) response.destroy();
+    await browser?.close();
+    backend.kill();
+    await backend.exited;
+    await workspace.remove();
+  }
+});

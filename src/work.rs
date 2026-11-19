@@ -164,6 +164,7 @@ pub enum Publication {
 
 #[derive(Debug, Serialize)]
 pub struct JobView {
+    pub original: Option<AvailableOriginal>,
     pub id: JobId,
     pub account: crate::archive::AccountId,
     pub account_name: String,
@@ -173,6 +174,12 @@ pub struct JobView {
     pub progress: i64,
     pub failures: i64,
     pub eligible_at: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AvailableOriginal {
+    pub id: i64,
+    pub mime: Option<&'static str>,
 }
 
 pub(crate) fn utc_now() -> i64 {
@@ -186,6 +193,7 @@ pub(crate) fn utc_now() -> i64 {
 pub enum WorkResult {
     Outcome(Outcome),
     History(HistoryPage),
+    Media(crate::media::MediaEffect),
 }
 
 impl From<Outcome> for WorkResult {
@@ -300,6 +308,7 @@ async fn execute(
     };
     match outcome {
         WorkResult::Outcome(outcome) => archive.finish_work(lease, outcome).await?,
+        WorkResult::Media(effect) => archive.finish_media(lease, effect).await?,
         WorkResult::History(page) => match archive.finish_history(lease.clone(), page).await {
             Err(ArchiveError::InvalidBatch | ArchiveError::InvalidWork) => {
                 archive.finish_work(lease, Outcome::Unexpected).await?

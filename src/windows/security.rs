@@ -40,7 +40,7 @@ use windows_sys::Win32::{
     UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath},
 };
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WindowsOwner {
     sid: String,
     elevation: u32,
