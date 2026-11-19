@@ -12,8 +12,11 @@ use futures_util::stream;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
 
+mod accounts;
+
 use crate::{
     access::{Access, AccessError},
+    accounts::Accounts,
     archive::{AccountId, Archive, ArchiveError, ChatId, ChatScope, Snapshot},
 };
 
@@ -21,16 +24,19 @@ use crate::{
 struct App {
     access: Arc<Access>,
     archive: Archive,
+    accounts: Accounts,
     streams: Arc<Semaphore>,
 }
 
-pub fn router(access: Arc<Access>, archive: Archive) -> Router {
+pub fn router(access: Arc<Access>, archive: Archive, accounts: Accounts) -> Router {
     let state = App {
         access,
         archive,
+        accounts,
         streams: Arc::new(Semaphore::new(12)),
     };
     Router::new()
+        .merge(accounts::routes())
         .route("/", get(page))
         .route("/open/{navigation}", get(launch_page))
         .route(

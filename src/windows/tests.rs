@@ -36,6 +36,7 @@ async fn fixture_process() {
         &owner,
         &name,
         &profile,
+        std::sync::Arc::new(crate::accounts::tests::FixtureTelegram),
         |archive| async move {
             let source = SyntheticSource::mount(archive).await?;
             let runtime = tokio::runtime::Handle::current();

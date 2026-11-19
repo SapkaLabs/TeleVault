@@ -1,6 +1,6 @@
 import { z } from "zod/mini";
 
-const accountId = z.int().brand<"AccountId">();
+export const accountId = z.int().brand<"AccountId">();
 const chatId = z.int().brand<"ChatId">();
 const bearer = z.string().check(z.regex(/^[a-f0-9]{64}$/)).brand<"BrowserGrant">();
 const chat = z.object({
@@ -27,7 +27,7 @@ export class HttpError extends Error {
   }
 }
 
-async function request(path: string, options: RequestInit) {
+export async function request(path: string, options: RequestInit) {
   const response = await fetch(path, {
     ...options,
     credentials: "omit",
@@ -39,7 +39,7 @@ async function request(path: string, options: RequestInit) {
   return response;
 }
 
-function auth(grant: BrowserGrant) {
+export function auth(grant: BrowserGrant) {
   return { Authorization: `Bearer ${grant}` };
 }
 

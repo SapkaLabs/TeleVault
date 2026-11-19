@@ -206,3 +206,173 @@ test("Windows executable path: named selection, live commit, rollback, relaunch,
     await workspace.remove();
   }
 });
+
+test("browser Telegram setup and independent account recovery use protected test sessions", {
+  skip: process.platform !== "win32",
+  timeout: 120_000,
+}, async () => {
+  const { readdir, readFile, rename } = require("node:fs/promises");
+  const executable = fixtureExecutable();
+  const workspace = await mkdtempDisposable(join(tmpdir(), "televault-w2-"));
+  const env = {
+    ...process.env,
+    TV_W1_ROOT: join(workspace.path, "profile"),
+    TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
+  };
+  const processes = [];
+  const fixture = () => {
+    const backend = start(executable, env);
+    processes.push(backend);
+    return backend;
+  };
+  let browser;
+  let phase = "opening synthetic registration";
+  try {
+    browser = await chromium.launch({ channel: "msedge" });
+    const context = await browser.newContext();
+    const backend = fixture();
+    const launch = await backend.next("launch");
+    let page = await open(context, launch.url);
+    assert.equal(await status(launch.url, "/api/v1/telegram/setup"), 401);
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    const hash = "a18f4c02a18f4c02a18f4c02a18f4c02";
+    await page.getByLabel("Application API ID").fill("1001");
+    await page.getByLabel("Application API hash").fill(hash);
+    await page.getByRole("button", { name: "Save registration" }).click();
+    await page.getByText("Telegram application registration is configured.").waitFor();
+    assert.equal(await page.getByText(hash, { exact: true }).count(), 0);
+
+    async function add(name) {
+      await page.getByLabel("Account label").fill(name);
+      await page.getByRole("button", { name: "Add account" }).click();
+      const account = page.getByRole("article", { name, exact: true });
+      await account.waitFor();
+      return account;
+    }
+
+    async function phone(account, number) {
+      await account.getByLabel("Telegram phone number").fill(number);
+      await account.getByRole("button", { name: "Request login code" }).click();
+    }
+
+    async function submitCode(account, code) {
+      await account.getByLabel("Login code").fill(code);
+      await account.getByRole("button", { name: "Verify code" }).click();
+    }
+
+    phase = "running two independent login challenges";
+    let first = await add("Fixture A");
+    let second = await add("Fixture B");
+    await phone(first, "+15550100001");
+    await first.getByText("Enter the code from Telegram.").waitFor();
+    await submitCode(first, "12345");
+    await first.getByText("Telegram rejected this code.", { exact: false }).waitFor();
+    await submitCode(first, "00000");
+    await first.getByText("This code has expired.", { exact: false }).waitFor();
+    await first.getByRole("button", { name: "Resend by SMS" }).click();
+    await first.getByText("Enter the code from SMS.").waitFor();
+    await submitCode(first, "111111");
+    await first.getByLabel("Telegram two-factor password").waitFor();
+    await phone(second, "+15550100002");
+    await second.getByText("Enter the code from Telegram.").waitFor();
+    await submitCode(second, "22222");
+    await second.getByText("Telegram connected").waitFor();
+
+    phase = "resuming the same password challenge after tab closure";
+    await page.close();
+    const reopening = fixture();
+    const nextLaunch = await backend.next("launch");
+    assert.equal((await reopening.exited).code, 0);
+    page = await open(context, nextLaunch.url);
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    first = page.getByRole("article", { name: "Fixture A", exact: true });
+    second = page.getByRole("article", { name: "Fixture B", exact: true });
+    await first.getByLabel("Telegram two-factor password").fill("wrong fixture password");
+    await first.getByRole("button", { name: "Verify password" }).click();
+    await first.getByText("Telegram rejected this password.", { exact: false }).waitFor();
+    await first.getByLabel("Telegram two-factor password").fill("synthetic fixture only");
+    await first.getByRole("button", { name: "Verify password" }).click();
+    await first.getByText("Telegram connected").waitFor();
+    await second.getByText("Telegram connected").waitFor();
+    await first.getByRole("button", { name: "Pause capture" }).click();
+    await first.getByText("Capture paused").waitFor();
+
+    phase = "checking cancelled and unsupported attempts";
+    const late = await add("Fixture late");
+    await phone(late, "+15550100003");
+    await late.getByText("Waiting for Telegram…").waitFor();
+    await late.getByRole("button", { name: "Cancel login" }).click();
+    await late.getByText("Waiting for Telegram to revoke this session.").waitFor();
+    await late.getByRole("button", { name: "Request login code" }).waitFor();
+    assert.equal(await late.getByText("Telegram connected").count(), 0);
+
+    const unsupported = await add("Fixture unsupported");
+    await phone(unsupported, "+15550100009");
+    await unsupported.getByText("This Telegram login method is unavailable here.", { exact: false }).waitFor();
+    await unsupported.getByRole("button", { name: "Cancel login" }).click();
+    await unsupported.getByRole("button", { name: "Request login code" }).waitFor();
+
+    phase = "checking protected state and restarting the backend";
+    const privateRoot = join(env.TV_W1_ROOT, "protected");
+    const [archiveIdentity] = await readdir(privateRoot);
+    const credentials = join(privateRoot, archiveIdentity);
+    const files = await readdir(credentials);
+    assert.equal(files.filter(item => item.startsWith("session-")).length, 2);
+    for (const file of files.filter(item => item.endsWith(".dpapi"))) {
+      const bytes = await readFile(join(credentials, file));
+      assert.equal(bytes.includes(Buffer.from(hash)), false);
+      assert.equal(bytes.includes(Buffer.alloc(256, 0x4d)), false);
+    }
+    backend.kill();
+    await backend.exited;
+    const restarted = fixture();
+    const after = await restarted.next("launch");
+    await page.close();
+    page = await open(context, after.url);
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    first = page.getByRole("article", { name: "Fixture A", exact: true });
+    second = page.getByRole("article", { name: "Fixture B", exact: true });
+    await first.getByText("Capture paused").waitFor();
+    await second.getByText("Telegram connected").waitFor();
+
+    phase = "leaving the second account connected during revocation retry";
+    page.once("dialog", dialog => dialog.accept());
+    await first.getByRole("button", { name: "Disconnect", exact: true }).click();
+    await first.getByText("Telegram has not confirmed revocation.", { exact: false }).waitFor();
+    await second.getByText("Telegram connected").waitFor();
+    await first.getByRole("button", { name: "Retry revocation" }).click();
+    await first.getByRole("button", { name: "Request login code" }).waitFor();
+    await second.getByText("Telegram connected").waitFor();
+
+    restarted.send({ op: "shutdown" });
+    assert.equal((await restarted.exited).code, 0);
+
+    phase = "recovering the archive without the old protected session directory";
+    await rename(privateRoot, join(workspace.path, "disposable-protected-source"));
+    const restored = fixture();
+    const recovery = await restored.next("launch");
+    page = await open(context, recovery.url);
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByText("Windows could not unlock the saved registration.", { exact: false }).waitFor();
+    second = page.getByRole("article", { name: "Fixture B", exact: true });
+    await second.getByText("Sign in again to restore access to this account.", { exact: false }).waitFor();
+    assert.equal(await second.getByText("Telegram connected").count(), 0);
+    await page.getByLabel("Application API ID").fill("1001");
+    await page.getByLabel("Application API hash").fill(hash);
+    await page.getByRole("button", { name: "Save registration" }).click();
+    await phone(second, "+15550100002");
+    await second.getByText("Enter the code from Telegram.").waitFor();
+    await submitCode(second, "22222");
+    await second.getByText("Telegram connected").waitFor();
+    restored.send({ op: "shutdown" });
+    assert.equal((await restored.exited).code, 0);
+    console.log("Windows DPAPI account recovery, 2FA/resend, cancellation, revocation retry, and fresh login passed.");
+  } catch (error) {
+    throw new Error(`Protected account fixture failed during ${phase}`, { cause: error });
+  } finally {
+    await browser?.close();
+    for (const backend of processes) backend.kill();
+    await Promise.allSettled(processes.map(backend => backend.exited));
+    await workspace.remove();
+  }
+});
