@@ -166,9 +166,16 @@ impl Transport for FixtureAccount {
                 return Err(MediaError::Inaccessible);
             }
             if target.source_id == 82
-                && std::env::var_os("TV_W2_MEDIA_SLOW").is_some_and(|value| value == "1")
+                && offset >= 4 * CHUNK_BYTES
+                && let Some(release) = std::env::var_os("TV_W2_MEDIA_RELEASE")
             {
-                tokio::time::sleep(Duration::from_millis(160)).await;
+                let release = std::path::PathBuf::from(release);
+                while !release
+                    .try_exists()
+                    .map_err(|_| MediaError::Temporary(Problem::ServiceUnavailable))?
+                {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
             }
             let end = offset.saturating_add(CHUNK_BYTES).min(length);
             Ok(SourceChunk {

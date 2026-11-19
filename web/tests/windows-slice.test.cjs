@@ -769,16 +769,17 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
   skip: process.platform !== "win32",
   timeout: 120_000,
 }, async () => {
-  const { readFile } = require("node:fs/promises");
+  const { readFile, writeFile } = require("node:fs/promises");
   const executable = fixtureExecutable();
   const workspace = await mkdtempDisposable(join(tmpdir(), "televault-media-"));
+  const releaseMedia = join(workspace.path, "resume-media");
   const env = {
     ...process.env,
     TV_W1_ROOT: join(workspace.path, "profile"),
     TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
     TV_W2_CAPTURE: "1",
     TV_W2_MEDIA: "1",
-    TV_W2_MEDIA_SLOW: "1",
+    TV_W2_MEDIA_RELEASE: releaseMedia,
   };
   let browser;
   const backend = start(executable, env);
@@ -836,18 +837,20 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     await page.getByRole("button", { name: "Capture status" }).click();
     phase = "deselecting and resuming an original with durable progress";
     async function requireMediaJob(matches) {
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + 12_000;
       while (Date.now() < deadline) {
-        const response = await page.request.get(new URL("/api/v1/work?account=2", launch.url).href, { headers: auth });
-        assert.equal(response.status(), 200);
-        const job = (await response.json()).find(matches);
+        const response = await read(launch.url, "/api/v1/work?account=2", auth);
+        assert.equal(response.statusCode, 200);
+        const jobs = JSON.parse((await body(response)).toString("utf8"));
+        const job = jobs.find(item => matches(item, jobs));
         if (job) return job;
         await new Promise(resolve => setTimeout(resolve, 25));
       }
       assert.fail("Expected media job status and progress");
     }
-    const running = await requireMediaJob(job => job.kind === "media" && job.status === "running" &&
-      job.progress >= 4 && job.progress < 25);
+    const running = await requireMediaJob((job, jobs) =>
+      jobs.some(item => item.original?.mime === "audio/wav") &&
+      job.kind === "media" && job.status === "running" && job.progress === 4);
     await page.getByRole("button", { name: "Back to archive" }).click();
     await page.getByRole("button", { name: /Sketchbook Pine/ }).click();
     await page.getByRole("button", { name: "Stop capturing this chat" }).click();
@@ -856,6 +859,7 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     assert.ok(paused.progress >= running.progress, "deselection preserved the committed media progress");
     await page.getByRole("button", { name: "Select for capture" }).click();
     await page.getByRole("button", { name: "Stop capturing this chat" }).waitFor();
+    await writeFile(releaseMedia, "resume synthetic original", { flag: "wx" });
     await page.getByRole("button", { name: "Capture status" }).click();
     const saveLinks = page.getByRole("link", { name: "Save original" });
     await saveLinks.nth(1).waitFor();
