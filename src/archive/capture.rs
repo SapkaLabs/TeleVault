@@ -537,27 +537,37 @@ fn record_observation(
         return Ok(InputOutcome::Repeated);
     }
 
-    let (text, sent, edited, sender, media) = match message.state {
+    let (text, sent, edited, outgoing, reply_to, sender, media) = match message.state {
         State::Present {
             text,
             sent_at,
             edited_at,
+            outgoing,
+            reply_to,
             sender,
             media,
         } => {
             if text.len() > super::MAX_MESSAGE_BYTES || media.len() > MAX_INPUTS {
                 return Err(ArchiveError::InvalidBatch);
             }
-            (Some(text), sent_at, edited_at, sender, media)
+            (
+                Some(text),
+                sent_at,
+                edited_at,
+                outgoing,
+                reply_to,
+                sender,
+                media,
+            )
         }
-        State::Deleted => (None, None, None, None, Vec::new()),
+        State::Deleted => (None, None, None, None, None, None, Vec::new()),
     };
     let sender_key = sender.as_ref().map(|sender| sender.peer);
     let observation = connection.query_row(
         "INSERT INTO captured_observation (workspace_id, account_id, chat_id, message_id,
             batch_id, ordinal, disposition, deleted, body, sent_at, edited_at, sender_kind,
-            sender_id, sender_display, stream_kind, stream_id, pts, source_identity)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+            sender_id, sender_display, stream_kind, stream_id, pts, source_identity, outgoing, reply_to)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
          RETURNING id",
         params![
             scope.workspace.0,
@@ -577,7 +587,7 @@ fn record_observation(
             position.map(|p| p.0),
             position.map(|p| p.1),
             position.map(|p| p.2),
-            message.identity
+            message.identity, outgoing, reply_to
         ],
         |row| row.get::<_, i64>(0),
     )?;

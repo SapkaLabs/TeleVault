@@ -62,6 +62,8 @@ pub enum State {
         text: String,
         sent_at: Option<i64>,
         edited_at: Option<i64>,
+        outgoing: Option<bool>,
+        reply_to: Option<i32>,
         sender: Option<Sender>,
         media: Vec<Media>,
     },

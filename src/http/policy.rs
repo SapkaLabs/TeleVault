@@ -1,6 +1,6 @@
 use axum::{
     Json, Router,
-    extract::{Path, Query, State, rejection::JsonRejection},
+    extract::{DefaultBodyLimit, Path, Query, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
     routing::{get, post, put},
 };
@@ -9,11 +9,15 @@ use serde::{Deserialize, Serialize};
 use super::{App, HttpError, bearer};
 use crate::{
     archive::{AccountId, AccountScope, ArchiveError, ChatId, ChatScope},
-    policy::{Catalog, Revisions},
+    policy::{Catalog, Revisions, SelectionEdit},
 };
 
 pub fn routes() -> Router<App> {
     Router::new()
+        .route(
+            "/api/v1/telegram/accounts/{account}/selection",
+            put(select_many).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
         .route("/api/v1/telegram/accounts/{account}/policy", get(catalog))
         .route(
             "/api/v1/telegram/accounts/{account}/discovery",
@@ -104,6 +108,34 @@ async fn select(
             input.selected,
             move || grant.permit().map_err(|_| ArchiveError::AccessExpired),
         )
+        .await?;
+    Ok(Json(committed))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SelectionBatch {
+    expected_revision: i64,
+    edits: Vec<SelectionEdit>,
+}
+
+async fn select_many(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(account): Path<AccountId>,
+    request: Result<Json<SelectionBatch>, JsonRejection>,
+) -> Result<Json<Revisions>, HttpError> {
+    let grant = app.access.authorize(bearer(&headers)?).await?;
+    let Json(input) = request.map_err(|_| HttpError(StatusCode::BAD_REQUEST))?;
+    let scope = AccountScope {
+        workspace: grant.workspace(),
+        account,
+    };
+    let committed = app
+        .archive
+        .save_selections(scope, input.expected_revision, input.edits, move || {
+            grant.permit().map_err(|_| ArchiveError::AccessExpired)
+        })
         .await?;
     Ok(Json(committed))
 }

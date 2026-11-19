@@ -180,6 +180,15 @@ impl Archive {
     }
 
     pub async fn jobs(&self, workspace: WorkspaceId, after: JobId) -> Result<Vec<JobView>> {
+        self.jobs_for(workspace, None, after).await
+    }
+
+    pub async fn jobs_for(
+        &self,
+        workspace: WorkspaceId,
+        account: Option<AccountId>,
+        after: JobId,
+    ) -> Result<Vec<JobView>> {
         self.execute(move |connection| {
             if after.0 < 0 { return Err(ArchiveError::InvalidWork); }
             let mut statement = connection.prepare(
@@ -193,9 +202,9 @@ impl Archive {
                  LEFT JOIN work_chat AS bound ON bound.job_id = j.id
                  LEFT JOIN chats AS peer ON peer.workspace_id = bound.workspace_id AND peer.account_id = bound.account_id AND peer.id = bound.chat_id
                  LEFT JOIN retained_original original ON original.job_id = j.id AND original.phase = 5 AND NOT original.damaged
-                 WHERE j.workspace_id = ?1 AND j.id > ?2 ORDER BY j.id LIMIT 100",
+                 WHERE j.workspace_id = ?1 AND j.id > ?2 AND (?3 IS NULL OR j.account_id = ?3) ORDER BY j.id LIMIT 100",
             )?;
-            let views = statement.query_map(params![workspace.0, after.0], |row| {
+            let views = statement.query_map(params![workspace.0, after.0, account.map(|id| id.0)], |row| {
                 let kind = WorkKind::from_sql(row.get(3)?)?;
                 let mut status = Status::from_sql(row.get(4)?)?;
                 let mut condition = row.get::<_, Option<i64>>(5)?.map(Condition::from_sql).transpose()?;

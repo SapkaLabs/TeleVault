@@ -1,0 +1,231 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { SelectionControl } from "./discovery";
+import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
+import {
+  dateTime, keyOf, loadTimeline,
+  type Anchor, type Hit, type Message, type Timeline, type TimelinePage,
+} from "./reader-api";
+import { ChatMedia, MediaList, ObservationHistory } from "./reader-context";
+
+type Context =
+  | { kind: "details" | "media" }
+  | { kind: "history"; key: Anchor; observation?: number };
+
+type Scroll = { kind: "bottom" } | { kind: "focus"; key: string } | { kind: "keep"; key: string; offset: number };
+
+function readingPosition(list: HTMLElement): Scroll | null {
+  const frame = list.getBoundingClientRect();
+  const row = Array.from(list.querySelectorAll<HTMLElement>("[data-message]"))
+    .find(element => element.getBoundingClientRect().bottom > frame.top);
+  const key = row?.dataset.message;
+  return row && key ? { kind: "keep", key, offset: row.getBoundingClientRect().top - frame.top } : null;
+}
+
+function orderedRows(prior: Message[], received: Message[], direction: "before" | "after") {
+  const overwritten = new Map(received.map(row => [keyOf(row.anchor), row]));
+  const known = new Set(prior.map(row => keyOf(row.anchor)));
+  const existing = prior.map(row => overwritten.get(keyOf(row.anchor)) ?? row);
+  const fresh = received.filter(row => !known.has(keyOf(row.anchor)));
+  return direction === "before" ? [...fresh, ...existing] : [...existing, ...fresh];
+}
+
+export function Conversation({
+  grant, scope, sequence, lock, mediaReady, active, hit,
+}: {
+  grant: BrowserGrant;
+  scope: ChatScope;
+  sequence?: number;
+  lock: () => void;
+  mediaReady: boolean;
+  hit?: Hit;
+  active: boolean;
+}) {
+  const [state, setState] = useState<Timeline | null>(null);
+  const [context, setContext] = useState<Context | null>(
+    hit?.deleted ? { kind: "history", key: hit.anchor, observation: hit.observation } : null,
+  );
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(hit?.deleted ? [keyOf(hit.anchor)] : []));
+  const [retry, setRetry] = useState(0);
+  const stateRef = useRef<Timeline | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const restoration = useRef<Scroll | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const contextTitle = useRef<HTMLHeadingElement>(null);
+  const [unseen, setUnseen] = useState(false);
+  const action = useRef<((page: TimelinePage, mode: "replace" | "before" | "after" | "refresh") => void) | null>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    function read(page: TimelinePage, mode: "replace" | "before" | "after" | "refresh") {
+      pending.current?.abort();
+      const controller = new AbortController();
+      pending.current = controller;
+      setError("");
+      if (mode !== "refresh") setLoading(true);
+      void loadTimeline(grant, scope, page, controller.signal).then(result => {
+        if (controller.signal.aborted || result.account !== scope.account || result.chat !== scope.chat) return;
+        const prior = stateRef.current;
+        const position = list.current && readingPosition(list.current);
+        const preserve = mode !== "replace" && page.page !== "latest";
+        restoration.current = preserve ? position
+          : page.page === "around" ? { kind: "focus", key: keyOf(page.anchor) } : { kind: "bottom" };
+        if (prior && mode === "before") {
+          result = { ...result, rows: orderedRows(prior.rows, result.rows, "before"), newer: prior.newer };
+        } else if (prior && mode === "after") {
+          result = { ...result, rows: orderedRows(prior.rows, result.rows, "after"), older: prior.older };
+        } else if (prior && mode === "refresh" && page.page === "around") {
+          const updates = new Map(result.rows.map(row => [keyOf(row.anchor), row]));
+          result.rows = prior.rows.map(row => updates.get(keyOf(row.anchor)) ?? row);
+          result.older = prior.older;
+          const last = result.rows.at(-1);
+          result.newer = Boolean(result.newest && last && keyOf(last.anchor) !== keyOf(result.newest));
+        }
+        stateRef.current = result;
+        setState(result);
+        setUnseen(result.newer);
+      }).catch((failure: unknown) => {
+        if (controller.signal.aborted) return;
+        if (failure instanceof HttpError && failure.status === 401) lock();
+        else setError("Could not load the conversation. Try again.");
+      }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    }
+
+    action.current = read;
+    const frame = list.current;
+    const prior = stateRef.current;
+    if (!prior) read(hit ? { page: "around", anchor: hit.anchor } : { page: "latest" }, "replace");
+    else {
+      const focused = frame?.contains(document.activeElement) ?? false;
+      const following = !prior.newer && !focused && (frame && frame.clientHeight > 0 && frame.scrollHeight - frame.clientHeight - frame.scrollTop < 36);
+      const visible = frame?.clientHeight ? readingPosition(frame) : null;
+      const anchor = visible?.kind === "keep" ? prior.rows.find(row => keyOf(row.anchor) === visible.key)?.anchor : prior.rows[0]?.anchor;
+      read(following || !anchor ? { page: "latest" } : { page: "around", anchor }, "refresh");
+    }
+    return () => pending.current?.abort();
+  }, [grant, scope.account, scope.chat, sequence, lock, hit, retry, active]);
+
+  useLayoutEffect(() => {
+    const frame = list.current;
+    const restore = restoration.current;
+    restoration.current = null;
+    if (!frame || !restore || !frame.clientHeight) return;
+    if (restore.kind === "bottom") {
+      frame.scrollTop = frame.scrollHeight;
+      return;
+    }
+    const row = Array.from(frame.querySelectorAll<HTMLElement>("[data-message]"))
+      .find(item => item.dataset.message === restore.key);
+    if (!row) return;
+    if (restore.kind === "focus") {
+      row.scrollIntoView({ block: "center" });
+      row.focus({ preventScroll: true });
+    } else {
+      frame.scrollTop += row.getBoundingClientRect().top - frame.getBoundingClientRect().top - restore.offset;
+    }
+  }, [state]);
+
+  useLayoutEffect(() => { if (context) contextTitle.current?.focus(); }, [context]);
+
+  function open(section: Context, trigger: HTMLElement) {
+    returnFocus.current = trigger;
+    setContext(section);
+  }
+
+  function close() {
+    setContext(null);
+    const trigger = returnFocus.current;
+    window.requestAnimationFrame(() => (trigger?.isConnected ? trigger : list.current)?.focus({ preventScroll: true }));
+  }
+
+  function expand(row: Message) {
+    const key = keyOf(row.anchor);
+    setExpanded(current => {
+      const updated = new Set(current);
+      if (updated.has(key)) updated.delete(key);
+      else updated.add(key);
+      return updated;
+    });
+  }
+
+  function go(page: TimelinePage, mode: "replace" | "before" | "after" = "replace") {
+    action.current?.(page, mode);
+  }
+
+  const first = state?.rows[0];
+  const last = state?.rows.at(-1);
+  const migration = state?.migration;
+  return <div className="conversation-space" data-context={context !== null}>
+    <section className="conversation" aria-label="Conversation">
+      <header className="conversation-heading">
+        <div><h1>{state?.summary.name ?? "Conversation"}</h1><p>{state?.summary.account_name}</p></div>
+        {state && <div className="conversation-actions">
+          <button className="quiet" onClick={event => open({ kind: "details" }, event.currentTarget)}>Details</button>
+          <button className="quiet" onClick={event => open({ kind: "media" }, event.currentTarget)}>Media</button>
+          <SelectionControl grant={grant} item={state.summary} lock={lock} changed={() => setRetry(value => value + 1)} />
+        </div>}
+      </header>
+      {error && <p className="error" role="alert">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry conversation</button></p>}
+      {migration && <p className="note migration">
+        {migration.successor_name ? `${migration.predecessor_name} moved to ${migration.successor_name}.`
+          : "TeleVault could not verify the chat migration."}
+        {migration.state === "kept_unselected" && " The successor is unselected."}
+        {migration.state === "needs_selection" && " Review chat selection before continuing capture."}
+      </p>}
+      <div className="timeline" ref={list} tabIndex={0} aria-label="Message timeline" aria-busy={loading}>
+        {state?.older && first && <button className="quiet page-messages" disabled={loading}
+          onClick={() => go({ page: "before", anchor: first.anchor }, "before")}>Load earlier messages</button>}
+        {!state && loading && <p role="status">Loading conversation…</p>}
+        {state?.rows.length === 0 && <p className="empty">No archived messages yet.</p>}
+        <ol className="messages" aria-label="Archived messages">
+          {state?.rows.map((row, index, rows) => {
+            const key = keyOf(row.anchor);
+            const boundary = migration?.successor !== null && row.anchor.chat !== rows[index - 1]?.anchor.chat;
+            const sourceName = row.anchor.chat === migration?.predecessor ? migration.predecessor_name : migration?.successor_name;
+            return <li key={key} data-message={key} data-outgoing={row.outgoing === true} tabIndex={-1}>
+              {boundary && sourceName && <p className="note">{sourceName}</p>}
+              <div className="message-meta"><strong>{row.sender ?? "Unknown sender"}</strong><small>{dateTime(row.sent_at)}</small></div>
+              {row.reply_to !== null && <button className="quiet message-link" onClick={() => go({
+                page: "around", anchor: { chat: row.anchor.chat, message: row.reply_to ?? 0 },
+              })}>Go to replied-to message</button>}
+              {row.deleted ? <strong>Deleted in Telegram</strong> : row.text && <p className="message-body">{row.text}</p>}
+              {row.deleted && row.observed_at !== null && <p className="note">Observed deleted {dateTime(row.observed_at)}</p>}
+              {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} />}
+              {row.deleted && <button className="quiet" aria-expanded={expanded.has(key)} onClick={() => expand(row)}>
+                {expanded.has(key) ? "Hide retained content" : "Show retained content"}
+              </button>}
+              {row.deleted && expanded.has(key) && <ObservationHistory grant={grant} account={scope.account} anchor={row.anchor}
+                highlighted={hit?.observation} latestContent mediaReady={mediaReady} lock={lock} sequence={sequence} />}
+              {(row.deleted || row.revisions > 1 || row.edited_at !== null) && <button className="quiet"
+                onClick={event => open({ kind: "history", key: row.anchor }, event.currentTarget)}>
+                {row.edited_at !== null && !row.deleted ? "Edited · View captured history" : "View captured history"}
+              </button>}
+            </li>;
+          })}
+        </ol>
+        {state?.newer && last && <button className="quiet page-messages" disabled={loading}
+          onClick={() => go({ page: "after", anchor: last.anchor }, "after")}>Load newer messages</button>}
+      </div>
+      {unseen && <button className="primary newest" onClick={() => go({ page: "latest" })}>Go to newest</button>}
+    </section>
+    {context && <aside className="reader-context" aria-label="Conversation context">
+      <button className="quiet" onClick={close}>Back to conversation</button>
+      <h2 tabIndex={-1} ref={contextTitle}>{context.kind === "history" ? "Captured history" : context.kind === "media" ? "Shared media" : "Chat details"}</h2>
+      {context.kind === "details" && state && <dl>
+        <dt>Account</dt><dd>{state.summary.account_name}</dd>
+        <dt>Chat</dt><dd>{state.summary.name}</dd>
+        <dt>Capture</dt><dd>{state.summary.selected ? "Selected" : "Unselected"}</dd>
+        <dt>Selection revision</dt><dd>Desired {state.summary.desired_revision} · Applied {state.summary.applied_revision}</dd>
+      </dl>}
+      {context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence} lock={lock}
+        open={key => {
+          setContext(null);
+          go({ page: "around", anchor: key });
+        }} />}
+      {context.kind === "history" && <ObservationHistory key={keyOf(context.key)} grant={grant} sequence={sequence}
+        account={scope.account} anchor={context.key} highlighted={context.observation} mediaReady={mediaReady} lock={lock} />}
+    </aside>}
+  </div>;
+}

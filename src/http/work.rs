@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use super::{App, HttpError, bearer};
 use crate::{
-    archive::ArchiveError,
+    archive::{AccountId, ArchiveError},
     work::{JobId, JobView},
 };
 
@@ -23,6 +23,7 @@ pub fn routes() -> Router<App> {
 #[serde(deny_unknown_fields)]
 struct WorkQuery {
     after: Option<JobId>,
+    account: Option<AccountId>,
 }
 
 async fn list(
@@ -33,7 +34,11 @@ async fn list(
     let grant = app.access.authorize(bearer(&headers)?).await?;
     let jobs = app
         .archive
-        .jobs(grant.workspace(), query.after.unwrap_or(JobId(0)))
+        .jobs_for(
+            grant.workspace(),
+            query.account,
+            query.after.unwrap_or(JobId(0)),
+        )
         .await?;
     if !grant.is_active().await {
         return Err(HttpError(StatusCode::UNAUTHORIZED));

@@ -42,6 +42,12 @@ pub struct Revisions {
     pub applied: i64,
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectionEdit {
+    pub chat: crate::archive::ChatId,
+    pub selected: bool,
+}
 #[derive(Serialize)]
 pub struct Catalog {
     pub revisions: Revisions,

@@ -18,6 +18,7 @@ enum Action {
     Rollback { text: String },
     RotateStream,
     SeedWork { crashed: bool },
+    SeedTimeline { first: i64, count: i64 },
     Shutdown,
 }
 
@@ -78,6 +79,10 @@ async fn fixture_process() {
                                         })
                                     })
                                 }
+                                Ok(Action::SeedTimeline { first, count }) => source
+                                    .seed_timeline(first, count)
+                                    .await
+                                    .map(|()| json!({ "kind": "timeline" })),
                                 Ok(Action::Shutdown) => break,
                                 Err(_) => Err(ArchiveError::InvalidBatch),
                             };

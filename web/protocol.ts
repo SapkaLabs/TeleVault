@@ -1,7 +1,7 @@
 import { z } from "zod/mini";
 
 export const accountId = z.int().brand<"AccountId">();
-const chatId = z.int().brand<"ChatId">();
+export const chatId = z.int().brand<"ChatId">();
 const bearer = z.string().check(z.regex(/^[a-f0-9]{64}$/)).brand<"BrowserGrant">();
 export const chatView = z.object({
   account: accountId,
@@ -26,16 +26,17 @@ const notification = z.object({
   account: z.nullable(accountId),
   resource: z.enum(["archive", "account", "work"]),
 });
-const snapshot = z.object({
-  chats: z.array(chatView),
-  messages: z.array(z.object({ id: z.int(), text: z.string(), source_chat: z.optional(chatId) })),
-  migration: z.optional(z.object({
+export const migrationView = z.object({
     predecessor: chatId,
     predecessor_name: z.string(),
     successor: z.nullable(chatId),
     successor_name: z.nullable(z.string()),
     state: z.enum(["verified", "inherited", "kept_unselected", "unverified", "needs_selection"]),
-  })),
+});
+const snapshot = z.object({
+  chats: z.array(chatView),
+  messages: z.array(z.object({ id: z.int(), text: z.string(), source_chat: z.optional(chatId) })),
+  migration: z.optional(migrationView),
   cursor,
 });
 

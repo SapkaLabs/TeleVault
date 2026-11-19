@@ -5,7 +5,7 @@ use super::{
     events, work,
 };
 use crate::{
-    policy::{Catalog, DiscoveredChat, PeerKind, Revisions},
+    policy::{Catalog, DiscoveredChat, PeerKind, Revisions, SelectionEdit},
     work::{Controls, JobSpec, WorkKind},
 };
 
@@ -117,15 +117,33 @@ impl Archive {
         selected: bool,
         allow: impl FnOnce() -> Result<Permit> + Send + 'static,
     ) -> Result<Revisions> {
+        self.save_selections(
+            AccountScope {
+                workspace,
+                account: chat.account,
+            },
+            expected,
+            vec![SelectionEdit {
+                chat: chat.chat,
+                selected,
+            }],
+            allow,
+        )
+        .await
+    }
+
+    pub async fn save_selections<Permit>(
+        &self,
+        scope: AccountScope,
+        expected: i64,
+        edits: Vec<SelectionEdit>,
+        allow: impl FnOnce() -> Result<Permit> + Send + 'static,
+    ) -> Result<Revisions> {
         let wake = self.notifications.clone();
         self.execute(move |connection| {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let _permit = allow()?;
-            let scope = AccountScope {
-                workspace,
-                account: chat.account,
-            };
-            let (revisions, changed) = update_selection(&tx, scope, chat.chat, expected, selected)?;
+            let (revisions, changed) = update_selections(&tx, scope, expected, edits)?;
             tx.commit()?;
             if changed {
                 let _ = wake.send(());
@@ -166,19 +184,37 @@ pub(super) fn update_selection(
     expected: i64,
     selected: bool,
 ) -> Result<(Revisions, bool)> {
-    let prior = tx
-        .query_row(
-            "SELECT selected FROM chats WHERE workspace_id = ?1 AND account_id = ?2 AND id = ?3",
-            params![scope.workspace.0, scope.account.0, chat.0],
-            |row| row.get::<_, bool>(0),
-        )
-        .optional()?
-        .ok_or(ArchiveError::NotFound)?;
+    update_selections(tx, scope, expected, vec![SelectionEdit { chat, selected }])
+}
+
+fn update_selections(
+    tx: &Connection,
+    scope: AccountScope,
+    expected: i64,
+    edits: Vec<SelectionEdit>,
+) -> Result<(Revisions, bool)> {
+    if edits.is_empty() || edits.len() > 256 || expected < 0 {
+        return Err(ArchiveError::InvalidWork);
+    }
     let current = revisions(tx, scope)?;
     if expected != current.desired {
         return Err(ArchiveError::StaleWork);
     }
-    if prior == selected {
+    let mut unique = std::collections::BTreeSet::new();
+    let mut changed = Vec::new();
+    for edit in edits {
+        if edit.chat.0 <= 0 || !unique.insert(edit.chat.0) {
+            return Err(ArchiveError::InvalidWork);
+        }
+        let prior = tx.query_row(
+            "SELECT selected FROM chats WHERE workspace_id = ?1 AND account_id = ?2 AND id = ?3",
+            params![scope.workspace.0, scope.account.0, edit.chat.0], |row| row.get::<_, bool>(0),
+        ).optional()?.ok_or(ArchiveError::NotFound)?;
+        if prior != edit.selected {
+            changed.push(edit);
+        }
+    }
+    if changed.is_empty() {
         return Ok((current, false));
     }
     let desired = current
@@ -186,10 +222,6 @@ pub(super) fn update_selection(
         .checked_add(1)
         .ok_or(ArchiveError::InvalidWork)?;
 
-    tx.execute(
-        "UPDATE chats SET selected = ?4 WHERE workspace_id = ?1 AND account_id = ?2 AND id = ?3",
-        params![scope.workspace.0, scope.account.0, chat.0, selected],
-    )?;
     tx.execute(
         "INSERT INTO capture_policy (workspace_id, account_id, desired_revision) VALUES (?1, ?2, ?3)
          ON CONFLICT (workspace_id, account_id) DO UPDATE SET desired_revision = excluded.desired_revision",
@@ -208,6 +240,35 @@ pub(super) fn update_selection(
             policy_revision: desired,
             ..controls
         },
+    )?;
+    for edit in changed {
+        apply_selection(tx, scope, edit, desired)?;
+    }
+    events::append(
+        tx,
+        scope.workspace,
+        Some(scope.account),
+        events::Resource::Account,
+    )?;
+    Ok((
+        Revisions {
+            desired,
+            applied: current.applied,
+        },
+        true,
+    ))
+}
+
+fn apply_selection(
+    tx: &Connection,
+    scope: AccountScope,
+    edit: SelectionEdit,
+    desired: i64,
+) -> Result<()> {
+    let SelectionEdit { chat, selected } = edit;
+    tx.execute(
+        "UPDATE chats SET selected = ?4 WHERE workspace_id = ?1 AND account_id = ?2 AND id = ?3",
+        params![scope.workspace.0, scope.account.0, chat.0, selected],
     )?;
     if selected {
         let added = tx.execute(
@@ -244,19 +305,7 @@ pub(super) fn update_selection(
             params![scope.workspace.0, scope.account.0, chat.0],
         )?;
     }
-    events::append(
-        tx,
-        scope.workspace,
-        Some(scope.account),
-        events::Resource::Account,
-    )?;
-    Ok((
-        Revisions {
-            desired,
-            applied: current.applied,
-        },
-        true,
-    ))
+    Ok(())
 }
 
 pub(super) fn revisions(connection: &Connection, scope: AccountScope) -> Result<Revisions> {
