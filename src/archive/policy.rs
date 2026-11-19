@@ -121,65 +121,25 @@ impl Archive {
         self.execute(move |connection| {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let _permit = allow()?;
-            let scope = AccountScope { workspace, account: chat.account };
-            let prior = tx.query_row(
-                "SELECT selected FROM chats WHERE workspace_id = ?1 AND account_id = ?2 AND id = ?3",
-                params![workspace.0, chat.account.0, chat.chat.0], |row| row.get::<_, bool>(0),
-            ).optional()?.ok_or(ArchiveError::NotFound)?;
-            let current = revisions(&tx, scope)?;
-            if expected != current.desired { return Err(ArchiveError::StaleWork); }
-            if prior == selected { return Ok(current); }
-            let desired = current.desired.checked_add(1).ok_or(ArchiveError::InvalidWork)?;
-
-            tx.execute(
-                "UPDATE chats SET selected = ?4 WHERE workspace_id = ?1 AND account_id = ?2 AND id = ?3",
-                params![workspace.0, chat.account.0, chat.chat.0, selected],
-            )?;
-            tx.execute(
-                "INSERT INTO capture_policy (workspace_id, account_id, desired_revision) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (workspace_id, account_id) DO UPDATE SET desired_revision = excluded.desired_revision",
-                params![workspace.0, chat.account.0, desired],
-            )?;
-            let controls = work::gate(&tx, scope)?.unwrap_or(Controls {
-                generation: 0, policy_revision: 0, source_enabled: false, paused: false,
-            });
-            work::update_controls(&tx, scope, Controls { policy_revision: desired, ..controls })?;
-            if selected {
-                let added = tx.execute(
-                    "INSERT INTO live_capture_interest VALUES (?1, ?2, ?3, ?4)
-                     ON CONFLICT (workspace_id, account_id, chat_id) DO UPDATE SET revision = excluded.revision",
-                    params![workspace.0, chat.account.0, chat.chat.0, desired],
-                )?;
-                debug_assert_eq!(added, 1);
-                let (job, created) = work::enqueue(&tx, &JobSpec {
-                    scope, kind: WorkKind::Backfill, target: format!("chat:{}", chat.chat.0), parameters_version: 1,
-                })?;
-                bind(&tx, job, scope, chat.chat)?;
-                if !created {
-                    let (gap, _) = work::enqueue(&tx, &JobSpec {
-                        scope, kind: WorkKind::Reconciliation,
-                        target: format!("chat:{}:revision:{desired}", chat.chat.0),
-                        parameters_version: 1,
-                    })?;
-                    bind(&tx, gap, scope, chat.chat)?;
-                }
-            } else {
-                tx.execute(
-                    "DELETE FROM live_capture_interest WHERE workspace_id = ?1 AND account_id = ?2 AND chat_id = ?3",
-                    params![workspace.0, chat.account.0, chat.chat.0],
-                )?;
-            }
-            events::append(&tx, workspace, Some(chat.account), events::Resource::Account)?;
+            let scope = AccountScope {
+                workspace,
+                account: chat.account,
+            };
+            let (revisions, changed) = update_selection(&tx, scope, chat.chat, expected, selected)?;
             tx.commit()?;
-            let _ = wake.send(());
-            Ok(Revisions { desired, applied: current.applied })
-        }).await
+            if changed {
+                let _ = wake.send(());
+            }
+            Ok(revisions)
+        })
+        .await
     }
 
     pub async fn acknowledge_policies(&self) -> Result<()> {
         let wake = self.notifications.clone();
         self.execute(move |connection| {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let migrated = super::capture::migration::apply_pending(&tx)?;
             let scopes = tx.prepare(
                 "SELECT workspace_id, account_id, desired_revision FROM capture_policy
                  WHERE applied_revision < desired_revision ORDER BY workspace_id, account_id LIMIT 32",
@@ -193,20 +153,120 @@ impl Archive {
                 events::append(&tx, workspace, Some(account), events::Resource::Account)?;
             }
             tx.commit()?;
-            if !scopes.is_empty() { let _ = wake.send(()); }
+            if migrated || !scopes.is_empty() { let _ = wake.send(()); }
             Ok(())
         }).await
     }
 }
 
-fn revisions(connection: &Connection, scope: AccountScope) -> Result<Revisions> {
+pub(super) fn update_selection(
+    tx: &Connection,
+    scope: AccountScope,
+    chat: ChatId,
+    expected: i64,
+    selected: bool,
+) -> Result<(Revisions, bool)> {
+    let prior = tx
+        .query_row(
+            "SELECT selected FROM chats WHERE workspace_id = ?1 AND account_id = ?2 AND id = ?3",
+            params![scope.workspace.0, scope.account.0, chat.0],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()?
+        .ok_or(ArchiveError::NotFound)?;
+    let current = revisions(tx, scope)?;
+    if expected != current.desired {
+        return Err(ArchiveError::StaleWork);
+    }
+    if prior == selected {
+        return Ok((current, false));
+    }
+    let desired = current
+        .desired
+        .checked_add(1)
+        .ok_or(ArchiveError::InvalidWork)?;
+
+    tx.execute(
+        "UPDATE chats SET selected = ?4 WHERE workspace_id = ?1 AND account_id = ?2 AND id = ?3",
+        params![scope.workspace.0, scope.account.0, chat.0, selected],
+    )?;
+    tx.execute(
+        "INSERT INTO capture_policy (workspace_id, account_id, desired_revision) VALUES (?1, ?2, ?3)
+         ON CONFLICT (workspace_id, account_id) DO UPDATE SET desired_revision = excluded.desired_revision",
+        params![scope.workspace.0, scope.account.0, desired],
+    )?;
+    let controls = work::gate(tx, scope)?.unwrap_or(Controls {
+        generation: 0,
+        policy_revision: 0,
+        source_enabled: false,
+        paused: false,
+    });
+    work::update_controls(
+        tx,
+        scope,
+        Controls {
+            policy_revision: desired,
+            ..controls
+        },
+    )?;
+    if selected {
+        let added = tx.execute(
+            "INSERT INTO live_capture_interest VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (workspace_id, account_id, chat_id) DO UPDATE SET revision = excluded.revision",
+            params![scope.workspace.0, scope.account.0, chat.0, desired],
+        )?;
+        debug_assert_eq!(added, 1);
+        let (job, created) = work::enqueue(
+            tx,
+            &JobSpec {
+                scope,
+                kind: WorkKind::Backfill,
+                target: format!("chat:{}", chat.0),
+                parameters_version: 1,
+            },
+        )?;
+        bind(tx, job, scope, chat)?;
+        if !created {
+            let (gap, _) = work::enqueue(
+                tx,
+                &JobSpec {
+                    scope,
+                    kind: WorkKind::Reconciliation,
+                    target: format!("chat:{}:revision:{desired}", chat.0),
+                    parameters_version: 1,
+                },
+            )?;
+            bind(tx, gap, scope, chat)?;
+        }
+    } else {
+        tx.execute(
+            "DELETE FROM live_capture_interest WHERE workspace_id = ?1 AND account_id = ?2 AND chat_id = ?3",
+            params![scope.workspace.0, scope.account.0, chat.0],
+        )?;
+    }
+    events::append(
+        tx,
+        scope.workspace,
+        Some(scope.account),
+        events::Resource::Account,
+    )?;
+    Ok((
+        Revisions {
+            desired,
+            applied: current.applied,
+        },
+        true,
+    ))
+}
+
+pub(super) fn revisions(connection: &Connection, scope: AccountScope) -> Result<Revisions> {
     Ok(connection.query_row(
         "SELECT desired_revision, applied_revision FROM capture_policy WHERE workspace_id = ?1 AND account_id = ?2",
         params![scope.workspace.0, scope.account.0], |row| Ok(Revisions { desired: row.get(0)?, applied: row.get(1)? }),
     ).optional()?.unwrap_or_default())
 }
 
-fn upsert_chat(
+pub(super) fn upsert_chat(
     connection: &Connection,
     scope: AccountScope,
     source: DiscoveredChat,
@@ -259,7 +319,7 @@ pub(super) fn read_chat(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
     })
 }
 
-fn bind(
+pub(super) fn bind(
     connection: &Connection,
     job: crate::work::JobId,
     scope: AccountScope,

@@ -27,6 +27,10 @@ const phase = z.union([
 ]);
 const account = z.object({
   id: accountId, name: z.string(), attempt: z.nullable(z.string()), phase,
+  capture: z.optional(z.object({
+    connection: z.enum(["connecting", "receiving", "interrupted"]),
+    known_gap: z.boolean(),
+  })),
 });
 const setup = z.object({
   registered: z.boolean(),

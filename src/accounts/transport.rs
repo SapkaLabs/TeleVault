@@ -1,5 +1,10 @@
 use std::{future::Future, io, pin::Pin, sync::Arc};
 
+use crate::{
+    archive::{Archive, ArchiveError},
+    capture::{HistoryPage, HistoryRequest, LiveAuthority, Resume},
+};
+
 use super::{
     credentials::{Credentials, SecretIdentity},
     model::{CodePrompt, Problem, Registration, Secret},
@@ -15,13 +20,48 @@ pub struct Ownership {
 pub type DiscoveryResult<'a> =
     Pin<Box<dyn Future<Output = Result<crate::policy::DiscoveryPage, Problem>> + Send + 'a>>;
 
+pub type HistoryResult<'a> =
+    Pin<Box<dyn Future<Output = Result<HistoryPage, HistoryError>> + Send + 'a>>;
+pub type CaptureResult<'a> = Pin<Box<dyn Future<Output = Result<(), CaptureError>> + Send + 'a>>;
+
+pub enum HistoryError {
+    Inaccessible,
+    Temporary(Problem),
+}
+
+pub enum CaptureError {
+    Transport(Problem),
+    Archive(ArchiveError),
+}
+
+impl From<ArchiveError> for CaptureError {
+    fn from(error: ArchiveError) -> Self {
+        Self::Archive(error)
+    }
+}
+
 pub trait Transport: Send + Sync {
+    fn capture(
+        &self,
+        _archive: Archive,
+        _authority: LiveAuthority,
+        _resume: Resume,
+    ) -> CaptureResult<'_> {
+        Box::pin(async { Err(CaptureError::Transport(Problem::ServiceUnavailable)) })
+    }
+
+    fn history(&self, _request: HistoryRequest) -> HistoryResult<'_> {
+        Box::pin(async { Err(HistoryError::Inaccessible) })
+    }
     fn discover(&self, restart: bool) -> DiscoveryResult<'_>;
     fn run(&self, request: Request) -> RemoteResult<'_>;
     fn retire(&self);
 }
 
 pub trait TransportFactory: Send + Sync {
+    fn supports_capture(&self) -> bool {
+        false
+    }
     fn mount(
         &self,
         credentials: Credentials,

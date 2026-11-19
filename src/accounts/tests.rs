@@ -31,6 +31,10 @@ struct FixtureAccount {
 }
 
 impl TransportFactory for FixtureTelegram {
+    fn supports_capture(&self) -> bool {
+        std::env::var_os("TV_W2_CAPTURE").is_some_and(|enabled| enabled == "1")
+    }
+
     fn mount(
         &self,
         storage: Credentials,
@@ -81,6 +85,114 @@ impl FixtureAccount {
 }
 
 impl Transport for FixtureAccount {
+    fn capture(
+        &self,
+        archive: crate::archive::Archive,
+        authority: crate::capture::LiveAuthority,
+        resume: crate::capture::Resume,
+    ) -> super::transport::CaptureResult<'_> {
+        use crate::capture::{
+            ConnectionState, Coverage, Evidence, Input, LiveBatch, Message, Position, State,
+        };
+        use crate::policy::{PeerKey, PeerKind};
+
+        Box::pin(async move {
+            let peer = PeerKey {
+                kind: PeerKind::Group,
+                id: 1,
+            };
+            let text = format!("Live fixture text for account {}", self.id);
+            let items = vec![
+                Input::Message(Message {
+                    peer,
+                    id: 123,
+                    evidence: Evidence::Transition(Position::Common(6)),
+                    identity: text.as_bytes().to_vec(),
+                    state: State::Present {
+                        text,
+                        sent_at: None,
+                        edited_at: None,
+                        sender: None,
+                        media: Vec::new(),
+                    },
+                }),
+                Input::Message(Message {
+                    peer,
+                    id: 124,
+                    evidence: Evidence::Transition(Position::Common(7)),
+                    identity: vec![1],
+                    state: State::Deleted,
+                }),
+            ];
+            if resume.receipt == 0 {
+                archive
+                    .commit_live(LiveBatch {
+                        authority: authority.clone(),
+                        previous: 0,
+                        delivery: [44; 16],
+                        position: vec![7],
+                        protected_peers: Vec::new(),
+                        coverage: Some(Coverage::Unverified),
+                        inputs: items,
+                        migrations: Vec::new(),
+                    })
+                    .await?;
+            } else {
+                archive
+                    .report_live(authority, ConnectionState::Receiving, None)
+                    .await?;
+            }
+            std::future::pending().await
+        })
+    }
+
+    fn history(
+        &self,
+        request: crate::capture::HistoryRequest,
+    ) -> super::transport::HistoryResult<'_> {
+        use super::transport::HistoryError;
+        use crate::capture::{Evidence, HistoryContinuation, HistoryPage, Input, Message, State};
+
+        Box::pin(async move {
+            if !FixtureTelegram.supports_capture() {
+                return Err(HistoryError::Inaccessible);
+            }
+            let (inputs, continuation) = if request.before == 0 {
+                let text = format!("History fixture text for account {}", self.id);
+                (
+                    vec![Input::Message(Message {
+                        peer: request.peer,
+                        id: 100,
+                        evidence: Evidence::Unordered,
+                        identity: text.as_bytes().to_vec(),
+                        state: State::Present {
+                            text,
+                            sent_at: None,
+                            edited_at: None,
+                            sender: None,
+                            media: Vec::new(),
+                        },
+                    })],
+                    HistoryContinuation::More {
+                        before: 100,
+                        upper_bound: 100,
+                    },
+                )
+            } else {
+                (
+                    Vec::new(),
+                    HistoryContinuation::Complete { upper_bound: 100 },
+                )
+            };
+            Ok(HistoryPage {
+                request,
+                inputs,
+                continuation,
+                migrations: Vec::new(),
+            })
+        })
+    }
+
     fn discover(&self, restart: bool) -> super::transport::DiscoveryResult<'_> {
         use crate::policy::{DiscoveredChat, DiscoveryPage, PeerKey, PeerKind};
         Box::pin(async move {

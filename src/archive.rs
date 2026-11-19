@@ -6,11 +6,12 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 
 #[cfg(windows)]
 mod authorization;
+mod capture;
 pub mod events;
 mod policy;
 mod work;
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 const APPLICATION_ID: i64 = 0x5445_4c56;
 const MAX_BATCH_ITEMS: usize = 64;
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
@@ -70,6 +71,8 @@ pub struct Chat {
 
 #[derive(Serialize)]
 pub struct Message {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_chat: Option<ChatId>,
     id: i64,
     text: String,
 }
@@ -78,6 +81,8 @@ pub struct Message {
 pub struct Snapshot {
     pub chats: Vec<Chat>,
     pub messages: Vec<Message>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub migration: Option<capture::migration::MigrationView>,
     pub cursor: events::Cursor,
 }
 
@@ -206,27 +211,45 @@ impl Archive {
                  LEFT JOIN chat_source AS source ON source.workspace_id = chat.workspace_id AND source.account_id = chat.account_id AND source.chat_id = chat.id
                  WHERE chat.workspace_id = ?1 AND (source.chat_id IS NULL OR chat.selected = 1 OR EXISTS(
                     SELECT 1 FROM message_observations AS observation WHERE observation.workspace_id = chat.workspace_id
-                    AND observation.account_id = chat.account_id AND observation.chat_id = chat.id))
+                    AND observation.account_id = chat.account_id AND observation.chat_id = chat.id)
+                    OR EXISTS(SELECT 1 FROM current_message AS current WHERE current.workspace_id = chat.workspace_id
+                    AND current.account_id = chat.account_id AND current.chat_id = chat.id))
                  ORDER BY chat.name COLLATE NOCASE, chat.account_id, chat.id LIMIT 200",
                 )?
                 .query_map([workspace.0], policy::read_chat)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
 
             let mut messages = Vec::new();
+            let mut migration = None;
             if let Some(scope) = conversation {
                 if !chat_exists(&transaction, workspace, scope)? {
                     return Err(ArchiveError::NotFound);
                 }
+                migration = capture::migration::view(&transaction, workspace, scope)?;
+                let continuity = migration.as_ref().and_then(|view| view.related(scope.chat));
+                let related = continuity.map(|(other, _)| other.0);
+                let predecessor = continuity.map(|(_, predecessor)| predecessor.0).unwrap_or(scope.chat.0);
                 messages = transaction
                     .prepare(
-                        "SELECT id, body FROM message_observations
-                     WHERE workspace_id = ?1 AND account_id = ?2 AND chat_id = ?3
-                     ORDER BY id DESC LIMIT 100",
+                        "SELECT id, body, chat_id FROM (
+                            SELECT id, body, id AS source_order, chat_id FROM message_observations
+                            WHERE workspace_id = ?1 AND account_id = ?2 AND chat_id IN (?3, ?4)
+                            UNION ALL
+                            SELECT -observation.id,
+                                CASE observation.deleted WHEN 1 THEN 'Deleted in Telegram' ELSE observation.body END,
+                                current.message_id, current.chat_id
+                            FROM current_message AS current
+                            JOIN captured_observation AS observation ON observation.id = current.observation_id
+                            WHERE current.workspace_id = ?1 AND current.account_id = ?2
+                              AND current.chat_id IN (?3, ?4)
+                         ) ORDER BY CASE WHEN chat_id = ?5 THEN 0 ELSE 1 END DESC,
+                                    source_order DESC LIMIT 100",
                     )?
-                    .query_map(params![workspace.0, scope.account.0, scope.chat.0], |row| {
+                    .query_map(params![workspace.0, scope.account.0, scope.chat.0, related, predecessor], |row| {
                         Ok(Message {
                             id: row.get(0)?,
                             text: row.get(1)?,
+                            source_chat: if related.is_some() { Some(ChatId(row.get(2)?)) } else { None },
                         })
                     })?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -238,6 +261,7 @@ impl Archive {
             Ok(Snapshot {
                 chats,
                 messages,
+                migration,
                 cursor,
             })
         })
@@ -430,7 +454,10 @@ fn open_database(root: PathBuf, initialize: bool, identity: &str) -> Result<Conn
             transaction.execute_batch(include_str!("archive/events.sql"))?;
             transaction.execute_batch(include_str!("archive/work.sql"))?;
         }
-        transaction.execute_batch(include_str!("archive/policy.sql"))?;
+        if version < 4 {
+            transaction.execute_batch(include_str!("archive/policy.sql"))?;
+        }
+        transaction.execute_batch(include_str!("archive/capture.sql"))?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction.commit()?;
     }

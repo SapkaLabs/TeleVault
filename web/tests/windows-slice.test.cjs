@@ -609,3 +609,85 @@ test("retained replay crosses a process restart and resnapshots an expired strea
     await workspace.remove();
   }
 });
+
+
+test("selected accounts receive live observations and history through the Windows backend", {
+  skip: process.platform !== "win32",
+  timeout: 100_000,
+}, async () => {
+  const executable = fixtureExecutable();
+  const workspace = await mkdtempDisposable(join(tmpdir(), "televault-capture-"));
+  const env = {
+    ...process.env,
+    TV_W1_ROOT: join(workspace.path, "profile"),
+    TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
+    TV_W2_CAPTURE: "1",
+  };
+  const processes = [];
+  function fixture() {
+    const backend = start(executable, env);
+    processes.push(backend);
+    return backend;
+  }
+  let browser;
+  try {
+    browser = await chromium.launch({ channel: "msedge" });
+    const context = await browser.newContext();
+    const backend = fixture();
+    let page = await open(context, (await backend.next("launch")).url);
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByLabel("Application API ID").fill("1001");
+    await page.getByLabel("Application API hash").fill("a18f4c02a18f4c02a18f4c02a18f4c02");
+    await page.getByRole("button", { name: "Save registration" }).click();
+    await page.getByText("Telegram application registration is configured.").waitFor();
+    for (const [name, phone] of [["Pine", "+15550100001"], ["Cedar", "+15550100002"]]) {
+      await page.getByLabel("Account label").fill(name);
+      await page.getByRole("button", { name: "Add account" }).click();
+      const account = page.getByRole("article", { name, exact: true });
+      await account.getByLabel("Telegram phone number").fill(phone);
+      await account.getByRole("button", { name: "Request login code" }).click();
+      await account.getByLabel("Login code").fill("22222");
+      await account.getByRole("button", { name: "Verify code" }).click();
+      await account.getByText("Telegram connected").waitFor();
+    }
+
+    await page.getByRole("button", { name: "Discover chats" }).click();
+    for (const name of ["Pine", "Cedar"]) {
+      await page.getByLabel("Telegram account").selectOption({ label: name });
+      await page.getByRole("button", { name: "Find chats", exact: true }).click();
+      await page.getByRole("listitem").filter({ hasText: name + " · group" })
+        .getByRole("button", { name: "Select for capture" }).click();
+    }
+    await page.getByRole("button", { name: "Back to archive" }).click();
+    async function checkConversation(name, account, otherAccount) {
+      const navigation = page.getByRole("navigation", { name: "Chats" });
+      await navigation.getByRole("button", { name: new RegExp("Sketchbook " + name + " · Selected") }).click();
+      const timeline = page.getByRole("list", { name: "Archived messages" });
+      await timeline.getByText("Live fixture text for account " + account).waitFor();
+      await timeline.getByText("History fixture text for account " + account).waitFor();
+      await timeline.getByText("Deleted in Telegram").waitFor();
+      assert.equal(await timeline.getByText("Live fixture text for account " + otherAccount).count(), 0);
+    }
+    await checkConversation("Pine", 2, 3);
+    await checkConversation("Cedar", 3, 2);
+    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    const pine = page.getByRole("article", { name: "Pine", exact: true });
+    await pine.getByText("Receiving Telegram updates").waitFor();
+    await pine.getByText("Archive coverage is unverified.", { exact: false }).waitFor();
+
+    backend.kill();
+    await backend.exited;
+    const restarted = fixture();
+    await page.close();
+    page = await open(context, (await restarted.next("launch")).url);
+    await checkConversation("Pine", 2, 3);
+    await checkConversation("Cedar", 3, 2);
+    restarted.send({ op: "shutdown" });
+    assert.equal((await restarted.exited).code, 0);
+  } finally {
+    await browser?.close();
+    for (const backend of processes) backend.kill();
+    await Promise.allSettled(processes.map(backend => backend.exited));
+    await workspace.remove();
+  }
+});

@@ -149,7 +149,9 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     let credentials = Credentials::new(private, archive.identity().to_string())?;
     owner.private_directory(credentials.directory(), true)?;
     let accounts = Accounts::open(archive.clone(), credentials, factory).await?;
-    let router = http::router(Arc::clone(&access), archive.clone(), accounts);
+    let router = http::router(Arc::clone(&access), archive.clone(), accounts.clone());
+    let scheduler = crate::work::Scheduler::new(archive.clone(), Arc::new(accounts.clone()));
+    let (_keep_scheduler_running, shutdown_worker) = tokio::sync::watch::channel(false);
 
     let browser = Arc::new(browser);
     let reopen = || async {
@@ -163,6 +165,8 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     tokio::select! {
         result = listeners.serve(router) => result?,
         result = reconcile_policy(archive) => result?,
+        result = accounts.supervise_capture() => result?,
+        result = scheduler.run(shutdown_worker) => result?,
         result = async {
             reopen().await?;
             pipe::serve(owner, pipe, reopen).await

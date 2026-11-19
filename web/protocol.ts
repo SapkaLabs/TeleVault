@@ -28,7 +28,14 @@ const notification = z.object({
 });
 const snapshot = z.object({
   chats: z.array(chatView),
-  messages: z.array(z.object({ id: z.int(), text: z.string() })),
+  messages: z.array(z.object({ id: z.int(), text: z.string(), source_chat: z.optional(chatId) })),
+  migration: z.optional(z.object({
+    predecessor: chatId,
+    predecessor_name: z.string(),
+    successor: z.nullable(chatId),
+    successor_name: z.nullable(z.string()),
+    state: z.enum(["verified", "inherited", "kept_unselected", "unverified", "needs_selection"]),
+  })),
   cursor,
 });
 
