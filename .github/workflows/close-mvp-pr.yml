@@ -1,0 +1,87 @@
+name: Close paired Windows MVP pull request
+
+on:
+  issues:
+    types: [closed]
+
+permissions:
+  issues: read
+  pull-requests: write
+
+concurrency:
+  group: mvp-issue-closure-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  close-paired-pr:
+    if: github.event.issue.milestone.title == 'Windows MVP'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const repositoryId = context.payload.repository.id;
+            const repositoryName = `${owner}/${repo}`;
+            const issueNumber = context.payload.issue.number;
+            const head = `mvp/issue-${issueNumber}`;
+            const closingLine = `Closes #${issueNumber}`;
+
+            const candidates = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: 'open',
+              base: 'main',
+              head: `${owner}:${head}`,
+              per_page: 100,
+            });
+            const sameRepository = candidates.filter(pull =>
+              pull.head.repo?.id === repositoryId && pull.base.repo?.id === repositoryId &&
+              pull.head.ref === head && pull.base.ref === 'main' && pull.state === 'open'
+            );
+            if (sameRepository.length !== 1) {
+              core.info('Skipped closure because the matching branch did not identify exactly one open pull request.');
+              return;
+            }
+
+            // Read both objects and GitHub's parsed links together immediately before the write.
+            const pullNumber = sameRepository[0].number;
+            const { repository } = await github.graphql(`
+              query($owner: String!, $repo: String!, $issueNumber: Int!, $pullNumber: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  issue(number: $issueNumber) { state milestone { title } }
+                  pullRequest(number: $pullNumber) {
+                    state body baseRefName headRefName
+                    baseRepository { nameWithOwner }
+                    headRepository { nameWithOwner }
+                    allLinks: closingIssuesReferences(first: 2) {
+                      totalCount nodes { number repository { nameWithOwner } }
+                    }
+                    bodyLinks: closingIssuesReferences(first: 2, excludeUserLinked: true) {
+                      totalCount nodes { number repository { nameWithOwner } }
+                    }
+                  }
+                }
+              }
+            `, { owner, repo, issueNumber, pullNumber });
+            const issue = repository?.issue;
+            const pull = repository?.pullRequest;
+            const linksOnlyThisIssue = links =>
+              links.totalCount === 1 &&
+              links.nodes[0]?.number === issueNumber &&
+              links.nodes[0]?.repository.nameWithOwner === repositoryName;
+
+            if (issue?.state !== 'CLOSED' || issue.milestone?.title !== 'Windows MVP' ||
+                pull?.state !== 'OPEN' ||
+                pull.baseRepository?.nameWithOwner !== repositoryName ||
+                pull.headRepository?.nameWithOwner !== repositoryName ||
+                pull.baseRefName !== 'main' || pull.headRefName !== head ||
+                pull.body.split(/\r?\n/).filter(line => line === closingLine).length !== 1 ||
+                !linksOnlyThisIssue(pull.allLinks) || !linksOnlyThisIssue(pull.bodyLinks)) {
+              core.info('Skipped closure because the current issue or pull request no longer meets the pairing rules.');
+              return;
+            }
+
+            await github.rest.pulls.update({ owner, repo, pull_number: pullNumber, state: 'closed' });
+            core.info(`Closed paired pull request #${pullNumber} without merging.`);
