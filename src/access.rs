@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tokio::sync::{Mutex as GrantLock, OwnedMutexGuard};
+use tokio::sync::{Mutex as GrantLock, OwnedMutexGuard, Semaphore, watch};
 
 use crate::archive::WorkspaceId;
 
@@ -28,9 +28,23 @@ pub enum AccessError {
 pub struct Grant {
     expires: Instant,
     active: Arc<GrantLock<bool>>,
+    streams: Arc<Semaphore>,
+    revoked: watch::Sender<bool>,
 }
 
 impl Grant {
+    pub fn stream_slots(&self) -> Arc<Semaphore> {
+        Arc::clone(&self.streams)
+    }
+
+    pub fn revoked(&self) -> watch::Receiver<bool> {
+        self.revoked.subscribe()
+    }
+
+    pub fn remaining(&self) -> Duration {
+        self.expires.saturating_duration_since(Instant::now())
+    }
+
     pub fn workspace(&self) -> WorkspaceId {
         WorkspaceId::LOCAL
     }
@@ -51,6 +65,7 @@ impl Grant {
 
     pub async fn revoke(&self) {
         *self.active.lock().await = false;
+        self.revoked.send_replace(true);
     }
 }
 
@@ -128,6 +143,8 @@ impl Access {
             Grant {
                 expires: now + GRANT_LIFETIME,
                 active: Arc::new(GrantLock::new(true)),
+                streams: Arc::new(Semaphore::new(4)),
+                revoked: watch::channel(false).0,
             },
         );
         Ok(hex::encode(bearer))
