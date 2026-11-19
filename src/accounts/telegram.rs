@@ -26,6 +26,7 @@ use crate::{
 
 mod capture;
 mod intake;
+mod media;
 mod migration;
 
 pub struct Telegram;
@@ -61,6 +62,7 @@ impl TransportFactory for Telegram {
             handle,
             session,
             runner,
+            web_file_dc: tokio::sync::OnceCell::new(),
             feed,
             dialogs: tokio::sync::Mutex::new(None),
             credentials,
@@ -81,6 +83,7 @@ struct TelegramAccount {
     handle: SenderPoolHandle,
     session: Arc<ProtectedSession>,
     runner: JoinHandle<()>,
+    web_file_dc: tokio::sync::OnceCell<i32>,
     feed: capture::Feed,
     dialogs: tokio::sync::Mutex<Option<DialogIter>>,
     credentials: Credentials,
@@ -89,6 +92,15 @@ struct TelegramAccount {
 }
 
 impl Transport for TelegramAccount {
+    fn media<'a>(
+        &'a self,
+        source: &'a crate::media::MediaSource,
+        offset: u64,
+        variant: Option<crate::media::BlobDigest>,
+    ) -> super::transport::MediaResult<'a> {
+        Box::pin(self.media_chunk(source, offset, variant))
+    }
+
     fn capture(
         &self,
         archive: crate::archive::Archive,

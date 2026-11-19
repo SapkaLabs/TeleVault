@@ -315,7 +315,7 @@ impl TelegramAccount {
         }
     }
 
-    async fn history_peer(
+    pub(super) async fn history_peer(
         &self,
         key: crate::policy::PeerKey,
     ) -> Result<tl::enums::InputPeer, HistoryError> {

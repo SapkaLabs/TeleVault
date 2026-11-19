@@ -268,7 +268,17 @@ impl IntakeCodec {
             }
             MessageMedia::Invoice(mut invoice) => {
                 let attached = invoice.extended_media.take();
+                let proxy_photo = match invoice.photo.take() {
+                    Some(tl::enums::WebDocument::Document(photo)) => Some(photo),
+                    other => {
+                        invoice.photo = other;
+                        None
+                    }
+                };
                 self.non_file(&*invoice, media, content)?;
+                if let Some(photo) = proxy_photo {
+                    self.telegram_web_document(peer, id, photo, media, content)?;
+                }
                 match attached {
                     Some(tl::enums::MessageExtendedMedia::Media(item)) => {
                         self.attachments(peer, id, item.media, media, content, depth + 1)?;
@@ -286,6 +296,36 @@ impl IntakeCodec {
             }
             other => self.non_file(&other, media, content)?,
         }
+        Ok(())
+    }
+
+    fn telegram_web_document(
+        &self,
+        peer: PeerKey,
+        message: i32,
+        document: tl::types::WebDocument,
+        media: &mut Vec<Media>,
+        content: &mut Vec<Vec<u8>>,
+    ) -> io::Result<()> {
+        if document.size < 0 || document.url.is_empty() {
+            return Ok(());
+        }
+        let (source_id, fingerprint) = web_document_identity(&document)?;
+        let size = i64::from(document.size);
+        let filename = document_filename(&document.attributes);
+        let mime = document.mime_type.clone();
+        let descriptor: tl::enums::WebDocument = document.into();
+        let locator = self.locator(MediaKind::Other, peer, message, source_id, &descriptor)?;
+        content.push(fingerprint.to_vec());
+        media.push(Media {
+            kind: MediaKind::Other,
+            source_id: Some(source_id),
+            mime: Some(mime),
+            filename,
+            size: Some(size),
+            locator: Some(locator),
+            metadata: None,
+        });
         Ok(())
     }
 
@@ -351,13 +391,7 @@ impl IntakeCodec {
             media.push(unavailable(MediaKind::Document));
             return Ok(());
         };
-        let filename = document.attributes.iter().find_map(|item| {
-            if let tl::enums::DocumentAttribute::Filename(item) = item {
-                Some(item.file_name.clone())
-            } else {
-                None
-            }
-        });
+        let filename = document_filename(&document.attributes);
         let source_id = document.id;
         let mime = document.mime_type.clone();
         let size = (document.size >= 0).then_some(document.size);
@@ -384,6 +418,25 @@ impl IntakeCodec {
         Ok(())
     }
 
+    pub(super) fn open_locator(
+        &self,
+        target: &crate::media::MediaSource,
+        sealed: &[u8],
+    ) -> io::Result<Vec<u8>> {
+        self.credentials.unseal(
+            &SecretIdentity::MediaLocator {
+                workspace: self.workspace,
+                account: self.account,
+                peer_kind: target.peer.kind as i64,
+                peer_id: target.peer.id,
+                message_id: target.message_id,
+                source_id: target.source_id,
+                media_kind: target.kind as i64,
+            },
+            &mut sealed.to_vec(),
+        )
+    }
+
     fn locator(
         &self,
         kind: MediaKind,
@@ -405,6 +458,30 @@ impl IntakeCodec {
             &descriptor.to_bytes(),
         )
     }
+}
+
+pub(super) fn document_filename(attributes: &[tl::enums::DocumentAttribute]) -> Option<String> {
+    attributes.iter().find_map(|item| match item {
+        tl::enums::DocumentAttribute::Filename(name) => Some(name.file_name.clone()),
+        _ => None,
+    })
+}
+
+pub(super) fn web_document_identity(
+    document: &tl::types::WebDocument,
+) -> io::Result<(i64, [u8; 32])> {
+    let descriptor = serde_json::to_vec(&(
+        &document.url,
+        document.size,
+        &document.mime_type,
+        document_filename(&document.attributes),
+    ))
+    .map_err(io::Error::other)?;
+    let fingerprint: [u8; 32] = Sha256::digest(descriptor).into();
+    let mut prefix = [0; 8];
+    prefix.copy_from_slice(&fingerprint[..8]);
+    let source_id = (i64::from_le_bytes(prefix) & i64::MAX).max(1);
+    Ok((source_id, fingerprint))
 }
 
 fn unavailable(kind: MediaKind) -> Media {

@@ -8,10 +8,11 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 mod authorization;
 mod capture;
 pub mod events;
+mod media;
 mod policy;
 mod work;
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 const APPLICATION_ID: i64 = 0x5445_4c56;
 const MAX_BATCH_ITEMS: usize = 64;
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
@@ -121,6 +122,7 @@ pub struct Archive {
     writer: mpsc::Sender<Work>,
     notifications: broadcast::Sender<()>,
     identity: std::sync::Arc<str>,
+    directory: std::sync::Arc<std::path::Path>,
     process_epoch: std::sync::Arc<str>,
 }
 
@@ -138,6 +140,7 @@ impl Archive {
         getrandom::fill(&mut epoch).map_err(|_| ArchiveError::WriterUnavailable)?;
         let process_epoch: std::sync::Arc<str> = std::sync::Arc::from(hex::encode(epoch));
         let startup_epoch = std::sync::Arc::clone(&process_epoch);
+        let directory = std::sync::Arc::from(root.clone());
         std::thread::Builder::new()
             .name("archive-writer".into())
             .spawn(move || {
@@ -166,6 +169,7 @@ impl Archive {
             writer,
             notifications,
             identity: archive_identity,
+            directory,
             process_epoch,
         })
     }
@@ -183,6 +187,10 @@ impl Archive {
         completed
             .await
             .map_err(|_| ArchiveError::WriterUnavailable)?
+    }
+
+    pub fn directory(&self) -> &std::path::Path {
+        &self.directory
     }
 
     pub fn identity(&self) -> &str {
@@ -457,7 +465,10 @@ fn open_database(root: PathBuf, initialize: bool, identity: &str) -> Result<Conn
         if version < 4 {
             transaction.execute_batch(include_str!("archive/policy.sql"))?;
         }
-        transaction.execute_batch(include_str!("archive/capture.sql"))?;
+        if version < 5 {
+            transaction.execute_batch(include_str!("archive/capture.sql"))?;
+        }
+        transaction.execute_batch(include_str!("archive/media.sql"))?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction.commit()?;
     }

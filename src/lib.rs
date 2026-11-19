@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod capture;
+pub mod media;
 pub mod policy;
 pub mod work;
 

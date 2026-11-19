@@ -130,6 +130,21 @@ impl Accounts {
         }
     }
 
+    pub(crate) async fn source_for_lease(&self, lease: &Lease) -> Option<Arc<dyn Transport>> {
+        if lease.scope.workspace != WorkspaceId::LOCAL {
+            return None;
+        }
+        let state = self.state.lock().await;
+        state
+            .entries
+            .get(&lease.scope.account)
+            .filter(|entry| {
+                entry.record.generation == lease.controls.generation
+                    && matches!(entry.record.phase, Phase::Connected { paused: false })
+            })
+            .and_then(|entry| entry.transport.clone())
+    }
+
     async fn invalidate_capture_authorization(
         &self,
         account: AccountId,
@@ -185,21 +200,7 @@ impl Worker for Accounts {
 
     fn run(&self, lease: Lease) -> Pin<Box<dyn Future<Output = WorkResult> + Send + '_>> {
         Box::pin(async move {
-            if lease.scope.workspace != WorkspaceId::LOCAL {
-                return Outcome::Wait(Condition::Authorization).into();
-            }
-            let transport = {
-                let state = self.state.lock().await;
-                state
-                    .entries
-                    .get(&lease.scope.account)
-                    .filter(|entry| {
-                        entry.record.generation == lease.controls.generation
-                            && matches!(entry.record.phase, Phase::Connected { paused: false })
-                    })
-                    .and_then(|entry| entry.transport.clone())
-            };
-            let Some(source) = transport else {
+            let Some(source) = self.source_for_lease(&lease).await else {
                 return Outcome::Wait(Condition::Authorization).into();
             };
             let request = match self.archive.history_request(&lease).await {

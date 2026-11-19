@@ -84,7 +84,97 @@ impl FixtureAccount {
     }
 }
 
+fn fixture_media() -> Vec<crate::capture::Media> {
+    use crate::capture::{Media, MediaKind};
+    if std::env::var_os("TV_W2_MEDIA").is_none_or(|enabled| enabled != "1") {
+        return Vec::new();
+    }
+    [
+        (81, "track.wav", "audio/wav", fixture_length(81).unwrap()),
+        (
+            82,
+            "..\\synthetic\r\n.html",
+            "image/jpeg",
+            fixture_length(82).unwrap(),
+        ),
+    ]
+    .into_iter()
+    .map(|(id, filename, mime, length)| Media {
+        kind: MediaKind::Document,
+        source_id: Some(id),
+        mime: Some(mime.into()),
+        filename: Some(filename.into()),
+        size: Some(length as i64),
+        locator: Some(vec![25, 31]),
+        metadata: None,
+    })
+    .collect()
+}
+
+fn fixture_length(source: i64) -> Option<usize> {
+    match source {
+        81 => Some(2 * crate::media::CHUNK_BYTES + 8_192),
+        82 => Some(16 * 1024 * 1024 + 167),
+        _ => None,
+    }
+}
+
+fn fixture_bytes(source: i64, offset: usize, end: usize, length: usize) -> Vec<u8> {
+    if source == 81 {
+        let mut header = [0; 44];
+        header[..4].copy_from_slice(b"RIFF");
+        header[4..8].copy_from_slice(&((length as u32) - 8).to_le_bytes());
+        header[8..16].copy_from_slice(b"WAVEfmt ");
+        header[16..20].copy_from_slice(&16_u32.to_le_bytes());
+        header[20..22].copy_from_slice(&1_u16.to_le_bytes());
+        header[22..24].copy_from_slice(&1_u16.to_le_bytes());
+        header[24..28].copy_from_slice(&8_000_u32.to_le_bytes());
+        header[28..32].copy_from_slice(&16_000_u32.to_le_bytes());
+        header[32..34].copy_from_slice(&2_u16.to_le_bytes());
+        header[34..36].copy_from_slice(&16_u16.to_le_bytes());
+        header[36..40].copy_from_slice(b"data");
+        header[40..44].copy_from_slice(&((length as u32) - 44).to_le_bytes());
+        (offset..end)
+            .map(|index| header.get(index).copied().unwrap_or(0))
+            .collect()
+    } else {
+        let prefix = b"<!doctype html><script>window.fixtureAttachmentExecuted = true;</script>";
+        (offset..end)
+            .map(|index| prefix.get(index).copied().unwrap_or(b'x'))
+            .collect()
+    }
+}
+
 impl Transport for FixtureAccount {
+    fn media<'a>(
+        &'a self,
+        target: &'a crate::media::MediaSource,
+        offset: u64,
+        variant: Option<crate::media::BlobDigest>,
+    ) -> super::transport::MediaResult<'a> {
+        use super::transport::MediaError;
+        use crate::media::{BlobDigest, CHUNK_BYTES, SourceChunk};
+
+        Box::pin(async move {
+            let length = fixture_length(target.source_id).ok_or(MediaError::Inaccessible)?;
+            let offset = usize::try_from(offset).map_err(|_| MediaError::Integrity)?;
+            if offset > length || target.declared_length != Some(length as u64) {
+                return Err(MediaError::Integrity);
+            }
+            let fixture_variant = BlobDigest([target.source_id as u8; 32]);
+            if variant.is_some_and(|prior| prior != fixture_variant) {
+                return Err(MediaError::Inaccessible);
+            }
+            let end = offset.saturating_add(CHUNK_BYTES).min(length);
+            Ok(SourceChunk {
+                bytes: fixture_bytes(target.source_id, offset, end, length),
+                completed: end == length,
+                variant: fixture_variant,
+                refreshed_locator: None,
+            })
+        })
+    }
+
     fn capture(
         &self,
         archive: crate::archive::Archive,
@@ -113,7 +203,7 @@ impl Transport for FixtureAccount {
                         sent_at: None,
                         edited_at: None,
                         sender: None,
-                        media: Vec::new(),
+                        media: fixture_media(),
                     },
                 }),
                 Input::Message(Message {

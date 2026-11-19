@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
 
 mod accounts;
+mod media;
 mod policy;
 mod work;
 
@@ -31,17 +32,27 @@ struct App {
     archive: Archive,
     accounts: Accounts,
     streams: Arc<Semaphore>,
+    media: Arc<crate::windows::media::MediaStore>,
+    media_streams: Arc<Semaphore>,
 }
 
-pub fn router(access: Arc<Access>, archive: Archive, accounts: Accounts) -> Router {
+pub fn router(
+    access: Arc<Access>,
+    archive: Archive,
+    accounts: Accounts,
+    media: Arc<crate::windows::media::MediaStore>,
+) -> Router {
     let state = App {
         access,
         archive,
         accounts,
         streams: Arc::new(Semaphore::new(8)),
+        media,
+        media_streams: Arc::new(Semaphore::new(4)),
     };
     Router::new()
         .merge(work::routes())
+        .merge(media::routes())
         .merge(accounts::routes())
         .merge(policy::routes())
         .route("/", get(page))
@@ -67,6 +78,15 @@ pub fn router(access: Arc<Access>, archive: Archive, accounts: Accounts) -> Rout
         .route(
             "/app.css",
             get(|| asset("text/css; charset=utf-8", include_str!("../web/app.css"))),
+        )
+        .route(
+            "/media-worker.js",
+            get(|| {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_str!("../web/media-worker.js"),
+                )
+            }),
         )
         .route("/api/v1/access/bootstrap", post(exchange))
         .route("/api/v1/access", delete(revoke))
@@ -100,7 +120,7 @@ async fn protect(State(state): State<App>, request: Request, next: Next) -> Resp
         HeaderValue::from_static("nosniff"),
     );
     headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(
-        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self'; img-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     ));
     headers.insert(
         HeaderName::from_static("cross-origin-resource-policy"),

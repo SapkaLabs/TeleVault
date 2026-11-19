@@ -29,6 +29,8 @@ use crate::{
 };
 use security::{WindowsOwner, wide};
 
+pub(crate) mod media;
+mod media_work;
 mod network;
 mod pipe;
 pub(crate) mod security;
@@ -149,8 +151,26 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     let credentials = Credentials::new(private, archive.identity().to_string())?;
     owner.private_directory(credentials.directory(), true)?;
     let accounts = Accounts::open(archive.clone(), credentials, factory).await?;
-    let router = http::router(Arc::clone(&access), archive.clone(), accounts.clone());
-    let scheduler = crate::work::Scheduler::new(archive.clone(), Arc::new(accounts.clone()));
+    let media = Arc::new(media::MediaStore::new(
+        archive.directory(),
+        archive.identity().to_string(),
+        owner.clone(),
+    ));
+    if !archive.media_store_initialized().await? && media.initialize().is_ok() {
+        archive.mark_media_store_initialized().await?;
+    }
+    let router = http::router(
+        Arc::clone(&access),
+        archive.clone(),
+        accounts.clone(),
+        Arc::clone(&media),
+    );
+    let workers = Arc::new(media_work::ArchiveWorkers {
+        archive: archive.clone(),
+        accounts: accounts.clone(),
+        media,
+    });
+    let scheduler = crate::work::Scheduler::new(archive.clone(), workers.clone());
     let (_keep_scheduler_running, shutdown_worker) = tokio::sync::watch::channel(false);
 
     let browser = Arc::new(browser);
@@ -167,6 +187,7 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
         result = reconcile_policy(archive) => result?,
         result = accounts.supervise_capture() => result?,
         result = scheduler.run(shutdown_worker) => result?,
+        result = workers.recheck_storage() => result?,
         result = async {
             reopen().await?;
             pipe::serve(owner, pipe, reopen).await
