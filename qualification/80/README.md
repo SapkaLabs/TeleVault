@@ -11,11 +11,13 @@ Fresh startup, offline restore, retry after an interrupted restore, missing fold
 
 A supplemental Windows terminal run on PCMAIN used the same candidate ZIP and verified worker DLL. The packaged SQLite 3.53.4 library (SHA-256 `6ad8e149f8ce3ed3716402b4b3a2268ebbdc7b64391b5fafed747e03bb1b9418`) reported WAL mode, `synchronous=FULL` (2), foreign-key enforcement, and working FTS5. The existing runtime assertion passed. The same test process returned [the packaged library compile options](sqlite-compile-options.txt), including `ENABLE_FTS5` and `THREADSAFE=1`.
 
+A supplemental OPERON-BENCH run replaced the executable folder with a fresh extraction of the same verified ZIP. The original bytes, recovered database hash and fingerprints for all 45 recovered tables, store marker, and selected folder matched before and after replacement. The worker opened the selected archive and closed with exit code 0. [Sanitized replacement report](TeleVault-80-eb115be-replacement-result.md)
+
 The native full-disk and detached-volume checks remain pending. The bench token lacked `SeManageVolumePrivilege` to attach an isolated Windows VHD.
 
 ## Checked captures
 
-The bench inspected eight window-only captures for legibility and privacy. They contain synthetic profile states.
+The bench inspected nine window-only captures for legibility and privacy. They contain synthetic profile states.
 
 | Scenario | Evidence |
 | --- | --- |
@@ -23,3 +25,4 @@ The bench inspected eight window-only captures for legibility and privacy. They 
 | Missing folder | [Refused startup](TeleVault-80-eb115be-missing-folder-refusal.png) · [Recovered](TeleVault-80-eb115be-missing-folder-recovered.png) |
 | Interrupted restore | [Refused startup](TeleVault-80-eb115be-interrupted-restore-refusal.png) · [Recovered](TeleVault-80-eb115be-interrupted-restore-recovered.png) |
 | Missing mapped drive | [Refused startup](TeleVault-80-eb115be-missing-mapped-drive-refusal.png) · [Recovered](TeleVault-80-eb115be-missing-mapped-drive-recovered.png) |
+| Executable-folder replacement | [Recovered archive running after replacement](TeleVault-80-eb115be-post-replacement.png) |
