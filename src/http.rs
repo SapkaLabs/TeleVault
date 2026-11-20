@@ -251,11 +251,14 @@ async fn events(
         .map_err(|_| HttpError(StatusCode::TOO_MANY_REQUESTS))?;
     let notifications = state.archive.subscribe();
 
-    match state
+    let initial = state
         .archive
         .replay(grant.workspace(), cursor.clone())
-        .await?
-    {
+        .await;
+    if !grant.is_active().await {
+        return Err(HttpError(StatusCode::UNAUTHORIZED));
+    }
+    match initial? {
         Replay::Event(_) | Replay::Current => {}
         Replay::Resnapshot => return Err(HttpError(StatusCode::GONE)),
         Replay::Foreign => return Err(HttpError(StatusCode::FORBIDDEN)),

@@ -250,6 +250,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn tcp_reset_before_response_releases_the_connection_slot() {
+        let (entered, received) = tokio::sync::oneshot::channel();
+        let (finish, released) = tokio::sync::oneshot::channel();
+        let route_signals = Arc::new(tokio::sync::Mutex::new(Some((entered, released))));
+        let router = Router::new().route("/", get(|| async { "ready" })).route(
+            "/disconnect",
+            get(move || {
+                let route_signals = Arc::clone(&route_signals);
+                async move {
+                    let (entered, released) = route_signals.lock().await.take().unwrap();
+                    entered.send(()).unwrap();
+                    let _ = released.await;
+                    "closed peer"
+                }
+            }),
+        );
+        let slots = Arc::new(Semaphore::new(1));
+        let (address, server) = start(router, Arc::clone(&slots)).await;
+        let mut client = TcpStream::connect(address).await.unwrap();
+        client
+            .write_all(b"GET /disconnect HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .await
+            .unwrap();
+        timeout(Duration::from_secs(3), received)
+            .await
+            .unwrap()
+            .unwrap();
+        socket2::SockRef::from(&client)
+            .set_linger(Some(Duration::ZERO))
+            .unwrap();
+        drop(client);
+        let _ = finish.send(());
+
+        let before = timeout(Duration::from_secs(3), Arc::clone(&slots).acquire_owned())
+            .await
+            .expect("a disconnected client must release its slot")
+            .unwrap();
+        drop(before);
+        assert!(
+            response(
+                address,
+                "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+            )
+            .await
+            .starts_with(b"HTTP/1.1 200 ")
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn stalled_transport_write_closes_with_a_deadline() {
         let (writer, _unread) = tokio::io::duplex(16);
         let mut bounded = WriteDeadline::new(writer, Duration::from_millis(25));

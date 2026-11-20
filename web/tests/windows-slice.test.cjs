@@ -1086,6 +1086,30 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     assert.equal(crossBlock.statusCode, 206);
     assert.equal(crossBlock.headers["content-range"], "bytes 524286-524291/" + audioLength);
     assert.deepEqual(await body(crossBlock), Buffer.alloc(6));
+    const openEnded = await read(launch.url, audioPath, { ...auth, Range: `bytes=${audioLength - 4}-` });
+    assert.equal(openEnded.statusCode, 206);
+    assert.equal(openEnded.headers["content-range"], `bytes ${audioLength - 4}-${audioLength - 1}/${audioLength}`);
+    assert.deepEqual(await body(openEnded), Buffer.alloc(4));
+    const tag = crossBlock.headers.etag;
+    assert.ok(tag, "the verified original has a strong validator");
+    const matchedRange = await read(launch.url, audioPath, { ...auth, Range: "bytes=0-3", "If-Range": tag });
+    assert.equal(matchedRange.statusCode, 206);
+    assert.equal((await body(matchedRange)).toString("ascii"), "RIFF");
+    const staleRange = await read(launch.url, audioPath, { ...auth, Range: "bytes=0-3", "If-Range": '"unrelated"' }, "HEAD");
+    assert.equal(staleRange.statusCode, 200);
+    assert.equal(Number(staleRange.headers["content-length"]), audioLength);
+    assert.equal(staleRange.headers["content-range"], undefined);
+    assert.equal((await body(staleRange)).length, 0);
+    const rangedHead = await read(launch.url, audioPath, { ...auth, Range: "bytes=0-3" }, "HEAD");
+    assert.equal(rangedHead.statusCode, 206);
+    assert.equal(Number(rangedHead.headers["content-length"]), 4);
+    assert.equal((await body(rangedHead)).length, 0);
+    for (const range of ["bytes=-0", "bytes=4-1", `bytes=${audioLength}-`, "items=0-5"]) {
+      const invalid = await read(launch.url, audioPath, { ...auth, Range: range });
+      assert.equal(invalid.statusCode, 416);
+      assert.equal(invalid.headers["content-range"], "bytes */" + audioLength);
+      invalid.resume();
+    }
     const suffix = await read(launch.url, activePath, { ...auth, Range: "bytes=-7" });
     assert.equal(suffix.statusCode, 206);
     assert.equal((await body(suffix)).toString("utf8"), "xxxxxxx");

@@ -50,7 +50,11 @@ async fn open(
         account: AccountId(account),
     };
     let id = MediaId(id);
-    let original = match app.archive.retained_original(scope, id).await {
+    let original = app.archive.retained_original(scope, id).await;
+    if !grant.is_active().await {
+        return Err(HttpError(StatusCode::UNAUTHORIZED));
+    }
+    let original = match original {
         Ok(original) => original,
         Err(ArchiveError::NotFound) => return Err(HttpError(StatusCode::NOT_FOUND)),
         Err(_) => return Err(HttpError(StatusCode::SERVICE_UNAVAILABLE)),
