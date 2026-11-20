@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>TeleVault</AssemblyName>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <ApplicationIcon>../../assets/windows/televault.ico</ApplicationIcon>
+    <ReaderRoot>$(MSBuildProjectDirectory)/../../web</ReaderRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TeleVault.Worker/TeleVault.Worker.csproj" />
+    <Content Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(ReaderRoot)/index.html;$(ReaderRoot)/app.css;$(ReaderRoot)/start.js;$(ReaderRoot)/media-worker.js;$(ReaderRoot)/dist/app.js"
+             Link="reader/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(ReaderRoot)/node_modules/react/LICENSE" Link="licenses/react.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(ReaderRoot)/node_modules/react-dom/LICENSE" Link="licenses/react-dom.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(ReaderRoot)/node_modules/zod/LICENSE" Link="licenses/zod.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CheckReaderBundle" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(ReaderRoot)/dist/app.js')"
+           Text="Build the reader first with npm --prefix web ci and npm --prefix web run build." />
+  </Target>
+</Project>
