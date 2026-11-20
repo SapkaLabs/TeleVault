@@ -68,6 +68,8 @@ The final release record also includes the physical storage and separately autho
 
 Choose a new folder on a local NTFS drive with `--archive-folder` at first launch. Later launches use the saved location. Use a private drive outside the TeleVault profile and executable folder. Avoid shared and cloud-synced folders.
 
+Keep the executable folder and archive separate. If a previous build saved an archive inside the executable folder, leave both in place and use `--move-archive` to verify and select a new, separate location. Reopen the moved archive and check its retained history before replacing the program folder.
+
 Pause capture for the affected accounts before stopping TeleVault. Close the backend and any other tools that have the archive open. Wait for the recovery command's confirmation before restarting the application. Use a new destination for each independent recovery copy.
 
 ```powershell

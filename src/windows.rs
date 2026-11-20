@@ -50,6 +50,10 @@ pub enum LaunchError {
     )]
     ArchiveAlreadyConfigured,
     #[error(
+        "Choose an archive folder separate from the TeleVault executable folder. To relocate an existing archive, use --move-archive with a separate destination."
+    )]
+    ArchiveInProgramFolder,
+    #[error(
         "The configured archive drive or folder is unavailable. Reconnect it and reopen TeleVault."
     )]
     ArchiveUnavailable,
