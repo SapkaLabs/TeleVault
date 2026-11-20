@@ -23,3 +23,9 @@ __pycache__/
 /target/
 /web/node_modules/
 /web/dist/
+
+# .NET SDK and outputs
+/.dotnet/
+/dotnet/**/bin/
+/dotnet/**/obj/
+/dotnet/**/TestResults/
