@@ -6,7 +6,7 @@ The new adapter must preserve every committed revision, reconcile accessible his
 
 Select a .NET Telegram adapter using evidence for ordinary user accounts, protected sessions, full update/checkpoint recovery and original media. WTelegramClient is a candidate. Record pinned dependencies and licenses. [Host architecture](architecture.md#technology-choices-requiring-evidence)
 
-This favors the user's Rust preference and application-controlled session persistence. TDLib through FFI remains the alternative if a required login, protected-session, recovery or media check fails. Its broader authorization handling must be weighed against native C++ packaging and client-owned state. Do not silently switch transports, build two complete implementations, or assume their sessions are interchangeable. A failed feasibility gate reopens this decision with evidence and a bounded alternative.
+Evaluate a maintained .NET client against the [adapter qualification](https://github.com/SapkaLabs/TeleVault/issues/78). If the selected client cannot preserve authorization, recovery or media invariants, document the failed case and evaluate a bounded alternative.
 
 The Rust reference adapter used public Grammers interfaces for protected sessions, typed login responses and complete update batches. The Windows experiment ran those interfaces at the pinned 0.12.0 revision with synthetic inputs. A library change for more precise loss reporting and a switch to TDLib were considered. The owner accepted the coverage limit to keep the MVP on the stock library. The [Windows login implementation](https://github.com/SapkaLabs/TeleVault/pull/46) integrates the adapter. [Live Telegram qualification](https://github.com/SapkaLabs/TeleVault/issues/40) remains open. [Windows prototype and alternatives](https://github.com/SapkaLabs/TeleVault/blob/aed6f5d8e14799f2c4107092853e166b3146143a/docs/prototypes/grammers-seams/README.md)
 
@@ -28,13 +28,13 @@ One backend process in the MVP owns each workspace/account's client, sender pool
 
 Capture pause retains authorization; disconnect stops source work and attempts logout of TeleVault's session, retaining the archive. Confirm remote revocation or display pending/failed status before declaring disconnection complete. Other accounts and other Telegram devices remain unaffected. Backend shutdown stops I/O without implying logout; browser closure does not stop capture. Never interpret an unavailable session or data directory as permission to initialize an empty archive.
 
-Use an application-controlled Grammers session adapter that protects the actual authorization bytes with current-user DPAPI and binds their expected workspace/account identity inside the protected payload. The inspected stock SQLite session stores authorization bytes without the accepted protection and cannot be used unchanged as secret storage. Persist the peer information required for recovery. Version the protected record and check its workspace, account, registration revision and generation against the current owner on reopen and on write. Avoid routine secret export and whole-session serialization into logs, diagnostics or recovery archives.
+Use an application-controlled .NET session adapter that protects the actual authorization bytes with current-user DPAPI and binds their expected workspace/account identity inside the protected payload. The inspected stock SQLite session stores authorization bytes without the accepted protection and cannot be used unchanged as secret storage. Persist the peer information required for recovery. Version the protected record and check its workspace, account, registration revision and generation against the current owner on reopen and on write. Avoid routine secret export and whole-session serialization into logs, diagnostics or recovery archives.
 
 New PC/lost Windows profile recovery retains archive provenance and requires fresh Telegram authorization, as specified in the [threat model](windows-mvp-threat-model.md). Do not import live sessions from other clients or promise cross-library/OS session portability. Later server ownership/protection remains separate planning.
 
 ## Small account-module interface
 
-These are design obligations, not Rust signatures or an invitation to build a generic transport framework. Keep library types, RPC exceptions and raw secret/session objects inside the module.
+These operations describe the public behavior of the .NET adapter. Keep library types, RPC exceptions and raw secret/session objects inside the module.
 
 | Operation | Required contract visible to callers |
 |---|---|
@@ -67,7 +67,7 @@ Exercise the first-release live workflow with one authorized, operator-controlle
 - First versus last update commit, repeated discovery, duplicates/reordering, overflow/too-long gaps and unverified crash windows. Show honest coverage while preserving every durably captured revision.
 - Interrupted media transfer, reference expiration and refresh, unavailable old revisions, changed media, disk-full and restart. No cross-account result, corrupted publication or silent replacement of retained originals.
 
-R01/R02/R06–R08/R15/R17/R19/R20 and applicable A01/A02/A05/A11/A13 drive these checks. R03 and broader platforms remain later delivery. No numeric throughput, capacity or timing target is newly accepted. The module-interface and staged delivery specifications can now use the accepted Grammers and browser handoff decisions. Carry the production SQLite commit, live login/recovery, media and [Windows browser release checks](local-access.md#browser-protocol-release-gates) into implementation acceptance.
+R01/R02/R06–R08/R15/R17/R19/R20 and applicable A01/A02/A05/A11/A13 drive these checks. R03 and broader platforms remain later delivery. No numeric throughput, capacity or timing target is newly accepted. Re-run the inherited capture and browser handoff scenarios on the chosen .NET adapter. Carry the production SQLite commit, live login/recovery, media and [Windows browser release checks](local-access.md#browser-protocol-release-gates) into implementation acceptance.
 
 
 During cutover a fresh sign-in is permitted if the protected Rust session cannot be reused. Preserve existing archive identities, original media, selections and committed checkpoints. Resume a restored account only after verifying its identity and acquiring a fresh ownership generation. On mismatch keep the archive readable and source work blocked.

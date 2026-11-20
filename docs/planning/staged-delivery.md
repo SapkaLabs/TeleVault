@@ -9,6 +9,33 @@ The .NET 11 Windows desktop MVP targets parity with the [Rust reference revision
 3. Wire the existing reader/admin protocol and Windows desktop lifecycle, Settings, archive move and logging controls. Demonstrate complete shutdown and restart.
 4. Run the synthetic Windows 11 parity and logging walkthrough on the same candidate. Only then run the authorized one-account check. Publish the framework-dependent output, prerequisites and recovery runbook after passing. A second live account and server deployments follow this release.
 
+## Implementation tickets
+
+The two prototype decisions can start alongside the host. Native GitHub blockers define when each implementation ticket can start.
+
+- [Qualify a .NET Telegram client at the archive commit boundary](https://github.com/SapkaLabs/TeleVault/issues/78)
+- [Qualify a .NET file writer for Windows diagnostic retention](https://github.com/SapkaLabs/TeleVault/issues/76)
+
+### Windows 11 desktop MVP
+
+- [Build the framework-dependent .NET 11 archive worker and desktop host](https://github.com/SapkaLabs/TeleVault/issues/79)
+- [Port the archive writer and verified local media store to .NET](https://github.com/SapkaLabs/TeleVault/issues/80)
+- [Port Telegram account login, protected sessions and capture to .NET](https://github.com/SapkaLabs/TeleVault/issues/81)
+- [Port recoverable jobs, original media downloads and reader replay to .NET](https://github.com/SapkaLabs/TeleVault/issues/82)
+- [Serve the existing browser reader and administration from ASP.NET Core](https://github.com/SapkaLabs/TeleVault/issues/83)
+- [Restore Windows 11 desktop controls, archive moves and orderly shutdown](https://github.com/SapkaLabs/TeleVault/issues/84)
+- [Implement correlated .NET diagnostics with live GUI and CLI level controls](https://github.com/SapkaLabs/TeleVault/issues/85)
+- [Qualify the .NET Windows 11 desktop against the Rust parity reference](https://github.com/SapkaLabs/TeleVault/issues/86)
+- [Qualify real Telegram interoperability with one authorized account](https://github.com/SapkaLabs/TeleVault/issues/40)
+- [Publish the qualified Windows MVP package, owner runbook and release record](https://github.com/SapkaLabs/TeleVault/issues/41)
+
+### Later deployments
+
+- [Run the shared worker as a headless service with the existing web admin](https://github.com/SapkaLabs/TeleVault/issues/87)
+- [Add PostgreSQL metadata and independently deployed media storage](https://github.com/SapkaLabs/TeleVault/issues/88)
+
+[Choose transcode profiles and external processor contracts](https://github.com/SapkaLabs/TeleVault/issues/14) owns future post-capture compression choices.
+
 ## Windows acceptance walkthrough
 
 Use independent synthetic accounts A and B with overlapping peer/message identifiers and two accessible chats with the same display name. Seed a foreign workspace through a test fixture. Keep the shipping UI single-owner. Record the result at each boundary so a successful final screenshot cannot hide an earlier loss.
@@ -26,7 +53,7 @@ Use independent synthetic accounts A and B with overlapping peer/message identif
 
 ### Evidence required for shipment
 
-- Record the artifact digest, source revision, resolved dependencies/features and redistributed licenses. Original work uses MIT and an independent implementation. Include the exact Windows build, CPU, filesystem, browser version/profile, fixtures, steps, outcomes and observed limitations. Launch on a clean host without developer tools, Node or a separate database installation. Read back SQLite WAL, synchronous FULL, foreign keys and packaged FTS5. Exercise schema migration, failure and safe recovery on a disposable copy. [Licensing decision](https://github.com/SapkaLabs/TeleVault/issues/6) · [Runtime and transaction ownership](../specs/module-interfaces.md)
+- Record the artifact digest, source revision, resolved dependencies/features and redistributed licenses. Original work uses MIT and an independent implementation. Include the exact Windows build, CPU, filesystem, browser version/profile, fixtures, steps, outcomes and observed limitations. Launch on a clean Windows 11 profile with the required .NET 11 shared runtimes installed. Record startup behavior when a required runtime is missing. Read back SQLite WAL, synchronous FULL, foreign keys and packaged FTS5. Exercise schema migration, failure and safe recovery on a disposable copy. [Licensing decision](https://github.com/SapkaLabs/TeleVault/issues/6) · [Runtime and transaction ownership](../specs/module-interfaces.md)
 - Measure commit-to-display time, backlog progress across both accounts, bounded queue/buffer behavior and restart recovery during the walkthrough. Publish the observed conditions and values. The Windows decision accepts functional evidence on the configuration tested. Broader compatibility and numerical service targets have their own decision.
 - Supply a short owner runbook. Walk a tester through first launch, relaunch, pause versus disconnect, finding a coverage warning, storage pressure, verified drive replacement, and restoring with fresh authorization. Exercise replacing/removing the executable folder with archive data retained. Document recovery from an incompatible migration using a verified pre-upgrade copy. Explain the confidentiality of copied local archive files and how to recognize failed or pending Telegram revocation. Exclude Telegram session secrets from archive recovery copies.
 - Retain a pass/fail record per gate and distinguish synthetic crash evidence from authorized live interoperability. The [implementation status](../specs/baseline.md#windows-implementation-status) links the Windows browser, reader and recovery evidence and identifies outstanding work, including authorized live Telegram qualification. If an implementation cannot satisfy a selected security or history contract, reopen the owning decision before shipping. [Browser prototype](https://github.com/SapkaLabs/TeleVault/issues/20) · [Grammers prototype](https://github.com/SapkaLabs/TeleVault/issues/24)
@@ -90,5 +117,7 @@ Provenance follows the baseline. U records a user constraint, D a derived criter
 | A12 | Show selected-media availability and reason | Policy exclusion, explicit re-evaluation and expired remote media |
 | A13 | Fence old local account/work generations | Transfer ownership across server workers and reject late commits |
 | A14 | Recover disposable local archive, verify samples and require fresh Telegram authorization | Independent consistent backup and restore across two workspaces and applicable keys |
+| A15 | Desktop controls, blocking archive move and OS shutdown | Repeat OS lifecycle checks on each later desktop |
+| A16 | Six-level diagnostics, privacy, launch correlation and bounded storage before first collection | Verify again under each later service identity |
 
-The next implementation handoff is W1. Completing this decision establishes the Windows design and its test obligations. Release readiness depends on the W3 evidence. Later platform, access, key, backend, processing, policy and export choices remain open on the [Wayfinder map](https://github.com/SapkaLabs/TeleVault/issues/1).
+Start with the framework-dependent host and the two qualification decisions in the [implementation batch](#implementation-tickets). The Windows release requires the same candidate to pass the synthetic checks and authorized live run. Later deployment and processing decisions are tracked on the [Wayfinder map](https://github.com/SapkaLabs/TeleVault/issues/1).

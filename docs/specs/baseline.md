@@ -112,7 +112,7 @@ Archive identity clarification (2026-11-17): the user accepted separate account 
 | R06 | U | Connect more than one Telegram account. | Two connected accounts operate concurrently with independent login, pause, rate-limit, and recovery state. |
 | R07 | U | Configure accounts and perform Telegram login server-side through the browser. | First-run login, code/2FA flow, error recovery, session persistence, and disconnect work without shell commands. |
 | R08 | U | Select channels, users, and chats with flexible rules. | Discover accessible chats by name before capture; select chats and sender filters without requiring numeric IDs. |
-| R09 | U | Support later post-capture compression of selected stored media under an explicit policy. | A07 exercises a verified derivative and records actual savings while preserving the original on failure. |
+| R09 | U | Support media rules, including later reduced-quality transcoding and post-capture compression of selected stored media under an explicit policy. | A07 exercises a verified derivative and records actual savings while preserving the original on failure. |
 | R10 | U | Browser receives fresh updates immediately. | Committed messages and processing state are pushed without manual refresh; reconnect catches up or explicitly resynchronizes. |
 | R11 | U | Provide an MCP server. | An MCP client can access authorized archive capabilities; unauthorized workspace and administrative requests fail. |
 | R12 | U | Integrate third-party media-to-text processing. | At least one selected provider works through the common connector contract; results are linked to source media. |
