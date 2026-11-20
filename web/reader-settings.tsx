@@ -71,7 +71,7 @@ export function ReaderSettings({ grant, sequence, preferences, onPreference, loc
           <p>Archive folder <code>{storage.folder}</code></p>
           <p>{storage.free_bytes === null ? "Archive drive unavailable" : `${(storage.free_bytes / 2 ** 30).toFixed(1)} GiB free`}</p>
           {storage.low_space && <p role="status">Storage pressure. Original downloads may wait for free space.</p>}
-          <p>For relocation, close TeleVault and follow the offline copy, verification and cutover steps in the owner runbook.</p>
+          <p>To move the archive, open Settings in the TeleVault desktop window and select Change folder.</p>
           <p>TeleVault version {storage.version}</p>
         </> : !storageError && <p role="status">Checking archive storage…</p>}
         <details onToggle={event => setShowRuntime(event.currentTarget.open)}>
