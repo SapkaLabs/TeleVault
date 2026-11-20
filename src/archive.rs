@@ -1,4 +1,4 @@
-use std::{fs::File, path::PathBuf, time::Duration};
+use std::{path::PathBuf, time::Duration};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -136,7 +136,7 @@ pub struct Archive {
 impl Archive {
     pub async fn open(
         root: PathBuf,
-        owner_lock: File,
+        owner_lock: impl Send + 'static,
         initialize: bool,
         identity: String,
     ) -> Result<Self> {

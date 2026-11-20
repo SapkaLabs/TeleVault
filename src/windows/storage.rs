@@ -5,6 +5,9 @@ use std::{
 };
 
 use super::security::{WindowsOwner, regular_file};
+
+mod locator;
+mod root;
 use crate::{access, archive::Archive};
 
 const DATABASE_FILES: [&str; 3] = [
@@ -15,10 +18,16 @@ const DATABASE_FILES: [&str; 3] = [
 
 pub async fn open(owner: &WindowsOwner, profile: &Path) -> Result<Archive, super::LaunchError> {
     owner.private_directory(profile, true)?;
-    let directory = profile.join("archive");
-    let locator = profile.join("archive.locator");
-    let initialize = !regular_file(&locator)?;
+    let locator_path = profile.join("archive.locator");
+    let configured = locator::read(profile, &locator_path)?;
+    let initialize = configured.is_none();
+    let directory = configured.as_ref().map_or_else(
+        || profile.join("archive"),
+        |location| location.directory.clone(),
+    );
+    let mut pins = root::pin_parent(&directory)?;
     owner.private_directory(&directory, initialize)?;
+    pins.push(root::pin_directory(&directory)?);
 
     let lock_path = directory.join("writer.lock");
     regular_file(&lock_path)?;
@@ -46,16 +55,16 @@ pub async fn open(owner: &WindowsOwner, profile: &Path) -> Result<Archive, super
         _ => return Err(super::LaunchError::ArchiveIdentity),
     };
 
-    if !initialize && read_identity(&locator)? != identity {
+    if configured.is_some_and(|location| location.identity != identity) {
         return Err(super::LaunchError::ArchiveIdentity);
     }
 
-    let archive = Archive::open(directory, lock, initialize, identity.clone()).await?;
+    let archive = Archive::open(directory, (lock, pins), initialize, identity.clone()).await?;
     if initialize {
         let staged: PathBuf =
             profile.join(format!(".locator-{}", hex::encode(access::random::<16>()?)));
         write_file(&staged, &identity)?;
-        fs::rename(staged, locator)?;
+        fs::rename(staged, locator_path)?;
     }
     Ok(archive)
 }
@@ -69,9 +78,57 @@ fn write_file(path: &Path, contents: &str) -> io::Result<()> {
 fn read_identity(path: &Path) -> Result<String, super::LaunchError> {
     let mut identity = String::new();
     File::open(path)?.take(33).read_to_string(&mut identity)?;
-    if identity.len() == 32 && identity.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if locator::valid_identity(&identity) {
         Ok(identity)
     } else {
         Err(super::LaunchError::ArchiveIdentity)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_missing_configured_root_leaves_the_prior_archive_untouched() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = WindowsOwner::current().unwrap();
+        let profile = directory.path().join("profile");
+        let old = profile.join("archive");
+        let alternate = directory.path().join("approved archive");
+        let existing = open(&owner, &profile).await.unwrap();
+        let identity = existing.identity().to_owned();
+        drop(existing);
+
+        fs::write(
+            profile.join("archive.locator"),
+            serde_json::to_vec(&serde_json::json!({
+                "version": 1,
+                "identity": identity,
+                "directory": alternate,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let refused = open(&owner, &profile).await;
+        assert!(
+            matches!(refused, Err(super::super::LaunchError::Windows(error)) if error.kind() == io::ErrorKind::NotFound)
+        );
+        assert!(old.join("archive.sqlite3").is_file());
+        assert!(!alternate.exists());
+
+        let mut moved = false;
+        for _ in 0..100 {
+            if fs::rename(&old, &alternate).is_ok() {
+                moved = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(moved, "the stopped archive should release its directory");
+        let reopened = open(&owner, &profile).await.unwrap();
+        assert_eq!(reopened.directory(), alternate);
+        assert_eq!(reopened.identity(), identity);
+        assert!(!old.exists());
     }
 }
