@@ -1,18 +1,20 @@
 # Native NTFS qualification preparation
 
-The #80 application candidate is unchanged. Source `eb115be2d530011f7d28a8b687d145b8d341fc17`, app ZIP SHA-256 `9c3085cf0defba4867b3ba1653550c7e57e2bf750e4cd6e8069c9f482986536c`, worker DLL SHA-256 `8f663cee4a952e004b70d318401861f0385965473e9ceeb254779ec3bfea1b35`. [Prior interactive Windows results](README.md)
+Use the #80 replacement candidate built from `7de4f3f3d516f05adb61125a8d882bc62fd5cde3`. The merge of PR #93 retained that commit and its exact source tree on `main` at `20aacca49a9ff38024d4b9d3b92c7f738eba268e`. Use the existing verified ZIP for the follow-up. A build from the merge commit would have a different artifact identity. [Ordinary-session bench report](7de4f3f/TeleVault-80-7de4f3f-summary.md)
 
-The preformatted 128 MiB fixture has an NTFS partition named `TV80-SYNTH`. The generator reopened the detached image and verified the volume, marker and synthetic workspace security descriptor on PCMAIN. OPERON-BENCH rechecked the exact 16,783,872-byte image after staging it, along with the app ZIP. Its Windows 11 Pro x64 build 26200.9711 desktop session 1 was active and unlocked. The token lacked `SeManageVolumePrivilege`.
+The preformatted 128 MiB fixture has an NTFS partition named `TV80-SYNTH`. The generator reopened the detached image and verified the volume, marker and synthetic workspace security descriptor on PCMAIN. OPERON-BENCH rechecked the exact 16,783,872-byte image. Its Windows 11 Pro x64 build 26200.9711 desktop session 1 was active and unlocked. Its Administrators SID was deny-only in the ordinary token and it lacked `SeManageVolumePrivilege`.
 
 | Qualification input | SHA-256 |
 | --- | --- |
+| `TeleVault-80-7de4f3f-qualification.zip` | `ad210bca0cbabcf05d4f52f075870a469b7158340b263c11c672ab3540ed5e6f` |
+| Inner `TeleVault-win-x64-development.zip` | `85653a8f6ddc97c17f63c807d6e4ad185fbc3c8eb0699b606b2d57e77584feef` |
+| Published and harness `TeleVault.Worker.dll` | `b799356013d0d05f6637d49e04debb20a264a9ed8fb3cd59acf775b81a0bee5e` |
+| Bundled `tests/TeleVault.Worker.Tests.dll` | `58f83852e0add538c9db41df5669c4aa05760e81496bbec6ebbdff99d1e61d1f` |
 | `TeleVault-80-NTFS-128MiB-preformatted.vhd` | `da70bb467b5178e8f3b19b786cf545ee257b8e38e882e3ef0afda83a52dc74fc` |
-| `TeleVault-80-eb115be-native-pressure-harness.zip` | `249e24e1063301861fb35b690bbe060d46afc7dbf84209851082a9fac666867a` |
-| Harness `TeleVault.Worker.Tests.dll` | `57f2547df857df814572656c5480e7ae5338a6eb9efc7da7caa3f808ab692d5d` |
 
 [Image generator](CreateWindowsStorageFixture.cs) · [Native pressure test patch](native-pressure-test.patch)
 
-The harness was built from the app commit with only the test patch applied. It includes the exact worker DLL from the verified app ZIP. On PCMAIN, 27 existing tests passed and the native test skipped without an attached fixture. With the system drive deliberately supplied as the candidate test volume, the harness rejected it before creating any files.
+The harness adds three test-only patches to the candidate source and runs the exact packaged worker. Both PCMAIN and OPERON-BENCH passed 29 tests. Without an attached fixture, the native pressure test was skipped. The harness also previously refused an explicit system-drive path before writing any files.
 
 ## Run on the isolated volume
 
@@ -32,7 +34,7 @@ Get-DiskImage -ImagePath $fixture.Path | Get-Disk | Get-Partition | Get-Volume
 
 After confirming the label, marker and workspace, record the letter from the VHD-backed volume. Quit the native harness and close the app with the test archive selected before the detach step. Use `Dismount-DiskImage -ImagePath $fixture.Path` and confirm the VHD reports `Attached=False`. After the ordinary-session refusal check, use the same `Mount-DiskImage` command on the same copy. NTFS writes are expected to change the copy's SHA-256. Verify the VHD-backed volume appears at the recorded drive letter before the ordinary-session recovery check. Dismount that copy after the test closes.
 
-Set `TELEVAULT_NATIVE_PRESSURE_WORKSPACE` to the mounted image's `synthetic-workspace` directory. Extract the verified harness to bench scratch and use the installed x64 .NET 11 SDK.
+Set `TELEVAULT_NATIVE_PRESSURE_WORKSPACE` to the mounted image's `synthetic-workspace` directory. Extract the verified qualification bundle to bench scratch, change to its `tests` directory and use the installed x64 .NET 11 SDK.
 
 ```powershell
 dotnet vstest .\TeleVault.Worker.Tests.dll /TestCaseFilter:FullyQualifiedName~NativeDiskFullKeepsCommittedStagingAndCanRetry '/Logger:console;verbosity=detailed'
