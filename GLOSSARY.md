@@ -20,6 +20,14 @@ _Avoid_: Tenant, application user.
 Persistent authorization permitting TeleVault to act as a particular connected Telegram account.
 _Avoid_: Browser session.
 
+**Capture pause**:
+Suspension of capture for a connected Telegram account while retaining its authorization and archived content.
+_Avoid_: Disconnect when authorization remains active.
+
+**Account disconnection**:
+Termination of TeleVault's authorization for a connected Telegram account, separate from deleting its archived content.
+_Avoid_: Archive deletion, capture pause.
+
 **Peer**:
 A Telegram person, group, or channel identified in its Telegram context.
 
@@ -31,6 +39,37 @@ The Telegram person or channel attributed as the author of a message. A sender i
 
 **Archive**:
 The retained messages, observed changes, media references, and related metadata owned by a workspace. An archive does not imply the ability to restore a conversation into Telegram.
+
+**Message observation**:
+A captured message state or source-deletion notice seen through a connected Telegram account, with its observation time and source provenance.
+
+**Account archive**:
+The captured history and coverage belonging to one connected Telegram account within a workspace. Another account's observations do not silently fill or replace it, even when both observe the same chat.
+
+**Chat migration**:
+A verified source relationship between a predecessor chat and its successor. Their histories remain attributable to their original chats even when presented as a continuous conversation.
+
+**Capture coverage**:
+The recorded extent and limitations of what an account archive observed, including known gaps and intervals whose completeness is uncertain.
+
+**Archive job**:
+A recorded obligation to perform work for an owned archive target, such as acquiring one media revision. Its identity survives retries and worker restarts.
+
+**Job attempt**:
+One claimed execution of an archive job, with its own owner, progress and outcome. Repeating an attempt does not create a new logical archive target.
+
+**Browser notification**:
+A delivery record informing an authorized browser that committed archive or work state changed. Its delivery lifetime is separate from retained captured history.
+
+**Captured change history**:
+The retained chronology of distinct observed message and media changes, including source deletions. It contains captured observations, not changes that TeleVault never saw.
+
+**Media revision**:
+The media associated with a particular observed version of a message, together with its retained bytes or recorded availability. Replacing media in Telegram does not replace an earlier archived revision.
+
+**Source deletion**:
+A removal observed in Telegram and recorded in captured change history, separate from deleting retained archive content.
+_Avoid_: Archive deletion when only the Telegram source changed.
 
 **Capture policy**:
 Rules determining which accessible chats and messages enter the archive.
@@ -58,3 +97,10 @@ A later check of accessible Telegram state against recorded archive state to ide
 
 **Connector**:
 An integration with a content-processing provider, such as a transcription or OCR engine, using explicitly configured credentials and data-transfer permissions.
+
+
+**Archive worker**:
+The running part of TeleVault that captures selected chats, maintains the archive and serves its reader and administration. Stopping it takes those capabilities offline while preserving the archive.
+
+**Diagnostic session**:
+The identity of one application launch in diagnostic records. One desktop diagnostic session can contain several archive worker runs.
