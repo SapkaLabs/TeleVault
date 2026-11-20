@@ -152,3 +152,35 @@ async fn archive_rejects_a_missing_previously_initialized_root() {
     assert!(super::storage::open(&owner, &profile).await.is_err());
     assert!(!archive_root.exists());
 }
+
+#[tokio::test]
+async fn occupied_ports_fail_closed_and_release_a_partially_bound_pair() {
+    use super::{Listeners, bind};
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
+
+    for occupied in [
+        SocketAddr::from(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)),
+        SocketAddr::from(SocketAddrV6::new(Ipv6Addr::LOCALHOST, 0, 0, 0)),
+    ] {
+        let unrelated = bind(occupied).unwrap();
+        let port = unrelated.local_addr().unwrap().port();
+        let rejected = Listeners::bind(port)
+            .err()
+            .expect("an occupied port cannot launch the reader");
+        assert!(matches!(
+            rejected.kind(),
+            io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied
+        ));
+        let open_side = if occupied.is_ipv4() {
+            SocketAddr::from(SocketAddrV6::new(Ipv6Addr::LOCALHOST, port, 0, 0))
+        } else {
+            SocketAddr::from(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))
+        };
+        let other_family = bind(open_side).expect("a failed launch leaves no partial listener");
+        drop(other_family);
+        drop(unrelated);
+        let bound = Listeners::bind(port).unwrap();
+        assert_eq!(bound.ipv4.local_addr().unwrap().port(), port);
+        assert_eq!(bound.ipv6.local_addr().unwrap().port(), port);
+    }
+}

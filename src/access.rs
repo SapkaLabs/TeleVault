@@ -191,3 +191,99 @@ fn decode(input: &str) -> Result<Secret, AccessError> {
     hex::decode_to_slice(input, &mut secret).map_err(|_| AccessError::Expired)?;
     Ok(secret)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mint(access: &Access) -> String {
+        let launch = access.launch_url().unwrap();
+        launch.rsplit_once('#').unwrap().1.to_owned()
+    }
+
+    #[test]
+    fn bootstrap_capacity_is_bounded_and_an_expired_copy_cannot_be_exchanged() {
+        let access = Access::for_port(54_321).unwrap();
+        let outstanding: Vec<_> = (0..MAX_BOOTSTRAPS).map(|_| mint(&access)).collect();
+        assert!(matches!(access.launch_url(), Err(AccessError::Capacity)));
+
+        let expired = &outstanding[0];
+        let key = decode(expired).unwrap();
+        *access
+            .sessions
+            .lock()
+            .unwrap()
+            .bootstraps
+            .get_mut(&key)
+            .unwrap() = Instant::now();
+        assert!(matches!(
+            access.exchange(expired),
+            Err(AccessError::Expired)
+        ));
+        assert!(matches!(
+            access.exchange(expired),
+            Err(AccessError::Expired)
+        ));
+
+        let issued = mint(&access);
+        let bearer = access.exchange(&issued).unwrap();
+        assert!(decode(&bearer).is_ok());
+        assert!(matches!(
+            access.exchange(&issued),
+            Err(AccessError::Expired)
+        ));
+        assert_eq!(
+            access.sessions.lock().unwrap().bootstraps.len(),
+            MAX_BOOTSTRAPS - 1
+        );
+    }
+
+    #[tokio::test]
+    async fn absolute_expiry_and_explicit_revocation_keep_grants_bounded() {
+        let access = Access::for_port(54_321).unwrap();
+        let grants: Vec<_> = (0..MAX_GRANTS)
+            .map(|_| access.exchange(&mint(&access)).unwrap())
+            .collect();
+        assert!(matches!(
+            access.exchange(&mint(&access)),
+            Err(AccessError::Capacity)
+        ));
+
+        let expired = &grants[0];
+        let key = decode(expired).unwrap();
+        let old = {
+            let mut sessions = access.sessions.lock().unwrap();
+            let grant = sessions.grants.get_mut(&key).unwrap();
+            grant.expires = Instant::now();
+            grant.clone()
+        };
+        assert!(matches!(
+            access.authorize(expired).await,
+            Err(AccessError::Expired)
+        ));
+        assert!(!old.is_active().await);
+        assert_eq!(old.remaining(), Duration::ZERO);
+
+        let replacement = access.exchange(&mint(&access)).unwrap();
+        assert!(
+            access
+                .authorize(&replacement)
+                .await
+                .unwrap()
+                .is_active()
+                .await
+        );
+        assert_eq!(access.sessions.lock().unwrap().grants.len(), MAX_GRANTS);
+
+        let issued = access.authorize(&grants[1]).await.unwrap();
+        let mut revoked = issued.revoked();
+        access.revoke(&grants[1]).await.unwrap();
+        assert!(*revoked.borrow_and_update());
+        assert!(!issued.is_active().await);
+        assert!(matches!(
+            access.authorize(&grants[1]).await,
+            Err(AccessError::Expired)
+        ));
+        assert_eq!(access.sessions.lock().unwrap().grants.len(), MAX_GRANTS - 1);
+    }
+}
