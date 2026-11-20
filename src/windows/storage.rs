@@ -46,6 +46,7 @@ pub async fn open(
         }
     };
     let mut pins = root::pin_parent(&directory).map_err(root_check)?;
+    verify_program_boundary(&directory)?;
     if let Some(selected) = initial_archive {
         verify_initial_folder(profile, selected)?;
     }
@@ -111,6 +112,33 @@ fn verify_initial_folder(profile: &Path, selected: &Path) -> io::Result<()> {
     }
 }
 
+fn verify_program_boundary(directory: &Path) -> Result<(), super::LaunchError> {
+    let executable = fs::canonicalize(std::env::current_exe()?)?;
+    let program = executable
+        .parent()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    verify_separate_directory(directory, program)
+}
+
+fn verify_separate_directory(directory: &Path, program: &Path) -> Result<(), super::LaunchError> {
+    // Resolve an existing target's aliases. For a new folder, its pinned parent supplies the
+    // resolved path. The last component has already passed the local path checks.
+    let resolved = if root::directory_present(directory)? {
+        fs::canonicalize(directory)?
+    } else {
+        let (Some(parent), Some(name)) = (directory.parent(), directory.file_name()) else {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
+        };
+        fs::canonicalize(parent)?.join(name)
+    };
+    let folded = |path: &Path| std::path::PathBuf::from(path.to_string_lossy().to_lowercase());
+    let (target, program) = (folded(&resolved), folded(program));
+    if target.starts_with(&program) || program.starts_with(&target) {
+        return Err(super::LaunchError::ArchiveInProgramFolder);
+    }
+    Ok(())
+}
+
 fn write_file(path: &Path, contents: &str) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     file.write_all(contents.as_bytes())?;
@@ -133,6 +161,38 @@ fn read_identity(path: &Path) -> Result<String, super::LaunchError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn executable_and_archive_directories_cannot_overlap() {
+        let directory = tempfile::tempdir().unwrap();
+        let installed = directory.path().join("Programs").join("TeleVault");
+        fs::create_dir_all(&installed).unwrap();
+        let program = fs::canonicalize(&installed).unwrap();
+
+        for target in [
+            installed.clone(),
+            installed.join("Archive"),
+            directory
+                .path()
+                .join("PROGRAMS")
+                .join("TELEVAULT")
+                .join("Archive"),
+            directory.path().join("Programs"),
+        ] {
+            assert!(matches!(
+                verify_separate_directory(&target, &program),
+                Err(super::super::LaunchError::ArchiveInProgramFolder)
+            ));
+        }
+        assert!(!installed.join("Archive").exists());
+        assert!(
+            verify_separate_directory(
+                &directory.path().join("Programs").join("TeleVault Archive"),
+                &program
+            )
+            .is_ok()
+        );
+    }
 
     #[tokio::test]
     async fn a_newer_schema_is_refused_without_rewriting_the_database() {

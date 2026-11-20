@@ -7,7 +7,10 @@ use std::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{DATABASE_FILES, locator, lock_archive, read_identity, root, verify_initial_folder};
+use super::{
+    DATABASE_FILES, locator, lock_archive, read_identity, root, verify_initial_folder,
+    verify_program_boundary,
+};
 use crate::{
     archive,
     media::ObjectKey,
@@ -217,6 +220,7 @@ fn verify_destination(
     source: &Path,
     destination: &Path,
 ) -> Result<(), LaunchError> {
+    verify_program_boundary(destination)?;
     let parent = destination.parent().ok_or(LaunchError::RecoveryMismatch)?;
     let canonical_parent = fs::canonicalize(parent)?;
     let protected = fs::canonicalize(profile)?;
