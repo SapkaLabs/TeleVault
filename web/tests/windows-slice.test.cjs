@@ -941,14 +941,16 @@ test("selected accounts receive live observations and history through the Window
     await cedarAccount.getByText("Receiving Telegram updates").waitFor();
     await pineAccount.getByRole("button", { name: "Resume capture" }).click();
 
-    const disconnect = pineAccount.getByRole("button", { name: "Disconnect", exact: true });
-    page.once("dialog", dialog => dialog.dismiss());
-    await disconnect.focus();
-    await page.keyboard.press("Enter");
+    await pineAccount.getByRole("button", { name: "Pause capture" }).waitFor();
+    const disconnect = pineAccount.getByRole("button", { name: "Disconnect", exact: true }).and(page.locator("button:enabled"));
+    async function confirmDisconnect(accept) {
+      await disconnect.waitFor();
+      const handled = page.waitForEvent("dialog").then(dialog => accept ? dialog.accept() : dialog.dismiss());
+      await Promise.all([handled, disconnect.press("Enter")]);
+    }
+    await confirmDisconnect(false);
     await pineAccount.getByText("Telegram connected").waitFor();
-    page.once("dialog", dialog => dialog.accept());
-    await disconnect.focus();
-    await page.keyboard.press("Enter");
+    await confirmDisconnect(true);
     const revocation = pineAccount.getByRole("button", { name: "Retry revocation" });
     await revocation.waitFor();
     await revocation.click();
