@@ -50,6 +50,10 @@ pub enum LaunchError {
     )]
     ArchiveAlreadyConfigured,
     #[error(
+        "The configured archive drive or folder is unavailable. Reconnect it and reopen TeleVault."
+    )]
+    ArchiveUnavailable,
+    #[error(
         "Start TeleVault with no arguments or use --archive-folder followed by a new local folder."
     )]
     LaunchArguments,

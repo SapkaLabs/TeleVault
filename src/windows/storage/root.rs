@@ -12,7 +12,7 @@ use windows_sys::Win32::{
         FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
         FILE_SHARE_WRITE, GetDriveTypeW, GetVolumeInformationW,
     },
-    System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE},
+    System::WindowsProgramming::{DRIVE_FIXED, DRIVE_NO_ROOT_DIR, DRIVE_REMOVABLE},
 };
 
 use crate::windows::security::wide;
@@ -55,6 +55,9 @@ fn safe_name(bytes: &[u8]) -> bool {
 fn verify_volume(drive: &Path) -> io::Result<()> {
     let name = wide(drive);
     let drive_type = unsafe { GetDriveTypeW(name.as_ptr()) };
+    if drive_type == DRIVE_NO_ROOT_DIR {
+        return Err(io::Error::from(io::ErrorKind::NotFound));
+    }
     if !matches!(drive_type, DRIVE_FIXED | DRIVE_REMOVABLE) {
         return Err(unsupported_root());
     }
