@@ -1,8 +1,8 @@
 # TeleVault
 
-A Rust-first Telegram archive with browser-managed accounts and policies, multiple tenants, local or distributed blob storage, live updates, media processing, and MCP access.
+TeleVault archives selected Telegram chats and media and serves a browser reader with account and capture administration.
 
-**Status:** The Windows MVP is in development. The [W1 build and evidence](docs/implementation/windows-w1.md) covers local launch, browser authorization and the first durable message through a synthetic test source.
+The existing Windows application is the Rust parity reference. The next implementation targets C# and .NET 11 on Windows 11 with the same desktop controls and web interface. The development build uses installed .NET 11. Diagnostic logging is a prerequisite for the first live collection. [Implementation status](docs/specs/baseline.md#windows-implementation-status) · [.NET architecture](docs/specs/architecture.md) · [Diagnostic logging](docs/specs/windows-diagnostic-logging.md)
 
 ## Start here
 

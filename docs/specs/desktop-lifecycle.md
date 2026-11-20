@@ -1,0 +1,37 @@
+# Desktop control window and service lifecycle
+
+The owner requested one visible desktop control window on normal launch. The browser remains the place to read the archive, connect Telegram accounts and configure capture. Windows is the first delivery target. The shutdown contract also applies when another desktop OS gains support. [Product requirement R02](baseline.md#requirement-provenance) · [Stop confirmation and service scope](https://github.com/SapkaLabs/TeleVault/issues/60)
+
+## What the owner controls
+
+| Action | Required behavior |
+| --- | --- |
+| Launch from a fully exited application | Show one native main window with Maximize disabled. Start the whole local service automatically and keep the existing automatic browser launch on successful startup. A previously stopped service starts on a fresh application launch. |
+| Press **Stop** | Show an owned confirmation dialog explaining that the browser reader, capture, backfill and downloads will go offline. Cancel or dismiss leaves the service running. Confirm initiates orderly shutdown of the entire local service. The desktop window and tray icon stay available. |
+| Press **Start** | Start the service again against the same archive. Keep each account’s existing authorization, chat selections and individual pause state, subject to normal authorization checks. Show Started only when startup succeeds. |
+| Press **Open browser** | While started, open an authorized reader tab through the existing owner launch flow. While stopped, disable the button and show that Start makes the reader available again. Tabs from before Stop need fresh authorization after Start. |
+| Open **Settings → Archive folder** | Show the active folder in the same desktop window and offer **Change folder** in both service states. Confirming a move while running stops the whole service. A modal progress dialog owns the desktop window until success or failure. Tray activation and relaunch focus the dialog during migration. After the verified move, show the new folder and enable Start. [Folder change workflow](windows-mvp-storage.md#change-the-folder-in-native-desktop-settings) |
+| Use the standard **Close** or **Minimize** control | During ordinary use, hide the main window in the tray and preserve the service state. During a confirmed archive move, keep the modal progress dialog visible. Activating the tray icon restores the current window or dialog. |
+| Launch the executable again | Focus the migration dialog if a move is in progress. Otherwise restore the existing owner’s window and, if started, reopen the browser. Concurrent launches must converge on one resident application, one main window, one tray icon and at most one service and archive writer. |
+| Sign out, shut down or restart the OS | Handle the OS end-session notification whether the window is visible, hidden, stopped or displaying a confirmation. Proceed without waiting for an interactive answer and release the application instance on exit. |
+
+Use a recognizable TeleVault icon for the packaged executable, native window and tray. [Windows icon ticket](https://github.com/SapkaLabs/TeleVault/issues/66)
+
+The single-instance scope follows the implemented Windows owner boundary. Showing the window, reopening the browser and restarting the service must all respect that boundary. The stopped-button state, tray activation and second-launch focus are derived interaction choices. [Local access contract](local-access.md)
+
+## Orderly service shutdown
+
+Once a confirmed Stop or OS shutdown begins, stop accepting new browser requests, source intake and job claims. Finish or roll back admitted archive transactions, persist eligible checkpoints and resumable work, flush and close databases and media handles, and release listeners and archive locks. An incomplete original must stay visibly incomplete on recovery. Stopping preserves retained history and Telegram authorization. A subsequent service start establishes fresh browser access.
+
+Show Stopping until cleanup finishes. If startup or shutdown fails, surface the failure in the control window. If the OS ends the process before cleanup finishes, the next launch must recover from the last durable commit. [Archive and checkpoint contract](windows-mvp-archive.md) · [Work recovery](windows-mvp-jobs-events.md)
+
+## Proposed Windows acceptance checks
+
+1. Launch twice concurrently on a disposable profile. Count one main window, one tray icon and one active service. Check Maximize is disabled. Close, restore from the tray, minimize and relaunch. Each path returns to the same window. Eligible capture continues while hidden.
+2. Close the browser tab and use **Open browser**. Verify fresh authorized access to the same archive. Cancel a Stop confirmation during capture and verify both the tab and capture still work.
+3. Confirm Stop with two configured accounts, one individually paused. Verify the reader endpoint closes, streams terminate and source and media work cease. Relaunch while stopped, then press Start. Open the reader with fresh access, verify old grants fail and only eligible work resumes. A startup failure must leave a useful error and a retry path.
+4. Trigger actual OS sign-out or shutdown with the window in the tray and a synthetic batch or download in progress. Repeat with a Stop confirmation open. Reopen the same archive, check database integrity, committed history and checkpoint agreement, and verify incomplete media resumes without a false completion. Record the OS build and outcome. Forced termination is a separate crash-recovery test.
+
+5. From native Settings on the packaged executable, cancel a folder change while running, then confirm a move. While progress updates, verify that window controls are blocked, relaunch focuses progress and the browser service stays offline from copying through cutover. Start again, check the active path in both Settings screens and read a retained message and its original media. [Folder change acceptance criteria](https://github.com/SapkaLabs/TeleVault/issues/65)
+
+The reviewed Windows launcher already starts the backend, opens the default browser and directs a second launch to the existing owner. Its production shutdown input is Ctrl+C. The native main window, archive-folder settings, tray controls, confirmed service restart cycle and OS end-session path are new acceptance work. [Reviewed Windows launcher](https://github.com/SapkaLabs/TeleVault/blob/cec3c4c59d8efb59898decb65af902cbaba87035/src/windows.rs)
