@@ -22,6 +22,23 @@ enum Action {
     Shutdown,
 }
 
+#[tokio::test]
+#[ignore = "invoked in a disposable Windows Sandbox by the package walkthrough"]
+async fn seed_reader_walkthrough() {
+    let profile =
+        PathBuf::from(env::var_os("TV_WALKTHROUGH_PROFILE").expect("walkthrough profile"));
+    assert!(profile.is_absolute());
+    assert!(!profile.exists(), "the walkthrough needs a fresh profile");
+    let owner = WindowsOwner::current().expect("Windows owner");
+    let archive = super::storage::open(&owner, &profile)
+        .await
+        .expect("private archive");
+    archive
+        .seed_walkthrough()
+        .await
+        .expect("walkthrough observations");
+}
+
 // Intentionally run as a separate process. The parent gives this test a disposable Windows profile
 // directory and keeps its child IPC pipes private. Shipping binaries have no fixture entry point.
 #[tokio::test(flavor = "multi_thread")]
@@ -49,13 +66,15 @@ async fn fixture_process() {
                     runtime.block_on(async {
                         for line in io::stdin().lock().lines().map_while(Result::ok) {
                             let result = match serde_json::from_str::<Action>(&line) {
-                                Ok(Action::Commit { text }) => {
-                                    source.emit(text, "commit").await.map(|position| {
+                                Ok(Action::Commit { text }) => source
+                                    .emit(text, "commit")
+                                    .await
+                                    .map(|(position, committed_millis)| {
                                         json!({
                                             "kind": "commit", "position": position,
+                                            "committed_millis": committed_millis,
                                         })
-                                    })
-                                }
+                                    }),
                                 Ok(Action::Rollback { text }) => {
                                     match source.emit(text, "rollback").await {
                                         Err(ArchiveError::InjectedFailure) => {

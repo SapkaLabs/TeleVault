@@ -67,6 +67,23 @@ try {
     $report.executableSha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($report.executableSha256 -cne $manifest.executable.sha256) { throw 'The executable differs from the package manifest.' }
 
+    $fixture = 'C:\TeleVaultTestInput\reader-fixture.exe'
+    $hasWalkthrough = Test-Path -LiteralPath $fixture -PathType Leaf
+    if ($hasWalkthrough) {
+        $phase = 'seeding the synthetic archive in the disposable profile'
+        $report.fixtureSha256 = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
+        $env:TV_WALKTHROUGH_PROFILE = Join-Path $env:LOCALAPPDATA 'TeleVault'
+        try {
+            $seed = Start-Process -FilePath $fixture -WindowStyle Hidden -Wait -PassThru -ArgumentList @(
+                '--exact', 'windows::tests::seed_reader_walkthrough', '--ignored'
+            )
+            $report.fixtureExitCode = $seed.ExitCode
+            if ($seed.ExitCode -ne 0) { throw 'The synthetic archive could not be seeded.' }
+        } finally {
+            Remove-Item Env:\TV_WALKTHROUGH_PROFILE
+        }
+    }
+
     $phase = 'opening the default browser from the executable'
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     $first = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
@@ -78,6 +95,13 @@ try {
     $report.profileCreated = Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft/Edge/User Data/Default/Preferences') -PathType Leaf
     $report.archiveCreated = Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'TeleVault/archive/archive.sqlite3') -PathType Leaf
     if (!$report.profileCreated -or !$report.archiveCreated) { throw 'Expected fresh browser profile and archive files were not created.' }
+
+    if ($hasWalkthrough) {
+        $phase = 'walking the packaged account-scoped reader'
+        . 'C:\TeleVaultTestInput\guest-reader.ps1'
+        $report.reader = [ordered]@{}
+        Invoke-PackagedReaderWalkthrough $report.reader
+    }
 
     $phase = 'reading SQLite settings from the installed executable'
     Invoke-EdgeControl 'Settings'
@@ -109,10 +133,29 @@ try {
     $report.relaunch = [bool](Wait-For 15 { Find-EdgeControl 'Lock tab' })
     $report.sameBackend = [bool](Wait-For 8 { $second.Refresh(); $first.Refresh(); $second.HasExited -and $second.ExitCode -eq 0 -and !$first.HasExited })
     if (!$report.locked -or !$report.relaunch -or !$report.sameBackend) { throw 'The reader did not lock and relaunch through one backend.' }
+    if ($hasWalkthrough) {
+        $phase = 'recovering the packaged reader after backend restart'
+        Invoke-EdgeControl 'Lock tab'
+        $report.reader.lockedBeforeRestart = [bool](Wait-For 8 { Find-EdgeControl 'Archive locked' })
+        if (!$report.reader.lockedBeforeRestart -or (Find-EdgeControl 'Search this chat')) {
+            throw 'The previous tab did not drop the retained conversation.'
+        }
+        Stop-Process -Id $first.Id -Force
+        if (!$first.WaitForExit(5000)) { throw 'The first backend did not stop.' }
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $recovered = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
+        $report.reader.restartRestoredRetainedChat = [bool](Wait-For 18 {
+            !$recovered.HasExited -and (Find-EdgeControl 'Search this chat') -and (Find-EdgeControl 'Pebble from Cedar')
+        })
+        $report.reader.restartToRetainedChatMs = $watch.ElapsedMilliseconds
+        Stop-Process -Id $recovered.Id -Force -ErrorAction SilentlyContinue
+        if (!$report.reader.restartRestoredRetainedChat) { throw 'The restarted executable did not open the retained chat.' }
+    }
     $report.passed = $true
 } catch {
     $report.failurePhase = $phase
     $report.failureType = $_.Exception.GetType().Name
+    $report.failureLine = $_.InvocationInfo.ScriptLineNumber
 } finally {
     $report | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath $reportPath -Encoding UTF8
 }

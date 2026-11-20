@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$Package,
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSha256,
-    [Parameter(Mandatory)][string]$EvidencePath
+    [Parameter(Mandatory)][string]$EvidencePath,
+    [ValidateNotNullOrEmpty()][string]$ReaderFixture
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -25,6 +26,10 @@ try {
     [void] (New-Item -ItemType Directory -Path $inputDirectory, $outputDirectory)
     Copy-Item -LiteralPath $zip -Destination (Join-Path $inputDirectory 'TeleVault.zip')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'package/guest-launch.ps1') -Destination $inputDirectory
+    if ($ReaderFixture) {
+        Copy-Item -LiteralPath (Resolve-Path -LiteralPath $ReaderFixture).ProviderPath -Destination (Join-Path $inputDirectory 'reader-fixture.exe')
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'package/guest-reader.ps1') -Destination $inputDirectory
+    }
     [IO.File]::WriteAllText((Join-Path $inputDirectory 'digest.txt'), $digest)
     [IO.File]::WriteAllText((Join-Path $inputDirectory 'edge-first-run.cmd'), @'
 @echo off

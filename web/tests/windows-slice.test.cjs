@@ -153,6 +153,8 @@ test("Windows executable path: named selection, live commit, rollback, relaunch,
     assert.equal(committed.position, 1);
     await page.getByRole("region", { name: "Conversation" }).getByText("First durable synthetic message", { exact: true }).waitFor();
 
+    const firstCommitToVisibleMs = Date.now() - committed.committed_millis;
+    assert.ok(Number.isSafeInteger(firstCommitToVisibleMs) && firstCommitToVisibleMs >= 0);
     initial.send({ op: "rollback", text: "Rolled back synthetic message" });
     const rolledBack = await initial.next("rollback");
     assert.equal(rolledBack.position, committed.position);
@@ -185,16 +187,29 @@ test("Windows executable path: named selection, live commit, rollback, relaunch,
     initial.kill();
     await initial.exited;
     phase = "restart";
+    const restartStarted = performance.now();
     const restarted = fixture();
     const restart = await restarted.next("launch");
     assert.equal(new URL(restart.url).origin === new URL(launch.url).origin, false, "restart uses a new origin");
     const recovered = await open(context, restart.url);
     await recovered.getByRole("button", { name: /Field Notes/ }).click();
     await recovered.getByRole("region", { name: "Conversation" }).getByText("First durable synthetic message", { exact: true }).waitFor();
+    const restartToRetainedMessageMs = Math.round(performance.now() - restartStarted);
     assert.equal(await recovered.getByText("Rolled back synthetic message", { exact: true }).count(), 0);
     restarted.send({ op: "commit", text: "Recovered checkpoint synthetic message" });
-    assert.equal((await restarted.next("commit")).position, 2);
+    const nextCommit = await restarted.next("commit");
+    assert.equal(nextCommit.position, 2);
     await recovered.getByRole("region", { name: "Conversation" }).getByText("Recovered checkpoint synthetic message", { exact: true }).waitFor();
+    const recoveredCommitToVisibleMs = Date.now() - nextCommit.committed_millis;
+    assert.ok(Number.isSafeInteger(recoveredCommitToVisibleMs) && recoveredCommitToVisibleMs >= 0);
+    console.log(JSON.stringify({
+      evidence: "commit-to-visible-and-restart",
+      firstCommitToVisibleMs,
+      recoveredCommitToVisibleMs,
+      restartToRetainedMessageMs,
+      rollbackPosition: rolledBack.position,
+      resumedPosition: nextCommit.position,
+    }));
     restarted.send({ op: "shutdown" });
     assert.equal((await restarted.exited).code, 0);
     console.log(`Edge ${browser.version()} on Windows, dual loopback, position 1 survived rollback and restart`);
@@ -896,7 +911,11 @@ test("selected accounts receive live observations and history through the Window
     await search.getByLabel("Search words").fill("abc123");
     await search.getByRole("button", { name: "Search", exact: true }).click();
     await search.getByText("No matching messages.").waitFor();
+    const searchRoute = "**/api/v1/reader/accounts/2/search";
+    await page.route(searchRoute, route => route.abort("failed"), { times: 1 });
     await search.getByLabel("Search words").fill("abc");
+    await search.getByRole("button", { name: "Search", exact: true }).click();
+    await search.getByRole("alert").getByText("Search failed. Try again.").waitFor();
     await search.getByRole("button", { name: "Search", exact: true }).click();
     const hit = search.getByRole("button", { name: /Deleted in Telegram.*abc/ });
     await hit.click();
@@ -917,10 +936,32 @@ test("selected accounts receive live observations and history through the Window
     const heldRoster = page.waitForRequest(request => new URL(request.url()).pathname === "/api/v1/reader/accounts/2/chats");
     await page.getByLabel("Archive account").selectOption({ label: "Pine" });
     await heldRoster;
+    await page.getByRole("status").filter({ hasText: "Loading chats…" }).waitFor();
     await checkConversation("Cedar", 3, 2);
     releaseRoster();
     await page.unroute("**/api/v1/reader/accounts/2/chats");
     assert.equal(await page.getByRole("navigation").getByRole("button", { name: /Sketchbook Pine/ }).count(), 0);
+
+    const measuredBackfill = [];
+    for (const [label, id] of [["Pine", 2], ["Cedar", 3]]) {
+      await page.getByLabel("Archive account").selectOption({ label });
+      const finished = page.waitForResponse(async response => {
+        const url = new URL(response.url());
+        if (url.pathname !== "/api/v1/work" || url.searchParams.get("account") !== String(id) || !response.ok()) return false;
+        const jobs = await response.json().catch(() => []);
+        return jobs.some(job => job.kind === "backfill" && job.status === "complete");
+      });
+      await page.getByRole("button", { name: "Capture status", exact: true }).click();
+      const jobs = await (await finished).json();
+      const scoped = jobs.filter(job => job.kind === "backfill" && job.status === "complete");
+      const row = page.getByRole("region", { name: "Capture status" }).getByRole("listitem")
+        .filter({ hasText: "Capture earlier messages" });
+      await row.getByText("Complete", { exact: true }).waitFor();
+      assert.ok(scoped.every(job => job.account === id && job.progress > 0));
+      measuredBackfill.push({ account: label, completedJobs: scoped.length, committedProgress: scoped.map(job => job.progress) });
+      await page.getByRole("button", { name: "Back to archive" }).click();
+    }
+    console.log(JSON.stringify({ evidence: "two-account-backfill", accounts: measuredBackfill }));
     await page.getByRole("button", { name: "Settings" }).click();
     const pine = page.getByRole("article", { name: "Pine", exact: true });
     await pine.getByText("Receiving Telegram updates").waitFor();
