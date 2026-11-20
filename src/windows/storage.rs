@@ -16,16 +16,31 @@ const DATABASE_FILES: [&str; 3] = [
     "archive.sqlite3-shm",
 ];
 
-pub async fn open(owner: &WindowsOwner, profile: &Path) -> Result<Archive, super::LaunchError> {
+pub(super) struct ProfileFolders<'a> {
+    pub profile: &'a Path,
+    pub initial_archive: Option<&'a Path>,
+}
+
+pub async fn open(
+    owner: &WindowsOwner,
+    profile: &Path,
+    initial_archive: Option<&Path>,
+) -> Result<Archive, super::LaunchError> {
     owner.private_directory(profile, true)?;
     let locator_path = profile.join("archive.locator");
     let configured = locator::read(profile, &locator_path)?;
+    if configured.is_some() && initial_archive.is_some() {
+        return Err(super::LaunchError::ArchiveAlreadyConfigured);
+    }
     let initialize = configured.is_none();
     let directory = configured.as_ref().map_or_else(
-        || profile.join("archive"),
+        || initial_archive.map_or_else(|| profile.join("archive"), Path::to_path_buf),
         |location| location.directory.clone(),
     );
     let mut pins = root::pin_parent(&directory)?;
+    if let Some(selected) = initial_archive {
+        verify_initial_folder(profile, selected)?;
+    }
     owner.private_directory(&directory, initialize)?;
     pins.push(root::pin_directory(&directory)?);
 
@@ -63,10 +78,26 @@ pub async fn open(owner: &WindowsOwner, profile: &Path) -> Result<Archive, super
     if initialize {
         let staged: PathBuf =
             profile.join(format!(".locator-{}", hex::encode(access::random::<16>()?)));
-        write_file(&staged, &identity)?;
+        let document = locator::initial_document(&identity, initial_archive)?;
+        write_file(&staged, &document)?;
         fs::rename(staged, locator_path)?;
     }
     Ok(archive)
+}
+
+fn verify_initial_folder(profile: &Path, selected: &Path) -> io::Result<()> {
+    let parent = selected
+        .parent()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let inside_profile = fs::canonicalize(parent)?.starts_with(fs::canonicalize(profile)?);
+    match fs::symlink_metadata(selected) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound && !inside_profile => Ok(()),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Choose a new folder outside the TeleVault Windows profile.",
+        )),
+    }
 }
 
 fn write_file(path: &Path, contents: &str) -> io::Result<()> {
@@ -90,13 +121,36 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn first_setup_creates_only_the_selected_archive_and_fences_later_overrides() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = WindowsOwner::current().unwrap();
+        let profile = directory.path().join("profile");
+        let selected = directory.path().join("local archive");
+        let override_path = directory.path().join("another archive");
+        let startup = open(&owner, &profile, Some(&selected)).await.unwrap();
+        assert_eq!(startup.directory(), selected);
+        assert!(selected.join("archive.sqlite3").is_file());
+        assert!(!profile.join("archive").exists());
+        let saved = locator::read(&profile, &profile.join("archive.locator"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.identity, startup.identity());
+        assert_eq!(saved.directory, selected);
+        assert!(matches!(
+            open(&owner, &profile, Some(&override_path)).await,
+            Err(super::super::LaunchError::ArchiveAlreadyConfigured)
+        ));
+        assert!(!override_path.exists());
+    }
+
+    #[tokio::test]
     async fn a_missing_configured_root_leaves_the_prior_archive_untouched() {
         let directory = tempfile::tempdir().unwrap();
         let owner = WindowsOwner::current().unwrap();
         let profile = directory.path().join("profile");
         let old = profile.join("archive");
         let alternate = directory.path().join("approved archive");
-        let existing = open(&owner, &profile).await.unwrap();
+        let existing = open(&owner, &profile, None).await.unwrap();
         let identity = existing.identity().to_owned();
         drop(existing);
 
@@ -110,7 +164,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let refused = open(&owner, &profile).await;
+        let refused = open(&owner, &profile, None).await;
         assert!(
             matches!(refused, Err(super::super::LaunchError::Windows(error)) if error.kind() == io::ErrorKind::NotFound)
         );
@@ -126,7 +180,7 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         assert!(moved, "the stopped archive should release its directory");
-        let reopened = open(&owner, &profile).await.unwrap();
+        let reopened = open(&owner, &profile, None).await.unwrap();
         assert_eq!(reopened.directory(), alternate);
         assert_eq!(reopened.identity(), identity);
         assert!(!old.exists());

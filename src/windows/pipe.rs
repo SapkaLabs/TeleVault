@@ -21,7 +21,11 @@ pub enum Instance {
     Existing,
 }
 
-pub async fn connect_or_claim(owner: &WindowsOwner, name: &str) -> io::Result<Instance> {
+pub async fn connect_or_claim(
+    owner: &WindowsOwner,
+    name: &str,
+    reopen_existing: bool,
+) -> io::Result<Instance> {
     let first = {
         let descriptor = owner.security("", "GA")?;
         let mut attributes = descriptor.attributes();
@@ -46,6 +50,12 @@ pub async fn connect_or_claim(owner: &WindowsOwner, name: &str) -> io::Result<In
                 Some(ERROR_ACCESS_DENIED | ERROR_PIPE_BUSY)
             ) =>
         {
+            if !reopen_existing {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "Close the running TeleVault before choosing an archive folder.",
+                ));
+            }
             timeout(Duration::from_secs(8), reopen(owner, name)).await??;
             Ok(Instance::Existing)
         }

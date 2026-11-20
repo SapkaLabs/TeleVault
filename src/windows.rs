@@ -45,6 +45,14 @@ pub enum LaunchError {
         "TeleVault could not launch safely. Check the Windows profile, archive access, and local networking. Windows error: {0}"
     )]
     Windows(#[from] io::Error),
+    #[error(
+        "Choose a new local archive only before the first launch. Use the offline recovery procedure for an existing archive."
+    )]
+    ArchiveAlreadyConfigured,
+    #[error(
+        "Start TeleVault with no arguments or use --archive-folder followed by a new local folder."
+    )]
+    LaunchArguments,
     #[error(transparent)]
     BrowserAccess(#[from] AccessError),
     #[error(transparent)]
@@ -112,13 +120,24 @@ fn bind(address: SocketAddr) -> io::Result<TcpListener> {
 }
 
 pub async fn launch() -> Result<(), LaunchError> {
+    let mut arguments = std::env::args_os().skip(1);
+    let selected = match (arguments.next(), arguments.next(), arguments.next()) {
+        (None, None, None) => None,
+        (Some(option), Some(path), None) if option == "--archive-folder" => {
+            Some(std::path::PathBuf::from(path))
+        }
+        _ => return Err(LaunchError::LaunchArguments),
+    };
     let owner = WindowsOwner::current()?;
     let name = owner.pipe_name();
     let profile = security::local_app_data()?.join("TeleVault");
     run_instance(
         &owner,
         &name,
-        &profile,
+        storage::ProfileFolders {
+            profile: &profile,
+            initial_archive: selected.as_deref(),
+        },
         Arc::new(Telegram),
         |_| async { Ok(()) },
         |url| open_browser(&url),
@@ -130,20 +149,22 @@ pub async fn launch() -> Result<(), LaunchError> {
 async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     owner: &WindowsOwner,
     name: &str,
-    profile: &std::path::Path,
+    folders: storage::ProfileFolders<'_>,
     factory: Arc<dyn TransportFactory>,
     prepare: impl FnOnce(crate::archive::Archive) -> P,
     browser: impl Fn(String) -> io::Result<()> + Send + Sync + 'static,
     shutdown: impl std::future::Future<Output = io::Result<()>>,
 ) -> Result<(), LaunchError> {
-    let pipe::Instance::First(pipe) = pipe::connect_or_claim(owner, name).await? else {
+    let pipe::Instance::First(pipe) =
+        pipe::connect_or_claim(owner, name, folders.initial_archive.is_none()).await?
+    else {
         return Ok(());
     };
     let listeners = Listeners::bind(0)?;
     let access = Arc::new(Access::for_port(listeners.port)?);
-    let archive = storage::open(owner, profile).await?;
+    let archive = storage::open(owner, folders.profile, folders.initial_archive).await?;
     prepare(archive.clone()).await?;
-    let private = profile.join("protected");
+    let private = folders.profile.join("protected");
     owner.private_directory(&private, true)?;
     let credentials = Credentials::new(private, archive.identity().to_string())?;
     owner.private_directory(credentials.directory(), true)?;

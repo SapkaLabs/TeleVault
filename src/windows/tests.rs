@@ -55,7 +55,10 @@ async fn fixture_process() {
     let result = run_instance(
         &owner,
         &name,
-        &profile,
+        super::storage::ProfileFolders {
+            profile: &profile,
+            initial_archive: None,
+        },
         std::sync::Arc::new(crate::accounts::tests::FixtureTelegram),
         |archive| async move {
             let source = SyntheticSource::mount(archive).await?;
@@ -155,7 +158,7 @@ async fn archive_rejects_a_missing_previously_initialized_root() {
     let owner = WindowsOwner::current().expect("Windows owner");
     let temporary = tempfile::tempdir().expect("disposable profile parent");
     let profile = temporary.path().join("profile");
-    let archive = super::storage::open(&owner, &profile)
+    let archive = super::storage::open(&owner, &profile, None)
         .await
         .expect("private archive");
     drop(archive);
@@ -168,7 +171,7 @@ async fn archive_rejects_a_missing_previously_initialized_root() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert!(moved.exists());
-    assert!(super::storage::open(&owner, &profile).await.is_err());
+    assert!(super::storage::open(&owner, &profile, None).await.is_err());
     assert!(!archive_root.exists());
 }
 

@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::super::{LaunchError, security::regular_file};
 
@@ -15,7 +15,7 @@ pub(super) struct ArchiveLocation {
     pub directory: PathBuf,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ApprovedDirectory {
     version: u32,
@@ -56,6 +56,21 @@ fn decode(profile: &Path, text: String) -> Result<ArchiveLocation, LaunchError> 
         identity: approved.identity,
         directory: approved.directory,
     })
+}
+
+pub(super) fn initial_document(
+    identity: &str,
+    selected: Option<&Path>,
+) -> Result<String, LaunchError> {
+    match selected {
+        None => Ok(identity.to_owned()),
+        Some(directory) => serde_json::to_string(&ApprovedDirectory {
+            version: 1,
+            identity: identity.to_owned(),
+            directory: directory.to_path_buf(),
+        })
+        .map_err(|_| LaunchError::ArchiveIdentity),
+    }
 }
 
 pub(super) fn valid_identity(identity: &str) -> bool {
