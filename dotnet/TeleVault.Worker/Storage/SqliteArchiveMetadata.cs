@@ -11,11 +11,13 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
     private readonly object _writes = new();
     private readonly SqliteConnection _writer;
     private readonly FileStream _writerLock;
+    private readonly Mutex? _identityLease;
 
-    private SqliteArchiveMetadata(SqliteConnection writer, FileStream writerLock)
+    private SqliteArchiveMetadata(SqliteConnection writer, FileStream writerLock, Mutex? identityLease)
     {
         _writer = writer;
         _writerLock = writerLock;
+        _identityLease = identityLease;
     }
 
     internal static SqliteArchiveMetadata Open(string directory, ArchiveIdentity identity, bool create)
@@ -33,21 +35,24 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
         bool databaseExists = ValidateRegularFile(database);
         bool markerExists = ValidateRegularFile(marker);
         ValidateLocation(identity, create, databaseExists, markerExists, marker);
-        if (databaseExists)
-        {
-            using var snapshot = OpenConnection(database, SqliteOpenMode.ReadOnly, immutable: !ValidateSidecars(database));
-            ReadSchema(snapshot, identity, allowEmpty: create && markerExists);
-        }
 
-        var writerLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
+        var identityLease = WindowsArchiveWriterLease.Acquire(identity);
+        FileStream? writerLock = null;
         try
         {
+            if (databaseExists)
+            {
+                using var snapshot = OpenConnection(database, SqliteOpenMode.ReadOnly, immutable: !ValidateSidecars(database));
+                ReadSchema(snapshot, identity, allowEmpty: create && markerExists);
+            }
+
+            writerLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
             writerLock.Lock(0, 1);
-            return OpenUnderLock(database, marker, identity, create, writerLock);
+            return OpenUnderLock(database, marker, identity, create, writerLock, identityLease);
         }
         catch
         {
-            writerLock.Dispose();
+            ReleaseLocks(writerLock, identityLease);
             throw;
         }
     }
@@ -73,7 +78,7 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
     }
 
     private static SqliteArchiveMetadata OpenUnderLock(
-        string database, string marker, ArchiveIdentity identity, bool create, FileStream writerLock)
+        string database, string marker, ArchiveIdentity identity, bool create, FileStream writerLock, Mutex? identityLease)
     {
         ValidateSidecars(database);
         bool databaseExists = ValidateRegularFile(database);
@@ -91,7 +96,7 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
             if (version < LatestSchema)
                 Migrate(writer, identity, version);
 
-            return new SqliteArchiveMetadata(writer, writerLock);
+            return new SqliteArchiveMetadata(writer, writerLock, identityLease);
         }
         catch
         {
@@ -275,7 +280,19 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
         }
         finally
         {
-            _writerLock.Dispose();
+            ReleaseLocks(_writerLock, _identityLease);
+        }
+    }
+
+    private static void ReleaseLocks(FileStream? writerLock, Mutex? identityLease)
+    {
+        try
+        {
+            writerLock?.Dispose();
+        }
+        finally
+        {
+            identityLease?.Dispose();
         }
     }
 

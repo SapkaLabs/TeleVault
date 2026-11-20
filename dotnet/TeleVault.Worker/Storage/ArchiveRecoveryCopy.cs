@@ -25,6 +25,7 @@ internal static class ArchiveRecoveryCopy
         if (Contains(source, staging) || Contains(staging, source))
             throw new IOException("The temporary destination overlaps the source archive.");
 
+        using var identityLease = WindowsArchiveWriterLease.Acquire(identity);
         using var sourcePins = new PinnedPath(source);
         using var destinationParent = new PinnedPath(Path.GetDirectoryName(destination)!);
         using var sourceLock = WindowsMediaFiles.OpenFile(

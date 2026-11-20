@@ -27,9 +27,15 @@ public sealed class ArchiveRecoveryCopyTests
 
         CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(originalDatabase));
         Assert.IsTrue(File.Exists(Path.Combine(fixture.Target, "media", "media.id")));
-        using var reopened = SqliteArchiveMetadata.Open(fixture.Target, Identity, create: false);
-        Assert.AreEqual(8, reopened.ReadLiveResume(new AccountArchive(1, 11)).Receipt);
-        Assert.AreEqual((byte)42, reopened.ReadLiveResume(new AccountArchive(1, 11)).Position.Single());
+        using (var reopened = SqliteArchiveMetadata.Open(fixture.Target, Identity, create: false))
+        {
+            Assert.AreEqual(8, reopened.ReadLiveResume(new AccountArchive(1, 11)).Receipt);
+            Assert.AreEqual((byte)42, reopened.ReadLiveResume(new AccountArchive(1, 11)).Position.Single());
+            Assert.ThrowsExactly<IOException>(() =>
+                SqliteArchiveMetadata.Open(fixture.Source, Identity, create: false).Dispose());
+            Assert.ThrowsExactly<IOException>(() => ArchiveRecoveryCopy.Create(fixture.Source, fixture.Target, Identity));
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(originalDatabase));
+        }
 
         using var source = SqliteArchiveMetadata.Open(fixture.Source, Identity, create: false);
         Assert.AreEqual(8, source.ReadLiveResume(new AccountArchive(1, 11)).Receipt);
