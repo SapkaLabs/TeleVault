@@ -11,7 +11,7 @@ use std::{
 
 use tokio::sync::{mpsc, oneshot};
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
     Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, UpdateWindow},
     System::{
         Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize},
@@ -41,6 +41,7 @@ const ACTIVATE: u32 = WM_APP + 2;
 const FINISH: u32 = WM_APP + 3;
 const CONFIRM_MOVE: u32 = WM_APP + 5;
 const OPEN_BROWSER: u16 = 101;
+const ICON_RESOURCE: usize = 101;
 const SERVICE_CONTROL: u16 = 102;
 const SETTINGS: u16 = 103;
 const CHANGE_FOLDER: u16 = 104;
@@ -191,6 +192,33 @@ struct WindowState {
     choosing_folder: Cell<bool>,
 }
 
+struct Icon(HICON);
+
+impl Icon {
+    fn load(instance: HINSTANCE, width_metric: i32, height_metric: i32) -> io::Result<Self> {
+        let icon = unsafe {
+            LoadImageW(
+                instance,
+                ICON_RESOURCE as *const u16,
+                IMAGE_ICON,
+                GetSystemMetrics(width_metric),
+                GetSystemMetrics(height_metric),
+                0,
+            )
+        };
+        if icon.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(icon.cast()))
+    }
+}
+
+impl Drop for Icon {
+    fn drop(&mut self) {
+        unsafe { DestroyIcon(self.0) };
+    }
+}
+
 fn message_loop(
     view: Arc<Mutex<View>>,
     folder: Arc<Mutex<ArchiveFolder>>,
@@ -199,24 +227,29 @@ fn message_loop(
 ) -> io::Result<()> {
     let instance = unsafe { GetModuleHandleW(null()) };
     let class_name = wide("TeleVaultControlWindow");
-    let class = WNDCLASSW {
+    let large = Icon::load(instance, SM_CXICON, SM_CYICON)?;
+    let small = Icon::load(instance, SM_CXSMICON, SM_CYSMICON)?;
+    let class = WNDCLASSEXW {
+        cbSize: size_of::<WNDCLASSEXW>() as u32,
         lpfnWndProc: Some(window_proc),
         hInstance: instance,
+        hIcon: large.0,
+        hIconSm: small.0,
         hCursor: unsafe { LoadCursorW(null_mut(), IDC_ARROW) },
         hbrBackground: (COLOR_WINDOW + 1) as _,
         lpszClassName: class_name.as_ptr(),
         ..unsafe { zeroed() }
     };
-    if unsafe { RegisterClassW(&class) } == 0 {
+    if unsafe { RegisterClassExW(&class) } == 0 {
         return Err(io::Error::last_os_error());
     }
     let progress_class_name = wide(PROGRESS_CLASS);
-    let progress_class = WNDCLASSW {
+    let progress_class = WNDCLASSEXW {
         lpfnWndProc: Some(progress_proc),
         lpszClassName: progress_class_name.as_ptr(),
         ..class
     };
-    if unsafe { RegisterClassW(&progress_class) } == 0 {
+    if unsafe { RegisterClassExW(&progress_class) } == 0 {
         let error = io::Error::last_os_error();
         unsafe { UnregisterClassW(class_name.as_ptr(), instance) };
         return Err(error);
@@ -247,7 +280,7 @@ fn message_loop(
         }
         return Err(error);
     }
-    let result = run_window(window, view, folder, commands, created);
+    let result = run_window(window, small.0, view, folder, commands, created);
     // The normal destruction path already clears the state pointer.
     if unsafe { IsWindow(window) } != 0 {
         unsafe { DestroyWindow(window) };
@@ -261,6 +294,7 @@ fn message_loop(
 
 fn run_window(
     window: HWND,
+    small_icon: HICON,
     view: Arc<Mutex<View>>,
     folder: Arc<Mutex<ArchiveFolder>>,
     commands: mpsc::Sender<Command>,
@@ -296,7 +330,7 @@ fn run_window(
         view,
         status,
         open_browser,
-        tray: tray::Tray::new(window)?,
+        tray: tray::Tray::new(window, small_icon)?,
         service_button,
         folder,
         settings: Settings::new(window)?,
