@@ -52,6 +52,16 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
         }
     }
 
+    internal bool IsMediaStoreInitialized() =>
+        (long)Scalar(_writer, "SELECT EXISTS(SELECT 1 FROM media_store_state WHERE id = 1)") == 1;
+
+    internal void MarkMediaStoreInitialized()
+    {
+        using var command = _writer.CreateCommand();
+        command.CommandText = "INSERT INTO media_store_state (id) VALUES (1) ON CONFLICT(id) DO NOTHING";
+        command.ExecuteNonQuery();
+    }
+
     internal SqliteRuntime ReadRuntime()
     {
         return new SqliteRuntime(

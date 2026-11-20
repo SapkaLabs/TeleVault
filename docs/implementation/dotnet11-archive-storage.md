@@ -6,7 +6,7 @@ The live capture commit checks authority and the previous receipt inside the wri
 
 An original is staged and verified before a write-through rename on the same NTFS volume. Committing its available reference also completes the current job and records the browser notification. Reads resolve the workspace, account and media revision before opening the file, then verify the chunks they serve.
 
-Offline copy requires the stopped source writer lock. It hashes the database, matching WAL and managed media, resumes a matching private staging directory, verifies SQLite integrity and stored chunk manifests, and publishes the verified directory by rename. Restored authorization can be fenced independently of the captured data. The host still needs to wire archive selection to this workflow.
+Offline copy requires the stopped source writer lock. It hashes the database, matching WAL and managed media, resumes a matching private staging directory, verifies SQLite integrity and stored chunk manifests, and publishes the verified directory by rename. Restored authorization can be fenced independently of the captured data. The desktop mounts the saved archive on each start. Copy leaves the saved selection in place. Move selects the verified copy. Restore fences the copied account before saving the new selection.
 
 ## Repeatable checks
 
@@ -16,4 +16,4 @@ Offline copy requires the stopped source writer lock. It hashes the database, ma
 
 The local Windows tests compared archive identities, selections, pause state, checkpoints, history, media provenance, work and FTS5 results before and after copying. The restore check also verified that the source database and WAL hashes stayed the same, that the original bytes could be read only through the owning account, and that copied authorization did not permit capture.
 
-Packaged desktop selection, the OPERON-BENCH run, and actual low-space or missing-volume qualification remain open. [Storage contract](../specs/windows-mvp-storage.md) · [Archive contract](../specs/windows-mvp-archive.md)
+Local tests also exercise first-run selection, worker restart, offline copy and move, and an unavailable selected folder. OPERON-BENCH and actual low-space or missing-volume qualification remain open. [Storage contract](../specs/windows-mvp-storage.md) · [Archive contract](../specs/windows-mvp-archive.md)

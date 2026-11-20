@@ -14,6 +14,8 @@
   <ItemGroup>
     <ProjectReference Include="../TeleVault.Worker/TeleVault.Worker.csproj" />
     <Content Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../scripts/windows/package/dotnet-licenses/*.txt" Link="licenses/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(ReaderRoot)/index.html;$(ReaderRoot)/app.css;$(ReaderRoot)/start.js;$(ReaderRoot)/media-worker.js;$(ReaderRoot)/dist/app.js"
              Link="reader/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(ReaderRoot)/node_modules/react/LICENSE" Link="licenses/react.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

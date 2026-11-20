@@ -10,6 +10,7 @@ internal static class WindowsMediaFiles
     private const uint Write = 0x40000000;
     private const uint OpenReparsePoint = 0x00200000;
     private const uint BackupSemantics = 0x02000000;
+    private const uint MoveReplaceExisting = 0x00000001;
     private const uint MoveWriteThrough = 0x00000008;
 
     internal static SafeFileHandle PinDirectory(string path) =>
@@ -32,9 +33,9 @@ internal static class WindowsMediaFiles
 
     internal static uint Volume(SafeFileHandle handle) => Information(handle).VolumeSerial;
 
-    internal static bool TryPublish(string source, string destination)
+    internal static bool TryPublish(string source, string destination, bool replace = false)
     {
-        if (MoveFileEx(ExtendedPath(source), ExtendedPath(destination), MoveWriteThrough))
+        if (MoveFileEx(ExtendedPath(source), ExtendedPath(destination), MoveWriteThrough | (replace ? MoveReplaceExisting : 0)))
             return true;
 
         int error = Marshal.GetLastPInvokeError();
@@ -49,7 +50,9 @@ internal static class WindowsMediaFiles
         {
             int error = Marshal.GetLastPInvokeError();
             handle.Dispose();
-            throw FileError(error);
+            throw directory && error is 2 or 3
+                ? new DirectoryNotFoundException("A Windows archive directory is unavailable.")
+                : FileError(error);
         }
         try
         {

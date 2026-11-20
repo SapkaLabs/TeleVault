@@ -1,0 +1,330 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace TeleVault.Worker.Storage;
+
+/// <summary>The desktop-owned archive selection and offline operations for one Windows profile.</summary>
+[SupportedOSPlatform("windows")]
+public sealed class WindowsArchiveProfile
+{
+    private const string Locator = "archive.locator";
+    private const string Bootstrap = "archive.bootstrap";
+    private const string PendingRestore = "archive.restore";
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
+    private readonly string _root;
+
+    public WindowsArchiveProfile(string root)
+    {
+        _root = WindowsArchivePaths.LocalFolder(root);
+        WindowsArchivePaths.ValidateArchiveFolder(_root);
+    }
+
+    public void RegisterArchive(IServiceCollection services, string? initialDirectory = null)
+    {
+        services.AddSingleton(_ => Open(initialDirectory));
+        services.AddHostedService<MountGuard>();
+    }
+
+    public void CopyArchive(string destination, bool select)
+    {
+        using var profile = Acquire();
+        EnsureNoRestore();
+        Selection selected = ReadSelection(Locator) ?? throw new InvalidOperationException("No archive has been selected.");
+        string target = ValidateExternalArchive(destination);
+        if (SamePath(selected.Directory, target))
+            throw new IOException("Choose a different archive folder.");
+
+        ArchiveRecoveryCopy.Create(selected.Directory, target, selected.Identity);
+        if (select)
+            WriteSelection(Locator, new Selection(target, selected.Identity), replace: true);
+    }
+
+    public void RestoreArchive(string sourceDirectory, string destination)
+    {
+        using var profile = Acquire();
+        string source = WindowsArchivePaths.LocalFolder(sourceDirectory);
+        string target = ValidateExternalArchive(destination);
+        var identity = ReadIdentity(source);
+        Selection? selected = ReadSelection(Locator);
+        if (selected is not null && selected.Identity != identity)
+            throw new InvalidDataException("The recovery copy has a different identity from the selected archive.");
+
+        RestoreDocument? pending = ReadDocument<RestoreDocument>(PendingRestore);
+        var restore = new RestoreDocument(source, target, identity.Value);
+        if (pending is not null && pending != restore)
+            throw new InvalidOperationException("Resume the pending restore with the same source and destination.");
+
+        if (selected is not null && SamePath(selected.Directory, target))
+        {
+            if (pending is null)
+                throw new IOException("Choose a separate destination for recovery.");
+
+            File.Delete(Path.Combine(_root, PendingRestore));
+            return;
+        }
+
+        if (pending is null)
+        {
+            ArchiveRecoveryCopy.Create(source, target, identity);
+            WriteDocument(PendingRestore, restore, replace: false);
+        }
+
+        using (var archive = OpenStorage(new Selection(target, identity), create: false))
+            archive.Metadata.RequireFreshAuthorization();
+
+        WriteSelection(Locator, new Selection(target, identity), replace: selected is not null);
+        File.Delete(Path.Combine(_root, PendingRestore));
+    }
+
+    internal MountedArchive Open(string? initialDirectory = null)
+    {
+        var profile = Acquire();
+        try
+        {
+            Selection? selected = ReadSelection(Locator);
+            if (selected is not null)
+            {
+                if (initialDirectory is not null && !SamePath(selected.Directory, WindowsArchivePaths.LocalFolder(initialDirectory)))
+                    throw new InvalidOperationException("An archive folder is already selected.");
+
+                return new MountedArchive(profile, OpenStorage(selected, create: false));
+            }
+
+            EnsureNoRestore();
+            Selection? bootstrap = ReadSelection(Bootstrap);
+            if (bootstrap is null)
+            {
+                string archiveFolder = initialDirectory is null
+                    ? Path.Combine(_root, "archive") : ValidateExternalArchive(initialDirectory);
+                if (Directory.Exists(archiveFolder) || File.Exists(archiveFolder))
+                    throw new IOException("Choose a new folder for a new archive, or restore an existing archive.");
+
+                bootstrap = new Selection(archiveFolder,
+                    new ArchiveIdentity(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16))));
+                WriteSelection(Bootstrap, bootstrap, replace: false);
+            }
+            else if (initialDirectory is not null &&
+                     !SamePath(bootstrap.Directory, WindowsArchivePaths.LocalFolder(initialDirectory)))
+            {
+                throw new InvalidOperationException("Resume initial setup with the same archive folder.");
+            }
+
+            var storage = OpenStorage(bootstrap, create: true);
+            try
+            {
+                WriteSelection(Locator, bootstrap, replace: false);
+                File.Delete(Path.Combine(_root, Bootstrap));
+                return new MountedArchive(profile, storage);
+            }
+            catch
+            {
+                storage.Dispose();
+                throw;
+            }
+        }
+        catch
+        {
+            profile.Dispose();
+            throw;
+        }
+    }
+
+    private static MountedStorage OpenStorage(Selection selection, bool create)
+    {
+        WindowsArchivePaths.ValidateArchiveFolder(selection.Directory);
+        var pins = WindowsArchivePaths.PinPrivate(selection.Directory, create);
+        try
+        {
+            var metadata = SqliteArchiveMetadata.Open(selection.Directory, selection.Identity, create);
+            try
+            {
+                bool initializeMedia = !metadata.IsMediaStoreInitialized();
+                var media = LocalMediaStore.Open(selection.Directory, selection.Identity, create: initializeMedia);
+                if (initializeMedia)
+                    metadata.MarkMediaStoreInitialized();
+                return new MountedStorage(pins, metadata, media);
+            }
+            catch
+            {
+                metadata.Dispose();
+                throw;
+            }
+        }
+        catch
+        {
+            pins.Dispose();
+            throw;
+        }
+    }
+
+    private ProfileLock Acquire()
+    {
+        var pins = WindowsArchivePaths.PinPrivate(_root, create: true);
+        try
+        {
+            var file = WindowsMediaFiles.OpenFile(Path.Combine(_root, "profile.lock"),
+                FileAccess.ReadWrite, FileShare.ReadWrite, FileMode.OpenOrCreate);
+            try
+            {
+                file.Lock(0, 1);
+                return new ProfileLock(pins, file);
+            }
+            catch
+            {
+                file.Dispose();
+                throw new IOException("Close the archive worker before running an offline archive operation.");
+            }
+        }
+        catch
+        {
+            pins.Dispose();
+            throw;
+        }
+    }
+
+    private string ValidateExternalArchive(string directory)
+    {
+        string full = WindowsArchivePaths.LocalFolder(directory);
+        WindowsArchivePaths.ValidateArchiveFolder(full);
+        if (WindowsArchivePaths.Contains(_root, full) || WindowsArchivePaths.Contains(full, _root))
+            throw new IOException("Choose an archive folder separate from the application profile.");
+        return full;
+    }
+
+    private Selection? ReadSelection(string file)
+    {
+        var document = ReadDocument<SelectionDocument>(file);
+        if (document is null)
+            return null;
+        if (document.Version != 1)
+            throw new InvalidDataException("The archive locator version is unsupported.");
+
+        return new Selection(WindowsArchivePaths.LocalFolder(document.Directory), new ArchiveIdentity(document.Identity));
+    }
+
+    private void WriteSelection(string file, Selection selection, bool replace) =>
+        WriteDocument(file, new SelectionDocument(1, selection.Identity.Value, selection.Directory), replace);
+
+    private T? ReadDocument<T>(string name) where T : class
+    {
+        try
+        {
+            using var file = WindowsMediaFiles.OpenFile(Path.Combine(_root, name), FileAccess.Read, FileShare.Read, FileMode.Open);
+            if (file.Length is 0 or > 32 * 1024)
+                throw new InvalidDataException("The archive selection file has an invalid length.");
+            return JsonSerializer.Deserialize<T>(file, JsonOptions)
+                ?? throw new InvalidDataException("The archive selection file is empty.");
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException("The archive selection file could not be read.", error);
+        }
+    }
+
+    private void WriteDocument<T>(string name, T value, bool replace)
+    {
+        string destination = Path.Combine(_root, name);
+        string temporary = Path.Combine(_root, ".selection-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var file = WindowsMediaFiles.OpenFile(temporary, FileAccess.ReadWrite, FileShare.None, FileMode.CreateNew))
+            {
+                JsonSerializer.Serialize(file, value, JsonOptions);
+                file.Flush(flushToDisk: true);
+            }
+            if (!WindowsMediaFiles.TryPublish(temporary, destination, replace))
+                throw new IOException("The archive selection changed before it could be saved.");
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+    }
+
+    private static ArchiveIdentity ReadIdentity(string source)
+    {
+        using var pins = new WindowsArchivePaths.PinnedPath(source);
+        using var file = WindowsMediaFiles.OpenFile(Path.Combine(source, "store.id"),
+            FileAccess.Read, FileShare.Read, FileMode.Open);
+        Span<byte> bytes = stackalloc byte[33];
+        if (file.ReadAtLeast(bytes, bytes.Length, false) != 32)
+            throw new InvalidDataException("The recovery copy has an invalid archive identity.");
+        return new ArchiveIdentity(Encoding.ASCII.GetString(bytes[..32]));
+    }
+
+    private void EnsureNoRestore()
+    {
+        if (ReadDocument<RestoreDocument>(PendingRestore) is not null)
+            throw new InvalidOperationException("Resume the pending archive restore before continuing.");
+    }
+
+    private static bool SamePath(string left, string right) => left.Equals(right, StringComparison.OrdinalIgnoreCase);
+
+    private sealed record Selection(string Directory, ArchiveIdentity Identity);
+
+    private sealed record SelectionDocument(
+        [property: JsonRequired, JsonPropertyName("version")] int Version,
+        [property: JsonRequired, JsonPropertyName("identity")] string Identity,
+        [property: JsonRequired, JsonPropertyName("directory")] string Directory);
+
+    private sealed record RestoreDocument(
+        [property: JsonRequired] string Source, [property: JsonRequired] string Destination,
+        [property: JsonRequired] string Identity);
+
+    internal sealed class MountedArchive(IDisposable profile, MountedStorage storage) : IDisposable
+    {
+        internal ICaptureArchive Capture => storage.Metadata;
+        internal IArchiveOriginals Originals => storage.Metadata;
+        internal IBinaryStore BinaryStore => storage.BinaryStore;
+
+        public void Dispose()
+        {
+            try { storage.Dispose(); }
+            finally { profile.Dispose(); }
+        }
+    }
+
+    internal sealed class MountedStorage(IDisposable paths, SqliteArchiveMetadata metadata, IBinaryStore binaryStore) : IDisposable
+    {
+        internal SqliteArchiveMetadata Metadata { get; } = metadata;
+        internal IBinaryStore BinaryStore { get; } = binaryStore;
+
+        public void Dispose()
+        {
+            try { Metadata.Dispose(); }
+            finally { paths.Dispose(); }
+        }
+    }
+
+    private sealed class ProfileLock(IDisposable paths, FileStream file) : IDisposable
+    {
+        public void Dispose()
+        {
+            try { file.Dispose(); }
+            finally { paths.Dispose(); }
+        }
+    }
+
+    private sealed class MountGuard(IServiceProvider services) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            services.GetRequiredService<MountedArchive>();
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+}
