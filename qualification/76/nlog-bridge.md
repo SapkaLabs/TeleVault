@@ -2,7 +2,7 @@
 
 The standalone probe routes NLog 6.2.2 through its supported `MethodCallTarget` delegate into Log4j 2.26.1 on IKVM 8.16.3. NLog applies the level threshold. Log4j supplies rollover and deletes by age and aggregate retained bytes. The call target delegates the write without walking or deleting log files. [Source](https://github.com/SapkaLabs/TeleVault/tree/a95fc58883652942f3dd92cfc7c548f0d4da8c90/scripts/windows/qualification/DiagnosticWriterProbe)
 
-The Windows x64 framework-dependent package was built with .NET SDK 11.0.100. The DLL recorded source `a95fc58883652942f3dd92cfc7c548f0d4da8c90`; ZIP SHA-256 `c04ded5a5d96a0ae2adc6b5c6cb375f21d88f04015096930a473675d51f5d7ad`. It requires the installed .NET 11.0.0 runtime and carries the selected NLog, IKVM and Log4j DLLs. [Previous deployment inventory](README.md)
+The Windows x64 framework-dependent package was built with .NET SDK 11.0.100. The DLL recorded source `a95fc58883652942f3dd92cfc7c548f0d4da8c90`; ZIP SHA-256 `c04ded5a5d96a0ae2adc6b5c6cb375f21d88f04015096930a473675d51f5d7ad`. It requires the installed .NET 11.0.0 runtime and carries the selected NLog, IKVM and Log4j DLLs. [Exact deployment inventory](nlog-deployment.md)
 
 ## Local Windows 11 results
 

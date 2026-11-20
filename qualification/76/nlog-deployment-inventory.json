@@ -1,0 +1,521 @@
+{
+  "source": "a95fc58883652942f3dd92cfc7c548f0d4da8c90",
+  "archiveSha256": "c04ded5a5d96a0ae2adc6b5c6cb375f21d88f04015096930a473675d51f5d7ad",
+  "architecture": "win-x64",
+  "framework": {
+    "name": "Microsoft.NETCore.App",
+    "version": "11.0.0"
+  },
+  "compressedBytes": 29123984,
+  "extractedBytes": 80166854,
+  "fileCount": 92,
+  "buildInputJars": [
+    {
+      "path": "org/apache/logging/log4j/log4j-api/2.26.1/log4j-api-2.26.1.jar",
+      "sha256": "f1810a4704ccce019d02bba029dc02a4f2ac0c997f647b465e7d409c1927f822",
+      "manifestVersion": [
+        "Implementation-Version: 2.26.1",
+        "Bundle-Version: 2.26.1"
+      ],
+      "noticePaths": [
+        "META-INF/LICENSE",
+        "META-INF/NOTICE"
+      ]
+    },
+    {
+      "path": "org/apache/logging/log4j/log4j-core/2.26.1/log4j-core-2.26.1.jar",
+      "sha256": "2ec8c3bf5a6d7c89be8620116a2fc973f7dda1ad0261ad393c4d4726edfd3dcb",
+      "manifestVersion": [
+        "Implementation-Version: 2.26.1",
+        "Bundle-Version: 2.26.1"
+      ],
+      "noticePaths": [
+        "META-INF/LICENSE",
+        "META-INF/NOTICE"
+      ]
+    },
+    {
+      "path": "org/apache/logging/log4j/log4j-layout-template-json/2.26.1/log4j-layout-template-json-2.26.1.jar",
+      "sha256": "91783f86db7f17700e4c4b4c2a1ea14132485d4faee91a11ff62fb6320eb26f7",
+      "manifestVersion": [
+        "Implementation-Version: 2.26.1",
+        "Bundle-Version: 2.26.1"
+      ],
+      "noticePaths": [
+        "META-INF/LICENSE",
+        "META-INF/NOTICE"
+      ]
+    },
+    {
+      "path": "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar",
+      "sha256": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab",
+      "manifestVersion": [
+        "Bundle-Version: 1.0.0",
+        "Implementation-Version: 1.0.0"
+      ],
+      "noticePaths": []
+    }
+  ],
+  "files": [
+    {
+      "path": "DiagnosticWriterProbe.deps.json",
+      "bytes": 5969,
+      "sha256": "dab3c3ea078e1306bd03035a55bcc8cb3810be396ec8bd386f0f226fcafd12bd"
+    },
+    {
+      "path": "DiagnosticWriterProbe.dll",
+      "bytes": 21504,
+      "sha256": "0c6ac2597b2984d08bc01663b3f23166b96bee9f85b79cc648adf2fe0b7b13ec"
+    },
+    {
+      "path": "DiagnosticWriterProbe.exe",
+      "bytes": 74240,
+      "sha256": "40bb2ad951068b5ff42d1e2bb8e6434d6251c3979271ace7bbde26ff9928f0e7"
+    },
+    {
+      "path": "DiagnosticWriterProbe.runtimeconfig.json",
+      "bytes": 342,
+      "sha256": "7baaa10dc21f2a7cf009e76de09f1a2f706cdfb2139af15629791d7d2cb7fd4f"
+    },
+    {
+      "path": "IKVM.ByteCode.dll",
+      "bytes": 820224,
+      "sha256": "4ed8f8ac4c1bccb6db8ab0aa078ff2adf29624bd380e226465472a4223ebd630"
+    },
+    {
+      "path": "IKVM.CoreLib.dll",
+      "bytes": 686080,
+      "sha256": "e953e4ecc58da522431efd061663edf2b2d54a569bf82b9f018141efeb641f07"
+    },
+    {
+      "path": "ikvm.dll",
+      "bytes": 104448,
+      "sha256": "a0fa02b495ada43cec2bd1c07bbd43e9294fcf1a23ea4f80cef83472a162de03"
+    },
+    {
+      "path": "IKVM.Java.dll",
+      "bytes": 61249024,
+      "sha256": "d4ec6a6d9a4981fd531193e0d0726a618c32baa39df6989eda31375cd08f4821"
+    },
+    {
+      "path": "ikvm.properties",
+      "bytes": 23,
+      "sha256": "db01489cba2af4aeaf7ba5802c6ea5b7173863a0306930b8ae43f2f3c9bdcd13"
+    },
+    {
+      "path": "IKVM.Runtime.dll",
+      "bytes": 980992,
+      "sha256": "bc4992349cd4e6ae9486dcd495cf498841635a89c495ae85f86f4e1fdfee2b77"
+    },
+    {
+      "path": "ikvm/win-x64/bin/awt.dll",
+      "bytes": 2229760,
+      "sha256": "52fa2430fa6df40b7c4e3e6aaee1d7d4459abda85d06fbea25cf37e9377b573e"
+    },
+    {
+      "path": "ikvm/win-x64/bin/fontmanager.dll",
+      "bytes": 584704,
+      "sha256": "ef917d28de61ed9fc9304be07af65e3f38035e80a94caa38dc2b14108b93df44"
+    },
+    {
+      "path": "ikvm/win-x64/bin/freetype.dll",
+      "bytes": 1117696,
+      "sha256": "7cef1d8b7bf1e146650bb8adedfe266831cd793b18b825027a5fd53e0001d2cc"
+    },
+    {
+      "path": "ikvm/win-x64/bin/iava.dll",
+      "bytes": 285696,
+      "sha256": "f675c01561e638f24b46fee524757830cf2f3672b89220104876a1fa8347bb80"
+    },
+    {
+      "path": "ikvm/win-x64/bin/ikvm.properties",
+      "bytes": 16,
+      "sha256": "649d4c76efce342e5b96f15becba8133b130ade51fa6650651bd8d9cf10ed0d8"
+    },
+    {
+      "path": "ikvm/win-x64/bin/j2gss.dll",
+      "bytes": 142848,
+      "sha256": "26a53e222c17c11e9cad18cc6a66950d2a7b77a7c45e66188357a0d47179b675"
+    },
+    {
+      "path": "ikvm/win-x64/bin/j2pkcs11.dll",
+      "bytes": 192000,
+      "sha256": "a8d154c478d63a6923b76d0dd01c7ade817e6a4be4f1f24d5cfb7835c80c14f8"
+    },
+    {
+      "path": "ikvm/win-x64/bin/jaas_nt.dll",
+      "bytes": 115200,
+      "sha256": "31cb17d35b7d826cbbb6eca89ac300a2653d9d8c7873400b322e6e3cfd3cf0ee"
+    },
+    {
+      "path": "ikvm/win-x64/bin/jawt.dll",
+      "bytes": 104448,
+      "sha256": "d5386c32e819518f655cfa3a29ccfd8ee2051e3f813fd4ded84fd8f0819177aa"
+    },
+    {
+      "path": "ikvm/win-x64/bin/jpeg.dll",
+      "bytes": 318464,
+      "sha256": "dd986bd248a82f850d83c3eea1ee80e526b1f801a76a451fb7ff74914404cd58"
+    },
+    {
+      "path": "ikvm/win-x64/bin/jsound.dll",
+      "bytes": 139264,
+      "sha256": "45b27a13de4760edda0ad2a5d94c92acc88eac3a0a6ee6df3939dc1af36d0653"
+    },
+    {
+      "path": "ikvm/win-x64/bin/jsoundds.dll",
+      "bytes": 135168,
+      "sha256": "666aad7238660afb9e82a55d16391426aec1c2c0a1b0e5cd09dfb737dac0d31a"
+    },
+    {
+      "path": "ikvm/win-x64/bin/jvm.dll",
+      "bytes": 153088,
+      "sha256": "8dc0d8df11d1895bf5cba1448260ef2d4bd0f3aa12a70d52e6607e487663d01c"
+    },
+    {
+      "path": "ikvm/win-x64/bin/lcms.dll",
+      "bytes": 572928,
+      "sha256": "e33a086b87dbf4954a2801778a0b9475e26e2ff2d72cb1bae8ae357eade95012"
+    },
+    {
+      "path": "ikvm/win-x64/bin/management.dll",
+      "bytes": 121856,
+      "sha256": "f1d1eabae0055a7eebdffe428e08b0b3d7db9829d921882c4218fe942a971b99"
+    },
+    {
+      "path": "ikvm/win-x64/bin/mlib_image.dll",
+      "bytes": 1673216,
+      "sha256": "642f85472d931661a82edb99cd1087b5c01fea330dcccd3f003f4a33ae0857bf"
+    },
+    {
+      "path": "ikvm/win-x64/bin/net.dll",
+      "bytes": 235008,
+      "sha256": "def3ada8dad5d3817ccad2b243281f1e94be9fd5972d041c77238f6515aeaf8d"
+    },
+    {
+      "path": "ikvm/win-x64/bin/nio.dll",
+      "bytes": 170496,
+      "sha256": "3392749c65a260a3c10e2e1964190bbcdda3a94db453d15c086279e4f3e7d8b9"
+    },
+    {
+      "path": "ikvm/win-x64/bin/sspi_bridge.dll",
+      "bytes": 135168,
+      "sha256": "7525591d8742f211ea307f543132d38dd54402a135b060d813df94da0f336095"
+    },
+    {
+      "path": "ikvm/win-x64/bin/sunec.dll",
+      "bytes": 309760,
+      "sha256": "6db6de76e77893afce5c879068bf98a4e05fe60d840c10bea1897fc721215ebf"
+    },
+    {
+      "path": "ikvm/win-x64/bin/sunmscapi.dll",
+      "bytes": 154624,
+      "sha256": "b8738664d95817b4dfdc2a5b5bc46de42101f3e4d4067ced43b82921cfe34136"
+    },
+    {
+      "path": "ikvm/win-x64/bin/unpack.dll",
+      "bytes": 257024,
+      "sha256": "db826243758b9dcb2ee25699110bc835fecea3fadf6da0a1303378f410e6c640"
+    },
+    {
+      "path": "ikvm/win-x64/bin/verify.dll",
+      "bytes": 162304,
+      "sha256": "b310f69f309a8f4bba7fcb48af7b8c72d458f27e98e0c9bb81c471ecab70b5cd"
+    },
+    {
+      "path": "ikvm/win-x64/bin/w2k_lsa_auth.dll",
+      "bytes": 118272,
+      "sha256": "aceb92e96198410fc31ba7e750bb8958d4c5abdefa4be5771f72ea614d4b9268"
+    },
+    {
+      "path": "ikvm/win-x64/bin/zip.dll",
+      "bytes": 267776,
+      "sha256": "35e5002b1b90572208d9f8e2adf5f877f70ee579ce864b8e524aa3fc6c5b5991"
+    },
+    {
+      "path": "ikvm/win-x64/lib/accessibility.properties",
+      "bytes": 149,
+      "sha256": "68ef2f3c6d7636e39c6626ed1bd700e3a6b796c25a9e5feca4533abfacd61cdf"
+    },
+    {
+      "path": "ikvm/win-x64/lib/calendars.properties",
+      "bytes": 2479,
+      "sha256": "9b72cfad9723c8b33eed3e18bda69be3f50740f8c11456487d3098e288359bfa"
+    },
+    {
+      "path": "ikvm/win-x64/lib/cmm/CIEXYZ.pf",
+      "bytes": 784,
+      "sha256": "98cf012f6122c833b1ff4fbbe37f43a808d769d9b10ba43f3411728e7bb58bea"
+    },
+    {
+      "path": "ikvm/win-x64/lib/cmm/GRAY.pf",
+      "bytes": 556,
+      "sha256": "d3fd8cb41b7ef8c5ea53bfecb1ad6d4762197c8eab04444545e083dff6f86fa9"
+    },
+    {
+      "path": "ikvm/win-x64/lib/cmm/LINEAR_RGB.pf",
+      "bytes": 488,
+      "sha256": "790da58ccc79d03658283652716ec9896ed31e0392d818e60f6832815ee79f4c"
+    },
+    {
+      "path": "ikvm/win-x64/lib/cmm/PYCC.pf",
+      "bytes": 234080,
+      "sha256": "0031aa2b8b4d490369a2a601ae0d95505df0cb86c0504f080c02ed87e84b3ddc"
+    },
+    {
+      "path": "ikvm/win-x64/lib/cmm/sRGB.pf",
+      "bytes": 6876,
+      "sha256": "87e382b9336e6a0417a4d860173109ab319a029cf2972e19833a3327c65bd7e4"
+    },
+    {
+      "path": "ikvm/win-x64/lib/content-types.properties",
+      "bytes": 5548,
+      "sha256": "46f47b3883c7244a819ae1161113fe9d2375f881b75c9b3012d7a6b3497e030a"
+    },
+    {
+      "path": "ikvm/win-x64/lib/currency.data",
+      "bytes": 4289,
+      "sha256": "a840a4b4ef284287697cb2496a208c4d95e0c59cb4759e3ba49bf443a1012e38"
+    },
+    {
+      "path": "ikvm/win-x64/lib/flavormap.properties",
+      "bytes": 3928,
+      "sha256": "c2748e07b59398cc40cacccd47fc98a70c562f84067e9272383b45a8df72a692"
+    },
+    {
+      "path": "ikvm/win-x64/lib/fontconfig.bfc",
+      "bytes": 3778,
+      "sha256": "3f1792188ae901eca47b64728776d35095dc0220d5c929d0da99a2427877c3b2"
+    },
+    {
+      "path": "ikvm/win-x64/lib/fontconfig.properties.src",
+      "bytes": 11575,
+      "sha256": "f13df9360e93b24820b24652473f6cb0f4f70fc346aa3b408acb94ed59cac0ac"
+    },
+    {
+      "path": "ikvm/win-x64/lib/hijrah-config-umalqura.properties",
+      "bytes": 14959,
+      "sha256": "3456982de9eba535337852f02852e26e4ed197ebd9d8356977e6da4ed9075538"
+    },
+    {
+      "path": "ikvm/win-x64/lib/images/cursors/cursors.properties",
+      "bytes": 1280,
+      "sha256": "7b8b63f78e2f732bd58bf8f16144c4802c513a52970c18dc0bdb789dd04078e4"
+    },
+    {
+      "path": "ikvm/win-x64/lib/images/cursors/invalid32x32.gif",
+      "bytes": 153,
+      "sha256": "1a1d3079d49583837662b84e11d8c0870698511d9110e710eb8e7eb20df7ae3b"
+    },
+    {
+      "path": "ikvm/win-x64/lib/images/cursors/win32_CopyDrop32x32.gif",
+      "bytes": 165,
+      "sha256": "13c783acd580df27207dabccb10b3f0c14674560a23943ac7233df7f72d4e49d"
+    },
+    {
+      "path": "ikvm/win-x64/lib/images/cursors/win32_CopyNoDrop32x32.gif",
+      "bytes": 153,
+      "sha256": "1a1d3079d49583837662b84e11d8c0870698511d9110e710eb8e7eb20df7ae3b"
+    },
+    {
+      "path": "ikvm/win-x64/lib/images/cursors/win32_LinkDrop32x32.gif",
+      "bytes": 168,
+      "sha256": "485cbe5c5144cfcd13cc6d701cdab96e4a6f8660cbc70a0a58f1b7916be64198"
+    },
+    {
+      "path": "ikvm/win-x64/lib/images/cursors/win32_LinkNoDrop32x32.gif",
+      "bytes": 153,
+      "sha256": "1a1d3079d49583837662b84e11d8c0870698511d9110e710eb8e7eb20df7ae3b"
+    },
+    {
+      "path": "ikvm/win-x64/lib/images/cursors/win32_MoveDrop32x32.gif",
+      "bytes": 147,
+      "sha256": "12cfce05229dba939ce13375d65ca7d303ce87851ae15539c02f11d1dc824338"
+    },
+    {
+      "path": "ikvm/win-x64/lib/images/cursors/win32_MoveNoDrop32x32.gif",
+      "bytes": 153,
+      "sha256": "1a1d3079d49583837662b84e11d8c0870698511d9110e710eb8e7eb20df7ae3b"
+    },
+    {
+      "path": "ikvm/win-x64/lib/ir.idl",
+      "bytes": 19429,
+      "sha256": "058ede6878a523e5b0fc758f7ea9086bfce3ab5ecb28ab6869450daf33cf21fd"
+    },
+    {
+      "path": "ikvm/win-x64/lib/logging.properties",
+      "bytes": 2455,
+      "sha256": "ce1688fe641099954572ea856953035b5188e2ca228705001368250337b9b232"
+    },
+    {
+      "path": "ikvm/win-x64/lib/management/jmxremote.access",
+      "bytes": 3998,
+      "sha256": "439158eb513525feda19e0e4153ccf36a08fe6a39c0c6ceeb9fcee86899dd33c"
+    },
+    {
+      "path": "ikvm/win-x64/lib/management/jmxremote.password.template",
+      "bytes": 2856,
+      "sha256": "3d83e336c9a24d09a16063ea1355885e07f7a176a37543463596b5db8d82f8fa"
+    },
+    {
+      "path": "ikvm/win-x64/lib/management/management.properties",
+      "bytes": 14749,
+      "sha256": "57b2702c8a4158ae72c3616300efdc81d690d617c1d1ce2a66b1c95e0dbe0d57"
+    },
+    {
+      "path": "ikvm/win-x64/lib/management/snmp.acl.template",
+      "bytes": 3376,
+      "sha256": "f1dc97da5a5d220ed5d5b71110ce8200b16cac50622b33790bb03e329c751ced"
+    },
+    {
+      "path": "ikvm/win-x64/lib/net.properties",
+      "bytes": 6185,
+      "sha256": "f4567500fd182e9912c7ed58633eba1737619ebefc79c52a583df54a0226127a"
+    },
+    {
+      "path": "ikvm/win-x64/lib/orb.idl",
+      "bytes": 1637,
+      "sha256": "53ebded2a086a6967b18165d26ecf22e42adc1b143f99edccf9211d9b6a5207e"
+    },
+    {
+      "path": "ikvm/win-x64/lib/psfont.properties.ja",
+      "bytes": 3793,
+      "sha256": "5a4bd51b969bf187ff86d94f4a71fdfbfa602762975fa3c73d264b4575f7c78f"
+    },
+    {
+      "path": "ikvm/win-x64/lib/psfontj2d.properties",
+      "bytes": 11390,
+      "sha256": "780c565d5af3ee6f68b887b75c041cdf46a0592f67012f12eeb691283e92630a"
+    },
+    {
+      "path": "ikvm/win-x64/lib/security/blacklisted.certs",
+      "bytes": 2488,
+      "sha256": "96572f243f31c2ef81a6e627542e596f6a9295cff3c7ae095c1b595cb1457ded"
+    },
+    {
+      "path": "ikvm/win-x64/lib/security/cacerts",
+      "bytes": 124591,
+      "sha256": "f38b9650b5fb8c2047e46eb3886c2fdff007aaf9a7e2c1d597b3921a28686af7"
+    },
+    {
+      "path": "ikvm/win-x64/lib/security/java.policy",
+      "bytes": 2665,
+      "sha256": "164dee2520126c729d9bbb80be71bc733720f9f6a6bfe1a40e9d45ea99edbb48"
+    },
+    {
+      "path": "ikvm/win-x64/lib/security/java.security",
+      "bytes": 59337,
+      "sha256": "727ca800a01f8defa63e2c864093c29a024fd18fece537ae1aaab9d6da4e7d26"
+    },
+    {
+      "path": "ikvm/win-x64/lib/security/policy/limited/local_policy.jar",
+      "bytes": 1030,
+      "sha256": "3dafd18d76860750cdb31ef643cb41c8ab80bb75688151cc24e44b4a3c6db2ad"
+    },
+    {
+      "path": "ikvm/win-x64/lib/security/policy/limited/US_export_policy.jar",
+      "bytes": 628,
+      "sha256": "aed9e44df230560677a25b8f75c449a79611423ecf761e76f6b8a9917c7c2134"
+    },
+    {
+      "path": "ikvm/win-x64/lib/security/policy/unlimited/local_policy.jar",
+      "bytes": 628,
+      "sha256": "3ff7ec2472c9c076d6ee455334339ae1c4c62c8e2a42512c7d495da6d21d1585"
+    },
+    {
+      "path": "ikvm/win-x64/lib/security/policy/unlimited/US_export_policy.jar",
+      "bytes": 628,
+      "sha256": "aed9e44df230560677a25b8f75c449a79611423ecf761e76f6b8a9917c7c2134"
+    },
+    {
+      "path": "ikvm/win-x64/lib/sound.properties",
+      "bytes": 1210,
+      "sha256": "299c2360b6155eb28990ec49cd21753f97e43442fe8fab03e04f3e213df43a66"
+    },
+    {
+      "path": "ikvm/win-x64/lib/tzdb.dat",
+      "bytes": 102968,
+      "sha256": "c08ac39935cecba2b5c927caf970e076e798459066f469df5326ce5786d63812"
+    },
+    {
+      "path": "ikvm/win-x64/lib/tzmappings",
+      "bytes": 9577,
+      "sha256": "83755efbcb24476f61b7b57bcf54707161678431347e5de2d7b894d022a0089a"
+    },
+    {
+      "path": "ikvm/win-x64/LICENSE.md",
+      "bytes": 18205,
+      "sha256": "0e0915a18aeb27a5492b6a4075c1edd58e6cf19d893966823adddc68ede0131e"
+    },
+    {
+      "path": "ikvm/win-x64/README.md",
+      "bytes": 12458,
+      "sha256": "90ee13999f1af1c94b2b24db633294951f83010d2733d6b1a42d76cee5928b63"
+    },
+    {
+      "path": "ikvm/win-x64/THIRD_PARTY_README",
+      "bytes": 155003,
+      "sha256": "5286e7c4153b097c473c296aa92accf075a2e2461dc8083aeb732530617e8cc7"
+    },
+    {
+      "path": "ikvm/win-x64/TRADEMARK",
+      "bytes": 2967,
+      "sha256": "c4c46249b4a0e32942d448eb220fd6592a2a5f2390d9bece6b2ae083e92e933d"
+    },
+    {
+      "path": "jspecify.dll",
+      "bytes": 27648,
+      "sha256": "dd68f6afd2c264382b3fbccb98c1bbaa810b923cb8c68dd09a4a7ee6dd5aa2d4"
+    },
+    {
+      "path": "jspecify.pdb",
+      "bytes": 408,
+      "sha256": "571c8798122fbd5c195a03462561f1fad2e4ddadeda6231d8626717fb349f009"
+    },
+    {
+      "path": "Microsoft.Extensions.DependencyModel.dll",
+      "bytes": 79664,
+      "sha256": "d8ec4261597a4a119b5bd97770c605f668794a0155707c6a785c41405a7494dc"
+    },
+    {
+      "path": "NLog.dll",
+      "bytes": 938496,
+      "sha256": "b539a440b52c44c7270e025d8e335ab4de37e8e25f14f567be878e4eff7e773e"
+    },
+    {
+      "path": "org.apache.logging.log4j.core.dll",
+      "bytes": 2278912,
+      "sha256": "55507d08cdd3c90caf295df156bb58c9079e837d8f1a130ef84f68a6d45b1fef"
+    },
+    {
+      "path": "org.apache.logging.log4j.core.pdb",
+      "bytes": 972096,
+      "sha256": "480aa6b10cc1ce392011f1cd2fdcf9cc0dde71a72d9fe5d207382394fe36b777"
+    },
+    {
+      "path": "org.apache.logging.log4j.dll",
+      "bytes": 456704,
+      "sha256": "e9e5cb0ddaaf381ef61d60ce4b1760408b9176b6643a3b2fb8a000e0433fc149"
+    },
+    {
+      "path": "org.apache.logging.log4j.layout.template.json.dll",
+      "bytes": 238592,
+      "sha256": "f2a9b52a1879fdd92d2b6430469272cb038a9686dc388457a68a05e2ba761ff5"
+    },
+    {
+      "path": "org.apache.logging.log4j.layout.template.json.pdb",
+      "bytes": 118156,
+      "sha256": "58c1402279ca368632452394e46e5da08176ccec7722c1072bdfcb26b9556812"
+    },
+    {
+      "path": "org.apache.logging.log4j.pdb",
+      "bytes": 263812,
+      "sha256": "9de6c98e9ae5960247d35e38ae931bcb901aa2d6278c85dbb3c7dc8f3c1bd0a5"
+    },
+    {
+      "path": "System.Data.Odbc.dll",
+      "bytes": 296624,
+      "sha256": "8384f77a05d87e19fac699aa381e36b5632706b95980bf56b7b0e53c97014ae5"
+    }
+  ]
+}
