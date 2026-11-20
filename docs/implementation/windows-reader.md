@@ -31,4 +31,17 @@ npm run --prefix web test:browser
 cargo build --locked --release
 ```
 
-The packaged accessibility and walkthrough matrix, physical-drive recovery and real Telegram interoperability remain release gates. [Packaged walkthrough](https://github.com/SapkaLabs/TeleVault/issues/38) · [Storage and recovery](https://github.com/SapkaLabs/TeleVault/issues/39) · [Telegram interoperability](https://github.com/SapkaLabs/TeleVault/issues/40)
+## W3 walkthrough evidence
+
+Use the [packaged reader recipe](windows-package.md#packaged-reader-walkthrough) with a fresh Edge profile and repeat the Windows browser suite from the same candidate. The report from the package and the browser suite give different observations about the same reader.
+
+| Walkthrough boundary | Evidence |
+| --- | --- |
+| 1. Open and connect | The clean guest verifies the ZIP, starts the executable through Windows, and opens the default Edge profile. The browser fixture exercises registration, login, reopen, cancel, unsupported challenges, pause, and revocation without using Telegram accounts outside the fixture. |
+| 2. Discover and select | The browser fixture discovers same-name peers for two synthetic accounts. It applies selected drafts, checks a stale edit and watches an interrupted media job resume after reselection. |
+| 3. Capture and browse | The packaged reader switches between two accounts with the same chat name and verifies scoped search, deletion, retained history and restored focus. The browser fixture adds independently captured live/backfill text, revision-specific media, history during incoming changes, and keyboard, narrow-window and zoom checks. |
+| 4. Follow commits and restart | The package runner locks the old tab, stops the backend and measures the interval until the new process restores the retained chat. The browser tests measure visible commit and persisted restart recovery, compare a rollback with its last durable checkpoint, and exercise replay, pruning and resnapshot. |
+| 5. Interrupt storage | The media and scheduler fixtures cover retained originals and job state around interruption. The Windows volume, verified copy, recovery and upgrade checks are tracked with storage qualification. [Storage and recovery](https://github.com/SapkaLabs/TeleVault/issues/39) |
+| 6. Exercise access | The package runner checks the default browser lock and handoff. The browser fixture runs scope and cursor checks, and the access qualification records the native identity, actual TCP and worker lifecycle gates. [Access qualification](https://github.com/SapkaLabs/TeleVault/issues/37) |
+
+Use the eight scenarios above as the synthetic reader matrix. The browser run checks explicit loading and search error states by holding a roster response and aborting one search, then verifies that search can recover. The backfill sample records one completed job with a committed progress count for each account. Sample timings describe the tested workload. Live Telegram requires separately authorized evidence. [Packaged walkthrough](https://github.com/SapkaLabs/TeleVault/issues/38) · [Telegram interoperability](https://github.com/SapkaLabs/TeleVault/issues/40)

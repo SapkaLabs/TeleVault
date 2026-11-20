@@ -34,3 +34,32 @@ pwsh -NoProfile -File scripts/windows/test-clean-launch.ps1 -Package $a.FullName
 SQLite diagnostics read the live archive connection and exercise a query against the FTS5 index. The clean-host report identifies the actual SQLite version, WAL mode, synchronous FULL, foreign-key enforcement and loaded FTS5 support. The report records compile options and launch outcomes without the archive path, browser URLs, or credentials.
 
 The candidate digest and clean-launch evidence belong to the exact tested commit. The staged archive walkthrough, browser protocol gates, storage recovery, and live Telegram interoperability remain later W3 checks.
+
+## Packaged reader walkthrough
+
+Run this variant on the Windows build host after producing the candidate ZIP. It builds an external Rust test executable with the static C runtime and passes it to the clean-host runner. The test executable seeds a fresh archive inside the disposable guest, using the archive writer. It creates two local accounts and a foreign workspace with overlapping message IDs and the same chat name. It also records repeated captured text and a source deletion. The guest opens the shipping executable through Windows and exercises the reader in the default Edge profile. The test executable stays outside the ZIP.
+
+```powershell
+npm ci --prefix web
+npm run --prefix web build
+$previousFlags = $env:CARGO_ENCODED_RUSTFLAGS
+try {
+    $env:CARGO_ENCODED_RUSTFLAGS = @('-C', 'target-feature=+crt-static') -join [char]31
+    $artifacts = cargo test --locked --release --lib --no-run --message-format=json |
+        ForEach-Object { $_ | ConvertFrom-Json }
+    if ($LASTEXITCODE -ne 0) { throw 'Could not build the reader fixture.' }
+    $fixture = ($artifacts | Where-Object {
+        $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'televault' -and $_.executable
+    } | Select-Object -First 1).executable
+    if (!$fixture) { throw 'The test executable was not emitted.' }
+} finally {
+    $env:CARGO_ENCODED_RUSTFLAGS = $previousFlags
+}
+pwsh -NoProfile -File scripts/windows/test-clean-launch.ps1 -Package $a.FullName `
+    -ExpectedSha256 $sha -ReaderFixture $fixture `
+    -EvidencePath (Join-Path $first 'packaged-reader.json')
+```
+
+The resulting report records both the ZIP and fixture digests. It checks account switching, history, deletion presentation, focus restoration, account-scoped search, lock/reopen, and recovery after stopping the backend. Record the timings from `npm run --prefix web test:browser` alongside the report. The commit timing starts when the Windows fixture receives the archive writer's commit result and ends when its Edge locator confirms the visible message. The restart timing starts before the new process launches and ends after the browser displays the retained chat. The two-account fixture reports the observed completed backfill jobs and their durable progress. Record the Windows build, Edge version and synthetic workload with those samples.
+
+The final release record also includes the physical storage and separately authorized Telegram evidence. [Accepted walkthrough](https://github.com/SapkaLabs/TeleVault/blob/e4c931d7abcdaf73960515685f39c2c93204bd6b/docs/planning/staged-delivery.md#windows-acceptance-walkthrough)

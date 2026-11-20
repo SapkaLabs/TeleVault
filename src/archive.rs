@@ -15,6 +15,8 @@ mod runtime;
 pub use capture::migration::MigrationView;
 pub use reader::{Roster, RosterCursor};
 pub use runtime::SqliteRuntime;
+#[cfg(all(test, windows))]
+mod walkthrough_fixture;
 mod work;
 
 const SCHEMA_VERSION: i64 = 7;
@@ -526,7 +528,7 @@ mod harness {
             Ok(Self { archive })
         }
 
-        pub async fn emit(&self, text: String, mode: &str) -> Result<i64> {
+        pub async fn emit(&self, text: String, mode: &str) -> Result<(i64, u64)> {
             let owner = AccountScope {
                 workspace: WorkspaceId::LOCAL,
                 account: AccountId(1),
@@ -559,9 +561,17 @@ mod harness {
             } else {
                 self.archive.commit_batch(batch).await?;
             }
-            self.archive
-                .execute(move |connection| position(connection, owner))
-                .await
+            let returned_at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| ArchiveError::InvalidBatch)?;
+            let millis =
+                u64::try_from(returned_at.as_millis()).map_err(|_| ArchiveError::InvalidBatch)?;
+            Ok((
+                self.archive
+                    .execute(move |connection| position(connection, owner))
+                    .await?,
+                millis,
+            ))
         }
 
         pub async fn cursor(&self) -> Result<i64> {
