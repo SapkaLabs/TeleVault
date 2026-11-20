@@ -33,6 +33,8 @@ try
     await TestUpdateManagerAsync();
     await TestSessionAsync(Path.Combine(root, "protected.session"));
     await TestCommitAsync(Path.Combine(root, "archive.db"));
+    TestReauthorization();
+    TestCoverageGap();
     TestMediaRenewal();
 }
 finally
@@ -180,17 +182,69 @@ bool CommitEdits(string path, int generation, int expected, string? interrupt = 
     return true;
 }
 
+static void TestReauthorization()
+{
+    var paused = new AccountLease(SourceIdentity: 101, Generation: 2);
+    var otherAccount = new Auth_Authorization { user = new User { id = 102 } };
+    var sameAccount = new Auth_Authorization { user = new User { id = 101 } };
+
+    static AccountLease? Authorize(AccountLease archived, int expectedGeneration, Auth_AuthorizationBase reply)
+    {
+        if (archived.Generation != expectedGeneration || reply is not Auth_Authorization { user: User user } ||
+            user.id != archived.SourceIdentity)
+            return null;
+
+        return archived with { Generation = checked(archived.Generation + 1) };
+    }
+
+    Check(Authorize(paused, 2, otherAccount) is null, "A different Telegram identity acquired the archive lease.");
+    Check(Authorize(paused, 1, sameAccount) is null, "A stale authorization acquired the archive lease.");
+    Check(Authorize(paused, 2, sameAccount) == new AccountLease(101, 3), "Valid reauthorization did not fence old work.");
+    Console.WriteLine("Typed reauthorization reply checked source identity and rejected a stale generation.");
+}
+
+static void TestCoverageGap()
+{
+    static bool RequiresReconciliation(object reply) =>
+        reply is Updates_DifferenceTooLong or Updates_ChannelDifferenceTooLong;
+
+    Check(RequiresReconciliation(new Updates_DifferenceTooLong { pts = 50 }), "A common gap looked complete.");
+    Check(RequiresReconciliation(new Updates_ChannelDifferenceTooLong
+    {
+        dialog = new Dialog { pts = 50 }, messages = [new Message { id = 101 }], users = [], chats = [],
+    }), "A channel snapshot looked like complete change history.");
+    Check(!RequiresReconciliation(new Updates_DifferenceEmpty()), "An empty difference reported a too-long gap.");
+    Console.WriteLine("Typed common/channel too-long replies requested reconciliation even when a snapshot carried messages.");
+}
+
 static void TestMediaRenewal()
 {
-    // Only identity validation is exercised. No Telegram RPC or media bytes are requested.
-    var original = new Document { id = 201, file_reference = [1] };
-    var renewed = new Document { id = 201, file_reference = [2] };
-    var replacement = new Document { id = 202, file_reference = [2] };
-    static byte[]? Renew(Document expected, Document fromSameMessageRevision) =>
-        expected.id == fromSameMessageRevision.id ? fromSameMessageRevision.file_reference : null;
-    Check(Renew(original, renewed)?.Single() == 2, "Expected a renewed reference for the same document.");
-    Check(Renew(original, replacement) is null, "Renewal substituted a different document.");
-    Console.WriteLine("Synthetic media identity guard accepted a refreshed reference and refused a replacement original.");
+    DateTime revision = new(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc);
+    var intended = new SourceMediaRevision(Chat: 1, Message: 101, revision, Document: 201);
+    static byte[]? Renew(SourceMediaRevision expected, Message lookup)
+    {
+        if (lookup.Peer is not PeerChat peer || peer.chat_id != expected.Chat ||
+            lookup.ID != expected.Message || lookup.edit_date != expected.EditedUtc ||
+            lookup.media is not MessageMediaDocument { document: Document document } ||
+            document.id != expected.Document || document.file_reference is not { Length: > 0 } reference)
+            return null;
+
+        return reference;
+    }
+
+    Message Reply(long chat, int message, DateTime editedUtc, long document) => new()
+    {
+        peer_id = new PeerChat { chat_id = chat },
+        id = message,
+        edit_date = editedUtc,
+        media = new MessageMediaDocument { document = new Document { id = document, file_reference = [2] } },
+    };
+
+    Check(Renew(intended, Reply(1, 101, revision, 201))?.Single() == 2, "Expected a renewed reference for the same document.");
+    Check(Renew(intended, Reply(1, 101, revision, 202)) is null, "Renewal substituted a different document.");
+    Check(Renew(intended, Reply(1, 101, revision.AddMinutes(1), 201)) is null, "Renewal accepted an unproven revision.");
+    Check(Renew(intended, Reply(2, 101, revision, 201)) is null, "Renewal accepted a different chat.");
+    Console.WriteLine("Typed message lookup accepted a same-revision refreshed reference and refused replacements.");
 }
 
 UpdateEditMessage Edit(int pts, string text) => new()
@@ -264,3 +318,6 @@ static void Check(bool condition, string message)
     if (!condition)
         throw new InvalidOperationException(message);
 }
+
+internal sealed record AccountLease(long SourceIdentity, int Generation);
+internal sealed record SourceMediaRevision(long Chat, int Message, DateTime EditedUtc, long Document);
