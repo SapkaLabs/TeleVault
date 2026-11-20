@@ -22,7 +22,7 @@ if ((Test-Path -LiteralPath $zip) -or (Test-Path -LiteralPath "$zip.sha256")) {
     throw 'A package with this commit already exists in the output directory.'
 }
 
-$tempParent = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path
+$tempParent = [IO.Path]::TrimEndingDirectorySeparator((Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).ProviderPath)
 $work = Join-Path $tempParent "TeleVault-build-$([guid]::NewGuid().ToString('N'))"
 [void] (New-Item -ItemType Directory -Path $work)
 $source = Join-Path $work 'source'
@@ -52,7 +52,7 @@ try {
     $env:LIBSQLITE3_SYS_USE_PKG_CONFIG = '0'
     foreach ($name in 'CFLAGS', 'CFLAGS_x86_64_pc_windows_msvc', 'CL', '_CL_', 'LINK', '_LINK_',
         'LIBSQLITE3_FLAGS', 'SQLITE_MAX_COLUMN', 'SQLITE_MAX_EXPR_DEPTH', 'SQLITE_MAX_VARIABLE_NUMBER') {
-        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+        Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
     }
 
     $cargoCache = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
@@ -77,8 +77,9 @@ try {
     & (Join-Path $helpers 'zip.ps1') -Payload $stage -Zip $zip
 } finally {
     Set-Location -LiteralPath $original
-    $resolved = (Resolve-Path -LiteralPath $work).Path
-    if ($resolved -ceq $work -and (Split-Path -Parent $resolved) -ceq $tempParent) {
+    $resolved = (Resolve-Path -LiteralPath $work).ProviderPath
+    if ($resolved.Equals($work, [StringComparison]::OrdinalIgnoreCase) -and
+        [IO.Path]::GetDirectoryName($resolved).Equals($tempParent, [StringComparison]::OrdinalIgnoreCase)) {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     } else {
         throw 'Could not verify the temporary build path for cleanup.'

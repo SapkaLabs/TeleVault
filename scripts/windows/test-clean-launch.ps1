@@ -14,7 +14,7 @@ $report = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPat
 if (Test-Path -LiteralPath $report) { throw 'Choose a new evidence file.' }
 [void] (New-Item -ItemType Directory -Path (Split-Path -Parent $report) -Force)
 $sandbox = (Get-Command wsb.exe -CommandType Application).Source
-$tempParent = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path
+$tempParent = [IO.Path]::TrimEndingDirectorySeparator((Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).ProviderPath)
 $id = [guid]::NewGuid()
 $work = Join-Path $tempParent "TeleVault-qualification-$($id.ToString('N'))"
 $inputDirectory = Join-Path $work 'input'
@@ -69,8 +69,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\TeleVaultTestInput\gu
     $evidence
 } finally {
     if ($started) { & $sandbox stop --id $id --raw | Out-Null }
-    $resolved = (Resolve-Path -LiteralPath $work).Path
-    if ($resolved -ceq $work -and (Split-Path -Parent $resolved) -ceq $tempParent) {
+    $resolved = (Resolve-Path -LiteralPath $work).ProviderPath
+    if ($resolved.Equals($work, [StringComparison]::OrdinalIgnoreCase) -and
+        [IO.Path]::GetDirectoryName($resolved).Equals($tempParent, [StringComparison]::OrdinalIgnoreCase)) {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     } else {
         throw 'Could not verify the temporary qualification path for cleanup.'
