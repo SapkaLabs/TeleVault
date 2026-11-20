@@ -4,10 +4,11 @@ using Microsoft.Data.Sqlite;
 namespace TeleVault.Worker.Storage;
 
 /// <summary>Owns the SQLite writer connection and archive writer lock.</summary>
-internal sealed class SqliteArchiveMetadata : IDisposable
+internal sealed partial class SqliteArchiveMetadata : IArchiveOriginals, IDisposable
 {
     private const long ApplicationId = 0x54454c56;
     private const long LatestSchema = 7;
+    private readonly object _writes = new();
     private readonly SqliteConnection _writer;
     private readonly FileStream _writerLock;
 
