@@ -1,5 +1,9 @@
 # TeleVault #80 Windows archive recovery qualification
 
+The replacement candidate `7de4f3f3d516f05adb61125a8d882bc62fd5cde3` passed the ordinary-session Windows requalification. See the [updated bench report](7de4f3f/TeleVault-80-7de4f3f-summary.md), [writer refusal](7de4f3f/TeleVault-80-7de4f3f-identity-B-while-A-refusal.png), and [startup after release](7de4f3f/TeleVault-80-7de4f3f-identity-B-recovery.png). Native full-disk and detached-volume checks remain pending.
+
+## Previous candidate
+
 OPERON-BENCH ran Windows 11 Pro 25H2 x64 build 26200.9711. Before each run and app launch, the bench confirmed active session 1 on the unlocked `WinSta0\Default` desktop and verified the app ZIP.
 
 - Source `eb115be2d530011f7d28a8b687d145b8d341fc17`

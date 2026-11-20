@@ -1,0 +1,45 @@
+{
+  "integrity": "ok for five isolated read-only copies",
+  "foreignKeyViolations": 0,
+  "rustTableCount": 45,
+  "restoredDifferencesFromRust": {
+    "identityA": [
+      "browser_streams",
+      "capture_live",
+      "telegram_accounts",
+      "telegram_registration",
+      "work_account"
+    ],
+    "identityB": [
+      "browser_streams",
+      "capture_live",
+      "telegram_accounts",
+      "telegram_registration",
+      "work_account"
+    ],
+    "selected": [
+      "browser_streams",
+      "capture_live",
+      "telegram_accounts",
+      "telegram_registration",
+      "work_account"
+    ],
+    "retry": [
+      "browser_streams",
+      "capture_live",
+      "telegram_accounts",
+      "telegram_registration",
+      "work_account"
+    ]
+  },
+  "independentCopyDifferences": [
+    "browser_streams"
+  ],
+  "fileHashes": {
+    "rust": "archive.sqlite3 4096 89a2318c76452be80e1d743f163f3dd96623b2b05604aa06985c6b5501238362\narchive.sqlite3-shm 32768 264147ca5e53ec6f1be11a941071a2718191a4c3ac93cebce756aba18876d9a2\narchive.sqlite3-wal 1862272 c2ad34f15fec471a2d8df8fb7c4291504a3a3f279a1d1e0f4e77910158c293d0\nmedia\\media.id 32 49e9ee0c765b141c36fa17846675c41e342399b5378de6f3fe3a1f14badc71e9\nmedia\\originals\\aec137e59a5d9630336718c8e0e066f0 52 ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e\nstore.id 32 49e9ee0c765b141c36fa17846675c41e342399b5378de6f3fe3a1f14badc71e9\nwriter.lock 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "identityA": "archive.sqlite3 364544 9a7b7b988742458d1ff12bee77dc7664030ca6cac903c73b806cd6ddd4a06d82\ndotnet-recovery-copy.sha256 64 838d4791d18aecc21120cebe1f1dc9438204fba6244a1ac29390ed13e821ab13\nmedia\\media.id 32 49e9ee0c765b141c36fa17846675c41e342399b5378de6f3fe3a1f14badc71e9\nmedia\\originals\\aec137e59a5d9630336718c8e0e066f0 52 ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e\nstore.id 32 49e9ee0c765b141c36fa17846675c41e342399b5378de6f3fe3a1f14badc71e9\nwriter.lock 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "identityB": "archive.sqlite3 364544 9550126611ea4125ec0b18d28f9e4d05a5b3ea5735d13faa4be354ef454ca628\ndotnet-recovery-copy.sha256 64 838d4791d18aecc21120cebe1f1dc9438204fba6244a1ac29390ed13e821ab13\nmedia\\media.id 32 49e9ee0c765b141c36fa17846675c41e342399b5378de6f3fe3a1f14badc71e9\nmedia\\originals\\aec137e59a5d9630336718c8e0e066f0 52 ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e\nstore.id 32 49e9ee0c765b141c36fa17846675c41e342399b5378de6f3fe3a1f14badc71e9\nwriter.lock 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "selected": "archive.sqlite3 364544 c8a9fbef83f7cd01b52a04d496c146b1dfc04f9a2623aab2a65b314f9ed7df6e\ndotnet-recovery-copy.sha256 64 838d4791d18aecc21120cebe1f1dc9438204fba6244a1ac29390ed13e821ab13\nmedia\\media.id 32 49e9ee0c765b141c36fa17846675c41e342399b5378de6f3fe3a1f14badc71e9\nmedia\\originals\\aec137e59a5d9630336718c8e0e066f0 52 ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e\nstore.id 32 49e9ee0c765b141c36fa17846675c41e342399b5378de6f3fe3a1f14badc71e9\nwriter.lock 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "retry": "archive.sqlite3 364544 025adca74f9b61d4f68117ba9f906311bc83ddb2c5c390fd8e4d8c59bb021e1c\ndotnet-recovery-copy.sha256 64 838d4791d18aecc21120cebe1f1dc9438204fba6244a1ac29390ed13e821ab13\nmedia\\media.id 32 49e9ee0c765b141c36fa17846675c41e342399b5378de6f3fe3a1f14badc71e9\nmedia\\originals\\aec137e59a5d9630336718c8e0e066f0 52 ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e\nstore.id 32 49e9ee0c765b141c36fa17846675c41e342399b5378de6f3fe3a1f14badc71e9\nwriter.lock 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
