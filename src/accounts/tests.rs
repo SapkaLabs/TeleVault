@@ -165,6 +165,18 @@ impl Transport for FixtureAccount {
             if variant.is_some_and(|prior| prior != fixture_variant) {
                 return Err(MediaError::Inaccessible);
             }
+            if target.source_id == 82
+                && offset >= 4 * CHUNK_BYTES
+                && let Some(release) = std::env::var_os("TV_W2_MEDIA_RELEASE")
+            {
+                let release = std::path::PathBuf::from(release);
+                while !release
+                    .try_exists()
+                    .map_err(|_| MediaError::Temporary(Problem::ServiceUnavailable))?
+                {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            }
             let end = offset.saturating_add(CHUNK_BYTES).min(length);
             Ok(SourceChunk {
                 bytes: fixture_bytes(target.source_id, offset, end, length),
@@ -192,7 +204,7 @@ impl Transport for FixtureAccount {
                 id: 1,
             };
             let text = format!("Live fixture text for account {}", self.id);
-            let items = vec![
+            let mut items = vec![
                 Input::Message(Message {
                     peer,
                     id: 123,
@@ -202,6 +214,8 @@ impl Transport for FixtureAccount {
                         text,
                         sent_at: None,
                         edited_at: None,
+                        outgoing: None,
+                        reply_to: None,
                         sender: None,
                         media: fixture_media(),
                     },
@@ -214,13 +228,55 @@ impl Transport for FixtureAccount {
                     state: State::Deleted,
                 }),
             ];
+            let reader = std::env::var_os("TV_W2_READER").is_some_and(|value| value == "1");
+            if reader {
+                for (pts, text) in [(8, "abc"), (9, "abc123"), (10, "abc")] {
+                    let mut media = Vec::new();
+                    if pts == 8 {
+                        media.push(crate::capture::Media {
+                            kind: crate::capture::MediaKind::Document,
+                            source_id: Some(83),
+                            mime: None,
+                            filename: Some("older-original.txt".into()),
+                            size: None,
+                            locator: None,
+                            metadata: None,
+                        });
+                    }
+                    if pts == 10 {
+                        media.extend(fixture_media().into_iter().take(1));
+                    }
+                    items.push(Input::Message(Message {
+                        peer,
+                        id: 125,
+                        evidence: Evidence::Transition(Position::Common(pts)),
+                        identity: text.as_bytes().to_vec(),
+                        state: State::Present {
+                            text: text.into(),
+                            sent_at: Some(1_700_000_000),
+                            edited_at: (pts > 8).then_some(1_700_000_000 + i64::from(pts)),
+                            outgoing: Some(true),
+                            reply_to: Some(123),
+                            sender: None,
+                            media,
+                        },
+                    }));
+                }
+                items.push(Input::Message(Message {
+                    peer,
+                    id: 125,
+                    evidence: Evidence::Transition(Position::Common(11)),
+                    identity: vec![1],
+                    state: State::Deleted,
+                }));
+            }
             if resume.receipt == 0 {
                 archive
                     .commit_live(LiveBatch {
                         authority: authority.clone(),
                         previous: 0,
                         delivery: [44; 16],
-                        position: vec![7],
+                        position: vec![if reader { 11 } else { 7 }],
                         protected_peers: Vec::new(),
                         coverage: Some(Coverage::Unverified),
                         inputs: items,
@@ -259,6 +315,8 @@ impl Transport for FixtureAccount {
                             text,
                             sent_at: None,
                             edited_at: None,
+                            outgoing: None,
+                            reply_to: None,
                             sender: None,
                             media: Vec::new(),
                         },

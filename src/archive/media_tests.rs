@@ -98,6 +98,8 @@ async fn storage_wait_and_publication_survive_a_terminated_attempt_without_cross
                     text: "Fixture".into(),
                     sent_at: None,
                     edited_at: None,
+                    outgoing: None,
+                    reply_to: None,
                     sender: None,
                     media: vec![Media {
                         kind: MediaKind::Document,

@@ -150,7 +150,7 @@ test("Windows executable path: named selection, live commit, rollback, relaunch,
     initial.send({ op: "commit", text: "First durable synthetic message" });
     const committed = await initial.next("commit");
     assert.equal(committed.position, 1);
-    await page.getByText("First durable synthetic message", { exact: true }).waitFor();
+    await page.getByRole("region", { name: "Conversation" }).getByText("First durable synthetic message", { exact: true }).waitFor();
 
     initial.send({ op: "rollback", text: "Rolled back synthetic message" });
     const rolledBack = await initial.next("rollback");
@@ -171,7 +171,7 @@ test("Windows executable path: named selection, live commit, rollback, relaunch,
     assert.equal((await reopen.exited).code, 0);
     const second = await open(context, handedOff.url);
     await second.getByRole("button", { name: /Field Notes/ }).click();
-    await second.getByText("First durable synthetic message", { exact: true }).waitFor();
+    await second.getByRole("region", { name: "Conversation" }).getByText("First durable synthetic message", { exact: true }).waitFor();
     await second.getByRole("button", { name: /Unselected Chat/ }).click();
     await second.getByText("No archived messages yet.").waitFor();
     assert.equal(await second.getByText("excluded payload", { exact: true }).count(), 0);
@@ -189,11 +189,11 @@ test("Windows executable path: named selection, live commit, rollback, relaunch,
     assert.equal(new URL(restart.url).origin === new URL(launch.url).origin, false, "restart uses a new origin");
     const recovered = await open(context, restart.url);
     await recovered.getByRole("button", { name: /Field Notes/ }).click();
-    await recovered.getByText("First durable synthetic message", { exact: true }).waitFor();
+    await recovered.getByRole("region", { name: "Conversation" }).getByText("First durable synthetic message", { exact: true }).waitFor();
     assert.equal(await recovered.getByText("Rolled back synthetic message", { exact: true }).count(), 0);
     restarted.send({ op: "commit", text: "Recovered checkpoint synthetic message" });
     assert.equal((await restarted.next("commit")).position, 2);
-    await recovered.getByText("Recovered checkpoint synthetic message", { exact: true }).waitFor();
+    await recovered.getByRole("region", { name: "Conversation" }).getByText("Recovered checkpoint synthetic message", { exact: true }).waitFor();
     restarted.send({ op: "shutdown" });
     assert.equal((await restarted.exited).code, 0);
     console.log(`Edge ${browser.version()} on Windows, dual loopback, position 1 survived rollback and restart`);
@@ -234,7 +234,7 @@ test("browser Telegram setup and independent account recovery use protected test
     const launch = await backend.next("launch");
     let page = await open(context, launch.url);
     assert.equal(await status(launch.url, "/api/v1/telegram/setup"), 401);
-    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
     const hash = "a18f4c02a18f4c02a18f4c02a18f4c02";
     await page.getByLabel("Application API ID").fill("1001");
     await page.getByLabel("Application API hash").fill(hash);
@@ -284,7 +284,7 @@ test("browser Telegram setup and independent account recovery use protected test
     const nextLaunch = await backend.next("launch");
     assert.equal((await reopening.exited).code, 0);
     page = await open(context, nextLaunch.url);
-    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
     first = page.getByRole("article", { name: "Fixture A", exact: true });
     second = page.getByRole("article", { name: "Fixture B", exact: true });
     await first.getByLabel("Telegram two-factor password").fill("wrong fixture password");
@@ -310,11 +310,12 @@ test("browser Telegram setup and independent account recovery use protected test
     let inFlight;
     let sent;
     const held = new Promise(resolve => { sent = resolve; });
-    await page.route("**/chats/*/selection", route => {
+    await page.route("**/telegram/accounts/*/selection", route => {
       inFlight = route;
       sent();
     }, { times: 1 });
-    const pressed = group.getByRole("button", { name: "Select for capture" }).click();
+    await group.getByRole("button", { name: "Select for capture" }).click();
+    const pressed = page.getByRole("button", { name: "Save selection" }).click();
     await held;
 
     const competing = fixture();
@@ -325,16 +326,19 @@ test("browser Telegram setup and independent account recovery use protected test
     await otherPage.getByLabel("Telegram account").selectOption({ label: "Fixture A" });
     await otherPage.getByRole("listitem").filter({ hasText: "Fixture A · channel" })
       .getByRole("button", { name: "Select for capture" }).click();
+    await otherPage.getByRole("button", { name: "Save selection" }).click();
     await otherPage.getByText("Desired 1 · Applied 1", { exact: false }).waitFor();
     await inFlight.continue();
     await pressed;
-    await group.getByText("Draft choice: select this chat.").waitFor();
+    await page.getByText("Your draft is still available.", { exact: false }).waitFor();
     await channel.getByRole("button", { name: "Stop capturing this chat" }).waitFor();
-    await group.getByRole("button", { name: "Reapply selection" }).click();
+    await page.getByRole("button", { name: "Reapply selection" }).click();
     await page.getByText("Desired 2 · Applied 2", { exact: false }).waitFor();
     await group.getByRole("button", { name: "Stop capturing this chat" }).click();
+    await page.getByRole("button", { name: "Save selection" }).click();
     await page.getByText("Desired 3 · Applied 3", { exact: false }).waitFor();
     await group.getByRole("button", { name: "Select for capture" }).click();
+    await page.getByRole("button", { name: "Save selection" }).click();
     await page.getByText("Desired 4 · Applied 4", { exact: false }).waitFor();
 
     await page.getByLabel("Telegram account").selectOption({ label: "Fixture B" });
@@ -343,7 +347,7 @@ test("browser Telegram setup and independent account recovery use protected test
     await otherGroup.getByRole("button", { name: "Select for capture" }).waitFor();
     await page.getByText("Desired 0 · Applied 0", { exact: false }).waitFor();
     await otherPage.close();
-    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
     await first.getByRole("button", { name: "Pause capture" }).click();
     await first.getByText("Capture paused").waitFor();
 
@@ -379,7 +383,7 @@ test("browser Telegram setup and independent account recovery use protected test
     const after = await restarted.next("launch");
     await page.close();
     page = await open(context, after.url);
-    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
     first = page.getByRole("article", { name: "Fixture A", exact: true });
     second = page.getByRole("article", { name: "Fixture B", exact: true });
     await first.getByText("Capture paused").waitFor();
@@ -391,7 +395,7 @@ test("browser Telegram setup and independent account recovery use protected test
     await page.getByRole("listitem").filter({ hasText: "Fixture A · group" })
       .getByRole("button", { name: "Stop capturing this chat" }).waitFor();
     assert.ok(await page.getByRole("button", { name: "Find chats", exact: true }).isDisabled());
-    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
 
     phase = "leaving the second account connected during revocation retry";
     page.once("dialog", dialog => dialog.accept());
@@ -410,7 +414,7 @@ test("browser Telegram setup and independent account recovery use protected test
     const restored = fixture();
     const recovery = await restored.next("launch");
     page = await open(context, recovery.url);
-    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
     await page.getByText("Windows could not unlock the saved registration.", { exact: false }).waitFor();
     second = page.getByRole("article", { name: "Fixture B", exact: true });
     await second.getByText("Sign in again to restore access to this account.", { exact: false }).waitFor();
@@ -526,12 +530,12 @@ test("retained replay crosses a process restart and resnapshots an expired strea
     await first.page.getByRole("button", { name: "Stop capturing this chat" }).waitFor();
     backend.send({ op: "commit", text: "Replay survives the backend restart" });
     await backend.next("commit");
-    await first.page.getByText("Replay survives the backend restart", { exact: true }).waitFor();
+    await first.page.getByRole("region", { name: "Conversation" }).getByText("Replay survives the backend restart", { exact: true }).waitFor();
 
     phase = "manual retry and recording an interrupted claim";
     backend.send({ op: "seed_work", crashed: false });
     await backend.next("work");
-    await first.page.getByRole("button", { name: "Archive work" }).click();
+    await first.page.getByRole("button", { name: "Capture status" }).click();
     await first.page.getByText("Source unavailable", { exact: true }).waitFor();
     await first.page.getByRole("button", { name: "Retry", exact: true }).click();
     await first.page.getByRole("listitem").filter({ hasText: "Save original media" }).getByText("Ready", { exact: true }).waitFor();
@@ -565,17 +569,17 @@ test("retained replay crosses a process restart and resnapshots an expired strea
       Authorization: second.authorization,
     }), 409);
 
-    await second.page.getByRole("button", { name: "Archive work" }).click();
+    await second.page.getByRole("button", { name: "Capture status" }).click();
     await second.page.getByText("Retry scheduled", { exact: true }).waitFor();
     await second.page.getByRole("button", { name: "Back to archive" }).click();
     await second.page.getByRole("button", { name: /Field Notes/ }).click();
-    await second.page.getByText("Replay survives the backend restart", { exact: true }).waitFor();
+    await second.page.getByRole("region", { name: "Conversation" }).getByText("Replay survives the backend restart", { exact: true }).waitFor();
 
     phase = "resnapshotting a rotated epoch without losing the conversation";
     restarted.send({ op: "rotate_stream" });
     await restarted.next("rotated");
     await second.page.getByText("The archive view refreshed after a gap in live updates.").waitFor();
-    await second.page.getByText("Replay survives the backend restart", { exact: true }).waitFor();
+    await second.page.getByRole("region", { name: "Conversation" }).getByText("Replay survives the backend restart", { exact: true }).waitFor();
     assert.equal(await status(fresh.url, replayPath(first.cursor), { Authorization: second.authorization }), 410);
 
     phase = "enforcing stream limits and revoking existing streams";
@@ -622,6 +626,8 @@ test("selected accounts receive live observations and history through the Window
     TV_W1_ROOT: join(workspace.path, "profile"),
     TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
     TV_W2_CAPTURE: "1",
+    TV_W2_READER: "1",
+    TV_W2_MEDIA: "1",
   };
   const processes = [];
   function fixture() {
@@ -635,7 +641,7 @@ test("selected accounts receive live observations and history through the Window
     const context = await browser.newContext();
     const backend = fixture();
     let page = await open(context, (await backend.next("launch")).url);
-    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
     await page.getByLabel("Application API ID").fill("1001");
     await page.getByLabel("Application API hash").fill("a18f4c02a18f4c02a18f4c02a18f4c02");
     await page.getByRole("button", { name: "Save registration" }).click();
@@ -657,20 +663,62 @@ test("selected accounts receive live observations and history through the Window
       await page.getByRole("button", { name: "Find chats", exact: true }).click();
       await page.getByRole("listitem").filter({ hasText: name + " · group" })
         .getByRole("button", { name: "Select for capture" }).click();
+      await page.getByRole("button", { name: "Save selection" }).click();
     }
     await page.getByRole("button", { name: "Back to archive" }).click();
     async function checkConversation(name, account, otherAccount) {
+      await page.getByLabel("Archive account").selectOption({ label: name });
       const navigation = page.getByRole("navigation", { name: "Chats" });
       await navigation.getByRole("button", { name: new RegExp("Sketchbook " + name + " · Selected") }).click();
       const timeline = page.getByRole("list", { name: "Archived messages" });
       await timeline.getByText("Live fixture text for account " + account).waitFor();
       await timeline.getByText("History fixture text for account " + account).waitFor();
-      await timeline.getByText("Deleted in Telegram").waitFor();
+      await timeline.locator('[data-message$=":125"]').getByText("Deleted in Telegram", { exact: true }).waitFor();
       assert.equal(await timeline.getByText("Live fixture text for account " + otherAccount).count(), 0);
     }
     await checkConversation("Pine", 2, 3);
+    const deleted = page.locator('[data-message$=":125"]');
+    assert.equal(await deleted.getByText("abc", { exact: true }).count(), 0);
+    await deleted.getByRole("button", { name: "View captured history" }).click();
+    const history = page.getByRole("complementary", { name: "Conversation context" });
+    const observations = history.getByRole("list", { name: "Captured observations" });
+    await observations.getByText("Original unavailable", { exact: true }).waitFor();
+    assert.deepEqual(await observations.locator(".message-body").allTextContents(), ["abc", "abc123", "abc"]);
+    assert.equal(await observations.getByText("older-original.txt", { exact: true }).count(), 1);
+    await observations.getByText("Verified original", { exact: true }).waitFor();
+    await history.getByRole("button", { name: "Back to conversation" }).click();
+
+    await page.getByRole("button", { name: "Search this chat" }).click();
+    const search = page.getByRole("region", { name: "Search results" });
+    await search.getByLabel("Search words").fill("abc123");
+    await search.getByRole("button", { name: "Search", exact: true }).click();
+    await search.getByText("No matching messages.").waitFor();
+    await search.getByLabel("Search words").fill("abc");
+    await search.getByRole("button", { name: "Search", exact: true }).click();
+    const hit = search.getByRole("button", { name: /Deleted in Telegram.*abc/ });
+    await hit.click();
+    await history.getByText("Search match", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Back to search results" }).click();
+    await hit.waitFor();
+    assert.equal(await search.getByLabel("Search words").inputValue(), "abc");
+    await search.getByRole("button", { name: "Back to archive" }).click();
+
+    const fromPine = page.route("**/api/v1/reader/accounts/2/chats", async route => {
+      await blockedRoster;
+      await route.continue().catch(() => {});
+    });
+    let releaseRoster;
+    const blockedRoster = new Promise(resolve => { releaseRoster = resolve; });
+    await fromPine;
+    await page.getByLabel("Archive account").selectOption({ label: "Sample account" });
+    const heldRoster = page.waitForRequest(request => new URL(request.url()).pathname === "/api/v1/reader/accounts/2/chats");
+    await page.getByLabel("Archive account").selectOption({ label: "Pine" });
+    await heldRoster;
     await checkConversation("Cedar", 3, 2);
-    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    releaseRoster();
+    await page.unroute("**/api/v1/reader/accounts/2/chats");
+    assert.equal(await page.getByRole("navigation").getByRole("button", { name: /Sketchbook Pine/ }).count(), 0);
+    await page.getByRole("button", { name: "Settings" }).click();
     const pine = page.getByRole("article", { name: "Pine", exact: true });
     await pine.getByText("Receiving Telegram updates").waitFor();
     await pine.getByText("Archive coverage is unverified.", { exact: false }).waitFor();
@@ -682,6 +730,29 @@ test("selected accounts receive live observations and history through the Window
     page = await open(context, (await restarted.next("launch")).url);
     await checkConversation("Pine", 2, 3);
     await checkConversation("Cedar", 3, 2);
+    await page.getByRole("button", { name: "Settings" }).click();
+    const pineAccount = page.getByRole("article", { name: "Pine", exact: true });
+    const cedarAccount = page.getByRole("article", { name: "Cedar", exact: true });
+    await pineAccount.getByRole("button", { name: "Pause capture" }).click();
+    await pineAccount.getByText("Capture paused").waitFor();
+    await cedarAccount.getByText("Receiving Telegram updates").waitFor();
+    await pineAccount.getByRole("button", { name: "Resume capture" }).click();
+
+    const disconnect = pineAccount.getByRole("button", { name: "Disconnect", exact: true });
+    page.once("dialog", dialog => dialog.dismiss());
+    await disconnect.focus();
+    await page.keyboard.press("Enter");
+    await pineAccount.getByText("Telegram connected").waitFor();
+    page.once("dialog", dialog => dialog.accept());
+    await disconnect.focus();
+    await page.keyboard.press("Enter");
+    const revocation = pineAccount.getByRole("button", { name: "Retry revocation" });
+    await revocation.waitFor();
+    await revocation.click();
+    await pineAccount.getByRole("button", { name: "Request login code" }).waitFor();
+    await cedarAccount.getByText("Receiving Telegram updates").waitFor();
+    await page.getByRole("button", { name: "Back to archive" }).click();
+    await checkConversation("Pine", 2, 3);
     restarted.send({ op: "shutdown" });
     assert.equal((await restarted.exited).code, 0);
   } finally {
@@ -698,15 +769,17 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
   skip: process.platform !== "win32",
   timeout: 120_000,
 }, async () => {
-  const { readFile } = require("node:fs/promises");
+  const { readFile, writeFile } = require("node:fs/promises");
   const executable = fixtureExecutable();
   const workspace = await mkdtempDisposable(join(tmpdir(), "televault-media-"));
+  const releaseMedia = join(workspace.path, "resume-media");
   const env = {
     ...process.env,
     TV_W1_ROOT: join(workspace.path, "profile"),
     TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
     TV_W2_CAPTURE: "1",
     TV_W2_MEDIA: "1",
+    TV_W2_MEDIA_RELEASE: releaseMedia,
   };
   let browser;
   const backend = start(executable, env);
@@ -741,7 +814,7 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     const attachmentLength = 16 * 1024 * 1024 + 167;
 
     phase = "capturing selected synthetic originals";
-    await page.getByRole("button", { name: "Telegram accounts" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
     await page.getByLabel("Application API ID").fill("1001");
     await page.getByLabel("Application API hash").fill("a18f4c02a18f4c02a18f4c02a18f4c02");
     await page.getByRole("button", { name: "Save registration" }).click();
@@ -759,7 +832,35 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     await page.getByRole("button", { name: "Find chats", exact: true }).click();
     await page.getByRole("listitem").filter({ hasText: "Pine · group" })
       .getByRole("button", { name: "Select for capture" }).click();
-    await page.getByRole("button", { name: "Archive work" }).click();
+    await page.getByRole("button", { name: "Save selection" }).click();
+    await page.getByLabel("Archive account").selectOption({ label: "Pine" });
+    await page.getByRole("button", { name: "Capture status" }).click();
+    phase = "deselecting and resuming an original with durable progress";
+    async function requireMediaJob(matches) {
+      const deadline = Date.now() + 12_000;
+      while (Date.now() < deadline) {
+        const response = await read(launch.url, "/api/v1/work?account=2", auth);
+        assert.equal(response.statusCode, 200);
+        const jobs = JSON.parse((await body(response)).toString("utf8"));
+        const job = jobs.find(item => matches(item, jobs));
+        if (job) return job;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert.fail("Expected media job status and progress");
+    }
+    const running = await requireMediaJob((job, jobs) =>
+      jobs.some(item => item.original?.mime === "audio/wav") &&
+      job.kind === "media" && job.status === "running" && job.progress === 4);
+    await page.getByRole("button", { name: "Back to archive" }).click();
+    await page.getByRole("button", { name: /Sketchbook Pine/ }).click();
+    await page.getByRole("button", { name: "Stop capturing this chat" }).click();
+    await page.getByRole("button", { name: "Select for capture" }).waitFor();
+    const paused = await requireMediaJob(job => job.id === running.id && job.status === "paused");
+    assert.ok(paused.progress >= running.progress, "deselection preserved the committed media progress");
+    await page.getByRole("button", { name: "Select for capture" }).click();
+    await page.getByRole("button", { name: "Stop capturing this chat" }).waitFor();
+    await writeFile(releaseMedia, "resume synthetic original", { flag: "wx" });
+    await page.getByRole("button", { name: "Capture status" }).click();
     const saveLinks = page.getByRole("link", { name: "Save original" });
     await saveLinks.nth(1).waitFor();
 
@@ -840,6 +941,128 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     throw new Error("Retained media fixture failed while " + phase, { cause: error });
   } finally {
     for (const response of opened) response.destroy();
+    await browser?.close();
+    backend.kill();
+    await backend.exited;
+    await workspace.remove();
+  }
+});
+
+test("Windows Edge reader keeps its anchor, focus and search context through live changes", {
+  skip: process.platform !== "win32",
+  timeout: 90_000,
+}, async () => {
+  const executable = fixtureExecutable();
+  const workspace = await mkdtempDisposable(join(tmpdir(), "televault-reader-"));
+  const backend = start(executable, {
+    ...process.env, TV_W1_ROOT: join(workspace.path, "profile"),
+    TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
+  });
+  let browser;
+  let phase = "opening the empty conversation";
+  try {
+    const launch = await backend.next("launch");
+    browser = await chromium.launch({ channel: "msedge" });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 800 } });
+    const { page, authorization } = await authorizedPage(context, launch);
+    const rail = page.getByRole("navigation", { name: "Chats" });
+    await rail.getByRole("button", { name: /Field Notes/ }).focus();
+    await page.keyboard.press("Enter");
+    await page.getByText("No archived messages yet.").waitFor();
+    await page.getByRole("button", { name: "Select for capture" }).click();
+
+    await page.getByRole("button", { name: "Stop capturing this chat" }).waitFor();
+
+    async function seed(first, count) {
+      backend.send({ op: "seed_timeline", first, count });
+      await backend.next("timeline");
+    }
+
+    phase = "paging a synthetic timeline";
+    await seed(160, 64);
+    await seed(180, 1);
+    const timeline = page.getByRole("list", { name: "Archived messages" });
+    await timeline.getByText("Pebble synthetic message 223", { exact: true }).waitFor();
+    await timeline.getByText("Unknown time").first().waitFor();
+    const anchor = timeline.locator('[data-message="1:180"]');
+    await anchor.scrollIntoViewIfNeeded();
+    const historyButton = anchor.getByRole("button", { name: "View captured history" });
+    await historyButton.focus();
+    await page.keyboard.press("Enter");
+    const panel = page.getByRole("complementary", { name: "Conversation context" });
+    await panel.getByRole("heading", { name: "Captured history" }).waitFor();
+    assert.ok(await panel.getByRole("heading").evaluate(heading => document.activeElement === heading));
+    const frame = page.getByLabel("Message timeline");
+    const offset = () => anchor.evaluate(row => row.getBoundingClientRect().top - row.closest(".timeline").getBoundingClientRect().top);
+    const before = await offset();
+
+    phase = "keeping the anchor through earlier and newer commits";
+    await seed(96, 64);
+    await seed(224, 3);
+    await page.getByRole("button", { name: "Go to newest" }).waitFor();
+    assert.ok(Math.abs((await offset()) - before) <= 2);
+    await panel.getByRole("button", { name: "Back to conversation" }).click();
+    await page.waitForFunction(() => document.activeElement?.closest('[data-message="1:180"]') !== null);
+    assert.ok(Math.abs((await offset()) - before) <= 2);
+    await frame.getByRole("button", { name: "Load earlier messages" }).click();
+    await timeline.getByText("Pebble synthetic message 160", { exact: true }).waitFor();
+    assert.ok(await anchor.count());
+    await page.getByRole("button", { name: "Go to newest" }).click();
+    await timeline.getByText("Pebble synthetic message 226", { exact: true }).waitFor();
+
+    phase = "searching without URL text and returning to the focused result";
+    await page.getByRole("button", { name: "Search this chat" }).click();
+    const results = page.getByRole("region", { name: "Search results" });
+    await results.getByLabel("Search words").fill("Pebble 180");
+    const searched = page.waitForRequest(request => new URL(request.url()).pathname.endsWith("/search"));
+    await results.getByRole("button", { name: "Search", exact: true }).click();
+    const searchRequest = await searched;
+    assert.equal(searchRequest.method(), "POST");
+    assert.equal(new URL(searchRequest.url()).search, "");
+    const found = results.getByRole("button", { name: /Pebble synthetic message 180/ });
+    await found.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Back to search results" }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("data-message") === "1:180");
+    await page.getByRole("button", { name: "Back to search results" }).click();
+    await page.waitForFunction(() => document.activeElement?.classList.contains("search-hit"));
+    await results.getByRole("button", { name: "Back to archive" }).click();
+
+    phase = "operating the narrow and zoomed reader with the keyboard";
+    await page.setViewportSize({ width: 360, height: 720 });
+    const protocol = await context.newCDPSession(page);
+    await protocol.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.5 });
+    assert.ok(await page.evaluate(() => visualViewport.scale > 1));
+    const back = page.getByRole("button", { name: "Back to chats" });
+    await back.focus();
+    await page.keyboard.press("Enter");
+    await rail.getByLabel("Archive account").waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth));
+    const navigation = rail.getByRole("button", { name: "Discover chats" });
+    await navigation.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { name: "Discover chats" }).waitFor();
+    await rail.getByRole("button", { name: "Settings" }).focus();
+    await page.keyboard.press("Enter");
+    await page.getByLabel("Theme").selectOption("dark");
+    await page.waitForSelector('.archive[data-theme="dark"]');
+    assert.equal(await status(launch.url, "/api/v1/reader/preferences"), 401);
+    const themeResult = await page.evaluate(async bearer => {
+      const response = await fetch("/api/v1/reader/preferences", { headers: { Authorization: bearer } });
+      return (await response.json()).theme;
+    }, authorization);
+    assert.equal(themeResult, "dark");
+
+    await page.getByRole("button", { name: "Lock tab" }).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { name: "Archive locked" }).waitFor();
+    assert.equal(await status(launch.url, "/api/v1/reader/accounts", { Authorization: authorization }), 401);
+    backend.send({ op: "shutdown" });
+    assert.equal((await backend.exited).code, 0);
+    console.log("Windows Edge kept timeline and search focus after earlier and newer commits and passed a 360px, 150% visual-zoom walkthrough.");
+  } catch (error) {
+    throw new Error("Reader fixture failed while " + phase, { cause: error });
+  } finally {
     await browser?.close();
     backend.kill();
     await backend.exited;

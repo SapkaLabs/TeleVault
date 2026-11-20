@@ -73,11 +73,11 @@ export function SelectionControl({ grant, item, lock, changed }: {
   </div>;
 }
 
-export function Discovery({ grant, sequence, lock }: {
-  grant: BrowserGrant; sequence: number | undefined; lock: () => void;
+export function Discovery({ grant, sequence, lock, initialAccount }: {
+  grant: BrowserGrant; sequence: number | undefined; lock: () => void; initialAccount: Chat["account"] | null;
 }) {
   const [accounts, setAccounts] = useState<TelegramAccount[]>([]);
-  const [account, setAccount] = useState<Chat["account"] | null>(null);
+  const [account, setAccount] = useState<Chat["account"] | null>(initialAccount);
   const [view, setView] = useState<Catalog | null>(null);
   const [after, setAfter] = useState(0);
   const [search, setSearch] = useState("");
@@ -85,6 +85,58 @@ export function Discovery({ grant, sequence, lock }: {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+
+  type Edit = { chat: Chat["chat"]; name: string; selected: boolean };
+  type Draft = { expected: number; edits: Edit[]; conflict: boolean };
+  const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+  const [saving, setSaving] = useState(false);
+  const draft = account === null ? undefined : drafts[account];
+
+  function edit(item: Chat) {
+    if (!view) return;
+    const revision = view.revisions.desired;
+    setDrafts(current => {
+      const base = current[item.account] ?? { expected: revision, edits: [], conflict: false };
+      const prior = base.edits.find(change => change.chat === item.chat);
+      const edits = base.edits.filter(change => change.chat !== item.chat);
+      if (!prior) edits.push({ chat: item.chat, name: item.name, selected: !item.selected });
+      return { ...current, [item.account]: edits.length ? { ...base, edits } : { expected: revision, edits, conflict: false } };
+    });
+  }
+
+  function discard() {
+    if (account === null) return;
+    setDrafts(current => {
+      const next = { ...current };
+      delete next[account];
+      return next;
+    });
+    setError("");
+  }
+
+  async function save(reapply: boolean) {
+    if (account === null || !draft?.edits.length) return;
+    setError("");
+    setSaving(true);
+    try {
+      const expected = reapply ? (await loadCatalog(grant, account, 0, "")).revisions.desired : draft.expected;
+      await request(`/api/v1/telegram/accounts/${account}/selection`, {
+        method: "PUT", headers: { ...auth(grant), "Content-Type": "application/json" },
+        body: JSON.stringify({ expected_revision: expected, edits: draft.edits.map(({ chat, selected }) => ({ chat, selected })) }),
+      });
+      discard();
+      setReload(value => value + 1);
+    } catch (failure) {
+      if (failure instanceof HttpError && failure.status === 401) lock();
+      else if (failure instanceof HttpError && failure.status === 409) {
+        setDrafts(current => ({ ...current, [account]: { ...draft, conflict: true } }));
+        setError("Selection changed in another tab. Your draft is still available.");
+        setReload(value => value + 1);
+      } else setError("Could not save your selection. Your draft is still available.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -141,8 +193,10 @@ export function Discovery({ grant, sequence, lock }: {
     <h1>Discover chats</h1>
     <div className="settings-form">
       <label>Telegram account
-        <select value={account ?? ""} disabled={loading} onChange={event => {
-          setAccount(accounts.find(item => String(item.id) === event.currentTarget.value)?.id ?? null);
+        <select value={account ?? ""} disabled={loading || saving} onChange={event => {
+          const next = accounts.find(item => String(item.id) === event.currentTarget.value)?.id ?? null;
+          if (next === account) return;
+          setAccount(next);
           setView(null); setAfter(0); setMore(false); setError("");
         }}>
           <option value="">Choose an account</option>
@@ -161,13 +215,31 @@ export function Discovery({ grant, sequence, lock }: {
         Desired {view.revisions.desired} · Applied {view.revisions.applied}
         {view.revisions.desired !== view.revisions.applied && " · Applying"}
       </p>
+      {Boolean(draft?.edits.length) && draft && <div className="draft-review" aria-label="Selection draft">
+        <p role="status">{draft.edits.length} unsaved {draft.edits.length === 1 ? "change" : "changes"}</p>
+        <details>
+          <summary>Review draft</summary>
+          <ul>{draft.edits.map(change => <li key={change.chat}>
+            {change.selected ? "Select " : "Stop capturing "}{change.name}
+          </li>)}</ul>
+        </details>
+        <div className="account-actions">
+          {draft.conflict ? <button className="primary" disabled={saving} onClick={() => void save(true)}>Reapply selection</button>
+            : <button className="primary" disabled={saving} onClick={() => void save(false)}>Save selection</button>}
+          <button className="quiet" disabled={saving} onClick={discard}>Discard draft</button>
+        </div>
+      </div>}
       <ul className="work-list discovery-list">
         {view.chats.map(item => <li key={`${item.account}:${item.chat}`}>
           <div>
             <h2>{item.name}</h2>
             <p>{item.account_name} · {item.peer_kind ?? "Chat"} · Chat {item.chat}</p>
           </div>
-          <SelectionControl grant={grant} item={item} lock={lock} changed={() => setReload(value => value + 1)} />
+          <button className="quiet" disabled={saving || draft?.conflict || (draft?.edits.length === 256 && !draft.edits.some(change => change.chat === item.chat))}
+            aria-pressed={draft?.edits.some(change => change.chat === item.chat) ?? false} onClick={() => edit(item)}>
+            {draft?.edits.some(change => change.chat === item.chat) ? "Undo draft change"
+              : item.selected ? "Stop capturing this chat" : "Select for capture"}
+          </button>
         </li>)}
       </ul>
       {view.chats.length === 0 && <p>No discovered chats match.</p>}

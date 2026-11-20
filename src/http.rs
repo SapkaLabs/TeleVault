@@ -15,6 +15,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
 mod accounts;
 mod media;
 mod policy;
+mod reader;
 mod work;
 
 use crate::{
@@ -55,6 +56,7 @@ pub fn router(
         .merge(media::routes())
         .merge(accounts::routes())
         .merge(policy::routes())
+        .merge(reader::routes())
         .route("/", get(page))
         .route("/open/{navigation}", get(launch_page))
         .route(

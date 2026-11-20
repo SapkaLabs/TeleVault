@@ -2,6 +2,7 @@ pub mod archive;
 pub mod capture;
 pub mod media;
 pub mod policy;
+pub mod reader;
 pub mod work;
 
 #[cfg(windows)]

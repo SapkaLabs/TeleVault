@@ -161,6 +161,17 @@ impl IntakeCodec {
         }
         let sent_at = source_time(raw.date);
         let edited_at = raw.edit_date.and_then(source_time);
+        let reply_to = match &raw.reply_to {
+            Some(tl::enums::MessageReplyHeader::Header(reply))
+                if reply
+                    .reply_to_peer_id
+                    .as_ref()
+                    .is_none_or(|origin| peer_key(origin) == Some(peer)) =>
+            {
+                reply.reply_to_msg_id.filter(|&id| id > 0)
+            }
+            _ => None,
+        };
         let entity_markup = raw.entities.map(|entities| entities.to_bytes());
         let identity = serde_json::to_vec(&(
             &raw.message,
@@ -181,6 +192,8 @@ impl IntakeCodec {
                 text: raw.message,
                 sent_at,
                 edited_at,
+                outgoing: Some(raw.out),
+                reply_to,
                 sender,
                 media,
             },

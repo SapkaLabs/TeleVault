@@ -60,6 +60,8 @@ fn transition(pts: i32, text: &str) -> Input {
             text: text.into(),
             sent_at: None,
             edited_at: None,
+            outgoing: None,
+            reply_to: None,
             sender: Some(Sender {
                 peer: PeerKey {
                     kind: PeerKind::Person,
@@ -505,6 +507,8 @@ async fn verified_migrations_preserve_source_identities_and_an_explicit_successo
                     text: text.into(),
                     sent_at: None,
                     edited_at: None,
+                    outgoing: None,
+                    reply_to: None,
                     sender: None,
                     media: Vec::new(),
                 },
@@ -588,4 +592,101 @@ async fn verified_migrations_preserve_source_identities_and_an_explicit_successo
         .unwrap();
     assert_eq!(lookalike.chats.len(), 1);
     assert!(!lookalike.chats[0].selected);
+}
+
+#[tokio::test]
+async fn reader_search_follows_confirmed_edits_and_links_to_the_last_retained_deleted_revision() {
+    use crate::reader::{Anchor, Availability, SearchQuery, SourceMessage, TimelineQuery};
+    let (_directory, archive) = fixture().await;
+    let (owner, _) = archive.start_live(OWNER, 1).await.unwrap().unwrap();
+    let (other, _) = archive.start_live(OTHER_ACCOUNT, 1).await.unwrap().unwrap();
+    archive
+        .commit_live(batch(
+            &other,
+            0,
+            32,
+            vec![transition(1, "different account")],
+        ))
+        .await
+        .unwrap();
+    archive
+        .commit_live(batch(
+            &owner,
+            0,
+            33,
+            vec![transition(1, "abc"), transition(2, "abc123")],
+        ))
+        .await
+        .unwrap();
+    let search = |term: &str| SearchQuery {
+        text: term.into(),
+        chat: None,
+        after: None,
+        chat_after: None,
+    };
+    assert_eq!(
+        archive
+            .reader_search(OWNER, search("abc123"))
+            .await
+            .unwrap()
+            .message_count,
+        1
+    );
+    assert_eq!(
+        archive
+            .reader_search(OTHER_ACCOUNT, search("abc123"))
+            .await
+            .unwrap()
+            .message_count,
+        0
+    );
+
+    archive
+        .commit_live(batch(
+            &owner,
+            1,
+            34,
+            vec![transition(3, "abc"), tombstone(4)],
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        archive
+            .reader_search(OWNER, search("abc123"))
+            .await
+            .unwrap()
+            .message_count,
+        0
+    );
+    let found = archive.reader_search(OWNER, search("abc")).await.unwrap();
+    let anchor = Anchor {
+        chat: ChatId(1),
+        message: SourceMessage(123),
+    };
+    let hit = &found.messages[0];
+    assert_eq!(hit.anchor, anchor);
+    assert!(hit.deleted);
+    let reader = archive
+        .reader_timeline(OWNER, ChatId(1), TimelineQuery::Around { anchor })
+        .await
+        .unwrap();
+    assert!(reader.rows[0].deleted);
+    assert!(reader.rows[0].text.is_none());
+
+    let history = archive.reader_history(OWNER, anchor, None).await.unwrap();
+    assert_eq!(
+        history
+            .revisions
+            .iter()
+            .map(|item| item.text.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("abc"), Some("abc123"), Some("abc"), None]
+    );
+    assert_eq!(history.revisions[2].id, hit.observation);
+    assert_eq!(history.revisions[1].media.len(), 1);
+    assert!(matches!(
+        history.revisions[1].media[0].state,
+        Availability::Pending
+    ));
+    assert!(history.revisions[2].media.is_empty());
 }

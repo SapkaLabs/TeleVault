@@ -10,9 +10,12 @@ mod capture;
 pub mod events;
 mod media;
 mod policy;
+mod reader;
+pub use capture::migration::MigrationView;
+pub use reader::{Roster, RosterCursor};
 mod work;
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 const APPLICATION_ID: i64 = 0x5445_4c56;
 const MAX_BATCH_ITEMS: usize = 64;
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
@@ -468,7 +471,10 @@ fn open_database(root: PathBuf, initialize: bool, identity: &str) -> Result<Conn
         if version < 5 {
             transaction.execute_batch(include_str!("archive/capture.sql"))?;
         }
-        transaction.execute_batch(include_str!("archive/media.sql"))?;
+        if version < 6 {
+            transaction.execute_batch(include_str!("archive/media.sql"))?;
+        }
+        transaction.execute_batch(include_str!("archive/reader.sql"))?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction.commit()?;
     }
@@ -558,6 +564,31 @@ mod harness {
 
         pub async fn cursor(&self) -> Result<i64> {
             Ok(self.archive.cursor(WorkspaceId::LOCAL).await?.sequence)
+        }
+
+        pub async fn seed_timeline(&self, first: i64, count: i64) -> Result<()> {
+            if first <= 0 || first > 1_000 || !(1..=64).contains(&count) {
+                return Err(ArchiveError::InvalidBatch);
+            }
+            let owner = AccountScope {
+                workspace: WorkspaceId::LOCAL,
+                account: AccountId(1),
+            };
+            let previous = self.checkpoint().await?;
+            self.archive
+                .commit_batch(CaptureBatch {
+                    owner,
+                    previous,
+                    position: previous + 1,
+                    items: (first..first + count)
+                        .map(|message_id| MessageInput {
+                            chat: ChatId(1),
+                            message_id,
+                            text: format!("Pebble synthetic message {message_id:03}"),
+                        })
+                        .collect(),
+                })
+                .await
         }
 
         pub async fn rotate_stream(&self) -> Result<()> {

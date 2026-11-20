@@ -59,12 +59,14 @@ const conditionLabels: Record<NonNullable<Job["condition"]>, string> = {
 };
 
 export function WorkPanel({
-  grant, sequence, lock, mediaReady,
+  grant, sequence, lock, mediaReady, account, backendKnown,
 }: {
   grant: BrowserGrant;
   sequence: number | undefined;
   lock: () => void;
   mediaReady: boolean;
+  backendKnown: boolean;
+  account: Job["account"] | null;
 }) {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [after, setAfter] = useState(0);
@@ -75,7 +77,7 @@ export function WorkPanel({
 
   useEffect(() => {
     const controller = new AbortController();
-    request(`/api/v1/work?after=${after}`, { headers: auth(grant), signal: controller.signal })
+    request(`/api/v1/work?after=${after}${account === null ? "" : `&account=${account}`}`, { headers: auth(grant), signal: controller.signal })
       .then(async response => {
         const results = page.parse(await response.json());
         if (!controller.signal.aborted) setJobs(results);
@@ -86,7 +88,7 @@ export function WorkPanel({
         else setError("Could not load archive work. Try opening this view again.");
       });
     return () => controller.abort();
-  }, [grant, sequence, after, refresh, lock]);
+  }, [grant, sequence, after, refresh, lock, account]);
 
   async function retry(item: Job, recheck = false) {
     setError("");
@@ -106,8 +108,9 @@ export function WorkPanel({
   }
 
   const last = jobs?.at(-1);
-  return <section className="work-panel" aria-label="Archive work">
-    <h1>Archive work</h1>
+  return <section className="work-panel" aria-label="Capture status">
+    <h1>Capture status</h1>
+    {!backendKnown && <p className="note" role="status">Current capture status is unknown. Showing the last loaded work.</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {!jobs ? <p role="status">Loading archive work…</p> :
       jobs.length === 0 ? <p>No work on this page.</p> :
