@@ -549,7 +549,11 @@ mod tests {
         let proposal = propose_move(&owner, &profile, &parent).unwrap();
         assert_eq!(proposal.source, source);
         let destination = proposal.destination;
-        assert_eq!(destination, parent.join(ARCHIVE_DIRECTORY));
+        assert_eq!(
+            fs::canonicalize(destination.parent().unwrap()).unwrap(),
+            fs::canonicalize(&parent).unwrap()
+        );
+        assert_eq!(destination.file_name().unwrap(), ARCHIVE_DIRECTORY);
         let interrupted = copy_observed(&owner, &profile, &destination, true, &mut |phase| {
             if matches!(phase, MoveProgress::Copying(written) if written > 64) {
                 return Err(LaunchError::MoveInterrupted);
