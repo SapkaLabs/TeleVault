@@ -7,7 +7,11 @@ use std::{
 };
 
 use socket2::{Domain, Protocol, Socket, Type};
-use tokio::net::TcpListener;
+use tokio::{
+    net::TcpListener,
+    sync::{mpsc, oneshot},
+    task::JoinSet,
+};
 use windows_sys::Win32::{
     Networking::WinSock::{SO_EXCLUSIVEADDRUSE, SOL_SOCKET, setsockopt},
     System::Com::{
@@ -29,6 +33,7 @@ use crate::{
 };
 use security::{WindowsOwner, wide};
 
+mod desktop;
 pub(crate) mod media;
 mod media_work;
 mod network;
@@ -182,9 +187,25 @@ pub async fn launch() -> Result<(), LaunchError> {
         Arc::new(Telegram),
         |_| async { Ok(()) },
         |url| open_browser(&url),
-        tokio::signal::ctrl_c(),
+        InstanceUi::Desktop,
     )
     .await
+}
+
+enum InstanceUi {
+    Desktop,
+    #[cfg(test)]
+    Fixture(oneshot::Receiver<()>),
+}
+
+impl InstanceUi {
+    async fn external_shutdown(self) -> io::Result<()> {
+        match self {
+            Self::Desktop => tokio::signal::ctrl_c().await,
+            #[cfg(test)]
+            Self::Fixture(shutdown) => shutdown.await.map_err(io::Error::other),
+        }
+    }
 }
 
 async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
@@ -194,13 +215,129 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     factory: Arc<dyn TransportFactory>,
     prepare: impl FnOnce(crate::archive::Archive) -> P,
     browser: impl Fn(String) -> io::Result<()> + Send + Sync + 'static,
-    shutdown: impl std::future::Future<Output = io::Result<()>>,
+    ui: InstanceUi,
 ) -> Result<(), LaunchError> {
     let pipe::Instance::First(pipe) =
         pipe::connect_or_claim(owner, name, folders.initial_archive.is_none()).await?
     else {
         return Ok(());
     };
+
+    let (commands, mut requests) = mpsc::channel(8);
+    let mut window = match ui {
+        InstanceUi::Desktop => Some(desktop::Desktop::open(commands.clone()).await?),
+        #[cfg(test)]
+        InstanceUi::Fixture(_) => None,
+    };
+    let handoff = pipe::serve(owner, pipe, || async {
+        commands
+            .send(desktop::Command::Activate)
+            .await
+            .map_err(|_| io::ErrorKind::BrokenPipe.into())
+    });
+    let (ready, started) = oneshot::channel();
+    let service = run_service(owner, folders, factory, prepare, ready);
+    let shutdown = ui.external_shutdown();
+    tokio::pin!(handoff, service, started, shutdown);
+
+    let browser = Arc::new(browser);
+    let mut access = None;
+    let mut browser_task = JoinSet::new();
+    let mut reopen_pending = false;
+    let mut starting = true;
+    let mut service_running = true;
+    let result = loop {
+        tokio::select! {
+            outcome = &mut service, if service_running => {
+                service_running = false;
+                starting = false;
+                access = None;
+                reopen_pending = false;
+                let Some(window) = &window else { break outcome };
+                let status = match outcome {
+                    Ok(()) => "TeleVault stopped unexpectedly.".into(),
+                    Err(error) => error.to_string(),
+                };
+                window.show(desktop::View { status, open_browser: false });
+            }
+            ready = &mut started, if starting => {
+                starting = false;
+                if let Ok(ready) = ready {
+                    if let Some(window) = &window {
+                        window.show(desktop::View { status: "Started".into(), open_browser: true });
+                    }
+                    launch_reader(&ready, &browser, &mut browser_task);
+                    access = Some(ready);
+                }
+            }
+            Some(command) = requests.recv() => {
+                match command {
+                    desktop::Command::Exit => break Ok(()),
+                    desktop::Command::Activate => {
+                        if let Some(window) = &window { window.activate(); }
+                    }
+                    desktop::Command::OpenBrowser => {}
+                }
+                if let Some(access) = &access {
+                    if browser_task.is_empty() {
+                        launch_reader(access, &browser, &mut browser_task);
+                    } else {
+                        reopen_pending = true;
+                    }
+                }
+            }
+            Some(outcome) = browser_task.join_next(), if !browser_task.is_empty() => {
+                let outcome = outcome.map_err(io::Error::other).and_then(|result| result);
+                if let Some(window) = &window {
+                    if access.is_some() {
+                        let status = match outcome {
+                            Ok(()) => "Started".into(),
+                            Err(error) => format!("Started\n{error}. Use Open browser to try again."),
+                        };
+                        window.show(desktop::View { status, open_browser: true });
+                    }
+                } else if let Err(error) = outcome {
+                    break Err(error.into());
+                }
+                if let Some(access) = &access
+                    && std::mem::take(&mut reopen_pending)
+                {
+                    launch_reader(access, &browser, &mut browser_task);
+                }
+            }
+            result = &mut handoff => break result.map_err(Into::into),
+            result = &mut shutdown => break result.map_err(Into::into),
+            result = async {
+                match &mut window {
+                    Some(window) => window.closed().await,
+                    None => std::future::pending().await,
+                }
+            } => return result.map_err(Into::into),
+        }
+    };
+    if let Some(window) = window {
+        window.finish().await?;
+    }
+    result
+}
+
+fn launch_reader(
+    access: &Access,
+    browser: &Arc<impl Fn(String) -> io::Result<()> + Send + Sync + 'static>,
+    tasks: &mut JoinSet<io::Result<()>>,
+) {
+    let url = access.launch_url().map_err(io::Error::other);
+    let browser = Arc::clone(browser);
+    tasks.spawn_blocking(move || browser(url?));
+}
+
+async fn run_service<P: std::future::Future<Output = Result<(), LaunchError>>>(
+    owner: &WindowsOwner,
+    folders: storage::ProfileFolders<'_>,
+    factory: Arc<dyn TransportFactory>,
+    prepare: impl FnOnce(crate::archive::Archive) -> P,
+    ready: oneshot::Sender<Arc<Access>>,
+) -> Result<(), LaunchError> {
     let listeners = Listeners::bind(0)?;
     let access = Arc::new(Access::for_port(listeners.port)?);
     let archive = storage::open(owner, folders.profile, folders.initial_archive).await?;
@@ -232,14 +369,7 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     let scheduler = crate::work::Scheduler::new(archive.clone(), workers.clone());
     let (_keep_scheduler_running, shutdown_worker) = tokio::sync::watch::channel(false);
 
-    let browser = Arc::new(browser);
-    let reopen = || async {
-        let url = access.launch_url().map_err(io::Error::other)?;
-        let browser = Arc::clone(&browser);
-        tokio::task::spawn_blocking(move || browser(url))
-            .await
-            .map_err(io::Error::other)?
-    };
+    let _ = ready.send(access);
 
     tokio::select! {
         result = listeners.serve(router) => result?,
@@ -247,11 +377,6 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
         result = accounts.supervise_capture() => result?,
         result = scheduler.run(shutdown_worker) => result?,
         result = workers.recheck_storage() => result?,
-        result = async {
-            reopen().await?;
-            pipe::serve(owner, pipe, reopen).await
-        } => result?,
-        result = shutdown => result?,
     }
     Ok(())
 }

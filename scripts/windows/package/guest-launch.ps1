@@ -38,6 +38,32 @@ function Invoke-EdgeControl([string]$Name) {
     throw "Browser control has no activation pattern. $Name"
 }
 
+function Find-DesktopControl($Process, [string]$Name) {
+    $Process.Refresh()
+    if ($Process.HasExited -or $Process.MainWindowHandle -eq 0) { return }
+    $window = [Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+    $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $byName)
+}
+
+function Invoke-NativeButton($Control) {
+    if (!$Control -or !$Control.Current.IsEnabled) { throw 'The native button was unavailable.' }
+    $buttonHandle = [IntPtr] $Control.Current.NativeWindowHandle
+    if ($buttonHandle -eq [IntPtr]::Zero -or ![TeleVaultGuestWindow]::PostMessageW($buttonHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)) {
+        throw 'Could not send BM_CLICK to the native button.'
+    }
+}
+
+function Invoke-OfflineCommand([string[]]$Arguments, [string]$DialogTitle, [int]$ExitCode) {
+    $command = Start-Process -FilePath $exe -ArgumentList $Arguments -PassThru
+    $button = Wait-For 15 {
+        $command.Refresh()
+        if ($command.MainWindowTitle -ceq $DialogTitle) { Find-DesktopControl $command 'OK' }
+    }
+    Invoke-NativeButton $button
+    if (!$command.WaitForExit(5000) -or $command.ExitCode -ne $ExitCode) { throw 'The offline command returned an unexpected exit status.' }
+}
+
 try {
     if ($env:USERNAME -cne 'WDAGUtilityAccount') { throw 'Run this check only in the disposable Windows Sandbox guest.' }
     $system = Get-CimInstance -ClassName Win32_OperatingSystem
@@ -86,7 +112,33 @@ try {
 
     $phase = 'opening the default browser from the executable'
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-    $first = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class TeleVaultGuestWindow {
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+}
+'@
+    $launches = @(
+        Start-Process -FilePath $exe -PassThru
+        Start-Process -FilePath $exe -PassThru
+    )
+    $report.concurrentLaunch = [bool](Wait-For 12 {
+        foreach ($launch in $launches) { $launch.Refresh() }
+        $exited = @($launches | Where-Object HasExited)
+        $exited.Count -eq 1 -and $exited[0].ExitCode -eq 0
+    })
+    if (!$report.concurrentLaunch) { throw 'Concurrent launches did not converge on one owner.' }
+    $first = $launches | Where-Object { !$_.HasExited }
+    $report.controlWindow = [bool](Wait-For 15 { Find-DesktopControl $first 'Started' })
+    if (!$report.controlWindow) { throw 'The native window did not show Started.' }
+    $windowHandle = $first.MainWindowHandle
+    $window = [Windows.Automation.AutomationElement]::FromHandle($windowHandle)
+    $windowPattern = $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
+    $report.maximizeDisabled = !$windowPattern.Current.CanMaximize
+    if (!$report.maximizeDisabled) { throw 'The control window can be maximized.' }
     $report.firstLaunch = [bool](Wait-For 25 { Find-EdgeControl 'Lock tab' })
     if (!$report.firstLaunch) { throw 'The default browser did not open the authorized archive.' }
     $edge = Get-Process msedge | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
@@ -129,9 +181,9 @@ try {
     $phase = 'locking the reader and launching the executable again'
     Invoke-EdgeControl 'Lock tab'
     $report.locked = [bool](Wait-For 8 { Find-EdgeControl 'Archive locked' })
-    $second = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
+    $second = Start-Process -FilePath $exe -PassThru
     $report.relaunch = [bool](Wait-For 15 { Find-EdgeControl 'Lock tab' })
-    $report.sameBackend = [bool](Wait-For 8 { $second.Refresh(); $first.Refresh(); $second.HasExited -and $second.ExitCode -eq 0 -and !$first.HasExited })
+    $report.sameBackend = [bool](Wait-For 8 { $second.Refresh(); $first.Refresh(); $second.HasExited -and $second.ExitCode -eq 0 -and !$first.HasExited -and $first.MainWindowHandle -eq $windowHandle })
     if (!$report.locked -or !$report.relaunch -or !$report.sameBackend) { throw 'The reader did not lock and relaunch through one backend.' }
     if ($hasWalkthrough) {
         $phase = 'recovering the packaged reader after backend restart'
@@ -143,14 +195,54 @@ try {
         Stop-Process -Id $first.Id -Force
         if (!$first.WaitForExit(5000)) { throw 'The first backend did not stop.' }
         $watch = [Diagnostics.Stopwatch]::StartNew()
-        $recovered = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
+        $recovered = Start-Process -FilePath $exe -PassThru
         $report.reader.restartRestoredRetainedChat = [bool](Wait-For 18 {
             !$recovered.HasExited -and (Find-EdgeControl 'Search this chat') -and (Find-EdgeControl 'Pebble from Cedar')
         })
         $report.reader.restartToRetainedChatMs = $watch.ElapsedMilliseconds
-        Stop-Process -Id $recovered.Id -Force -ErrorAction SilentlyContinue
         if (!$report.reader.restartRestoredRetainedChat) { throw 'The restarted executable did not open the retained chat.' }
+        $first = $recovered
     }
+
+    $phase = 'reopening the browser from the native window'
+    if (!(Wait-For 8 {
+        $browserWindows = @(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0)
+        if (!$browserWindows.Count) { return $true }
+        foreach ($browser in $browserWindows) { [void] $browser.CloseMainWindow() }
+    })) {
+        throw 'The disposable browser window did not close.'
+    }
+    $openBrowser = Wait-For 8 { Find-DesktopControl $first 'Open browser' }
+    Invoke-NativeButton $openBrowser
+    $report.openBrowser = [bool](Wait-For 15 { Find-EdgeControl 'Lock tab' })
+    if (!$report.openBrowser -or $first.HasExited) { throw 'The native action did not reopen the authorized reader.' }
+
+    $phase = 'reporting a failed startup in the native window'
+    Stop-Process -Id $first.Id -Force
+    if (!$first.WaitForExit(5000)) { throw 'The disposable owner did not exit.' }
+    $failed = Start-Process -FilePath $exe -ArgumentList '--archive-folder', 'C:\AnotherArchive' -PassThru
+    $report.startupError = [bool](Wait-For 10 {
+        $status = Find-DesktopControl $failed 'Choose a new local archive only before the first launch. Use the offline recovery procedure for an existing archive.'
+        $button = Find-DesktopControl $failed 'Open browser'
+        $status -and $button -and !$button.Current.IsEnabled
+    })
+    if (!$report.startupError) { throw 'The native window did not report the startup error.' }
+
+    $phase = 'checking that archive recovery remains a separate command'
+    $copy = Join-Path $env:LOCALAPPDATA 'TeleVaultOfflineCopy'
+    $move = Join-Path $env:LOCALAPPDATA 'TeleVaultOfflineMove'
+    $restore = Join-Path $env:LOCALAPPDATA 'TeleVaultOfflineRestore'
+    $copyArguments = @('--copy-archive', ('"{0}"' -f $copy))
+    Invoke-OfflineCommand $copyArguments 'TeleVault could not start' 1
+    Stop-Process -Id $failed.Id -Force
+    if (!$failed.WaitForExit(5000)) { throw 'The failed startup owner did not exit.' }
+    Invoke-OfflineCommand $copyArguments 'TeleVault archive recovery' 0
+    Invoke-OfflineCommand @('--move-archive', ('"{0}"' -f $move)) 'TeleVault archive recovery' 0
+    Invoke-OfflineCommand @('--restore-archive', ('"{0}"' -f $copy), ('"{0}"' -f $restore)) 'TeleVault archive recovery' 0
+    foreach ($archive in @($copy, $move, $restore)) {
+        if (!(Test-Path -LiteralPath (Join-Path $archive 'archive.sqlite3') -PathType Leaf)) { throw 'An offline command did not produce its archive.' }
+    }
+    $report.offlineRecoveryCommands = $true
     $report.passed = $true
 } catch {
     $report.failurePhase = $phase

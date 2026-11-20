@@ -1,0 +1,278 @@
+use std::{
+    io,
+    mem::zeroed,
+    ptr::{null, null_mut},
+    sync::{Arc, Mutex},
+};
+
+use tokio::sync::{mpsc, oneshot};
+use windows_sys::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject},
+    System::{LibraryLoader::GetModuleHandleW, SystemServices::SS_NOPREFIX},
+    UI::{Input::KeyboardAndMouse::EnableWindow, WindowsAndMessaging::*},
+};
+
+use super::security::wide;
+
+const UPDATE: u32 = WM_APP + 1;
+const ACTIVATE: u32 = WM_APP + 2;
+const FINISH: u32 = WM_APP + 3;
+const OPEN_BROWSER: u16 = 101;
+
+pub(super) enum Command {
+    Activate,
+    OpenBrowser,
+    Exit,
+}
+
+pub(super) struct View {
+    pub status: String,
+    pub open_browser: bool,
+}
+
+pub(super) struct Desktop {
+    window: usize,
+    view: Arc<Mutex<View>>,
+    stopped: oneshot::Receiver<io::Result<()>>,
+}
+
+impl Desktop {
+    pub async fn open(commands: mpsc::Sender<Command>) -> io::Result<Self> {
+        let (created, ready) = oneshot::channel();
+        let (done, stopped) = oneshot::channel();
+        let view = Arc::new(Mutex::new(View {
+            status: "Starting TeleVault…".into(),
+            open_browser: false,
+        }));
+        let thread_view = Arc::clone(&view);
+        std::thread::Builder::new()
+            .name("televault-window".into())
+            .spawn(move || {
+                let result = message_loop(thread_view, commands, created);
+                let _ = done.send(result);
+            })?;
+        match ready.await {
+            Ok(window) => Ok(Self {
+                window,
+                view,
+                stopped,
+            }),
+            Err(_) => match stopped.await {
+                Ok(Err(error)) => Err(error),
+                _ => Err(io::Error::other("The TeleVault window did not start")),
+            },
+        }
+    }
+
+    pub fn show(&self, view: View) {
+        *self.view.lock().expect("desktop view lock") = view;
+        self.post(UPDATE);
+    }
+
+    pub fn activate(&self) {
+        self.post(ACTIVATE);
+    }
+
+    pub async fn closed(&mut self) -> io::Result<()> {
+        (&mut self.stopped).await.map_err(io::Error::other)?
+    }
+
+    pub async fn finish(mut self) -> io::Result<()> {
+        self.post(FINISH);
+        self.closed().await
+    }
+
+    fn post(&self, message: u32) {
+        // HWNDs can be used to post messages across threads. Only the window thread owns controls.
+        unsafe { PostMessageW(self.window as HWND, message, 0, 0) };
+    }
+}
+
+struct WindowState {
+    commands: mpsc::Sender<Command>,
+    view: Arc<Mutex<View>>,
+    status: HWND,
+    open_browser: HWND,
+}
+
+fn message_loop(
+    view: Arc<Mutex<View>>,
+    commands: mpsc::Sender<Command>,
+    created: oneshot::Sender<usize>,
+) -> io::Result<()> {
+    let instance = unsafe { GetModuleHandleW(null()) };
+    let class_name = wide("TeleVaultControlWindow");
+    let class = WNDCLASSW {
+        lpfnWndProc: Some(window_proc),
+        hInstance: instance,
+        hCursor: unsafe { LoadCursorW(null_mut(), IDC_ARROW) },
+        hbrBackground: (COLOR_WINDOW + 1) as _,
+        lpszClassName: class_name.as_ptr(),
+        ..unsafe { zeroed() }
+    };
+    if unsafe { RegisterClassW(&class) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let title = wide("TeleVault");
+    let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    let window = unsafe {
+        CreateWindowExW(
+            WS_EX_CONTROLPARENT,
+            class_name.as_ptr(),
+            title.as_ptr(),
+            style,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            520,
+            224,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        )
+    };
+    if window.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let result = run_window(window, view, commands, created);
+    // The normal destruction path already clears the state pointer.
+    if unsafe { IsWindow(window) } != 0 {
+        unsafe { DestroyWindow(window) };
+    }
+    unsafe { UnregisterClassW(class_name.as_ptr(), instance) };
+    result
+}
+
+fn run_window(
+    window: HWND,
+    view: Arc<Mutex<View>>,
+    commands: mpsc::Sender<Command>,
+    created: oneshot::Sender<usize>,
+) -> io::Result<()> {
+    let status = control(window, "STATIC", "", SS_NOPREFIX, 0, [24, 23, 452, 93])?;
+    let open_browser = control(
+        window,
+        "BUTTON",
+        "Open browser",
+        WS_TABSTOP | BS_PUSHBUTTON as u32,
+        OPEN_BROWSER,
+        [24, 124, 132, 32],
+    )?;
+    let state = WindowState {
+        commands,
+        view,
+        status,
+        open_browser,
+    };
+    update(&state);
+    unsafe {
+        SetWindowLongPtrW(window, GWLP_USERDATA, (&raw const state) as isize);
+        ShowWindow(window, SW_SHOWNORMAL);
+    }
+    if created.send(window as usize).is_err() {
+        unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, 0) };
+        return Ok(());
+    }
+    let mut message = unsafe { zeroed() };
+    loop {
+        match unsafe { GetMessageW(&mut message, null_mut(), 0, 0) } {
+            -1 => {
+                let error = io::Error::last_os_error();
+                unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, 0) };
+                return Err(error);
+            }
+            0 => {
+                unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, 0) };
+                return Ok(());
+            }
+            _ => unsafe {
+                if IsDialogMessageW(window, &message) == 0 {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            },
+        }
+    }
+}
+
+fn control(
+    parent: HWND,
+    class: &str,
+    text: &str,
+    style: u32,
+    id: u16,
+    [left, top, width, height]: [i32; 4],
+) -> io::Result<HWND> {
+    let class = wide(class);
+    let text = wide(text);
+    let window = unsafe {
+        CreateWindowExW(
+            0,
+            class.as_ptr(),
+            text.as_ptr(),
+            WS_CHILD | WS_VISIBLE | style,
+            left,
+            top,
+            width,
+            height,
+            parent,
+            id as usize as _,
+            GetModuleHandleW(null()),
+            null(),
+        )
+    };
+    if window.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let font = unsafe { GetStockObject(DEFAULT_GUI_FONT) };
+    unsafe { SendMessageW(window, WM_SETFONT, font as usize, 1) };
+    Ok(window)
+}
+
+fn update(state: &WindowState) {
+    let view = state.view.lock().expect("desktop view lock");
+    let text = wide(&view.status);
+    unsafe {
+        SetWindowTextW(state.status, text.as_ptr());
+        EnableWindow(state.open_browser, view.open_browser.into());
+    }
+}
+
+unsafe extern "system" fn window_proc(
+    window: HWND,
+    message: u32,
+    command: WPARAM,
+    argument: LPARAM,
+) -> LRESULT {
+    let state =
+        unsafe { (GetWindowLongPtrW(window, GWLP_USERDATA) as *const WindowState).as_ref() };
+    match (message, state) {
+        (UPDATE, Some(state)) => update(state),
+        (ACTIVATE, _) => unsafe {
+            if IsIconic(window) != 0 {
+                ShowWindow(window, SW_RESTORE);
+            } else {
+                ShowWindow(window, SW_SHOW);
+            }
+            if SetForegroundWindow(window) == 0 {
+                FlashWindow(window, 1);
+            }
+        },
+        (WM_COMMAND, Some(state)) if command == OPEN_BROWSER as usize && argument != 0 => {
+            let _ = state.commands.try_send(Command::OpenBrowser);
+        }
+        (WM_CLOSE, Some(state)) => {
+            let _ = state.commands.try_send(Command::Exit);
+        }
+        (FINISH, _) => unsafe {
+            DestroyWindow(window);
+        },
+        (WM_DESTROY, _) => unsafe {
+            SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+            PostQuitMessage(0);
+        },
+        _ => return unsafe { DefWindowProcW(window, message, command, argument) },
+    }
+    0
+}
