@@ -1,0 +1,10 @@
+{
+  "host": "PCMAIN",
+  "os": "10.0.26300",
+  "candidate_commit": "9652833ec3abea4a0abfd4205e824059848522a9",
+  "candidate_zip_sha256": "709606c7eb1ddd6f9745454e75bb64867290b4f8b77ac2c4ebc1ba4fee68ee4f",
+  "initial_launch_bytes": 15837.0,
+  "before_relaunch_bytes": 39927.0,
+  "after_relaunch_bytes": 35640.0,
+  "prior_seed_segments_oldest_first": "evicted,evicted,evicted,evicted,evicted,kept"
+}
