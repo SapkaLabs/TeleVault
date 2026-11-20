@@ -19,7 +19,8 @@ async fn owner_accepts_relaunch_while_the_service_is_starting() {
         owner.pipe_name(),
         hex::encode(crate::access::random::<16>().unwrap())
     );
-    let profile = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let profile = directory.path().join("profile");
     let (preparing, waiting_for_start) = oneshot::channel();
     let (finish_startup, pending_startup) = oneshot::channel();
     let (shutdown, stop) = oneshot::channel();
@@ -28,7 +29,7 @@ async fn owner_accepts_relaunch_while_the_service_is_starting() {
         &owner,
         &name,
         super::storage::ProfileFolders {
-            profile: profile.path(),
+            profile: &profile,
             initial_archive: None,
         },
         std::sync::Arc::new(crate::accounts::tests::FixtureTelegram),

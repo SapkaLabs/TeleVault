@@ -46,6 +46,24 @@ function Find-DesktopControl($Process, [string]$Name) {
     $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $byName)
 }
 
+function Invoke-NativeButton($Control) {
+    if (!$Control -or !$Control.Current.IsEnabled) { throw 'The native button was unavailable.' }
+    $buttonHandle = [IntPtr] $Control.Current.NativeWindowHandle
+    if ($buttonHandle -eq [IntPtr]::Zero -or ![TeleVaultGuestWindow]::PostMessageW($buttonHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)) {
+        throw 'Could not send BM_CLICK to the native button.'
+    }
+}
+
+function Invoke-OfflineCommand([string[]]$Arguments, [string]$DialogTitle, [int]$ExitCode) {
+    $command = Start-Process -FilePath $exe -ArgumentList $Arguments -PassThru
+    $button = Wait-For 15 {
+        $command.Refresh()
+        if ($command.MainWindowTitle -ceq $DialogTitle) { Find-DesktopControl $command 'OK' }
+    }
+    Invoke-NativeButton $button
+    if (!$command.WaitForExit(5000) -or $command.ExitCode -ne $ExitCode) { throw 'The offline command returned an unexpected exit status.' }
+}
+
 try {
     if ($env:USERNAME -cne 'WDAGUtilityAccount') { throw 'Run this check only in the disposable Windows Sandbox guest.' }
     $system = Get-CimInstance -ClassName Win32_OperatingSystem
@@ -94,6 +112,15 @@ try {
 
     $phase = 'opening the default browser from the executable'
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class TeleVaultGuestWindow {
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+}
+'@
     $launches = @(
         Start-Process -FilePath $exe -PassThru
         Start-Process -FilePath $exe -PassThru
@@ -186,8 +213,7 @@ try {
         throw 'The disposable browser window did not close.'
     }
     $openBrowser = Wait-For 8 { Find-DesktopControl $first 'Open browser' }
-    if (!$openBrowser -or !$openBrowser.Current.IsEnabled) { throw 'Open browser was unavailable.' }
-    $openBrowser.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-NativeButton $openBrowser
     $report.openBrowser = [bool](Wait-For 15 { Find-EdgeControl 'Lock tab' })
     if (!$report.openBrowser -or $first.HasExited) { throw 'The native action did not reopen the authorized reader.' }
 
@@ -201,6 +227,22 @@ try {
         $status -and $button -and !$button.Current.IsEnabled
     })
     if (!$report.startupError) { throw 'The native window did not report the startup error.' }
+
+    $phase = 'checking that archive recovery remains a separate command'
+    $copy = Join-Path $env:LOCALAPPDATA 'TeleVaultOfflineCopy'
+    $move = Join-Path $env:LOCALAPPDATA 'TeleVaultOfflineMove'
+    $restore = Join-Path $env:LOCALAPPDATA 'TeleVaultOfflineRestore'
+    $copyArguments = @('--copy-archive', ('"{0}"' -f $copy))
+    Invoke-OfflineCommand $copyArguments 'TeleVault could not start' 1
+    Stop-Process -Id $failed.Id -Force
+    if (!$failed.WaitForExit(5000)) { throw 'The failed startup owner did not exit.' }
+    Invoke-OfflineCommand $copyArguments 'TeleVault archive recovery' 0
+    Invoke-OfflineCommand @('--move-archive', ('"{0}"' -f $move)) 'TeleVault archive recovery' 0
+    Invoke-OfflineCommand @('--restore-archive', ('"{0}"' -f $copy), ('"{0}"' -f $restore)) 'TeleVault archive recovery' 0
+    foreach ($archive in @($copy, $move, $restore)) {
+        if (!(Test-Path -LiteralPath (Join-Path $archive 'archive.sqlite3') -PathType Leaf)) { throw 'An offline command did not produce its archive.' }
+    }
+    $report.offlineRecoveryCommands = $true
     $report.passed = $true
 } catch {
     $report.failurePhase = $phase
