@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/windows-slice.yml'
       - 'Cargo.*'
+      - 'build.rs'
+      - 'assets/windows/**'
       - 'rust-toolchain.toml'
       - 'src/**'
       - 'web/**'
@@ -14,6 +16,8 @@ on:
     paths:
       - '.github/workflows/windows-slice.yml'
       - 'Cargo.*'
+      - 'build.rs'
+      - 'assets/windows/**'
       - 'rust-toolchain.toml'
       - 'src/**'
       - 'web/**'
