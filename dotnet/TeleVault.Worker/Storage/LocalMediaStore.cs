@@ -101,6 +101,30 @@ internal sealed class LocalMediaStore : IBinaryStore
         Verify(file, manifest);
     }
 
+    public void VerifyRecovery(MediaManifest manifest, MediaRecoveryPhase phase)
+    {
+        using var pins = Pin();
+        string published = Path.Combine(_originals, manifest.Key.Value);
+        if (phase is MediaRecoveryPhase.Available or MediaRecoveryPhase.VerifyPublished ||
+            phase == MediaRecoveryPhase.Publish && File.Exists(published))
+        {
+            using var original = OpenOriginal(published, manifest);
+            Verify(original, manifest);
+            return;
+        }
+
+        string staged = Path.Combine(_staging, manifest.Key.Value);
+        if (phase == MediaRecoveryPhase.Receiving && manifest.Length == 0 && !File.Exists(staged))
+            return;
+
+        using var file = WindowsMediaFiles.OpenFile(staged, FileAccess.Read, FileShare.Read, FileMode.Open);
+        if (file.Length < manifest.Length ||
+            phase != MediaRecoveryPhase.Receiving && file.Length != manifest.Length)
+            throw new InvalidDataException("The staged file does not match the committed recovery length.");
+
+        Verify(file, manifest);
+    }
+
     public async Task CopyPublishedRangeAsync(
         MediaManifest manifest, long start, long length, Stream destination, CancellationToken cancellationToken)
     {

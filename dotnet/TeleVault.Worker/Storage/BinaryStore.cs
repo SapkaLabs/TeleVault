@@ -10,8 +10,11 @@ internal interface IBinaryStore
     void Stage(MediaObjectKey key, MediaChunk chunk, ReadOnlySpan<byte> bytes);
     void Publish(MediaManifest manifest);
     void VerifyPublished(MediaManifest manifest);
+    void VerifyRecovery(MediaManifest manifest, MediaRecoveryPhase phase);
     Task CopyPublishedRangeAsync(MediaManifest manifest, long start, long length, Stream destination, CancellationToken cancellationToken);
 }
+
+internal enum MediaRecoveryPhase { Receiving = 1, VerifyStage = 2, Publish = 3, VerifyPublished = 4, Available = 5 }
 
 internal sealed record MediaObjectKey
 {
