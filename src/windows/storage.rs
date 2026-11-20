@@ -1,7 +1,7 @@
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use super::security::{WindowsOwner, regular_file};
@@ -20,6 +20,13 @@ const DATABASE_FILES: [&str; 3] = [
 pub(super) struct ProfileFolders<'a> {
     pub profile: &'a Path,
     pub initial_archive: Option<&'a Path>,
+}
+
+pub(super) fn selected_folder(profile: &Path) -> Result<Option<PathBuf>, super::LaunchError> {
+    Ok(
+        locator::read(profile, &profile.join("archive.locator"))?
+            .map(|location| location.directory),
+    )
 }
 
 pub async fn open(

@@ -1,7 +1,7 @@
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Read},
-    path::Path,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,60 @@ const RECEIPT: &str = "recovery-copy.json";
 const VERIFIED: &str = "recovery-verified.json";
 const RESTORED: &str = "recovery-restored.json";
 const MAX_RECEIPT: u64 = 4096;
+const ARCHIVE_DIRECTORY: &str = "TeleVault Archive";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::windows) enum MoveProgress {
+    Preparing,
+    Copying(u64),
+    Verifying,
+    Switching,
+}
+
+pub(in crate::windows) struct Proposal {
+    pub source: PathBuf,
+    pub destination: PathBuf,
+}
+
+pub(in crate::windows) fn propose_move(
+    owner: &WindowsOwner,
+    profile: &Path,
+    parent: &Path,
+) -> Result<Proposal, LaunchError> {
+    use std::{
+        ffi::OsString,
+        os::windows::ffi::{OsStrExt, OsStringExt},
+        path::{Component, Prefix},
+    };
+
+    let source = super::selected_folder(profile)?.ok_or(LaunchError::ArchiveIdentity)?;
+    let _pins = root::pin_parent(&parent.join(ARCHIVE_DIRECTORY))?;
+    let resolved = fs::canonicalize(parent)?;
+    let parent = match resolved.components().next() {
+        Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::VerbatimDisk(_)) => {
+            PathBuf::from(OsString::from_wide(
+                &resolved
+                    .as_os_str()
+                    .encode_wide()
+                    .skip(4)
+                    .collect::<Vec<_>>(),
+            ))
+        }
+        _ => resolved,
+    };
+    let destination = parent.join(ARCHIVE_DIRECTORY);
+    let _resolved_pins = root::pin_parent(&destination)?;
+    verify_destination(profile, &source, &destination)?;
+    if root::directory_present(&destination)? {
+        owner
+            .private_directory(&destination, false)
+            .map_err(|_| LaunchError::MoveDestinationPrivate)?;
+    }
+    Ok(Proposal {
+        source,
+        destination,
+    })
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +93,17 @@ pub(in crate::windows) fn copy(
     destination: &Path,
     cutover: bool,
 ) -> Result<(), LaunchError> {
+    copy_observed(owner, profile, destination, cutover, &mut |_| Ok(()))
+}
+
+pub(in crate::windows) fn copy_observed(
+    owner: &WindowsOwner,
+    profile: &Path,
+    destination: &Path,
+    cutover: bool,
+    report: &mut impl FnMut(MoveProgress) -> Result<(), LaunchError>,
+) -> Result<(), LaunchError> {
+    report(MoveProgress::Preparing)?;
     owner.private_directory(profile, false)?;
     let locator_path = profile.join("archive.locator");
     let source = locator::read(profile, &locator_path)?.ok_or(LaunchError::ArchiveIdentity)?;
@@ -63,8 +128,9 @@ pub(in crate::windows) fn copy(
         restore: false,
     };
     prepare_destination(destination, &snapshot)?;
-    transfer(owner, &source.directory, destination, &snapshot)?;
+    transfer(owner, &source.directory, destination, &snapshot, report)?;
     if cutover {
+        report(MoveProgress::Switching)?;
         locator::publish(profile, &identity, Some(destination), true)?;
     }
     Ok(())
@@ -75,21 +141,35 @@ fn transfer(
     source: &Path,
     destination: &Path,
     snapshot: &Snapshot,
+    report: &mut impl FnMut(MoveProgress) -> Result<(), LaunchError>,
 ) -> Result<(), LaunchError> {
-    copy_file(&source.join("store.id"), &destination.join("store.id"))?;
+    let mut copied = 0_u64;
+    let mut bytes = |size| {
+        copied = copied.saturating_add(size);
+        report(MoveProgress::Copying(copied))
+    };
+    bytes(0)?;
+    copy_file(
+        &source.join("store.id"),
+        &destination.join("store.id"),
+        &mut bytes,
+    )?;
     copy_file(
         &source.join(DATABASE_FILES[0]),
         &destination.join(DATABASE_FILES[0]),
+        &mut bytes,
     )?;
     if snapshot.wal.is_some() {
         copy_file(
             &source.join(DATABASE_FILES[1]),
             &destination.join(DATABASE_FILES[1]),
+            &mut bytes,
         )?;
     } else if fs::symlink_metadata(destination.join(DATABASE_FILES[1])).is_ok() {
         return Err(LaunchError::RecoveryMismatch);
     }
-    copy_media(owner, source, destination, &snapshot.identity)?;
+    copy_media(owner, source, destination, &snapshot.identity, &mut bytes)?;
+    report(MoveProgress::Verifying)?;
     let store = MediaStore::new(destination, snapshot.identity.clone(), owner.clone());
     archive::recovery::verify(destination, &snapshot.identity, &store)?;
     verify_snapshot(destination, snapshot)?;
@@ -145,7 +225,7 @@ pub(in crate::windows) fn restore(
             let store = MediaStore::new(destination, snapshot.identity.clone(), owner.clone());
             archive::recovery::verify(destination, &snapshot.identity, &store)?;
         } else {
-            transfer(owner, backup, destination, &snapshot)?;
+            transfer(owner, backup, destination, &snapshot, &mut |_| Ok(()))?;
         }
         archive::recovery::reset_authorization(destination, &snapshot.identity)?;
         let seal = Snapshot {
@@ -197,6 +277,7 @@ fn write_snapshot(path: &Path, snapshot: &Snapshot) -> Result<(), LaunchError> {
         path,
         &mut encoded.as_slice(),
         &hex::encode(Sha256::digest(&encoded)),
+        &mut |_| Ok(()),
     )
 }
 
@@ -286,6 +367,7 @@ fn copy_media(
     source: &Path,
     dest: &Path,
     identity: &str,
+    bytes: &mut impl FnMut(u64) -> Result<(), LaunchError>,
 ) -> Result<(), LaunchError> {
     let from = source.join("media");
     if !root::directory_present(&from)? {
@@ -301,7 +383,7 @@ fn copy_media(
     owner.private_directory(&to, true)?;
     let _from = root::pin_directory(&from)?;
     let _to = root::pin_directory(&to)?;
-    copy_file(&from.join("media.id"), &to.join("media.id"))?;
+    copy_file(&from.join("media.id"), &to.join("media.id"), bytes)?;
     for directory in ["staging", "originals"] {
         let from = from.join(directory);
         let to = to.join(directory);
@@ -315,13 +397,18 @@ fn copy_media(
                 .into_string()
                 .map_err(|_| LaunchError::RecoveryMismatch)?;
             let key = ObjectKey::parse(name).map_err(|_| LaunchError::RecoveryMismatch)?;
-            copy_file(&entry.path(), &to.join(key.as_str()))?;
+            copy_file(&entry.path(), &to.join(key.as_str()), bytes)?;
         }
     }
     Ok(())
 }
 
-fn copy_file(source: &Path, destination: &Path) -> Result<(), LaunchError> {
+fn copy_file(
+    source: &Path,
+    destination: &Path,
+    bytes: &mut impl FnMut(u64) -> Result<(), LaunchError>,
+) -> Result<(), LaunchError> {
+    bytes(0)?;
     let mut input = open_file(source)?;
     let expected = digest(&mut input)?;
     match optional_digest(destination)? {
@@ -330,13 +417,14 @@ fn copy_file(source: &Path, destination: &Path) -> Result<(), LaunchError> {
         None => {}
     }
     std::io::Seek::rewind(&mut input)?;
-    write_verified(destination, &mut input, &expected)
+    write_verified(destination, &mut input, &expected, bytes)
 }
 
 fn write_verified(
     destination: &Path,
     input: &mut impl Read,
     expected: &str,
+    bytes: &mut impl FnMut(u64) -> Result<(), LaunchError>,
 ) -> Result<(), LaunchError> {
     let filename = destination
         .file_name()
@@ -356,7 +444,15 @@ fn write_verified(
         .write(true)
         .create_new(true)
         .open(&pending)?;
-    io::copy(input, &mut output)?;
+    let mut buffer = [0; 128 * 1024];
+    loop {
+        let read = input.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        output.write_all(&buffer[..read])?;
+        bytes(read as u64)?;
+    }
     output.sync_all()?;
     drop(output);
     if file_digest(&pending)? != expected {
@@ -448,15 +544,32 @@ mod tests {
         };
         drop(hold);
 
-        let destination = fixtures.path().join("destination");
-        owner.private_directory(&destination, true).unwrap();
-        prepare_destination(&destination, &snapshot).unwrap();
-        copy_file(&source.join("store.id"), &destination.join("store.id")).unwrap();
-        fs::write(
-            destination.join("archive.sqlite3.copying"),
-            b"interrupted copy",
-        )
-        .unwrap();
+        let parent = fixtures.path().join("new location");
+        fs::create_dir(&parent).unwrap();
+        let proposal = propose_move(&owner, &profile, &parent).unwrap();
+        assert_eq!(proposal.source, source);
+        let destination = proposal.destination;
+        assert_eq!(
+            fs::canonicalize(destination.parent().unwrap()).unwrap(),
+            fs::canonicalize(&parent).unwrap()
+        );
+        assert_eq!(destination.file_name().unwrap(), ARCHIVE_DIRECTORY);
+        let interrupted = copy_observed(&owner, &profile, &destination, true, &mut |phase| {
+            if matches!(phase, MoveProgress::Copying(written) if written > 64) {
+                return Err(LaunchError::MoveInterrupted);
+            }
+            Ok(())
+        });
+        assert!(matches!(interrupted, Err(LaunchError::MoveInterrupted)));
+        assert!(destination.join("archive.sqlite3.copying").exists());
+        assert_eq!(
+            super::super::selected_folder(&profile).unwrap(),
+            Some(source.clone())
+        );
+        assert_eq!(
+            propose_move(&owner, &profile, &parent).unwrap().destination,
+            destination
+        );
         copy(&owner, &profile, &destination, false).unwrap();
         assert!(!destination.join("archive.sqlite3.copying").exists());
         assert_eq!(
