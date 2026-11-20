@@ -234,6 +234,151 @@ impl Archive {
         .await
     }
 
+    pub async fn seed_a15_media(
+        &self,
+        store: &crate::windows::media::MediaStore,
+        verification_chunks: usize,
+    ) -> Result<()> {
+        self.execute(|connection| {
+            connection.execute_batch(
+                "INSERT INTO accounts VALUES (1, 3, 'Birch');
+                 INSERT INTO chats VALUES (1, 3, 1, 'Demo Group', 1);
+                 INSERT INTO chat_source VALUES (1, 3, 1, 3, 17);
+                 INSERT INTO live_capture_interest VALUES (1, 3, 1, 1);",
+            )?;
+            Ok(())
+        })
+        .await?;
+        self.walkthrough_authority(WorkspaceId::LOCAL, AccountId(3))
+            .await?;
+
+        // Seed one receiving job before its account is paused. Cedar can
+        // continue the independent staged verification with no network source.
+        self.stage_a15_media(store, AccountId(3), "a15-incomplete.bin", 1, false)
+            .await?;
+        self.set_work_controls(
+            AccountScope {
+                workspace: WorkspaceId::LOCAL,
+                account: AccountId(3),
+            },
+            Controls {
+                generation: 1,
+                policy_revision: 1,
+                source_enabled: true,
+                paused: true,
+            },
+        )
+        .await?;
+        self.stage_a15_media(
+            store,
+            AccountId(2),
+            "a15-verify.bin",
+            verification_chunks,
+            true,
+        )
+        .await
+    }
+
+    async fn stage_a15_media(
+        &self,
+        store: &crate::windows::media::MediaStore,
+        account: AccountId,
+        filename: &str,
+        chunks: usize,
+        received_complete: bool,
+    ) -> Result<()> {
+        use crate::{
+            capture::{Media, MediaKind},
+            media::{BlobDigest, CHUNK_BYTES, Chunk, MediaEffect},
+            work::WorkKind,
+        };
+        use sha2::{Digest, Sha256};
+
+        let scope = AccountScope {
+            workspace: WorkspaceId::LOCAL,
+            account,
+        };
+        let (authority, resume) = self
+            .start_live(scope, 1)
+            .await?
+            .ok_or(ArchiveError::StaleWork)?;
+        let position = i32::try_from(resume.receipt + 1).unwrap();
+        let delivery = u8::try_from(position).unwrap();
+        let declared_chunks = chunks + usize::from(!received_complete);
+        self.commit_live(LiveBatch {
+            authority,
+            previous: resume.receipt,
+            delivery: [delivery; 16],
+            position: vec![delivery],
+            protected_peers: Vec::new(),
+            coverage: Some(Coverage::Unverified),
+            inputs: vec![Input::Message(Message {
+                peer: DEMO_GROUP,
+                id: 10,
+                evidence: Evidence::Transition(Position::Channel {
+                    id: DEMO_GROUP.id,
+                    pts: position,
+                }),
+                identity: vec![delivery],
+                state: State::Present {
+                    text: format!("A15 synthetic attachment {filename}"),
+                    sent_at: None,
+                    edited_at: None,
+                    outgoing: None,
+                    reply_to: None,
+                    sender: None,
+                    media: vec![Media {
+                        kind: MediaKind::Document,
+                        source_id: Some(45),
+                        mime: Some("application/octet-stream".into()),
+                        filename: Some(filename.into()),
+                        size: Some((declared_chunks * CHUNK_BYTES) as i64),
+                        locator: Some(vec![19, 45]),
+                        metadata: None,
+                    }],
+                },
+            })],
+            migrations: Vec::new(),
+        })
+        .await?;
+
+        let bytes = vec![0xa5; CHUNK_BYTES];
+        let digest = BlobDigest(Sha256::digest(&bytes).into());
+        for index in 0..chunks {
+            let lease = self
+                .claim_work(&[WorkKind::Media])
+                .await?
+                .ok_or(ArchiveError::StaleWork)?;
+            assert_eq!(lease.scope, scope);
+            let plan = self
+                .reserve_media(&lease, u64::MAX)
+                .await?
+                .ok_or(ArchiveError::StaleWork)?;
+            let chunk = Chunk {
+                offset: plan.received,
+                len: CHUNK_BYTES,
+                digest,
+            };
+            store
+                .stage_chunk(&plan.key, plan.received, &bytes)
+                .map_err(|_| ArchiveError::InvalidWork)?;
+            self.finish_media(
+                lease,
+                MediaEffect::Receive {
+                    offset: plan.received,
+                    chunk: Some(chunk),
+                    complete: received_complete && index + 1 == chunks,
+                    manifest: plan.manifest.including(chunk),
+                    safe_type: None,
+                    source_variant: BlobDigest([45; 32]),
+                    refreshed_locator: None,
+                },
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     async fn walkthrough_authority(
         &self,
         workspace: WorkspaceId,

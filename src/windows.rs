@@ -321,14 +321,26 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
             ..
         } => None,
     };
-    let handoff = pipe::serve(owner, pipe, || async {
+    let mut handoff = Box::pin(pipe::serve(owner, pipe, || async {
         commands
             .send(desktop::Command::Activate)
             .await
             .map_err(|_| io::ErrorKind::BrokenPipe.into())
-    });
+    }));
+    let end_session = window.as_ref().map(desktop::Desktop::end_session);
+    let session_committed = || {
+        end_session
+            .as_ref()
+            .is_some_and(|session| session.committed())
+    };
+    let os_shutdown = async {
+        match &end_session {
+            Some(session) => session.requested().await,
+            None => std::future::pending().await,
+        }
+    };
     let shutdown = ui.external_shutdown();
-    tokio::pin!(handoff, shutdown);
+    tokio::pin!(os_shutdown, shutdown);
 
     let browser = Arc::new(browser);
     refresh_folder(window.as_ref(), folders.profile);
@@ -342,6 +354,17 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
     let mut initial_launch = true;
     let mut exiting: Option<Result<(), LaunchError>> = None;
     let result = loop {
+        if session_committed() {
+            exiting.get_or_insert(Ok(()));
+        }
+        if exiting.is_some() {
+            match &relocation {
+                Some(Relocation::WaitingForStop(_)) => relocation = None,
+                Some(Relocation::Copying(task)) => task.cancel.store(true, Ordering::Release),
+                None => {}
+            }
+            stop_service(&mut service, &mut status, window.as_ref());
+        }
         if service.is_none()
             && relocation.is_none()
             && let Some(exit) = exiting.take()
@@ -516,6 +539,7 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
                     launch_reader(access, &browser, &mut browser_task);
                 }
             }
+            () = &mut os_shutdown, if exiting.is_none() => exiting = Some(Ok(())),
             result = &mut handoff, if exiting.is_none() => exiting = Some(result.map_err(Into::into)),
             result = &mut shutdown, if exiting.is_none() => exiting = Some(result.map_err(Into::into)),
             result = async {
@@ -528,19 +552,30 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
                 exiting = Some(result.map_err(Into::into));
             }
         }
-        if exiting.is_some() {
-            match &relocation {
-                Some(Relocation::WaitingForStop(_)) => relocation = None,
-                Some(Relocation::Copying(task)) => task.cancel.store(true, Ordering::Release),
-                None => {}
-            }
-            stop_service(&mut service, &mut status, window.as_ref());
-        }
     };
-    if let Some(window) = window {
-        window.finish().await?;
+    // During end-session, release the owner handoff before allowing the
+    // window to return from WM_ENDSESSION. On normal exit keep it until the
+    // old window has closed.
+    let handoff = if session_committed() {
+        drop(handoff);
+        None
+    } else {
+        Some(handoff)
+    };
+    if let Some(session) = &end_session {
+        session.completed();
     }
-    result
+    let window_result = match window {
+        Some(window) => window.finish().await,
+        None => Ok(()),
+    };
+    drop(handoff);
+    if session_committed() {
+        Ok(())
+    } else {
+        window_result?;
+        result
+    }
 }
 
 fn refresh_folder(window: Option<&desktop::Desktop>, profile: &Path) {

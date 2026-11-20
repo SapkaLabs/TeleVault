@@ -2,6 +2,24 @@
 
 TeleVault ships as an x64 Windows ZIP. It contains the executable, its launch instructions, the exact source and dependency manifest, and the included licenses. The browser reader and SQLite are embedded in the executable. The MSVC C runtime is statically linked and the package checks the Windows system DLL imports before writing the ZIP.
 
+## Run TeleVault
+
+Compare the downloaded ZIP's SHA-256 with the Windows release record. Extract the TeleVault folder and double-click `TeleVault.exe`. The control window opens, starts the service and opens the reader in your default browser. [Windows release record](https://github.com/SapkaLabs/TeleVault/issues/41)
+
+**Close** and **Minimize** hide the control window in the Windows notification area. The service keeps its current state. Open the window from the TeleVault tray icon or run `TeleVault.exe` again. In a running instance, **Open browser** opens an authorized reader tab.
+
+To take the reader, capture, backfill and downloads offline, select **Stop** and confirm. **Cancel** leaves the service running. The desktop window and tray stay available while stopped. Select **Start** to reopen the same archive, then **Open browser** for a newly authorized tab. Individual account pauses and chat selections carry over.
+
+To close TeleVault before maintenance, right-click the tray icon and select **Exit TeleVault**. Windows sign-out, shutdown and restart close TeleVault automatically, including when it is hidden or a confirmation is open. Open `TeleVault.exe` after your next sign-in to start the service and recover from the last durable commit.
+
+## Move the archive from Settings
+
+1. Open **Settings** in the control window and check **Archive folder**. Select **Change folder** and choose a containing folder on a local NTFS drive. TeleVault shows the full proposed path ending in `TeleVault Archive`.
+2. Review the current and new paths. **Cancel** keeps the selected archive and current service state. Confirming takes the service offline, then copies and verifies the archive. Keep the drive connected until the progress dialog finishes. The tray icon and executable relaunch return to the same dialog.
+3. Check the new path and select **Start**. In browser **Settings**, verify the new archive path and open a retained message or original. Keep the former archive until verification is complete. Once the new folder receives writes, the former folder is an older copy.
+
+If a move is interrupted before the new folder is selected, leave the service stopped and retry with the same destination. TeleVault verifies completed files before reusing them. Use a fresh destination if the source changed or a destination file fails verification. If a selected drive is unavailable later, reconnect it and select **Start**.
+
 ## Build tooling
 
 Run the recipe from a checkout of the commit being qualified. It exports that commit to a temporary directory, installs from the npm lockfile, and builds the locked Rust release. The package uses Rust and Cargo 1.100.0 for `x86_64-pc-windows-msvc`, Node 24.12.0, npm 11.6.2, MSVC 14.51.36231 and Windows SDK 10.0.26100.0. Use PowerShell 7.4 or later. The manifest records its exact version along with the compiler and linker file versions. [The Cargo build artifact format](https://doc.rust-lang.org/cargo/reference/external-tools.html#json-messages) · [The esbuild metafile](https://esbuild.github.io/api/#metafile)
@@ -70,7 +88,7 @@ Choose a new folder on a local NTFS drive with `--archive-folder` at first launc
 
 Keep the executable folder and archive separate. If a previous build saved an archive inside the executable folder, leave both in place and use `--move-archive` to verify and select a new, separate location. Reopen the moved archive and check its retained history before replacing the program folder.
 
-Pause capture for the affected accounts before stopping TeleVault. Close the backend and any other tools that have the archive open. Wait for the recovery command's confirmation before restarting the application. Use a new destination for each independent recovery copy.
+Pause capture for the affected accounts before stopping TeleVault. Use **Exit TeleVault** from the tray and close any other tools that have the archive open. Wait for the recovery command's confirmation before restarting the application. Use a new destination for each independent recovery copy.
 
 ```powershell
 & .\TeleVault.exe --copy-archive 'X:\TeleVault Recovery'
