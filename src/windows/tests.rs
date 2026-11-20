@@ -39,7 +39,10 @@ async fn owner_accepts_relaunch_while_the_service_is_starting() {
             Ok(())
         },
         move |url| opened.send(url).map_err(io::Error::other),
-        super::InstanceUi::Fixture(stop),
+        super::InstanceUi::Fixture {
+            shutdown: stop,
+            native_window: false,
+        },
     );
     let second_launch = async {
         waiting_for_start.await.unwrap();
@@ -268,7 +271,10 @@ async fn fixture_process() {
             Ok::<_, LaunchError>(())
         },
         |url| respond(json!({ "kind": "launch", "url": url })),
-        super::InstanceUi::Fixture(stop),
+        super::InstanceUi::Fixture {
+            shutdown: stop,
+            native_window: env::var_os("TV_W1_NATIVE_DESKTOP").as_deref() == Some("1".as_ref()),
+        },
     )
     .await;
     assert!(result.is_ok(), "{result:?}");

@@ -195,7 +195,10 @@ pub async fn launch() -> Result<(), LaunchError> {
 enum InstanceUi {
     Desktop,
     #[cfg(test)]
-    Fixture(oneshot::Receiver<()>),
+    Fixture {
+        shutdown: oneshot::Receiver<()>,
+        native_window: bool,
+    },
 }
 
 impl InstanceUi {
@@ -203,7 +206,7 @@ impl InstanceUi {
         match self {
             Self::Desktop => tokio::signal::ctrl_c().await,
             #[cfg(test)]
-            Self::Fixture(shutdown) => shutdown.await.map_err(io::Error::other),
+            Self::Fixture { shutdown, .. } => shutdown.await.map_err(io::Error::other),
         }
     }
 }
@@ -227,7 +230,15 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     let mut window = match ui {
         InstanceUi::Desktop => Some(desktop::Desktop::open(commands.clone()).await?),
         #[cfg(test)]
-        InstanceUi::Fixture(_) => None,
+        InstanceUi::Fixture {
+            native_window: true,
+            ..
+        } => Some(desktop::Desktop::open(commands.clone()).await?),
+        #[cfg(test)]
+        InstanceUi::Fixture {
+            native_window: false,
+            ..
+        } => None,
     };
     let handoff = pipe::serve(owner, pipe, || async {
         commands

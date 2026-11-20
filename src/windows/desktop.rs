@@ -15,6 +15,8 @@ use windows_sys::Win32::{
 
 use super::security::wide;
 
+mod tray;
+
 const UPDATE: u32 = WM_APP + 1;
 const ACTIVATE: u32 = WM_APP + 2;
 const FINISH: u32 = WM_APP + 3;
@@ -94,6 +96,7 @@ struct WindowState {
     view: Arc<Mutex<View>>,
     status: HWND,
     open_browser: HWND,
+    tray: tray::Tray,
 }
 
 fn message_loop(
@@ -164,6 +167,7 @@ fn run_window(
         view,
         status,
         open_browser,
+        tray: tray::Tray::new(window)?,
     };
     update(&state);
     unsafe {
@@ -239,6 +243,21 @@ fn update(state: &WindowState) {
     }
 }
 
+fn restore(window: HWND) {
+    unsafe {
+        ShowWindow(window, SW_RESTORE);
+        if SetForegroundWindow(window) == 0 {
+            FlashWindow(window, 1);
+        }
+    }
+}
+
+fn hide(window: HWND, tray: &tray::Tray) {
+    if tray.available() {
+        unsafe { ShowWindow(window, SW_HIDE) };
+    }
+}
+
 unsafe extern "system" fn window_proc(
     window: HWND,
     message: u32,
@@ -249,27 +268,34 @@ unsafe extern "system" fn window_proc(
         unsafe { (GetWindowLongPtrW(window, GWLP_USERDATA) as *const WindowState).as_ref() };
     match (message, state) {
         (UPDATE, Some(state)) => update(state),
-        (ACTIVATE, _) => unsafe {
-            if IsIconic(window) != 0 {
-                ShowWindow(window, SW_RESTORE);
-            } else {
-                ShowWindow(window, SW_SHOW);
+        (ACTIVATE, _) => restore(window),
+        (tray::CALLBACK, Some(state)) => match state.tray.notification(command, argument) {
+            Some(tray::Action::Restore) => restore(window),
+            Some(tray::Action::Exit) => {
+                let _ = state.commands.try_send(Command::Exit);
             }
-            if SetForegroundWindow(window) == 0 {
-                FlashWindow(window, 1);
-            }
+            None => {}
         },
+        (_, Some(state)) if state.tray.is_taskbar_created(message) => {
+            if !state.tray.register() {
+                restore(window);
+            }
+        }
         (WM_COMMAND, Some(state)) if command == OPEN_BROWSER as usize && argument != 0 => {
             let _ = state.commands.try_send(Command::OpenBrowser);
         }
-        (WM_CLOSE, Some(state)) => {
-            let _ = state.commands.try_send(Command::Exit);
+        (WM_CLOSE, Some(state)) => hide(window, &state.tray),
+        (WM_SYSCOMMAND, Some(state)) if command & 0xfff0 == SC_MINIMIZE as usize => {
+            hide(window, &state.tray)
         }
         (FINISH, _) => unsafe {
             DestroyWindow(window);
         },
         (WM_DESTROY, _) => unsafe {
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+            if let Some(state) = state {
+                state.tray.remove();
+            }
             PostQuitMessage(0);
         },
         _ => return unsafe { DefWindowProcW(window, message, command, argument) },
