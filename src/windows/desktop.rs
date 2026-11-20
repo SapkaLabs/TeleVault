@@ -1,6 +1,10 @@
 use std::{
+    cell::Cell,
+    ffi::OsString,
     io,
     mem::zeroed,
+    os::windows::ffi::OsStringExt,
+    path::PathBuf,
     ptr::{null, null_mut},
     sync::{Arc, Mutex},
 };
@@ -8,20 +12,41 @@ use std::{
 use tokio::sync::{mpsc, oneshot};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-    Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject},
-    System::{LibraryLoader::GetModuleHandleW, SystemServices::SS_NOPREFIX},
-    UI::{Input::KeyboardAndMouse::EnableWindow, WindowsAndMessaging::*},
+    Graphics::Gdi::{COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, UpdateWindow},
+    System::{
+        Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize},
+        LibraryLoader::GetModuleHandleW,
+        SystemServices::SS_NOPREFIX,
+    },
+    UI::{
+        Input::KeyboardAndMouse::{EnableWindow, SetActiveWindow, SetFocus},
+        Shell::{
+            BIF_EDITBOX, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW,
+            SHGetPathFromIDListEx,
+        },
+        WindowsAndMessaging::*,
+    },
 };
 
-use super::security::wide;
+use super::{
+    LaunchError,
+    security::wide,
+    storage::recovery::{MoveProgress, Proposal},
+};
 
 mod tray;
 
 const UPDATE: u32 = WM_APP + 1;
 const ACTIVATE: u32 = WM_APP + 2;
 const FINISH: u32 = WM_APP + 3;
+const CONFIRM_MOVE: u32 = WM_APP + 5;
 const OPEN_BROWSER: u16 = 101;
 const SERVICE_CONTROL: u16 = 102;
+const SETTINGS: u16 = 103;
+const CHANGE_FOLDER: u16 = 104;
+const PROGRESS_CLASS: &str = "TeleVaultArchiveProgress";
+const CONTROL_HEIGHT: i32 = 224;
+const SETTINGS_HEIGHT: i32 = 346;
 
 pub(super) enum Command {
     Activate,
@@ -29,6 +54,8 @@ pub(super) enum Command {
     Start,
     Stop,
     Exit,
+    FolderChosen(PathBuf),
+    MoveConfirmed(PathBuf),
 }
 
 #[derive(Clone, Copy)]
@@ -43,9 +70,17 @@ pub(super) struct View {
     pub service: Option<ServiceControl>,
 }
 
+#[derive(Default)]
+struct ArchiveFolder {
+    path: Option<PathBuf>,
+    confirmation: Option<Result<(Proposal, bool), LaunchError>>,
+    progress: Option<String>,
+}
+
 pub(super) struct Desktop {
     window: usize,
     view: Arc<Mutex<View>>,
+    folder: Arc<Mutex<ArchiveFolder>>,
     stopped: oneshot::Receiver<io::Result<()>>,
 }
 
@@ -59,16 +94,19 @@ impl Desktop {
             service: None,
         }));
         let thread_view = Arc::clone(&view);
+        let folder = Arc::new(Mutex::new(ArchiveFolder::default()));
+        let thread_folder = Arc::clone(&folder);
         std::thread::Builder::new()
             .name("televault-window".into())
             .spawn(move || {
-                let result = message_loop(thread_view, commands, created);
+                let result = message_loop(thread_view, thread_folder, commands, created);
                 let _ = done.send(result);
             })?;
         match ready.await {
             Ok(window) => Ok(Self {
                 window,
                 view,
+                folder,
                 stopped,
             }),
             Err(_) => match stopped.await {
@@ -85,6 +123,44 @@ impl Desktop {
 
     pub fn activate(&self) {
         self.post(ACTIVATE);
+    }
+
+    pub fn set_archive_folder(&self, path: Option<PathBuf>) {
+        self.folder.lock().expect("archive folder lock").path = path;
+        self.post(UPDATE);
+    }
+
+    pub fn confirm_move(&self, proposal: Result<Proposal, LaunchError>, running: bool) {
+        self.folder
+            .lock()
+            .expect("archive folder lock")
+            .confirmation = Some(proposal.map(|proposal| (proposal, running)));
+        self.post(CONFIRM_MOVE);
+    }
+
+    pub fn stop_for_move(&self) {
+        self.set_progress("Stopping the TeleVault service…".into());
+    }
+
+    pub fn show_move_progress(&self, progress: MoveProgress) {
+        self.set_progress(match progress {
+            MoveProgress::Preparing => "Preparing the archive copy…".into(),
+            MoveProgress::Copying(bytes) => {
+                format!("Copying the archive… {} MiB written", bytes / (1024 * 1024))
+            }
+            MoveProgress::Verifying => "Verifying the archive copy…".into(),
+            MoveProgress::Switching => "Selecting the verified archive folder…".into(),
+        });
+    }
+
+    pub fn finish_move(&self) {
+        self.folder.lock().expect("archive folder lock").progress = None;
+        self.post(UPDATE);
+    }
+
+    fn set_progress(&self, detail: String) {
+        self.folder.lock().expect("archive folder lock").progress = Some(detail);
+        self.post(UPDATE);
     }
 
     pub async fn closed(&mut self) -> io::Result<()> {
@@ -109,10 +185,15 @@ struct WindowState {
     open_browser: HWND,
     tray: tray::Tray,
     service_button: HWND,
+    folder: Arc<Mutex<ArchiveFolder>>,
+    settings: Settings,
+    progress: Cell<Option<ProgressDialog>>,
+    choosing_folder: Cell<bool>,
 }
 
 fn message_loop(
     view: Arc<Mutex<View>>,
+    folder: Arc<Mutex<ArchiveFolder>>,
     commands: mpsc::Sender<Command>,
     created: oneshot::Sender<usize>,
 ) -> io::Result<()> {
@@ -129,6 +210,17 @@ fn message_loop(
     if unsafe { RegisterClassW(&class) } == 0 {
         return Err(io::Error::last_os_error());
     }
+    let progress_class_name = wide(PROGRESS_CLASS);
+    let progress_class = WNDCLASSW {
+        lpfnWndProc: Some(progress_proc),
+        lpszClassName: progress_class_name.as_ptr(),
+        ..class
+    };
+    if unsafe { RegisterClassW(&progress_class) } == 0 {
+        let error = io::Error::last_os_error();
+        unsafe { UnregisterClassW(class_name.as_ptr(), instance) };
+        return Err(error);
+    }
     let title = wide("TeleVault");
     let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     let window = unsafe {
@@ -140,7 +232,7 @@ fn message_loop(
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             520,
-            224,
+            CONTROL_HEIGHT,
             null_mut(),
             null_mut(),
             instance,
@@ -148,20 +240,29 @@ fn message_loop(
         )
     };
     if window.is_null() {
-        return Err(io::Error::last_os_error());
+        let error = io::Error::last_os_error();
+        unsafe {
+            UnregisterClassW(progress_class_name.as_ptr(), instance);
+            UnregisterClassW(class_name.as_ptr(), instance);
+        }
+        return Err(error);
     }
-    let result = run_window(window, view, commands, created);
+    let result = run_window(window, view, folder, commands, created);
     // The normal destruction path already clears the state pointer.
     if unsafe { IsWindow(window) } != 0 {
         unsafe { DestroyWindow(window) };
     }
-    unsafe { UnregisterClassW(class_name.as_ptr(), instance) };
+    unsafe {
+        UnregisterClassW(progress_class_name.as_ptr(), instance);
+        UnregisterClassW(class_name.as_ptr(), instance);
+    }
     result
 }
 
 fn run_window(
     window: HWND,
     view: Arc<Mutex<View>>,
+    folder: Arc<Mutex<ArchiveFolder>>,
     commands: mpsc::Sender<Command>,
     created: oneshot::Sender<usize>,
 ) -> io::Result<()> {
@@ -182,6 +283,14 @@ fn run_window(
         SERVICE_CONTROL,
         [168, 124, 105, 32],
     )?;
+    control(
+        window,
+        "BUTTON",
+        "Settings",
+        WS_TABSTOP | BS_PUSHBUTTON as u32,
+        SETTINGS,
+        [285, 124, 105, 32],
+    )?;
     let state = WindowState {
         commands,
         view,
@@ -189,6 +298,10 @@ fn run_window(
         open_browser,
         tray: tray::Tray::new(window)?,
         service_button,
+        folder,
+        settings: Settings::new(window)?,
+        progress: Cell::new(None),
+        choosing_folder: Cell::new(false),
     };
     update(&state);
     unsafe {
@@ -271,6 +384,278 @@ fn update(state: &WindowState) {
         }
         EnableWindow(state.service_button, view.service.is_some().into());
     }
+    let folder = state.folder.lock().expect("archive folder lock");
+    let path = match &folder.path {
+        Some(path) => wide(path.as_os_str()),
+        None => wide("No archive folder is selected"),
+    };
+    unsafe {
+        SetWindowTextW(state.settings.path, path.as_ptr());
+        EnableWindow(
+            state.settings.change,
+            (view.service.is_some() && folder.path.is_some() && !state.choosing_folder.get())
+                .into(),
+        );
+    }
+    let detail = folder.progress.clone();
+    drop(folder);
+    drop(view);
+    if let Some(progress) = state.progress.get() {
+        if let Some(detail) = detail {
+            unsafe { SetWindowTextW(progress.detail, wide(detail).as_ptr()) };
+        } else if let Some(progress) = state.progress.take() {
+            progress.close();
+        }
+    }
+}
+
+struct Settings {
+    visible: Cell<bool>,
+    label: HWND,
+    path: HWND,
+    change: HWND,
+}
+
+impl Settings {
+    fn new(window: HWND) -> io::Result<Self> {
+        let settings = Self {
+            visible: Cell::new(false),
+            label: control(
+                window,
+                "STATIC",
+                "Archive folder",
+                SS_NOPREFIX,
+                0,
+                [24, 174, 452, 20],
+            )?,
+            path: control(
+                window,
+                "EDIT",
+                "",
+                WS_TABSTOP | WS_BORDER | ES_READONLY as u32 | ES_AUTOHSCROLL as u32,
+                0,
+                [24, 198, 452, 24],
+            )?,
+            change: control(
+                window,
+                "BUTTON",
+                "Change folder…",
+                WS_TABSTOP | BS_PUSHBUTTON as u32,
+                CHANGE_FOLDER,
+                [24, 238, 132, 32],
+            )?,
+        };
+        settings.show(window, false);
+        Ok(settings)
+    }
+
+    fn show(&self, window: HWND, visible: bool) {
+        self.visible.set(visible);
+        let (visibility, height) = if visible {
+            (SW_SHOWNA, SETTINGS_HEIGHT)
+        } else {
+            (SW_HIDE, CONTROL_HEIGHT)
+        };
+        unsafe {
+            SetWindowPos(
+                window,
+                null_mut(),
+                0,
+                0,
+                520,
+                height,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            for control in [self.label, self.path, self.change] {
+                ShowWindow(control, visibility);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ProgressDialog {
+    window: HWND,
+    owner: HWND,
+    detail: HWND,
+}
+
+impl ProgressDialog {
+    fn open(owner: HWND) -> io::Result<Self> {
+        let owner_bounds = &mut unsafe { zeroed() };
+        unsafe { GetWindowRect(owner, owner_bounds) };
+        let window = unsafe {
+            CreateWindowExW(
+                WS_EX_DLGMODALFRAME,
+                wide(PROGRESS_CLASS).as_ptr(),
+                wide("Moving TeleVault archive").as_ptr(),
+                WS_POPUP | WS_CAPTION,
+                owner_bounds.left + 32,
+                owner_bounds.top + 64,
+                440,
+                112,
+                owner,
+                null_mut(),
+                GetModuleHandleW(null()),
+                null(),
+            )
+        };
+        if window.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let detail = match control(
+            window,
+            "STATIC",
+            "Preparing the archive move…",
+            SS_NOPREFIX,
+            0,
+            [22, 24, 388, 46],
+        ) {
+            Ok(detail) => detail,
+            Err(error) => {
+                unsafe { DestroyWindow(window) };
+                return Err(error);
+            }
+        };
+        unsafe {
+            EnableWindow(owner, 0);
+            ShowWindow(window, SW_SHOW);
+            SetActiveWindow(window);
+            UpdateWindow(window);
+        }
+        Ok(Self {
+            window,
+            owner,
+            detail,
+        })
+    }
+
+    fn close(self) {
+        unsafe {
+            EnableWindow(self.owner, 1);
+            DestroyWindow(self.window);
+            SetActiveWindow(self.owner);
+            SetFocus(self.owner);
+        }
+    }
+}
+
+unsafe extern "system" fn progress_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match message {
+        WM_CLOSE => 0,
+        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    }
+}
+
+fn choose_containing_folder(owner: HWND) -> io::Result<Option<PathBuf>> {
+    if unsafe { CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) } < 0 {
+        return Err(io::Error::other("Windows could not open the folder picker"));
+    }
+    let title = wide("Choose a folder to contain TeleVault Archive");
+    let info = BROWSEINFOW {
+        hwndOwner: owner,
+        lpszTitle: title.as_ptr(),
+        ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX,
+        ..unsafe { zeroed() }
+    };
+    let item = unsafe { SHBrowseForFolderW(&info) };
+    let result = if item.is_null() {
+        Ok(None)
+    } else {
+        let mut file_path = vec![0; 32_768];
+        let resolved = unsafe {
+            SHGetPathFromIDListEx(item, file_path.as_mut_ptr(), file_path.len() as u32, 0)
+        };
+        unsafe { CoTaskMemFree(item.cast()) };
+        if resolved == 0 {
+            Err(io::Error::other("Choose an accessible local folder"))
+        } else {
+            let length = file_path
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(file_path.len());
+            Ok(Some(OsString::from_wide(&file_path[..length]).into()))
+        }
+    };
+    unsafe { CoUninitialize() };
+    result
+}
+
+fn show_folder_error(window: HWND, error: &impl std::fmt::Display) {
+    unsafe {
+        MessageBoxW(
+            window,
+            wide(error.to_string()).as_ptr(),
+            wide("Archive folder").as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+fn request_folder(window: HWND, state: &WindowState) {
+    if state.choosing_folder.replace(true) {
+        return;
+    }
+    match choose_containing_folder(window) {
+        Ok(Some(path)) => {
+            if state.commands.try_send(Command::FolderChosen(path)).is_ok() {
+                update(state);
+                return;
+            }
+            show_folder_error(window, &"TeleVault is busy. Try Change folder again.");
+        }
+        Ok(None) => {}
+        Err(error) => show_folder_error(window, &error),
+    }
+    state.choosing_folder.set(false);
+    update(state);
+}
+
+fn confirm_folder_move(window: HWND, state: &WindowState, proposal: Proposal, running: bool) {
+    let shutdown = if running {
+        "TeleVault will stop the browser reader, capture, backfill and downloads before it copies the archive."
+    } else {
+        "The TeleVault service will stay stopped while it copies the archive."
+    };
+    let detail = wide(format!(
+        "Current folder\n{}\n\nNew folder\n{}\n\n{shutdown}\n\nTeleVault keeps the source. Select Start after the move to bring the service online.",
+        proposal.source.display(),
+        proposal.destination.display(),
+    ));
+    let choice = unsafe {
+        MessageBoxW(
+            window,
+            detail.as_ptr(),
+            wide("Move the TeleVault archive?").as_ptr(),
+            MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
+        )
+    };
+    if choice == IDOK {
+        match ProgressDialog::open(window) {
+            Ok(progress) => {
+                state.folder.lock().expect("archive folder lock").progress =
+                    Some("Preparing the archive move…".into());
+                state.progress.set(Some(progress));
+                if state
+                    .commands
+                    .try_send(Command::MoveConfirmed(proposal.destination))
+                    .is_err()
+                {
+                    state.folder.lock().expect("archive folder lock").progress = None;
+                    update(state);
+                    show_folder_error(window, &"TeleVault is busy. Try Change folder again.");
+                }
+            }
+            Err(error) => show_folder_error(window, &error),
+        }
+    }
+    state.choosing_folder.set(false);
+    update(state);
 }
 
 fn restore(window: HWND) {
@@ -279,6 +664,14 @@ fn restore(window: HWND) {
         if SetForegroundWindow(window) == 0 {
             FlashWindow(window, 1);
         }
+    }
+}
+
+fn activate(window: HWND, state: &WindowState) {
+    if let Some(progress) = state.progress.get() {
+        restore(progress.window);
+    } else {
+        restore(unsafe { GetLastActivePopup(window) });
     }
 }
 
@@ -314,18 +707,46 @@ unsafe extern "system" fn window_proc(
         unsafe { (GetWindowLongPtrW(window, GWLP_USERDATA) as *const WindowState).as_ref() };
     match (message, state) {
         (UPDATE, Some(state)) => update(state),
-        (ACTIVATE, _) => restore(window),
+        (ACTIVATE, Some(state)) => activate(window, state),
+        (CONFIRM_MOVE, Some(state)) => {
+            let confirmation = state
+                .folder
+                .lock()
+                .expect("archive folder lock")
+                .confirmation
+                .take();
+            match confirmation {
+                Some(Ok((proposal, running))) => {
+                    confirm_folder_move(window, state, proposal, running)
+                }
+                failure => {
+                    if let Some(Err(error)) = failure {
+                        show_folder_error(window, &error);
+                    }
+                    state.choosing_folder.set(false);
+                    update(state);
+                }
+            }
+        }
         (tray::CALLBACK, Some(state)) => match state.tray.notification(command, argument) {
-            Some(tray::Action::Restore) => restore(window),
-            Some(tray::Action::Exit) => {
+            Some(tray::Action::Restore) => activate(window, state),
+            Some(tray::Action::Exit) if state.progress.get().is_none() => {
                 let _ = state.commands.try_send(Command::Exit);
             }
-            None => {}
+            _ => {}
         },
         (_, Some(state)) if state.tray.is_taskbar_created(message) => {
             if !state.tray.register() {
-                restore(window);
+                activate(window, state);
             }
+        }
+        (WM_COMMAND | WM_CLOSE, Some(state)) if state.progress.get().is_some() => {}
+        (WM_SYSCOMMAND, Some(state)) if state.progress.get().is_some() => {}
+        (WM_COMMAND, Some(state)) if command == SETTINGS as usize && argument != 0 => {
+            state.settings.show(window, !state.settings.visible.get());
+        }
+        (WM_COMMAND, Some(state)) if command == CHANGE_FOLDER as usize && argument != 0 => {
+            request_folder(window, state);
         }
         (WM_COMMAND, Some(state)) if command == OPEN_BROWSER as usize && argument != 0 => {
             let _ = state.commands.try_send(Command::OpenBrowser);

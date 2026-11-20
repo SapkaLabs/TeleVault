@@ -2,14 +2,22 @@ use std::{
     io,
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6},
     os::windows::io::AsRawSocket,
+    path::{Path, PathBuf},
     ptr::null,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use socket2::{Domain, Protocol, Socket, Type};
 #[cfg(test)]
 use tokio::sync::oneshot;
-use tokio::{net::TcpListener, sync::mpsc, task::JoinSet};
+use tokio::{
+    net::TcpListener,
+    sync::{mpsc, watch},
+    task::{JoinHandle, JoinSet},
+};
 use windows_sys::Win32::{
     Networking::WinSock::{SO_EXCLUSIVEADDRUSE, SOL_SOCKET, setsockopt},
     System::Com::{
@@ -28,6 +36,7 @@ use crate::{
 };
 use security::{WindowsOwner, wide};
 use service::Service;
+use storage::recovery::{self, MoveProgress};
 
 mod desktop;
 pub(crate) mod media;
@@ -51,10 +60,16 @@ pub enum LaunchError {
         "Choose a new local archive only before the first launch. Use the offline recovery procedure for an existing archive."
     )]
     ArchiveAlreadyConfigured,
-    #[error(
-        "Choose an archive folder separate from the TeleVault executable folder. To relocate an existing archive, use --move-archive with a separate destination."
-    )]
+    #[error("Choose an archive location outside the TeleVault executable folder.")]
     ArchiveInProgramFolder,
+    #[error(
+        "Choose a different containing folder. Its TeleVault Archive subfolder must be new or an existing private recovery copy."
+    )]
+    MoveDestinationPrivate,
+    #[error(
+        "The archive move was interrupted. Start TeleVault to check the selected folder before trying again."
+    )]
+    MoveInterrupted,
     #[error(
         "The configured archive drive or folder is unavailable. Reconnect it and reopen TeleVault."
     )]
@@ -216,6 +231,67 @@ enum ServiceStatus {
     Unavailable,
 }
 
+enum Relocation {
+    WaitingForStop(PathBuf),
+    Copying(ArchiveMove),
+}
+
+struct ArchiveMove {
+    cancel: Arc<AtomicBool>,
+    progress: watch::Receiver<MoveProgress>,
+    worker: JoinHandle<Result<(), LaunchError>>,
+}
+
+enum MoveEvent {
+    Progress(MoveProgress),
+    Finished(Result<(), LaunchError>),
+}
+
+impl ArchiveMove {
+    fn start(owner: &WindowsOwner, profile: &Path, destination: PathBuf) -> Self {
+        let owner = owner.clone();
+        let profile = profile.to_owned();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        let (report, progress) = watch::channel(MoveProgress::Preparing);
+        let worker = tokio::task::spawn_blocking(move || {
+            recovery::copy_observed(&owner, &profile, &destination, true, &mut |phase| {
+                if worker_cancel.load(Ordering::Acquire) {
+                    return Err(LaunchError::MoveInterrupted);
+                }
+                let displayed = match phase {
+                    MoveProgress::Copying(bytes) => {
+                        MoveProgress::Copying(bytes / (1024 * 1024) * (1024 * 1024))
+                    }
+                    phase => phase,
+                };
+                report.send_if_modified(|current| {
+                    if *current == displayed {
+                        return false;
+                    }
+                    *current = displayed;
+                    true
+                });
+                Ok(())
+            })
+        });
+        Self {
+            cancel,
+            progress,
+            worker,
+        }
+    }
+
+    async fn next(&mut self) -> MoveEvent {
+        tokio::select! {
+            result = &mut self.worker => MoveEvent::Finished(
+                result.unwrap_or_else(|error| Err(io::Error::other(error).into())),
+            ),
+            Ok(()) = self.progress.changed() => MoveEvent::Progress(*self.progress.borrow_and_update()),
+        }
+    }
+}
+
 async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> + Send + 'static>(
     owner: &WindowsOwner,
     name: &str,
@@ -255,7 +331,9 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
     tokio::pin!(handoff, shutdown);
 
     let browser = Arc::new(browser);
+    refresh_folder(window.as_ref(), folders.profile);
     let mut service = None::<Service>;
+    let mut relocation = None;
     let mut prepare = Some(prepare);
     let mut status = ServiceStatus::Stopped;
     let mut browser_task = JoinSet::new();
@@ -265,6 +343,7 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
     let mut exiting: Option<Result<(), LaunchError>> = None;
     let result = loop {
         if service.is_none()
+            && relocation.is_none()
             && let Some(exit) = exiting.take()
         {
             break exit;
@@ -300,6 +379,7 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
                 match event {
                     Some(service::Event::Ready(access)) => {
                         if let ServiceStatus::Starting { open_reader } = status {
+                            refresh_folder(window.as_ref(), folders.profile);
                             display(window.as_ref(), "Started", Some(desktop::ServiceControl::Stop));
                             if open_reader {
                                 launch_reader(&access, &browser, &mut browser_task);
@@ -317,6 +397,17 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
                         if configured { folders.initial_archive = None; }
                         if let Some(exit) = &mut exiting {
                             if exit.is_ok() { *exit = outcome; }
+                        } else if let Some(Relocation::WaitingForStop(destination)) = relocation.take() {
+                            match outcome {
+                                Ok(()) => {
+                                    if let Some(window) = &window { window.show_move_progress(MoveProgress::Preparing); }
+                                    relocation = Some(Relocation::Copying(ArchiveMove::start(owner, folders.profile, destination)));
+                                }
+                                Err(error) => {
+                                    status = ServiceStatus::Unavailable;
+                                    finish_relocation(window.as_ref(), folders.profile, Err(error), None);
+                                }
+                            }
                         } else if window.is_none() {
                             break outcome;
                         } else {
@@ -333,26 +424,57 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
                         let error = io::Error::other("The service exited before confirming archive cleanup. Reopen TeleVault to retry safely.");
                         if window.is_none() || exiting.is_some() { break Err(error.into()); }
                         status = ServiceStatus::Unavailable;
+                        if relocation.take().is_some() && let Some(window) = &window {
+                            window.finish_move();
+                        }
                         display(window.as_ref(), &error.to_string(), None);
                     }
                 }
             }
             Some(command) = requests.recv(), if exiting.is_none() => {
+                let browser_requested = matches!(command, desktop::Command::Activate | desktop::Command::OpenBrowser);
                 match command {
-                    desktop::Command::Exit => exiting = Some(Ok(())),
-                    desktop::Command::Start if matches!(status, ServiceStatus::Stopped) => {
+                    desktop::Command::Exit if relocation.is_none() => exiting = Some(Ok(())),
+                    desktop::Command::Start if relocation.is_none() && matches!(status, ServiceStatus::Stopped) => {
                         start_requested = true;
                     }
-                    desktop::Command::Stop if matches!(status, ServiceStatus::Started(_)) => {
+                    desktop::Command::Stop if relocation.is_none() && matches!(status, ServiceStatus::Started(_)) => {
                         stop_service(&mut service, &mut status, window.as_ref());
                         reopen_pending = false;
                     }
                     desktop::Command::Activate => {
                         if let Some(window) = &window { window.activate(); }
                     }
+                    desktop::Command::FolderChosen(parent) if relocation.is_none() => {
+                        if let Some(window) = &window {
+                            let proposal = match status {
+                                ServiceStatus::Started(_) | ServiceStatus::Stopped => recovery::propose_move(owner, folders.profile, &parent),
+                                _ => Err(io::Error::other("Wait for the service to finish changing state and try again.").into()),
+                            };
+                            window.confirm_move(proposal, matches!(status, ServiceStatus::Started(_)));
+                        }
+                    }
+                    desktop::Command::MoveConfirmed(destination) if relocation.is_none() => {
+                        match status {
+                            ServiceStatus::Started(_) => {
+                                if let Some(window) = &window { window.stop_for_move(); }
+                                relocation = Some(Relocation::WaitingForStop(destination));
+                                stop_service(&mut service, &mut status, window.as_ref());
+                                reopen_pending = false;
+                            }
+                            ServiceStatus::Stopped => {
+                                display(window.as_ref(), "Stopped", None);
+                                if let Some(window) = &window { window.show_move_progress(MoveProgress::Preparing); }
+                                relocation = Some(Relocation::Copying(ArchiveMove::start(owner, folders.profile, destination)));
+                            }
+                            _ => {
+                                if let Some(window) = &window { window.finish_move(); }
+                            }
+                        }
+                    }
                     _ => {}
                 }
-                if matches!(command, desktop::Command::Activate | desktop::Command::OpenBrowser)
+                if browser_requested && relocation.is_none()
                     && let ServiceStatus::Started(access) = &status {
                     if browser_task.is_empty() {
                         launch_reader(access, &browser, &mut browser_task);
@@ -361,6 +483,20 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
                     }
                 }
             }
+            event = async {
+                match &mut relocation {
+                    Some(Relocation::Copying(task)) => task.next().await,
+                    _ => std::future::pending().await,
+                }
+            } => match event {
+                MoveEvent::Progress(progress) => {
+                    if let Some(window) = &window { window.show_move_progress(progress); }
+                }
+                MoveEvent::Finished(outcome) => {
+                    relocation = None;
+                    finish_relocation(window.as_ref(), folders.profile, outcome, Some(desktop::ServiceControl::Start));
+                }
+            },
             Some(outcome) = browser_task.join_next(), if !browser_task.is_empty() => {
                 let outcome = outcome.map_err(io::Error::other).and_then(|result| result);
                 if let Some(window) = &window {
@@ -393,6 +529,11 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
             }
         }
         if exiting.is_some() {
+            match &relocation {
+                Some(Relocation::WaitingForStop(_)) => relocation = None,
+                Some(Relocation::Copying(task)) => task.cancel.store(true, Ordering::Release),
+                None => {}
+            }
             stop_service(&mut service, &mut status, window.as_ref());
         }
     };
@@ -400,6 +541,38 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> +
         window.finish().await?;
     }
     result
+}
+
+fn refresh_folder(window: Option<&desktop::Desktop>, profile: &Path) {
+    if let Some(window) = window
+        && let Ok(path) = storage::selected_folder(profile)
+    {
+        window.set_archive_folder(path);
+    }
+}
+
+fn finish_relocation(
+    window: Option<&desktop::Desktop>,
+    profile: &Path,
+    outcome: Result<(), LaunchError>,
+    service: Option<desktop::ServiceControl>,
+) {
+    refresh_folder(window, profile);
+    let message = match outcome {
+        Ok(()) => {
+            "Stopped\nArchive moved and source kept. Select Start to use the new folder.".into()
+        }
+        Err(error) if service.is_some() => format!(
+            "Stopped\nArchive move failed. {error}\nSelect Start to restore service, or try Change folder again."
+        ),
+        Err(error) => format!(
+            "Archive move could not start because service shutdown failed. {error}\nReopen TeleVault to try again."
+        ),
+    };
+    display(window, &message, service);
+    if let Some(window) = window {
+        window.finish_move();
+    }
 }
 
 fn display(
