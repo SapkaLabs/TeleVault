@@ -1,0 +1,118 @@
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2
+
+$reportPath = 'C:\TeleVaultTestOutput\result.json'
+$report = [ordered]@{ passed = $false; edgeFirstRunPolicy = 'HideFirstRunExperience in disposable guest'; networking = 'Disabled' }
+$phase = 'identifying the clean Windows guest'
+
+function Wait-For($seconds, [scriptblock]$Query) {
+    $deadline = [datetime]::UtcNow.AddSeconds($seconds)
+    do {
+        $value = & $Query
+        if ($value) { return $value }
+        Start-Sleep -Milliseconds 200
+    } while ([datetime]::UtcNow -lt $deadline)
+}
+
+function Find-EdgeControl([string]$Name) {
+    foreach ($browser in (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0)) {
+        $window = [Windows.Automation.AutomationElement]::FromHandle($browser.MainWindowHandle)
+        $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+        $control = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $byName)
+        if ($control) { return $control }
+    }
+}
+
+function Invoke-EdgeControl([string]$Name) {
+    $control = Wait-For 10 { Find-EdgeControl $Name }
+    if (!$control) { throw "Browser control was unavailable. $Name" }
+    $action = $null
+    if ($control.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$action)) {
+        $action.Invoke()
+        return
+    }
+    if ($control.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$action)) {
+        $action.Expand()
+        return
+    }
+    throw "Browser control has no activation pattern. $Name"
+}
+
+try {
+    if ($env:USERNAME -cne 'WDAGUtilityAccount') { throw 'Run this check only in the disposable Windows Sandbox guest.' }
+    $system = Get-CimInstance -ClassName Win32_OperatingSystem
+    $report.windows = $system.Caption
+    $report.osBuild = $system.BuildNumber
+    $report.architecture = $system.OSArchitecture
+    $report.cpu = (Get-CimInstance -ClassName Win32_Processor | Select-Object -First 1).Name
+    $report.filesystem = (Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='C:'").FileSystem
+    $report.developerToolsAbsent = !(Get-Command node.exe,cargo.exe,rustc.exe,sqlite3.exe,cl.exe -ErrorAction SilentlyContinue)
+    $choicePath = 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice'
+    $report.defaultEdge = (Get-ItemProperty -LiteralPath $choicePath -Name ProgId).ProgId -ceq 'MSEdgeHTM'
+    if (!$report.defaultEdge -or !$report.developerToolsAbsent -or $report.filesystem -cne 'NTFS') {
+        throw 'The clean guest does not match the qualification configuration.'
+    }
+
+    $phase = 'checking and extracting the packaged files'
+    $zip = 'C:\TeleVaultTestInput\TeleVault.zip'
+    $expected = [IO.File]::ReadAllText('C:\TeleVaultTestInput\digest.txt')
+    $report.packageSha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($report.packageSha256 -cne $expected) { throw 'The package digest changed in the guest.' }
+    $install = Join-Path $env:LOCALAPPDATA 'TeleVault Candidate'
+    Expand-Archive -LiteralPath $zip -DestinationPath $install
+    $folder = Join-Path $install 'TeleVault'
+    $manifest = Get-Content -Raw -LiteralPath (Join-Path $folder 'manifest.json') | ConvertFrom-Json
+    $exe = Join-Path $folder 'TeleVault.exe'
+    $report.sourceRevision = $manifest.revision
+    $report.executableSha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($report.executableSha256 -cne $manifest.executable.sha256) { throw 'The executable differs from the package manifest.' }
+
+    $phase = 'opening the default browser from the executable'
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $first = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
+    $report.firstLaunch = [bool](Wait-For 25 { Find-EdgeControl 'Lock tab' })
+    if (!$report.firstLaunch) { throw 'The default browser did not open the authorized archive.' }
+    $edge = Get-Process msedge | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
+    $report.edgeVersion = (Get-Item -LiteralPath $edge.Path).VersionInfo.ProductVersion
+    $report.edgeProfile = 'Default'
+    $report.profileCreated = Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft/Edge/User Data/Default/Preferences') -PathType Leaf
+    $report.archiveCreated = Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'TeleVault/archive/archive.sqlite3') -PathType Leaf
+    if (!$report.profileCreated -or !$report.archiveCreated) { throw 'Expected fresh browser profile and archive files were not created.' }
+
+    $phase = 'reading SQLite settings from the installed executable'
+    Invoke-EdgeControl 'Settings'
+    Invoke-EdgeControl 'SQLite runtime'
+    $engine = $manifest.sqlite.version
+    $actual = [ordered]@{
+        versionMatches = [bool](Wait-For 8 { Find-EdgeControl "SQLite $engine" })
+        journalWal = [bool](Find-EdgeControl 'Journal mode WAL')
+        synchronousFull = [bool](Find-EdgeControl 'Synchronous FULL')
+        foreignKeys = [bool](Find-EdgeControl 'Foreign keys enabled')
+        fts5 = [bool](Find-EdgeControl 'FTS5 available')
+    }
+    $report.sqlite = $actual
+    if ($actual.Values -contains $false) { throw 'The installed SQLite readbacks did not match the package contract.' }
+    $report.sqlite.version = $engine
+    $options = Find-EdgeControl 'SQLite compile options'
+    if (!$options) { throw 'The installed SQLite compile options were unavailable.' }
+    $report.sqlite.compileOptions = @(
+        $options.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+            ForEach-Object { $_.Current.Name } |
+            Where-Object { $_ -cmatch '^[A-Z][A-Z0-9_]*(?:=.*)?$' } | Sort-Object -Unique
+    )
+    if ('ENABLE_FTS5' -cnotin $report.sqlite.compileOptions) { throw 'The installed SQLite did not report its FTS5 build option.' }
+
+    $phase = 'locking the reader and launching the executable again'
+    Invoke-EdgeControl 'Lock tab'
+    $report.locked = [bool](Wait-For 8 { Find-EdgeControl 'Archive locked' })
+    $second = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
+    $report.relaunch = [bool](Wait-For 15 { Find-EdgeControl 'Lock tab' })
+    $report.sameBackend = [bool](Wait-For 8 { $second.Refresh(); $first.Refresh(); $second.HasExited -and $second.ExitCode -eq 0 -and !$first.HasExited })
+    if (!$report.locked -or !$report.relaunch -or !$report.sameBackend) { throw 'The reader did not lock and relaunch through one backend.' }
+    $report.passed = $true
+} catch {
+    $report.failurePhase = $phase
+    $report.failureType = $_.Exception.GetType().Name
+} finally {
+    $report | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath $reportPath -Encoding UTF8
+}

@@ -1044,6 +1044,16 @@ test("Windows Edge reader keeps its anchor, focus and search context through liv
     await page.getByRole("heading", { name: "Discover chats" }).waitFor();
     await rail.getByRole("button", { name: "Settings" }).focus();
     await page.keyboard.press("Enter");
+    const diagnosticsPath = "/api/v1/reader/storage/runtime";
+    assert.equal(await status(launch.url, diagnosticsPath), 401);
+    const runtimeSection = page.getByText("SQLite runtime", { exact: true });
+    await runtimeSection.focus();
+    await page.keyboard.press("Enter");
+    await page.getByText("Journal mode WAL", { exact: true }).waitFor();
+    await page.getByText("Synchronous FULL", { exact: true }).waitFor();
+    await page.getByText("Foreign keys enabled", { exact: true }).waitFor();
+    await page.getByText("FTS5 available", { exact: true }).waitFor();
+    await page.getByText("ENABLE_FTS5", { exact: true }).waitFor();
     await page.getByLabel("Theme").selectOption("dark");
     await page.waitForSelector('.archive[data-theme="dark"]');
     assert.equal(await status(launch.url, "/api/v1/reader/preferences"), 401);

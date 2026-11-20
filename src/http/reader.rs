@@ -42,6 +42,7 @@ pub fn routes() -> Router<App> {
             get(preferences).put(save_preference),
         )
         .route("/api/v1/reader/storage", get(storage))
+        .route("/api/v1/reader/storage/runtime", get(sqlite_runtime))
 }
 
 async fn authorize(app: &App, headers: &HeaderMap) -> Result<Grant, HttpError> {
@@ -254,4 +255,12 @@ async fn storage(State(app): State<App>, headers: HeaderMap) -> Result<Json<Stor
         },
     )
     .await
+}
+
+async fn sqlite_runtime(
+    State(app): State<App>,
+    headers: HeaderMap,
+) -> Result<Json<crate::archive::SqliteRuntime>, HttpError> {
+    let grant = authorize(&app, &headers).await?;
+    reply(&grant, app.archive.sqlite_runtime().await?).await
 }

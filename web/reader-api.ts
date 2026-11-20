@@ -48,6 +48,17 @@ const preferences = z.object({
 });
 const storage = z.object({ folder: z.string(), free_bytes: z.nullable(z.number()), low_space: z.boolean(), version: z.string() });
 
+const sqliteRuntime = z.object({
+  version: z.string(),
+  journal_mode: z.string(),
+  synchronous: z.int(),
+  foreign_keys: z.boolean(),
+  fts5: z.boolean(),
+  compile_options: z.array(z.string()),
+});
+
+export type SqliteRuntime = z.infer<typeof sqliteRuntime>;
+
 export type ReaderAccount = z.infer<typeof accounts>[number];
 export type ReaderChat = z.infer<typeof rosterChat>;
 export type Roster = z.infer<typeof roster>;
@@ -122,3 +133,6 @@ export function keyOf(value: Anchor) { return `${value.chat}:${value.message}`; 
 export function dateTime(value: number | null) {
   return value === null ? "Unknown time" : new Date(value * 1000).toLocaleString();
 }
+
+export const loadSqliteRuntime = (grant: BrowserGrant, signal: AbortSignal) =>
+  load(sqliteRuntime, grant, `${base}/storage/runtime`, signal);
