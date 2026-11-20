@@ -16,6 +16,8 @@ The preformatted 128 MiB fixture has an NTFS partition named `TV80-SYNTH`. The g
 
 The harness adds three test-only patches to the candidate source and runs the exact packaged worker. Both PCMAIN and OPERON-BENCH passed 29 tests. Without an attached fixture, the native pressure test was skipped. The harness also previously refused an explicit system-drive path before writing any files.
 
+The pristine image was also opened read-only without attaching it. Its NTFS metadata reported 131,424,256 free bytes. The volume root and marker allow read and traverse for the built-in Users group. The synthetic workspace grants Modify to Authenticated Users. For the detached-volume test, use a fresh child of that workspace as the restore destination. The ordinary TeleVault process applies its current-user ACL to that child. The workspace itself serves as the pressure harness's container. The image hash matched before and after offline inspection.
+
 ## Run on the isolated volume
 
 Use one-time Windows elevation to mount only the verified VHD. It already has a partition and filesystem. Identify the mounted drive by the image path and confirm the `TV80-SYNTH` volume label, marker contents and `synthetic-workspace` directory before passing that directory to the harness. [Windows image-to-volume lookup](https://learn.microsoft.com/en-us/powershell/module/storage/get-diskimage) · [VHD attachment privilege](https://learn.microsoft.com/en-us/windows/win32/api/virtdisk/nf-virtdisk-attachvirtualdisk)
