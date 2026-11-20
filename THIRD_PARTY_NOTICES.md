@@ -41,3 +41,7 @@ Original TeleVault code and documentation use the root [MIT license](LICENSE), e
 The other direct additions are num-bigint 0.5.1, serde_json 1.0.154 and zeroize 1.9.2, each MIT or Apache-2.0. Windows DPAPI is called through the existing windows-sys dependency. [Cargo.lock](Cargo.lock) pins the exact dependency graph and Git source revision. No upstream Telegram-Archive code or tests were adapted.
 
 Windows capture uses sha2 0.11.1, MIT or Apache-2.0, for stable observation fingerprints. This version was already present in the locked Grammers dependency graph.
+
+## Windows executable folder
+
+The [package recipe](docs/implementation/windows-package.md) creates an artifact manifest from Cargo's compiled dependency units and the npm inputs that contributed to the browser bundle. It copies the corresponding notices, including the Rust standard library license inventory and the bundled SQLite source notice. The Windows build uses the MSVC C runtime statically and records the exact toolset in the manifest. [SQLite public-domain dedication](https://sqlite.org/copyright.html) · [Microsoft Visual C++ runtime terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/)

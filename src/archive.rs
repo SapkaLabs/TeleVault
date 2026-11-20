@@ -11,8 +11,10 @@ pub mod events;
 mod media;
 mod policy;
 mod reader;
+mod runtime;
 pub use capture::migration::MigrationView;
 pub use reader::{Roster, RosterCursor};
+pub use runtime::SqliteRuntime;
 mod work;
 
 const SCHEMA_VERSION: i64 = 7;
