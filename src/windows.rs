@@ -66,8 +66,8 @@ struct Listeners {
 }
 
 impl Listeners {
-    fn bind() -> io::Result<Self> {
-        let ipv4 = bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0).into())?;
+    fn bind(requested_port: u16) -> io::Result<Self> {
+        let ipv4 = bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, requested_port).into())?;
         let port = ipv4.local_addr()?.port();
         let ipv6 = bind(SocketAddrV6::new(Ipv6Addr::LOCALHOST, port, 0, 0).into())?;
         Ok(Self { ipv4, ipv6, port })
@@ -75,13 +75,10 @@ impl Listeners {
 
     async fn serve(self, router: axum::Router) -> io::Result<()> {
         let connections = Arc::new(tokio::sync::Semaphore::new(64));
-        tokio::try_join!(
-            axum::serve(
-                network::LocalListener::new(self.ipv4, Arc::clone(&connections)),
-                router.clone()
-            ),
-            axum::serve(network::LocalListener::new(self.ipv6, connections), router)
-        )?;
+        tokio::join!(
+            network::serve(self.ipv4, router.clone(), Arc::clone(&connections)),
+            network::serve(self.ipv6, router, connections)
+        );
         Ok(())
     }
 }
@@ -142,7 +139,7 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     let pipe::Instance::First(pipe) = pipe::connect_or_claim(owner, name).await? else {
         return Ok(());
     };
-    let listeners = Listeners::bind()?;
+    let listeners = Listeners::bind(0)?;
     let access = Arc::new(Access::for_port(listeners.port)?);
     let archive = storage::open(owner, profile).await?;
     prepare(archive.clone()).await?;

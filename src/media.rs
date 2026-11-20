@@ -182,3 +182,32 @@ pub struct Original {
     pub safe_type: Option<SafeType>,
     pub filename: Option<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::SafeType;
+
+    #[test]
+    fn only_the_supported_binary_prefixes_are_eligible_for_inline_preview() {
+        for (prefix, kind, mime) in [
+            (&b"\xff\xd8\xff\xe0"[..], SafeType::Jpeg, "image/jpeg"),
+            (&b"\x89PNG\r\n\x1a\n"[..], SafeType::Png, "image/png"),
+            (&b"RIFF\x24\x00\x00\x00WAVE"[..], SafeType::Wav, "audio/wav"),
+            (&b"\x00\x00\x00\x1cftypisom"[..], SafeType::Mp4, "video/mp4"),
+            (&b"OggS\x00"[..], SafeType::Ogg, "audio/ogg"),
+        ] {
+            assert_eq!(SafeType::for_prefix(prefix), Some(kind));
+            assert_eq!(kind.mime(), mime);
+        }
+        for prefix in [
+            &b"<!doctype html><svg onload='void 0'>"[..],
+            &b"<svg/>"[..],
+            &b"%PDF-1.7"[..],
+            &b"GIF89a"[..],
+            &b"\x00\x00\x00\x1cftypqt  "[..],
+            &b"RIFF\x24\x00\x00\x00AVI "[..],
+        ] {
+            assert_eq!(SafeType::for_prefix(prefix), None);
+        }
+    }
+}

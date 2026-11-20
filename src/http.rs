@@ -1,4 +1,8 @@
-use std::{convert::Infallible, sync::Arc, time::Duration};
+use std::{
+    convert::Infallible,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use axum::{
     Json, Router,
@@ -13,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
 
 mod accounts;
+mod limits;
 mod media;
 mod policy;
 mod reader;
@@ -35,6 +40,7 @@ struct App {
     streams: Arc<Semaphore>,
     media: Arc<crate::windows::media::MediaStore>,
     media_streams: Arc<Semaphore>,
+    requests: Arc<limits::RequestBudget>,
 }
 
 pub fn router(
@@ -50,6 +56,7 @@ pub fn router(
         streams: Arc::new(Semaphore::new(8)),
         media,
         media_streams: Arc::new(Semaphore::new(4)),
+        requests: Arc::new(limits::RequestBudget::new(Instant::now())),
     };
     Router::new()
         .merge(work::routes())
@@ -105,10 +112,20 @@ async fn protect(State(state): State<App>, request: Request, next: Next) -> Resp
         && exactly(request.headers(), header::HOST, state.access.host());
     let trusted_origin = matches!(*request.method(), Method::GET | Method::HEAD)
         || exactly(request.headers(), header::ORIGIN, state.access.origin());
-    let mut response = if trusted_host && trusted_origin {
-        next.run(request).await
-    } else {
+    let mut response = if !trusted_host || !trusted_origin {
         StatusCode::FORBIDDEN.into_response()
+    } else if !state.requests.admit(Instant::now()) {
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, HeaderValue::from_static("1"))],
+        )
+            .into_response()
+    } else {
+        let (parts, body) = request.into_parts();
+        match limits::read_body(body).await {
+            Ok(body) => next.run(Request::from_parts(parts, body)).await,
+            Err(status) => status.into_response(),
+        }
     };
 
     let headers = response.headers_mut();
@@ -234,11 +251,14 @@ async fn events(
         .map_err(|_| HttpError(StatusCode::TOO_MANY_REQUESTS))?;
     let notifications = state.archive.subscribe();
 
-    match state
+    let initial = state
         .archive
         .replay(grant.workspace(), cursor.clone())
-        .await?
-    {
+        .await;
+    if !grant.is_active().await {
+        return Err(HttpError(StatusCode::UNAUTHORIZED));
+    }
+    match initial? {
         Replay::Event(_) | Replay::Current => {}
         Replay::Resnapshot => return Err(HttpError(StatusCode::GONE)),
         Replay::Foreign => return Err(HttpError(StatusCode::FORBIDDEN)),

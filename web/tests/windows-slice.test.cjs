@@ -2,7 +2,8 @@ const assert = require("node:assert/strict");
 const { execFileSync, spawn } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const { mkdtempDisposable } = require("node:fs/promises");
-const { request } = require("node:http");
+const { createServer, request } = require("node:http");
+const { createConnection } = require("node:net");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { createInterface } = require("node:readline");
@@ -201,6 +202,196 @@ test("Windows executable path: named selection, live commit, rollback, relaunch,
     throw new Error(`Windows fixture failed during ${phase}`, { cause: error });
   } finally {
     await browser?.close();
+    for (const backend of processes) backend.kill();
+    await Promise.allSettled(processes.map(backend => backend.exited));
+    await workspace.remove();
+  }
+});
+
+function rawHttp(url, wire, timeout = 10_000) {
+  const { port } = new URL(url);
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ host: "127.0.0.1", port: Number(port) });
+    const chunks = [];
+    let size = 0;
+    socket.setTimeout(timeout);
+    socket.on("connect", () => socket.write(wire));
+    socket.on("data", chunk => {
+      size += chunk.length;
+      if (size > 2 * 1024 * 1024) socket.destroy(new Error("HTTP fixture reply exceeded its limit"));
+      else chunks.push(chunk);
+    });
+    socket.on("timeout", () => socket.destroy(new Error("HTTP fixture reply timed out")));
+    socket.on("error", () => reject(new Error("Windows fixture HTTP exchange failed")));
+    socket.on("end", () => resolve(Buffer.concat(chunks).toString("ascii")));
+  });
+}
+
+test("Windows HTTP body deadlines and request admission protect bootstrap exchange", {
+  skip: process.platform !== "win32",
+  timeout: 45_000,
+}, async () => {
+  const executable = fixtureExecutable();
+  const workspace = await mkdtempDisposable(join(tmpdir(), "televault-http-"));
+  const backend = start(executable, {
+    ...process.env,
+    TV_W1_ROOT: join(workspace.path, "profile"),
+    TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
+  });
+  let browser;
+  try {
+    const launch = await backend.next("launch");
+    const { origin, host, hash } = new URL(launch.url);
+    const endpoint = "/api/v1/access/bootstrap";
+    const json = JSON.stringify({ bootstrap: hash.slice(1) });
+    const headers = { method: "POST", "Content-Type": "application/json", body: json };
+    assert.equal(await status(origin, endpoint, headers), 403);
+    assert.equal(await status(origin, endpoint, { ...headers, Origin: "null" }), 403);
+    assert.equal(await status(origin, endpoint, {
+      ...headers,
+      Origin: origin,
+      body: " ".repeat(16 * 1024 + 1),
+      "Content-Length": 16 * 1024 + 1,
+    }), 413);
+    const started = performance.now();
+    const stalled = await rawHttp(origin, [
+      `POST ${endpoint} HTTP/1.1`,
+      `Host: ${host}`,
+      `Origin: ${origin}`,
+      "Content-Type: application/json",
+      `Content-Length: ${json.length}`,
+      "Connection: close",
+      "",
+      json.slice(0, -1),
+    ].join("\r\n"));
+    assert.equal(stalled.startsWith("HTTP/1.1 408 "), true);
+    assert.ok(performance.now() - started >= 4_900, "incomplete body held until the configured deadline");
+
+    browser = await chromium.launch({ channel: "msedge" });
+    const context = await browser.newContext();
+    await open(context, launch.url);
+    assert.equal(await status(origin, endpoint, { ...headers, Origin: origin }), 401);
+
+    const get = `GET /api/v1/archive HTTP/1.1\r\nHost: ${host}\r\n`;
+    const first = await rawHttp(origin, (get + "\r\n").repeat(1199)
+      + get + "Connection: close\r\n\r\n");
+    const replies = Array.from(first.matchAll(/^HTTP\/1\.1 (\d{3}) /gm), reply => reply[1]);
+    assert.equal(replies.length, 1200);
+    assert.ok(replies.includes("401") && replies.includes("429"), "burst crosses the request budget");
+    assert.ok(replies.every(code => code === "401" || code === "429"));
+    assert.match(first, /^retry-after: 1\r$/im);
+
+    backend.send({ op: "shutdown" });
+    assert.equal((await backend.exited).code, 0);
+  } finally {
+    await browser?.close();
+    backend.kill();
+    await backend.exited;
+    await workspace.remove();
+  }
+});
+
+test("Edge restores only the sanitized launch location in a disposable profile", {
+  skip: process.platform !== "win32",
+  timeout: 70_000,
+}, async () => {
+  const executable = fixtureExecutable();
+  const workspace = await mkdtempDisposable(join(tmpdir(), "televault-restore-"));
+  const env = {
+    ...process.env,
+    TV_W1_ROOT: join(workspace.path, "profile"),
+    TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
+  };
+  const primary = start(executable, env);
+  const processes = [primary];
+  let context;
+  const profile = join(workspace.path, "edge");
+  const proxyProbe = "http://televault-proxy-fixture.invalid/";
+  let proxyProbeSeen = false;
+  let proxyLocalRequests = 0;
+  const proxy = createServer((req, res) => {
+    if (req.url === proxyProbe) proxyProbeSeen = true;
+    if (req.url.includes(".localhost")) proxyLocalRequests++;
+    res.writeHead(502, { "Content-Type": "text/plain" }).end("Synthetic proxy");
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      proxy.once("error", reject);
+      proxy.listen(0, "127.0.0.1", resolve);
+    });
+    const launch = await primary.next("launch");
+    const expected = new URL(launch.url);
+    const args = [`--proxy-server=http://127.0.0.1:${proxy.address().port}`];
+    const options = { channel: "msedge", args, ignoreDefaultArgs: ["about:blank"] };
+    context = await chromium.launchPersistentContext(profile, options);
+    const probe = await context.newPage();
+    const proxyResponse = await probe.goto(proxyProbe);
+    assert.equal(proxyResponse.status(), 502);
+    assert.equal(proxyProbeSeen, true);
+    await probe.close();
+
+    const { page, authorization } = await authorizedPage(context, launch);
+    assert.equal(proxyLocalRequests, 0, "Edge's default proxy bypass kept localhost requests on loopback");
+    const session = await context.newCDPSession(page);
+    try {
+      const { entries, currentIndex } = await session.send("Page.getNavigationHistory");
+      const current = new URL(entries[currentIndex].url);
+      assert.equal(current.origin === expected.origin && current.pathname === expected.pathname, true);
+      assert.equal(current.hash.length, 0);
+      assert.equal(entries.some(({ url }) => url.includes(expected.hash)), false);
+    } finally {
+      await session.detach();
+    }
+    const copied = await context.newPage();
+    await copied.goto(launch.url).catch(() => { throw new Error("Could not open the copied launch link in Edge"); });
+    await copied.getByRole("heading", { name: "Archive locked" }).waitFor();
+    assert.equal(new URL(copied.url()).hash.length, 0);
+    await copied.close();
+
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    assert.deepEqual(await page.evaluate(async () => ({
+      local: localStorage.length,
+      session: sessionStorage.length,
+      indexes: (await indexedDB.databases()).length,
+      caches: (await caches.keys()).length,
+      cookies: document.cookie.length,
+    })), { local: 0, session: 0, indexes: 0, caches: 0, cookies: 0 });
+    assert.equal((await context.cookies(expected.origin)).length, 0);
+    await context.close();
+    context = await chromium.launchPersistentContext(profile, {
+      ...options,
+      args: [...args, "--restore-last-session"],
+    });
+    const restored = await Promise.any(context.pages().map(async tab => {
+      await tab.waitForURL(url => url.origin === expected.origin && url.pathname === expected.pathname, { timeout: 10_000 });
+      return tab;
+    })).catch(() => { throw new Error("Edge did not restore the previous launch location"); });
+    await restored.getByRole("heading", { name: "Archive locked" }).waitFor();
+    assert.equal(new URL(restored.url()).hash.length, 0);
+    assert.equal(await restored.evaluate(async () => (await fetch("/api/v1/archive")).status), 401);
+    const second = start(executable, env);
+    processes.push(second);
+    const reopen = await primary.next("launch");
+    assert.equal((await second.exited).code, 0);
+    assert.equal(new URL(reopen.url).origin === expected.origin, true);
+    await open(context, reopen.url);
+
+    primary.send({ op: "shutdown" });
+    assert.equal((await primary.exited).code, 0);
+    await assert.rejects(status(launch.url, "/api/v1/archive", { Authorization: authorization }));
+    const restarted = start(executable, env);
+    processes.push(restarted);
+    const next = await restarted.next("launch");
+    assert.equal(new URL(next.url).origin === expected.origin, false);
+    assert.equal(await status(next.url, "/api/v1/archive", { Authorization: authorization }), 401);
+    const fresh = await open(context, next.url);
+    await fresh.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL === location.origin + "/media-worker.js");
+    restarted.send({ op: "shutdown" });
+    assert.equal((await restarted.exited).code, 0);
+  } finally {
+    await context?.close();
+    proxy.closeAllConnections();
+    await new Promise(resolve => proxy.close(() => resolve()));
     for (const backend of processes) backend.kill();
     await Promise.allSettled(processes.map(backend => backend.exited));
     await workspace.remove();
@@ -640,7 +831,9 @@ test("selected accounts receive live observations and history through the Window
     browser = await chromium.launch({ channel: "msedge" });
     const context = await browser.newContext();
     const backend = fixture();
-    let page = await open(context, (await backend.next("launch")).url);
+    const launch = await backend.next("launch");
+    const authorized = await authorizedPage(context, launch);
+    let page = authorized.page;
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByLabel("Application API ID").fill("1001");
     await page.getByLabel("Application API hash").fill("a18f4c02a18f4c02a18f4c02a18f4c02");
@@ -685,7 +878,17 @@ test("selected accounts receive live observations and history through the Window
     await observations.getByText("Original unavailable", { exact: true }).waitFor();
     assert.deepEqual(await observations.locator(".message-body").allTextContents(), ["abc", "abc123", "abc"]);
     assert.equal(await observations.getByText("older-original.txt", { exact: true }).count(), 1);
-    await observations.getByText("Verified original", { exact: true }).waitFor();
+    try {
+      await observations.getByText("Verified original", { exact: true }).waitFor();
+    } catch {
+      const state = await page.evaluate(async bearer => {
+        const response = await fetch("/api/v1/work?account=2", { headers: { Authorization: bearer } });
+        if (!response.ok) return { status: response.status };
+        const jobs = await response.json();
+        return { media: jobs.filter(job => job.kind === "media").map(({ status, condition, progress }) => ({ status, condition, progress })) };
+      }, authorized.authorization).catch(() => ({ unavailable: true }));
+      assert.fail("Retained original was not visible. Synthetic work state " + JSON.stringify(state));
+    }
     await history.getByRole("button", { name: "Back to conversation" }).click();
 
     await page.getByRole("button", { name: "Search this chat" }).click();
@@ -738,14 +941,16 @@ test("selected accounts receive live observations and history through the Window
     await cedarAccount.getByText("Receiving Telegram updates").waitFor();
     await pineAccount.getByRole("button", { name: "Resume capture" }).click();
 
-    const disconnect = pineAccount.getByRole("button", { name: "Disconnect", exact: true });
-    page.once("dialog", dialog => dialog.dismiss());
-    await disconnect.focus();
-    await page.keyboard.press("Enter");
+    await pineAccount.getByRole("button", { name: "Pause capture" }).waitFor();
+    const disconnect = pineAccount.getByRole("button", { name: "Disconnect", exact: true }).and(page.locator("button:enabled"));
+    async function confirmDisconnect(accept) {
+      await disconnect.waitFor();
+      const handled = page.waitForEvent("dialog").then(dialog => accept ? dialog.accept() : dialog.dismiss());
+      await Promise.all([handled, disconnect.press("Enter")]);
+    }
+    await confirmDisconnect(false);
     await pineAccount.getByText("Telegram connected").waitFor();
-    page.once("dialog", dialog => dialog.accept());
-    await disconnect.focus();
-    await page.keyboard.press("Enter");
+    await confirmDisconnect(true);
     const revocation = pineAccount.getByRole("button", { name: "Retry revocation" });
     await revocation.waitFor();
     await revocation.click();
@@ -895,6 +1100,30 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     assert.equal(crossBlock.statusCode, 206);
     assert.equal(crossBlock.headers["content-range"], "bytes 524286-524291/" + audioLength);
     assert.deepEqual(await body(crossBlock), Buffer.alloc(6));
+    const openEnded = await read(launch.url, audioPath, { ...auth, Range: `bytes=${audioLength - 4}-` });
+    assert.equal(openEnded.statusCode, 206);
+    assert.equal(openEnded.headers["content-range"], `bytes ${audioLength - 4}-${audioLength - 1}/${audioLength}`);
+    assert.deepEqual(await body(openEnded), Buffer.alloc(4));
+    const tag = crossBlock.headers.etag;
+    assert.ok(tag, "the verified original has a strong validator");
+    const matchedRange = await read(launch.url, audioPath, { ...auth, Range: "bytes=0-3", "If-Range": tag });
+    assert.equal(matchedRange.statusCode, 206);
+    assert.equal((await body(matchedRange)).toString("ascii"), "RIFF");
+    const staleRange = await read(launch.url, audioPath, { ...auth, Range: "bytes=0-3", "If-Range": '"unrelated"' }, "HEAD");
+    assert.equal(staleRange.statusCode, 200);
+    assert.equal(Number(staleRange.headers["content-length"]), audioLength);
+    assert.equal(staleRange.headers["content-range"], undefined);
+    assert.equal((await body(staleRange)).length, 0);
+    const rangedHead = await read(launch.url, audioPath, { ...auth, Range: "bytes=0-3" }, "HEAD");
+    assert.equal(rangedHead.statusCode, 206);
+    assert.equal(Number(rangedHead.headers["content-length"]), 4);
+    assert.equal((await body(rangedHead)).length, 0);
+    for (const range of ["bytes=-0", "bytes=4-1", `bytes=${audioLength}-`, "items=0-5"]) {
+      const invalid = await read(launch.url, audioPath, { ...auth, Range: range });
+      assert.equal(invalid.statusCode, 416);
+      assert.equal(invalid.headers["content-range"], "bytes */" + audioLength);
+      invalid.resume();
+    }
     const suffix = await read(launch.url, activePath, { ...auth, Range: "bytes=-7" });
     assert.equal(suffix.statusCode, 206);
     assert.equal((await body(suffix)).toString("utf8"), "xxxxxxx");
@@ -915,6 +1144,36 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     const statusFromOtherTab = await ungranted.evaluate(async path => (await fetch(path)).status, audioPath);
     assert.equal(statusFromOtherTab, 401);
     await ungranted.close();
+
+    phase = "restarting the service worker during an active reader tab";
+    const session = await context.newCDPSession(page);
+    try {
+      let running;
+      let stopped;
+      const workerRunning = new Promise(resolve => { running = resolve; });
+      const workerStopped = new Promise(resolve => { stopped = resolve; });
+      session.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
+        for (const version of versions) {
+          if (version.scriptURL !== new URL("/media-worker.js", launch.url).href) continue;
+          if (version.runningStatus === "running") running(version.versionId);
+          if (version.runningStatus === "stopped") stopped(version.versionId);
+        }
+      });
+      await session.send("ServiceWorker.enable");
+      const versionId = await workerRunning;
+      await session.send("ServiceWorker.stopWorker", { versionId });
+      assert.equal(await workerStopped, versionId, "Edge stopped the registered service worker");
+      const routed = page.waitForResponse(response =>
+        new URL(response.url()).pathname === audioPath && response.fromServiceWorker());
+      const reply = await page.evaluate(async path => {
+        const response = await fetch(path, { headers: { Range: "bytes=0-3" }, cache: "no-store" });
+        return { status: response.status, bytes: (await response.arrayBuffer()).byteLength };
+      }, audioPath);
+      await routed;
+      assert.deepEqual(reply, { status: 206, bytes: 4 }, "the restarted worker asks the initiating tab for a grant");
+    } finally {
+      await session.detach();
+    }
 
     phase = "revoking authorization during a bounded transfer";
     const pending = await read(launch.url, activePath, auth);
