@@ -117,8 +117,34 @@ using System;
 using System.Runtime.InteropServices;
 
 public static class TeleVaultGuestWindow {
+    [StructLayout(LayoutKind.Sequential)]
+    struct IconIdentifier {
+        public uint size;
+        public IntPtr window;
+        public uint id;
+        public Guid guid;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int left, top, right, bottom; }
+
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("shell32.dll")]
+    static extern int Shell_NotifyIconGetRect(ref IconIdentifier icon, out Rect rect);
+
+    public static bool HasTrayIcon(IntPtr window) {
+        IconIdentifier icon = new IconIdentifier();
+        icon.size = (uint)Marshal.SizeOf(typeof(IconIdentifier));
+        icon.window = window;
+        icon.id = 1;
+        Rect rect;
+        return Shell_NotifyIconGetRect(ref icon, out rect) == 0;
+    }
 }
 '@
     $launches = @(
@@ -178,13 +204,38 @@ public static class TeleVaultGuestWindow {
     )
     if ('ENABLE_FTS5' -cnotin $report.sqlite.compileOptions) { throw 'The installed SQLite did not report its FTS5 build option.' }
 
-    $phase = 'locking the reader and launching the executable again'
+    $phase = 'hiding with Close while the reader remains active'
+    $report.trayIconRegistered = [bool](Wait-For 8 { [TeleVaultGuestWindow]::HasTrayIcon($windowHandle) })
+    if (!$report.trayIconRegistered -or ![TeleVaultGuestWindow]::PostMessageW($windowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
+        throw 'The tray icon or Close command was unavailable.'
+    }
+    $report.closeHides = [bool](Wait-For 8 { ![TeleVaultGuestWindow]::IsWindowVisible($windowHandle) })
+    $report.readerAliveWhileHidden = [bool](Find-EdgeControl 'Lock tab')
+    if (!$report.closeHides -or !$report.readerAliveWhileHidden -or $first.HasExited) { throw 'Close did not hide the active owner.' }
+
+    $phase = 'locking the reader and launching the hidden executable again'
     Invoke-EdgeControl 'Lock tab'
     $report.locked = [bool](Wait-For 8 { Find-EdgeControl 'Archive locked' })
     $second = Start-Process -FilePath $exe -PassThru
     $report.relaunch = [bool](Wait-For 15 { Find-EdgeControl 'Lock tab' })
     $report.sameBackend = [bool](Wait-For 8 { $second.Refresh(); $first.Refresh(); $second.HasExited -and $second.ExitCode -eq 0 -and !$first.HasExited -and $first.MainWindowHandle -eq $windowHandle })
     if (!$report.locked -or !$report.relaunch -or !$report.sameBackend) { throw 'The reader did not lock and relaunch through one backend.' }
+
+    $phase = 'hiding with Minimize and restoring from the tray callback'
+    foreach ($cycle in 1..2) {
+        if (![TeleVaultGuestWindow]::PostMessageW($windowHandle, 0x0112, [IntPtr]0xF020, [IntPtr]::Zero) -or
+            !(Wait-For 8 { ![TeleVaultGuestWindow]::IsWindowVisible($windowHandle) })) {
+            throw 'Minimize did not hide the native window.'
+        }
+        if (![TeleVaultGuestWindow]::HasTrayIcon($windowHandle)) { throw 'The hidden owner lost its tray registration.' }
+        # NOTIFYICON_VERSION_4 packs the icon ID and NIN_SELECT into lParam.
+        if (![TeleVaultGuestWindow]::PostMessageW($windowHandle, 0x8004, [IntPtr]::Zero, [IntPtr]0x10400) -or
+            !(Wait-For 8 { [TeleVaultGuestWindow]::IsWindowVisible($windowHandle) })) {
+            throw 'Tray activation did not restore the same native window.'
+        }
+    }
+    $report.minimizeHides = $true
+    $report.trayCallbackRestores = $true
     if ($hasWalkthrough) {
         $phase = 'recovering the packaged reader after backend restart'
         Invoke-EdgeControl 'Lock tab'

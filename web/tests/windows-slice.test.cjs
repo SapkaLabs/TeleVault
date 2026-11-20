@@ -23,7 +23,7 @@ function fixtureExecutable() {
 function start(executable, env) {
   const processHandle = spawn(executable, [
     "--exact", "windows::tests::fixture_process", "--ignored", "--nocapture",
-  ], { env, stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+  ], { env, stdio: ["pipe", "pipe", "inherit"], windowsHide: env.TV_W1_NATIVE_DESKTOP !== "1" });
   const exited = new Promise((resolve, reject) => {
     processHandle.on("error", () => reject(new Error("Could not start Windows fixture")));
     processHandle.on("exit", (code, signal) => resolve({ code, signal }));
@@ -39,6 +39,7 @@ function start(executable, env) {
   });
 
   return {
+    pid: processHandle.pid,
     exited,
     send(message) {
       processHandle.stdin.write(JSON.stringify(message) + "\n");
@@ -99,16 +100,26 @@ function status(origin, endpoint, { hostname = "127.0.0.1", method = "GET", body
   });
 }
 
+function checkTrayFixture(backend, action, handle = 0) {
+  const script = join(__dirname, "../../scripts/windows/test-tray-fixture.ps1");
+  return Number(execFileSync("powershell.exe", [
+    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+    "-FixtureProcessId", String(backend.pid), "-Action", action, "-WindowHandle", String(handle),
+  ], { encoding: "utf8", windowsHide: true, timeout: 12_000 }).trim());
+}
+
 test("Windows executable path: named selection, live commit, rollback, relaunch, and restart", {
   skip: process.platform !== "win32",
   timeout: 90_000,
 }, async () => {
   const executable = fixtureExecutable();
   const workspace = await mkdtempDisposable(join(tmpdir(), "televault-w1-"));
+  const verifyTray = process.env.TV_W1_VERIFY_TRAY === "1";
   const env = {
     ...process.env,
     TV_W1_ROOT: join(workspace.path, "profile"),
     TV_W1_PIPE_INSTANCE: randomBytes(16).toString("hex"),
+    TV_W1_NATIVE_DESKTOP: verifyTray ? "1" : "0",
   };
   const processes = [];
   const fixture = () => {
@@ -148,6 +159,8 @@ test("Windows executable path: named selection, live commit, rollback, relaunch,
     await page.getByRole("button", { name: "Select for capture" }).click();
     await page.getByRole("button", { name: "Stop capturing this chat" }).waitFor();
     await page.getByText("Connected", { exact: true }).waitFor();
+    const hiddenWindow = verifyTray ? checkTrayFixture(initial, "Hide") : 0;
+    if (verifyTray) assert.ok(hiddenWindow, "the native fixture window was hidden before capture");
     initial.send({ op: "commit", text: "First durable synthetic message" });
     const committed = await initial.next("commit");
     assert.equal(committed.position, 1);
@@ -172,9 +185,11 @@ test("Windows executable path: named selection, live commit, rollback, relaunch,
     ]);
     assert.equal(new URL(handedOff.url).origin === new URL(launch.url).origin, true, "second launch retained the running origin");
     assert.equal((await reopen.exited).code, 0);
+    if (verifyTray) assert.equal(checkTrayFixture(initial, "Restored", hiddenWindow), hiddenWindow);
     const second = await open(context, handedOff.url);
     await second.getByRole("button", { name: /Field Notes/ }).click();
     await second.getByRole("region", { name: "Conversation" }).getByText("First durable synthetic message", { exact: true }).waitFor();
+    if (verifyTray) console.log("Capture committed while the native window was hidden and the restored reader displayed it.");
     await second.getByRole("button", { name: /Unselected Chat/ }).click();
     await second.getByText("No archived messages yet.").waitFor();
     assert.equal(await second.getByText("excluded payload", { exact: true }).count(), 0);
