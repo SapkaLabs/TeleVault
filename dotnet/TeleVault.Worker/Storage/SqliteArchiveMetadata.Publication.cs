@@ -90,5 +90,5 @@ internal sealed partial class SqliteArchiveMetadata
         command.ExecuteNonQuery();
     }
 
-    private enum ArchiveResource { Work = 3 }
+    private enum ArchiveResource { Archive = 1, Work = 3 }
 }
