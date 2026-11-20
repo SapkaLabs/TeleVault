@@ -250,3 +250,69 @@ async fn scoped_discovery_selection_and_reselection_keep_progress_and_fence_old_
         Err(ArchiveError::StaleWork)
     ));
 }
+
+#[tokio::test]
+async fn a_queued_selection_cannot_commit_after_its_grant_is_revoked() {
+    let directory = tempfile::tempdir().unwrap();
+    let lock = File::create(directory.path().join("fixture.lock")).unwrap();
+    let archive = Archive::open(directory.path().to_path_buf(), lock, true, "bc".repeat(16))
+        .await
+        .unwrap();
+    archive
+        .execute(|connection| {
+            connection.execute_batch(
+                "INSERT INTO accounts VALUES (1, 1, 'Synthetic');
+                 INSERT INTO chats VALUES (1, 1, 1, 'Synthetic group', 0);",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let cursor = archive.cursor(WorkspaceId::LOCAL).await.unwrap();
+    let grant = grant_for_test().await;
+    let (occupied, writer_ready) = tokio::sync::oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    let blocker = tokio::spawn({
+        let archive = archive.clone();
+        async move {
+            archive
+                .execute(move |_| {
+                    occupied.send(()).unwrap();
+                    resume
+                        .recv_timeout(std::time::Duration::from_secs(5))
+                        .unwrap();
+                    Ok(())
+                })
+                .await
+        }
+    });
+    writer_ready.await.unwrap();
+
+    let queued_grant = grant.clone();
+    let chat = ChatScope {
+        account: AccountId(1),
+        chat: ChatId(1),
+    };
+    let mut queued =
+        std::pin::pin!(
+            archive.save_selection(WorkspaceId::LOCAL, chat, 0, true, move || {
+                queued_grant
+                    .permit()
+                    .map_err(|_| ArchiveError::AccessExpired)
+            })
+        );
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(std::future::Future::poll(queued.as_mut(), &mut context).is_pending());
+    grant.revoke().await;
+    release.send(()).unwrap();
+    blocker.await.unwrap().unwrap();
+    assert!(matches!(queued.await, Err(ArchiveError::AccessExpired)));
+    let snapshot = archive
+        .snapshot(WorkspaceId::LOCAL, Some(chat))
+        .await
+        .unwrap();
+    assert_eq!(snapshot.cursor, cursor);
+    assert!(!snapshot.chats[0].selected);
+    assert_eq!(snapshot.chats[0].desired_revision, 0);
+}

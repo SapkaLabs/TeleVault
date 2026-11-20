@@ -75,13 +75,10 @@ impl Listeners {
 
     async fn serve(self, router: axum::Router) -> io::Result<()> {
         let connections = Arc::new(tokio::sync::Semaphore::new(64));
-        tokio::try_join!(
-            axum::serve(
-                network::LocalListener::new(self.ipv4, Arc::clone(&connections)),
-                router.clone()
-            ),
-            axum::serve(network::LocalListener::new(self.ipv6, connections), router)
-        )?;
+        tokio::join!(
+            network::serve(self.ipv4, router.clone(), Arc::clone(&connections)),
+            network::serve(self.ipv6, router, connections)
+        );
         Ok(())
     }
 }

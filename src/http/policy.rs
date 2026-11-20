@@ -16,7 +16,7 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route(
             "/api/v1/telegram/accounts/{account}/selection",
-            put(select_many).layer(DefaultBodyLimit::max(16 * 1024)),
+            put(select_many).layer(DefaultBodyLimit::max(super::limits::MAX_BODY_BYTES)),
         )
         .route("/api/v1/telegram/accounts/{account}/policy", get(catalog))
         .route(
