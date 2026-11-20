@@ -12,4 +12,6 @@ The full-budget run wrote 263,000 synthetic TRACE records. The sampled retained 
 
 In a separate run of the same package, the first launch and six younger seeded files occupied 39,819 bytes before relaunch. The second launch evicted the oldest five seeded files and retained 35,622 bytes under the 49,152-byte scaled cap. The newest seeded file and the final event from both launches survived. [Restart pressure evidence](nlog-restart-pressure.json)
 
+The same package applied the configured seven-day age limit at startup. A segment one minute older than seven days was removed. The segment one minute younger, two unrelated controls, and the last event from each launch survived. The managed footprint was 15,897 bytes before launch and 31,692 bytes after drain, both below the separate 32,768-byte archive threshold. [Exact timestamps and measurements](nlog-seven-day.json)
+
 The ten delegated OPERON-BENCH scenarios passed on the same package. The actual UTC-midnight run remains pending. TeleVault production integration has its own diagnostic gates. [Windows 11 bench report](nlog-bench.md) [Qualification PR](https://github.com/SapkaLabs/TeleVault/pull/92)

@@ -1,0 +1,27 @@
+{
+  "scenario": "Seven-day startup cutoff within the separate byte threshold",
+  "host": "PCMAIN",
+  "os": "Microsoft Windows 11 Pro",
+  "build": "26300.9974",
+  "commit": "a95fc58883652942f3dd92cfc7c548f0d4da8c90",
+  "zipSha256": "c04ded5a5d96a0ae2adc6b5c6cb375f21d88f04015096930a473675d51f5d7ad",
+  "sdk": "11.0.100",
+  "excludedOlderUtc": "2026-11-13T21:38:52.2077942Z",
+  "preservedYoungerUtc": "2026-11-13T21:40:52.2077942Z",
+  "repeatStartUtc": "2026-11-20T21:39:52.2730374Z",
+  "repeatEndUtc": "2026-11-20T21:39:53.8451323Z",
+  "managedBytesBefore": 15897.0,
+  "managedBytesAfter": 31692.0,
+  "archiveByteThreshold": 32768,
+  "unchangedControls": 2,
+  "priorAndCurrentLaunchEvidenceRetained": true,
+  "initialOutput": [
+    "Events 23; peak including active 15837; after drain 15837",
+    "Stop elapsed 15 ms"
+  ],
+  "repeatOutput": [
+    "Events 23; peak including active 31692; after drain 31692",
+    "Verified prior and current launches share one retention budget",
+    "Stop elapsed 15 ms"
+  ]
+}
