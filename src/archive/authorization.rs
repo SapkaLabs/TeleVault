@@ -127,17 +127,16 @@ fn encode(record: &Record) -> Result<String> {
 
 #[cfg(test)]
 mod migration {
+    use std::path::Path;
+
     use crate::archive::{APPLICATION_ID, DATABASE, SCHEMA_VERSION, open_database};
     use rusqlite::{Connection, params};
 
-    #[test]
-    fn version_two_preserves_version_one_archive_rows() {
-        let dir = tempfile::tempdir().expect("disposable version one archive");
-        let marker = "a1".repeat(16);
-        let v1 = Connection::open(dir.path().join(DATABASE)).expect("version one database");
+    fn seed_version_one(directory: &Path, marker: &str) {
+        let v1 = Connection::open(directory.join(DATABASE)).expect("version one database");
         v1.execute_batch(include_str!("schema.sql"))
             .expect("version one DDL");
-        v1.execute("INSERT INTO store_identity VALUES (?1)", [&marker])
+        v1.execute("INSERT INTO store_identity VALUES (?1)", [marker])
             .expect("archive identity");
         v1.pragma_update(None, "application_id", APPLICATION_ID)
             .expect("app ID");
@@ -151,10 +150,9 @@ mod migration {
              INSERT INTO message_observations VALUES (1, 1, 9, 1, 0, 1, 4, 'Durable W1 fixture');",
         )
         .expect("version one fixture");
-        drop(v1);
+    }
 
-        let archive = open_database(dir.path().to_path_buf(), false, &marker)
-            .expect("offline v1-v2 migration");
+    fn verify_migrated_archive(archive: &Connection) {
         let version: i64 = archive
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("schema version");
@@ -173,5 +171,53 @@ mod migration {
         assert_eq!(version, SCHEMA_VERSION);
         assert_eq!(text, "Durable W1 fixture");
         assert_eq!(registration, 0);
+    }
+
+    #[test]
+    fn migration_preserves_version_one_archive_rows() {
+        let dir = tempfile::tempdir().expect("disposable version one archive");
+        let marker = "a1".repeat(16);
+        seed_version_one(dir.path(), &marker);
+        let archive = open_database(dir.path().to_path_buf(), false, &marker)
+            .expect("offline schema migration");
+        verify_migrated_archive(&archive);
+    }
+
+    #[test]
+    #[ignore = "prepares legacy profile state for the packaged Windows Sandbox walkthrough"]
+    fn seed_disposable_version_one_profile() {
+        use crate::windows::security::{WindowsOwner, local_app_data};
+
+        assert_eq!(
+            std::env::var("USERNAME").as_deref(),
+            Ok("WDAGUtilityAccount")
+        );
+        let profile = local_app_data().unwrap().join("TeleVault");
+        assert!(!profile.exists());
+        let root = profile.join("archive");
+        let owner = WindowsOwner::current().unwrap();
+        owner.private_directory(&profile, true).unwrap();
+        owner.private_directory(&root, true).unwrap();
+        let marker = "a1".repeat(16);
+        std::fs::write(profile.join("archive.locator"), &marker).unwrap();
+        std::fs::write(root.join("store.id"), &marker).unwrap();
+        seed_version_one(&root, &marker);
+    }
+
+    #[test]
+    #[ignore = "inspects the packaged Windows Sandbox migration without applying it"]
+    fn verify_disposable_version_one_upgrade() {
+        use crate::windows::security::local_app_data;
+        use rusqlite::OpenFlags;
+
+        assert_eq!(
+            std::env::var("USERNAME").as_deref(),
+            Ok("WDAGUtilityAccount")
+        );
+        let path = local_app_data().unwrap().join("TeleVault").join("archive");
+        let archive =
+            Connection::open_with_flags(path.join(DATABASE), OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap();
+        verify_migrated_archive(&archive);
     }
 }

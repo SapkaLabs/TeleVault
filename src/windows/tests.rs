@@ -56,6 +56,76 @@ async fn seed_recovery_walkthrough() {
     archive.seed_recovery_walkthrough(&store).await.unwrap();
 }
 
+#[test]
+#[ignore = "marks only the disposable relocated archive in the offline Windows Sandbox"]
+fn mark_disposable_archive_incompatible() {
+    assert_eq!(env::var("USERNAME").as_deref(), Ok("WDAGUtilityAccount"));
+    assert_eq!(
+        env::var("TV_DISPOSABLE_STORAGE_VOLUME").as_deref(),
+        Ok("Q:")
+    );
+    let directory = PathBuf::from(r"Q:\Archive");
+    assert!(directory.join("recovery-verified.json").is_file());
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(directory.join("writer.lock"))
+        .unwrap();
+    lock.try_lock().expect("offline disposable archive");
+    let database = rusqlite::Connection::open_with_flags(
+        directory.join("archive.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )
+    .unwrap();
+    database.pragma_update(None, "user_version", 9999).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "checks the synthetic archive restored by a second disposable Windows owner"]
+async fn verify_disposable_second_owner_restore() {
+    use crate::accounts::model::{Phase, Problem};
+    use crate::archive::{AccountId, AccountScope, WorkspaceId};
+    use crate::work::WorkKind;
+
+    assert_eq!(env::var("USERNAME").as_deref(), Ok("TVFixtureSecond"));
+    let profile = PathBuf::from(env::var_os("TV_WALKTHROUGH_PROFILE").unwrap());
+    assert!(profile.join("archive.locator").is_file());
+    assert!(!profile.join("protected").exists());
+    let owner = WindowsOwner::current().unwrap();
+    let archive = super::storage::open(&owner, &profile, None).await.unwrap();
+    assert_eq!(
+        archive.directory(),
+        std::path::Path::new(r"Q:\Second\Restored")
+    );
+    let (registration, entries) = archive.authorizations().await.unwrap();
+    assert!(registration.is_none());
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+    assert_eq!(entry.name, "Pine");
+    assert_eq!(entry.record.telegram_user, Some(61));
+    assert!(entry.record.attempt.is_none());
+    assert!(entry.record.registration.is_none());
+    assert!(entry.record.generation > 1);
+    assert!(matches!(
+        entry.record.phase,
+        Phase::Interrupted {
+            problem: Problem::FreshLoginRequired
+        }
+    ));
+    let scope = AccountScope {
+        workspace: WorkspaceId::LOCAL,
+        account: AccountId(1),
+    };
+    assert!(archive.start_live(scope, 1).await.unwrap().is_none());
+    assert!(
+        archive
+            .claim_work(&[WorkKind::Backfill, WorkKind::Media])
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
 // Intentionally run as a separate process. The parent gives this test a disposable Windows profile
 // directory and keeps its child IPC pipes private. Shipping binaries have no fixture entry point.
 #[tokio::test(flavor = "multi_thread")]
