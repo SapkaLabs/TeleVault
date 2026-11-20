@@ -831,7 +831,9 @@ test("selected accounts receive live observations and history through the Window
     browser = await chromium.launch({ channel: "msedge" });
     const context = await browser.newContext();
     const backend = fixture();
-    let page = await open(context, (await backend.next("launch")).url);
+    const launch = await backend.next("launch");
+    const authorized = await authorizedPage(context, launch);
+    let page = authorized.page;
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByLabel("Application API ID").fill("1001");
     await page.getByLabel("Application API hash").fill("a18f4c02a18f4c02a18f4c02a18f4c02");
@@ -876,7 +878,17 @@ test("selected accounts receive live observations and history through the Window
     await observations.getByText("Original unavailable", { exact: true }).waitFor();
     assert.deepEqual(await observations.locator(".message-body").allTextContents(), ["abc", "abc123", "abc"]);
     assert.equal(await observations.getByText("older-original.txt", { exact: true }).count(), 1);
-    await observations.getByText("Verified original", { exact: true }).waitFor();
+    try {
+      await observations.getByText("Verified original", { exact: true }).waitFor();
+    } catch {
+      const state = await page.evaluate(async bearer => {
+        const response = await fetch("/api/v1/work?account=2", { headers: { Authorization: bearer } });
+        if (!response.ok) return { status: response.status };
+        const jobs = await response.json();
+        return { media: jobs.filter(job => job.kind === "media").map(({ status, condition, progress }) => ({ status, condition, progress })) };
+      }, authorized.authorization).catch(() => ({ unavailable: true }));
+      assert.fail("Retained original was not visible. Synthetic work state " + JSON.stringify(state));
+    }
     await history.getByRole("button", { name: "Back to conversation" }).click();
 
     await page.getByRole("button", { name: "Search this chat" }).click();

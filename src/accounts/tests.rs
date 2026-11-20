@@ -204,6 +204,7 @@ impl Transport for FixtureAccount {
                 id: 1,
             };
             let text = format!("Live fixture text for account {}", self.id);
+            let reader = std::env::var_os("TV_W2_READER").is_some_and(|value| value == "1");
             let mut items = vec![
                 Input::Message(Message {
                     peer,
@@ -217,7 +218,7 @@ impl Transport for FixtureAccount {
                         outgoing: None,
                         reply_to: None,
                         sender: None,
-                        media: fixture_media(),
+                        media: if reader { Vec::new() } else { fixture_media() },
                     },
                 }),
                 Input::Message(Message {
@@ -228,7 +229,6 @@ impl Transport for FixtureAccount {
                     state: State::Deleted,
                 }),
             ];
-            let reader = std::env::var_os("TV_W2_READER").is_some_and(|value| value == "1");
             if reader {
                 for (pts, text) in [(8, "abc"), (9, "abc123"), (10, "abc")] {
                     let mut media = Vec::new();
