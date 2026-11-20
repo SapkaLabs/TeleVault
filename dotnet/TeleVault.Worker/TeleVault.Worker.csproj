@@ -6,5 +6,9 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="TeleVault.Worker.Tests" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <EmbeddedResource Include="../../src/archive/schema.sql;../../src/archive/authorization.sql;../../src/archive/events.sql;../../src/archive/work.sql;../../src/archive/policy.sql;../../src/archive/capture.sql;../../src/archive/media.sql;../../src/archive/reader.sql"
+                      LogicalName="TeleVault.ArchiveSchema.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
