@@ -912,10 +912,20 @@ test("selected accounts receive live observations and history through the Window
     await search.getByRole("button", { name: "Search", exact: true }).click();
     await search.getByText("No matching messages.").waitFor();
     const searchRoute = "**/api/v1/reader/accounts/2/search";
-    await page.route(searchRoute, route => route.abort("failed"), { times: 1 });
+    const failSubmittedSearch = route => route.request().postDataJSON()?.text === "abc"
+      ? route.fulfill({ status: 503 })
+      : route.continue();
+    await page.route(searchRoute, failSubmittedSearch);
+    const backgroundSearch = page.waitForResponse(response =>
+      new URL(response.url()).pathname === "/api/v1/reader/accounts/2/search"
+      && response.request().postDataJSON()?.text === "abc123");
+    backend.send({ op: "rotate_stream" });
+    await backend.next("rotated");
+    assert.equal((await backgroundSearch).status(), 200);
     await search.getByLabel("Search words").fill("abc");
     await search.getByRole("button", { name: "Search", exact: true }).click();
     await search.getByRole("alert").getByText("Search failed. Try again.").waitFor();
+    await page.unroute(searchRoute, failSubmittedSearch);
     await search.getByRole("button", { name: "Search", exact: true }).click();
     const hit = search.getByRole("button", { name: /Deleted in Telegram.*abc/ });
     await hit.click();
