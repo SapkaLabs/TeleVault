@@ -2,7 +2,7 @@
 #![allow(non_snake_case)]
 
 #[cfg(windows)]
-#[tokio::main]
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
     match televault::launch().await {
         Ok(()) => std::process::ExitCode::SUCCESS,

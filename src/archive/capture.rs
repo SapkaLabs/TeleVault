@@ -59,7 +59,7 @@ impl Archive {
         generation: i64,
     ) -> Result<Option<(LiveAuthority, Resume)>> {
         let process_epoch = Arc::clone(&self.process_epoch);
-        self.execute(move |connection| {
+        self.execute_intake(move |connection| {
             let Some(controls) = work::gate(connection, scope)? else {
                 return Ok(None);
             };
@@ -105,7 +105,7 @@ impl Archive {
             return Err(ArchiveError::StaleWork);
         }
         let wake = self.notifications.clone();
-        self.execute(move |connection| {
+        self.execute_intake(move |connection| {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             confirm(&tx, &authority)?;
             let changed = reconciliation(&tx, authority.scope, utc_now())?;
@@ -174,7 +174,7 @@ impl Archive {
             return Err(ArchiveError::InvalidBatch);
         }
         let wake = self.notifications.clone();
-        self.execute(move |connection| {
+        self.execute_intake(move |connection| {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let scope = batch.authority.scope;
             let controls = batch.authority.controls;
