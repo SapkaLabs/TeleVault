@@ -30,13 +30,30 @@ async fn seed_reader_walkthrough() {
     assert!(profile.is_absolute());
     assert!(!profile.exists(), "the walkthrough needs a fresh profile");
     let owner = WindowsOwner::current().expect("Windows owner");
-    let archive = super::storage::open(&owner, &profile)
+    let archive = super::storage::open(&owner, &profile, None)
         .await
         .expect("private archive");
     archive
         .seed_walkthrough()
         .await
         .expect("walkthrough observations");
+}
+
+#[tokio::test]
+#[ignore = "invoked in a disposable Windows Sandbox by storage qualification"]
+async fn seed_recovery_walkthrough() {
+    let profile =
+        PathBuf::from(env::var_os("TV_WALKTHROUGH_PROFILE").expect("walkthrough profile"));
+    assert!(profile.is_absolute());
+    assert!(!profile.exists(), "the walkthrough needs a fresh profile");
+    let owner = WindowsOwner::current().unwrap();
+    let archive = super::storage::open(&owner, &profile, None).await.unwrap();
+    archive.seed_walkthrough().await.unwrap();
+    let store =
+        super::media::MediaStore::new(archive.directory(), archive.identity().to_owned(), owner);
+    store.initialize().unwrap();
+    archive.mark_media_store_initialized().await.unwrap();
+    archive.seed_recovery_walkthrough(&store).await.unwrap();
 }
 
 // Intentionally run as a separate process. The parent gives this test a disposable Windows profile
