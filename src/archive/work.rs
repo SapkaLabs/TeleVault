@@ -70,7 +70,7 @@ impl Archive {
     ) -> Result<Option<Lease>> {
         let process_epoch = Arc::clone(&self.process_epoch);
         let notifications = self.notifications.clone();
-        self.execute(move |connection| {
+        self.execute_intake(move |connection| {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let expired = recover(&tx, &process_epoch, at)?;
             let active: i64 = tx.query_row(

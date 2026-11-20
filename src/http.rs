@@ -114,6 +114,8 @@ async fn protect(State(state): State<App>, request: Request, next: Next) -> Resp
         || exactly(request.headers(), header::ORIGIN, state.access.origin());
     let mut response = if !trusted_host || !trusted_origin {
         StatusCode::FORBIDDEN.into_response()
+    } else if !state.access.is_accepting() {
+        StatusCode::SERVICE_UNAVAILABLE.into_response()
     } else if !state.requests.admit(Instant::now()) {
         (
             StatusCode::TOO_MANY_REQUESTS,

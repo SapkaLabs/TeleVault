@@ -1,6 +1,9 @@
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -27,6 +30,7 @@ pub enum AccessError {
 #[derive(Clone)]
 pub struct Grant {
     expires: Instant,
+    accepting: Arc<AtomicBool>,
     active: Arc<GrantLock<bool>>,
     streams: Arc<Semaphore>,
     revoked: watch::Sender<bool>,
@@ -52,7 +56,7 @@ impl Grant {
     pub fn permit(&self) -> Result<OwnedMutexGuard<bool>, AccessError> {
         // The archive writer runs on its own synchronous thread.
         let active = Arc::clone(&self.active).blocking_lock_owned();
-        if *active && self.expires > Instant::now() {
+        if *active && self.accepting.load(Ordering::Acquire) && self.expires > Instant::now() {
             Ok(active)
         } else {
             Err(AccessError::Expired)
@@ -60,7 +64,9 @@ impl Grant {
     }
 
     pub async fn is_active(&self) -> bool {
-        *self.active.lock().await && self.expires > Instant::now()
+        *self.active.lock().await
+            && self.accepting.load(Ordering::Acquire)
+            && self.expires > Instant::now()
     }
 
     pub async fn revoke(&self) {
@@ -78,6 +84,7 @@ struct Sessions {
 pub struct Access {
     host: String,
     origin: String,
+    accepting: Arc<AtomicBool>,
     sessions: Mutex<Sessions>,
 }
 
@@ -88,6 +95,7 @@ impl Access {
         Ok(Self {
             host,
             origin,
+            accepting: Arc::new(AtomicBool::new(true)),
             sessions: Mutex::new(Sessions::default()),
         })
     }
@@ -105,6 +113,9 @@ impl Access {
         let navigation = random::<16>()?;
         let now = Instant::now();
         let mut sessions = self.sessions.lock().expect("session state poisoned");
+        if !self.is_accepting() {
+            return Err(AccessError::Expired);
+        }
         sessions.bootstraps.retain(|_, expires| *expires > now);
 
         if sessions.bootstraps.len() >= MAX_BOOTSTRAPS {
@@ -142,6 +153,7 @@ impl Access {
             bearer,
             Grant {
                 expires: now + GRANT_LIFETIME,
+                accepting: Arc::clone(&self.accepting),
                 active: Arc::new(GrantLock::new(true)),
                 streams: Arc::new(Semaphore::new(4)),
                 revoked: watch::channel(false).0,
@@ -177,6 +189,19 @@ impl Access {
             grant.revoke().await;
         }
         Ok(())
+    }
+
+    pub(crate) fn is_accepting(&self) -> bool {
+        self.accepting.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn close(&self) {
+        let mut sessions = self.sessions.lock().expect("session state poisoned");
+        self.accepting.store(false, Ordering::Release);
+        sessions.bootstraps.clear();
+        for (_, grant) in sessions.grants.drain() {
+            grant.revoked.send_replace(true);
+        }
     }
 }
 

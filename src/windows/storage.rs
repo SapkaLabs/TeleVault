@@ -77,8 +77,9 @@ pub async fn open(
     }
 
     let archive = Archive::open(directory, (lock, pins), initialize, identity.clone()).await?;
-    if initialize {
-        locator::publish(profile, &identity, initial_archive, false)?;
+    if initialize && let Err(error) = locator::publish(profile, &identity, initial_archive, false) {
+        let _ = tokio::task::spawn_blocking(move || archive.close()).await;
+        return Err(error);
     }
     Ok(archive)
 }

@@ -1044,6 +1044,7 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
   const executable = fixtureExecutable();
   const workspace = await mkdtempDisposable(join(tmpdir(), "televault-media-"));
   const releaseMedia = join(workspace.path, "resume-media");
+  const verifyService = process.env.TV_W1_VERIFY_SERVICE === "1";
   const env = {
     ...process.env,
     TV_W1_ROOT: join(workspace.path, "profile"),
@@ -1051,11 +1052,19 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     TV_W2_CAPTURE: "1",
     TV_W2_MEDIA: "1",
     TV_W2_MEDIA_RELEASE: releaseMedia,
+    TV_W1_NATIVE_DESKTOP: verifyService ? "1" : "0",
   };
   let browser;
   const backend = start(executable, env);
   const opened = [];
   let phase = "launching the retained media fixture";
+  function serviceAction(action) {
+    const script = join(__dirname, "../../scripts/windows/test-service-fixture.ps1");
+    execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+      "-FixtureProcessId", String(backend.pid), "-Action", action], {
+      encoding: "utf8", windowsHide: true, timeout: 25_000,
+    });
+  }
   function read(origin, path, headers, method = "GET") {
     const { host, port } = new URL(origin);
     return new Promise((resolve, reject) => {
@@ -1076,11 +1085,11 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     return Buffer.concat(chunks);
   }
   try {
-    const launch = await backend.next("launch");
+    let launch = await backend.next("launch");
     browser = await chromium.launch({ channel: "msedge" });
     const context = await browser.newContext({ acceptDownloads: true });
-    const { page, authorization } = await authorizedPage(context, launch);
-    const auth = { Authorization: authorization };
+    let { page, authorization } = await authorizedPage(context, launch);
+    let auth = { Authorization: authorization };
     const audioLength = 2 * 512 * 1024 + 8_192;
     const attachmentLength = 16 * 1024 * 1024 + 167;
 
@@ -1098,6 +1107,18 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     await account.getByLabel("Login code").fill("22222");
     await account.getByRole("button", { name: "Verify code" }).click();
     await account.getByText("Telegram connected").waitFor();
+    if (verifyService) {
+      await page.getByLabel("Account label").fill("Cedar");
+      await page.getByRole("button", { name: "Add account" }).click();
+      const cedar = page.getByRole("article", { name: "Cedar", exact: true });
+      await cedar.getByLabel("Telegram phone number").fill("+15550100002");
+      await cedar.getByRole("button", { name: "Request login code" }).click();
+      await cedar.getByLabel("Login code").fill("22222");
+      await cedar.getByRole("button", { name: "Verify code" }).click();
+      await cedar.getByText("Telegram connected").waitFor();
+      await cedar.getByRole("button", { name: "Pause capture" }).click();
+      await cedar.getByText("Capture paused").waitFor();
+    }
     await page.getByRole("button", { name: "Discover chats" }).click();
     await page.getByLabel("Telegram account").selectOption({ label: "Pine" });
     await page.getByRole("button", { name: "Find chats", exact: true }).click();
@@ -1122,6 +1143,40 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     const running = await requireMediaJob((job, jobs) =>
       jobs.some(item => item.original?.mime === "audio/wav") &&
       job.kind === "media" && job.status === "running" && job.progress === 4);
+    if (verifyService) {
+      phase = "cancelling Stop while a selected original is downloading";
+      serviceAction("Cancel");
+      assert.equal(await status(launch.url, "/api/v1/archive", auth), 200);
+      const downloading = await requireMediaJob(job => job.id === running.id && job.status === "running");
+      assert.ok(!downloading.original);
+
+      phase = "stopping the resident service with active work";
+      const oldLaunch = launch;
+      serviceAction("Stop");
+      await assert.rejects(status(oldLaunch.url, "/api/v1/archive", auth));
+      const reopenedWhileStopped = start(executable, env);
+      assert.equal((await reopenedWhileStopped.exited).code, 0);
+      await assert.rejects(status(oldLaunch.url, "/api/v1/archive", auth));
+
+      phase = "starting fresh browser access and recovering eligible work";
+      serviceAction("Start");
+      launch = await backend.next("launch");
+      assert.equal(new URL(launch.url).origin === new URL(oldLaunch.url).origin, false);
+      assert.equal(await status(launch.url, "/api/v1/archive", auth), 401);
+      await page.close();
+      ({ page, authorization } = await authorizedPage(context, launch));
+      auth = { Authorization: authorization };
+      await page.getByRole("button", { name: "Settings" }).click();
+      await page.getByRole("article", { name: "Cedar", exact: true }).getByText("Capture paused").waitFor();
+      await page.getByRole("article", { name: "Pine", exact: true }).getByText("Receiving Telegram updates").waitFor();
+      const resumed = await requireMediaJob(job => job.id === running.id && job.status === "running");
+      assert.ok(resumed.progress >= running.progress);
+      assert.ok(!resumed.original);
+      await page.getByRole("button", { name: "Back to archive" }).click();
+      await page.getByLabel("Archive account").selectOption({ label: "Pine" });
+      await page.getByRole("button", { name: "Capture status" }).click();
+      console.log("Native Stop/Start preserved the paused account and resumed only the eligible incomplete original with fresh browser access.");
+    }
     await page.getByRole("button", { name: "Back to archive" }).click();
     await page.getByRole("button", { name: /Sketchbook Pine/ }).click();
     await page.getByRole("button", { name: "Stop capturing this chat" }).click();
