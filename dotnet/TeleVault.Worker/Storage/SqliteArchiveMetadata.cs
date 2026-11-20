@@ -4,10 +4,11 @@ using Microsoft.Data.Sqlite;
 namespace TeleVault.Worker.Storage;
 
 /// <summary>Owns the SQLite writer connection and archive writer lock.</summary>
-internal sealed class SqliteArchiveMetadata : IDisposable
+internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDisposable
 {
     private const long ApplicationId = 0x54454c56;
     private const long LatestSchema = 7;
+    private readonly object _writes = new();
     private readonly SqliteConnection _writer;
     private readonly FileStream _writerLock;
 
@@ -49,6 +50,16 @@ internal sealed class SqliteArchiveMetadata : IDisposable
             writerLock.Dispose();
             throw;
         }
+    }
+
+    internal bool IsMediaStoreInitialized() =>
+        (long)Scalar(_writer, "SELECT EXISTS(SELECT 1 FROM media_store_state WHERE id = 1)") == 1;
+
+    internal void MarkMediaStoreInitialized()
+    {
+        using var command = _writer.CreateCommand();
+        command.CommandText = "INSERT INTO media_store_state (id) VALUES (1) ON CONFLICT(id) DO NOTHING";
+        command.ExecuteNonQuery();
     }
 
     internal SqliteRuntime ReadRuntime()
