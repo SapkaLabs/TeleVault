@@ -12,4 +12,4 @@ The full-budget run wrote 263,000 synthetic TRACE records. The sampled retained 
 
 In a separate run of the same package, the first launch and six younger seeded files occupied 39,819 bytes before relaunch. The second launch evicted the oldest five seeded files and retained 35,622 bytes under the 49,152-byte scaled cap. The newest seeded file and the final event from both launches survived. [Restart pressure evidence](nlog-restart-pressure.json)
 
-OPERON-BENCH verification and the actual UTC-midnight run remain pending. TeleVault production integration has its own diagnostic gates. [Qualification PR](https://github.com/SapkaLabs/TeleVault/pull/92)
+The ten delegated OPERON-BENCH scenarios passed on the same package. The actual UTC-midnight run remains pending. TeleVault production integration has its own diagnostic gates. [Windows 11 bench report](nlog-bench.md) [Qualification PR](https://github.com/SapkaLabs/TeleVault/pull/92)
