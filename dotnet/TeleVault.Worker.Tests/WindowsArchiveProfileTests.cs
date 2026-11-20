@@ -92,6 +92,41 @@ public sealed class WindowsArchiveProfileTests
         Assert.AreEqual(0L, recovered.Capture.ReadLiveResume(new AccountArchive(1, 1)).Receipt);
     }
 
+    [TestMethod]
+    public void InterruptedRestoreKeepsWorkerOfflineUntilVerifiedSelectionIsCommitted()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("The desktop archive profile requires Windows NTFS.");
+
+        using var scratch = new Scratch();
+        string home = Path.Combine(scratch.Root.FullName, "profile");
+        string original = Path.Combine(scratch.Root.FullName, "original");
+        string recovered = Path.Combine(scratch.Root.FullName, "recovered");
+        var profile = new WindowsArchiveProfile(home);
+        using (profile.Open(original)) { }
+        profile.CopyArchive(recovered, select: false);
+
+        string journal = Path.Combine(home, "archive.restore");
+        string journalContents = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Source = original,
+            Destination = recovered,
+            Identity = File.ReadAllText(Path.Combine(original, "store.id")),
+        });
+        File.WriteAllText(journal, journalContents);
+        InvalidOperationException failure = Assert.ThrowsExactly<InvalidOperationException>(() => profile.Open());
+        StringAssert.Contains(failure.Message, "Resume the pending archive restore");
+
+        profile.RestoreArchive(original, recovered);
+        Assert.IsFalse(File.Exists(journal));
+
+        // Simulate a loss of power after publishing the new locator but before deleting the journal.
+        File.WriteAllText(journal, journalContents);
+        Directory.Move(original, original + ".offline");
+        using (profile.Open()) { }
+        Assert.IsFalse(File.Exists(journal));
+    }
+
     private sealed class Scratch : IDisposable
     {
         internal DirectoryInfo Root { get; } = Directory.CreateTempSubdirectory("TeleVault-profile-");

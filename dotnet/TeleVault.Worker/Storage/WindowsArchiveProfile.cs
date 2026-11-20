@@ -90,6 +90,17 @@ public sealed class WindowsArchiveProfile
         try
         {
             Selection? selected = ReadSelection(Locator);
+            RestoreDocument? pending = ReadDocument<RestoreDocument>(PendingRestore);
+            if (pending is not null)
+            {
+                if (selected is null || selected.Identity.Value != pending.Identity ||
+                    !SamePath(selected.Directory, pending.Destination))
+                    throw new InvalidOperationException("Resume the pending archive restore before continuing.");
+
+                // Selection was committed before the interruption. The verified destination is authoritative.
+                File.Delete(Path.Combine(_root, PendingRestore));
+            }
+
             if (selected is not null)
             {
                 if (initialDirectory is not null && !SamePath(selected.Directory, WindowsArchivePaths.LocalFolder(initialDirectory)))
@@ -98,7 +109,6 @@ public sealed class WindowsArchiveProfile
                 return new MountedArchive(profile, OpenStorage(selected, create: false));
             }
 
-            EnsureNoRestore();
             Selection? bootstrap = ReadSelection(Bootstrap);
             if (bootstrap is null)
             {
