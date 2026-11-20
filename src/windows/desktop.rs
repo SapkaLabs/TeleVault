@@ -21,16 +21,26 @@ const UPDATE: u32 = WM_APP + 1;
 const ACTIVATE: u32 = WM_APP + 2;
 const FINISH: u32 = WM_APP + 3;
 const OPEN_BROWSER: u16 = 101;
+const SERVICE_CONTROL: u16 = 102;
 
 pub(super) enum Command {
     Activate,
     OpenBrowser,
+    Start,
+    Stop,
     Exit,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ServiceControl {
+    Start,
+    Stop,
 }
 
 pub(super) struct View {
     pub status: String,
     pub open_browser: bool,
+    pub service: Option<ServiceControl>,
 }
 
 pub(super) struct Desktop {
@@ -46,6 +56,7 @@ impl Desktop {
         let view = Arc::new(Mutex::new(View {
             status: "Starting TeleVault…".into(),
             open_browser: false,
+            service: None,
         }));
         let thread_view = Arc::clone(&view);
         std::thread::Builder::new()
@@ -97,6 +108,7 @@ struct WindowState {
     status: HWND,
     open_browser: HWND,
     tray: tray::Tray,
+    service_button: HWND,
 }
 
 fn message_loop(
@@ -162,12 +174,21 @@ fn run_window(
         OPEN_BROWSER,
         [24, 124, 132, 32],
     )?;
+    let service_button = control(
+        window,
+        "BUTTON",
+        "Start",
+        WS_TABSTOP | BS_PUSHBUTTON as u32,
+        SERVICE_CONTROL,
+        [168, 124, 105, 32],
+    )?;
     let state = WindowState {
         commands,
         view,
         status,
         open_browser,
         tray: tray::Tray::new(window)?,
+        service_button,
     };
     update(&state);
     unsafe {
@@ -237,9 +258,18 @@ fn control(
 fn update(state: &WindowState) {
     let view = state.view.lock().expect("desktop view lock");
     let text = wide(&view.status);
+    let service_text = match view.service {
+        Some(ServiceControl::Start) => Some(wide("Start")),
+        Some(ServiceControl::Stop) => Some(wide("Stop")),
+        None => None,
+    };
     unsafe {
         SetWindowTextW(state.status, text.as_ptr());
         EnableWindow(state.open_browser, view.open_browser.into());
+        if let Some(text) = service_text {
+            SetWindowTextW(state.service_button, text.as_ptr());
+        }
+        EnableWindow(state.service_button, view.service.is_some().into());
     }
 }
 
@@ -256,6 +286,22 @@ fn hide(window: HWND, tray: &tray::Tray) {
     if tray.available() {
         unsafe { ShowWindow(window, SW_HIDE) };
     }
+}
+
+fn confirm_stop(window: HWND) -> bool {
+    let title = wide("Stop the TeleVault service?");
+    let message = wide(
+        "The browser reader, capture, backfill and downloads will go offline. Select Start to bring them back.",
+    );
+    let choice = unsafe {
+        MessageBoxW(
+            window,
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
+        )
+    };
+    choice == IDOK
 }
 
 unsafe extern "system" fn window_proc(
@@ -283,6 +329,17 @@ unsafe extern "system" fn window_proc(
         }
         (WM_COMMAND, Some(state)) if command == OPEN_BROWSER as usize && argument != 0 => {
             let _ = state.commands.try_send(Command::OpenBrowser);
+        }
+        (WM_COMMAND, Some(state)) if command == SERVICE_CONTROL as usize && argument != 0 => {
+            let service = state.view.lock().expect("desktop view lock").service;
+            let command = match service {
+                Some(ServiceControl::Start) => Some(Command::Start),
+                Some(ServiceControl::Stop) if confirm_stop(window) => Some(Command::Stop),
+                _ => None,
+            };
+            if let Some(command) = command {
+                let _ = state.commands.try_send(command);
+            }
         }
         (WM_CLOSE, Some(state)) => hide(window, &state.tray),
         (WM_SYSCOMMAND, Some(state)) if command & 0xfff0 == SC_MINIMIZE as usize => {

@@ -41,7 +41,11 @@ function Invoke-EdgeControl([string]$Name) {
 function Find-DesktopControl($Process, [string]$Name) {
     $Process.Refresh()
     if ($Process.HasExited -or $Process.MainWindowHandle -eq 0) { return }
-    $window = [Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+    Find-WindowControl $Process.MainWindowHandle $Name
+}
+
+function Find-WindowControl([IntPtr]$Handle, [string]$Name) {
+    $window = [Windows.Automation.AutomationElement]::FromHandle($Handle)
     $byName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
     $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $byName)
 }
@@ -145,6 +149,12 @@ public static class TeleVaultGuestWindow {
         Rect rect;
         return Shell_NotifyIconGetRect(ref icon, out rect) == 0;
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindow(string className, string title);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetWindow(IntPtr window, uint command);
 }
 '@
     $launches = @(
@@ -268,14 +278,64 @@ public static class TeleVaultGuestWindow {
     $report.openBrowser = [bool](Wait-For 15 { Find-EdgeControl 'Lock tab' })
     if (!$report.openBrowser -or $first.HasExited) { throw 'The native action did not reopen the authorized reader.' }
 
+    $phase = 'cancelling whole-service Stop'
+    $first.Refresh()
+    $serviceWindow = $first.MainWindowHandle
+    $listeners = @(Get-NetTCPConnection -OwningProcess $first.Id -State Listen -ErrorAction SilentlyContinue | Where-Object LocalAddress -in '127.0.0.1', '::1')
+    if ($listeners.Count -ne 2) { throw 'Expected both loopback listeners on the running service.' }
+    function Open-StopConfirmation($ControlName) {
+        Invoke-NativeButton (Wait-For 8 { Find-DesktopControl $first 'Stop' })
+        $dialog = Wait-For 8 {
+            $handle = [TeleVaultGuestWindow]::FindWindow('#32770', 'Stop the TeleVault service?')
+            if ($handle -ne [IntPtr]::Zero -and [TeleVaultGuestWindow]::GetWindow($handle, 4) -eq $serviceWindow) { $handle }
+        }
+        if (!$dialog) { throw 'The owned Stop confirmation did not appear.' }
+        Invoke-NativeButton (Find-WindowControl $dialog $ControlName)
+    }
+    Open-StopConfirmation 'Cancel'
+    $report.cancelLeavesServiceOnline = [bool](Wait-For 8 {
+        $stop = Find-DesktopControl $first 'Stop'
+        $stop -and $stop.Current.IsEnabled -and (Find-EdgeControl 'Lock tab')
+    })
+    if (!$report.cancelLeavesServiceOnline) { throw 'Cancelling Stop changed the active service.' }
+
+    $phase = 'confirming whole-service Stop'
+    Open-StopConfirmation 'OK'
+    $report.stopReleasesListeners = [bool](Wait-For 12 {
+        $start = Find-DesktopControl $first 'Start'
+        $browserButton = Find-DesktopControl $first 'Open browser'
+        $start -and $start.Current.IsEnabled -and $browserButton -and !$browserButton.Current.IsEnabled -and
+            !(Get-NetTCPConnection -OwningProcess $first.Id -State Listen -ErrorAction SilentlyContinue)
+    })
+    if (!$report.stopReleasesListeners) { throw 'The stopped state left browser access or loopback listeners available.' }
+    $stoppedRelaunch = Start-Process -FilePath $exe -PassThru
+    $report.stoppedRelaunchRetainsWindow = $stoppedRelaunch.WaitForExit(7000) -and $stoppedRelaunch.ExitCode -eq 0 -and
+        !$first.HasExited -and $first.MainWindowHandle -eq $serviceWindow -and
+        !(Get-NetTCPConnection -OwningProcess $first.Id -State Listen -ErrorAction SilentlyContinue)
+    if (!$report.stoppedRelaunchRetainsWindow) { throw 'Relaunch did not retain the stopped owner.' }
+
+    $phase = 'starting the stopped service explicitly'
+    Invoke-NativeButton (Find-DesktopControl $first 'Start')
+    $report.restartReady = [bool](Wait-For 12 { Find-DesktopControl $first 'Started' })
+    if (!$report.restartReady) { throw 'The service did not start again in the resident window.' }
+    if (!(Wait-For 8 {
+        $browserWindows = @(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0)
+        if (!$browserWindows.Count) { return $true }
+        foreach ($browser in $browserWindows) { [void] $browser.CloseMainWindow() }
+    })) { throw 'The old reader window did not close.' }
+    Invoke-NativeButton (Find-DesktopControl $first 'Open browser')
+    $report.readerAfterStart = [bool](Wait-For 15 { Find-EdgeControl 'Lock tab' })
+    if (!$report.readerAfterStart) { throw 'The restarted service did not open a freshly authorized reader.' }
+
     $phase = 'reporting a failed startup in the native window'
     Stop-Process -Id $first.Id -Force
     if (!$first.WaitForExit(5000)) { throw 'The disposable owner did not exit.' }
     $failed = Start-Process -FilePath $exe -ArgumentList '--archive-folder', 'C:\AnotherArchive' -PassThru
     $report.startupError = [bool](Wait-For 10 {
-        $status = Find-DesktopControl $failed 'Choose a new local archive only before the first launch. Use the offline recovery procedure for an existing archive.'
+        $start = Find-DesktopControl $failed 'Start'
+        $status = Find-DesktopControl $failed "Choose a new local archive only before the first launch. Use the offline recovery procedure for an existing archive.`nSelect Start to try again."
         $button = Find-DesktopControl $failed 'Open browser'
-        $status -and $button -and !$button.Current.IsEnabled
+        $start -and $start.Current.IsEnabled -and $status -and $button -and !$button.Current.IsEnabled
     })
     if (!$report.startupError) { throw 'The native window did not report the startup error.' }
 

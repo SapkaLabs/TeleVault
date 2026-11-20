@@ -11,6 +11,121 @@ use tokio::sync::oneshot;
 use super::{LaunchError, WindowsOwner, run_instance};
 use crate::archive::{ArchiveError, SyntheticSource};
 
+#[tokio::test]
+async fn stopping_releases_the_service_and_restarting_requires_a_fresh_browser_grant() {
+    use super::service::{Event, Service};
+    use std::{fs::OpenOptions, sync::Arc, time::Duration};
+    use tokio::{net::TcpStream, time::timeout};
+
+    async fn ready(service: &mut Service) -> Arc<crate::access::Access> {
+        match timeout(Duration::from_secs(10), service.next())
+            .await
+            .unwrap()
+        {
+            Some(Event::Ready(access)) => access,
+            _ => panic!("the service did not become ready"),
+        }
+    }
+
+    async fn stopped(service: &mut Service) {
+        match timeout(Duration::from_secs(10), service.next())
+            .await
+            .unwrap()
+        {
+            Some(Event::Finished {
+                configured: true,
+                outcome,
+            }) => outcome.unwrap(),
+            _ => panic!("the service did not finish cleanup"),
+        }
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let profile = directory.path().join("profile");
+    let owner = WindowsOwner::current().unwrap();
+    let factory = Arc::new(crate::accounts::tests::FixtureTelegram);
+    let folders = || super::storage::ProfileFolders {
+        profile: &profile,
+        initial_archive: None,
+    };
+    let (archive_sender, archive_receiver) = oneshot::channel();
+    let mut first = Service::start(
+        &owner,
+        folders(),
+        factory.clone(),
+        Some(move |archive| async move {
+            assert!(archive_sender.send(archive).is_ok());
+            Ok(())
+        }),
+    )
+    .unwrap();
+    let access = ready(&mut first).await;
+    let archive = archive_receiver.await.unwrap();
+    let launch = access.launch_url().unwrap();
+    let bootstrap = launch.rsplit_once('#').unwrap().1;
+    let bearer = access.exchange(bootstrap).unwrap();
+    let revocation = access.authorize(&bearer).await.unwrap().revoked();
+    let port = access
+        .host()
+        .rsplit_once(':')
+        .unwrap()
+        .1
+        .parse::<u16>()
+        .unwrap();
+    assert!(
+        TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+            .await
+            .is_ok()
+    );
+    assert!(
+        TcpStream::connect((std::net::Ipv6Addr::LOCALHOST, port))
+            .await
+            .is_ok()
+    );
+
+    first.stop();
+    stopped(&mut first).await;
+    assert!(*revocation.borrow());
+    assert!(access.launch_url().is_err());
+    assert!(access.authorize(&bearer).await.is_err());
+    assert!(
+        TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+            .await
+            .is_err()
+    );
+    assert!(
+        TcpStream::connect((std::net::Ipv6Addr::LOCALHOST, port))
+            .await
+            .is_err()
+    );
+    assert!(matches!(
+        archive.sqlite_runtime().await,
+        Err(ArchiveError::WriterUnavailable)
+    ));
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(archive.directory().join("writer.lock"))
+        .unwrap();
+    lock.try_lock()
+        .expect("stopped service released the operating system writer lock");
+    drop(lock);
+
+    let mut second =
+        Service::start(&owner, folders(), factory, Some(|_| async { Ok(()) })).unwrap();
+    let access = ready(&mut second).await;
+    assert_ne!(access.origin(), launch.split_once("/open/").unwrap().0);
+    assert!(access.exchange(bootstrap).is_err());
+    assert!(access.authorize(&bearer).await.is_err());
+    let new_launch = access.launch_url().unwrap();
+    let new_bearer = access
+        .exchange(new_launch.rsplit_once('#').unwrap().1)
+        .unwrap();
+    assert!(access.authorize(&new_bearer).await.is_ok());
+    second.stop();
+    stopped(&mut second).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn owner_accepts_relaunch_while_the_service_is_starting() {
     let owner = WindowsOwner::current().unwrap();

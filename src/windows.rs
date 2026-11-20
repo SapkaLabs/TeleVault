@@ -7,11 +7,9 @@ use std::{
 };
 
 use socket2::{Domain, Protocol, Socket, Type};
-use tokio::{
-    net::TcpListener,
-    sync::{mpsc, oneshot},
-    task::JoinSet,
-};
+#[cfg(test)]
+use tokio::sync::oneshot;
+use tokio::{net::TcpListener, sync::mpsc, task::JoinSet};
 use windows_sys::Win32::{
     Networking::WinSock::{SO_EXCLUSIVEADDRUSE, SOL_SOCKET, setsockopt},
     System::Com::{
@@ -25,13 +23,11 @@ use windows_sys::Win32::{
 
 use crate::{
     access::{Access, AccessError},
-    accounts::{
-        Accounts, credentials::Credentials, telegram::Telegram, transport::TransportFactory,
-    },
+    accounts::{telegram::Telegram, transport::TransportFactory},
     archive::ArchiveError,
-    http,
 };
 use security::{WindowsOwner, wide};
+use service::Service;
 
 mod desktop;
 pub(crate) mod media;
@@ -39,6 +35,7 @@ mod media_work;
 mod network;
 mod pipe;
 pub(crate) mod security;
+mod service;
 mod storage;
 
 #[cfg(test)]
@@ -211,12 +208,20 @@ impl InstanceUi {
     }
 }
 
-async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
+enum ServiceStatus {
+    Starting { open_reader: bool },
+    Started(Arc<Access>),
+    Stopping,
+    Stopped,
+    Unavailable,
+}
+
+async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>> + Send + 'static>(
     owner: &WindowsOwner,
     name: &str,
-    folders: storage::ProfileFolders<'_>,
+    mut folders: storage::ProfileFolders<'_>,
     factory: Arc<dyn TransportFactory>,
-    prepare: impl FnOnce(crate::archive::Archive) -> P,
+    prepare: impl FnOnce(crate::archive::Archive) -> P + Send + 'static,
     browser: impl Fn(String) -> io::Result<()> + Send + Sync + 'static,
     ui: InstanceUi,
 ) -> Result<(), LaunchError> {
@@ -246,50 +251,109 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
             .await
             .map_err(|_| io::ErrorKind::BrokenPipe.into())
     });
-    let (ready, started) = oneshot::channel();
-    let service = run_service(owner, folders, factory, prepare, ready);
     let shutdown = ui.external_shutdown();
-    tokio::pin!(handoff, service, started, shutdown);
+    tokio::pin!(handoff, shutdown);
 
     let browser = Arc::new(browser);
-    let mut access = None;
+    let mut service = None::<Service>;
+    let mut prepare = Some(prepare);
+    let mut status = ServiceStatus::Stopped;
     let mut browser_task = JoinSet::new();
     let mut reopen_pending = false;
-    let mut starting = true;
-    let mut service_running = true;
+    let mut start_requested = true;
+    let mut initial_launch = true;
+    let mut exiting: Option<Result<(), LaunchError>> = None;
     let result = loop {
-        tokio::select! {
-            outcome = &mut service, if service_running => {
-                service_running = false;
-                starting = false;
-                access = None;
-                reopen_pending = false;
-                let Some(window) = &window else { break outcome };
-                let status = match outcome {
-                    Ok(()) => "TeleVault stopped unexpectedly.".into(),
-                    Err(error) => error.to_string(),
-                };
-                window.show(desktop::View { status, open_browser: false });
+        if service.is_none()
+            && let Some(exit) = exiting.take()
+        {
+            break exit;
+        }
+        if std::mem::take(&mut start_requested) {
+            let open_reader = std::mem::take(&mut initial_launch);
+            match Service::start(
+                owner,
+                storage::ProfileFolders {
+                    profile: folders.profile,
+                    initial_archive: folders.initial_archive,
+                },
+                Arc::clone(&factory),
+                prepare.take(),
+            ) {
+                Ok(starting) => {
+                    service = Some(starting);
+                    status = ServiceStatus::Starting { open_reader };
+                    display(window.as_ref(), "Starting TeleVault…", None);
+                }
+                Err(error) if window.is_some() => {
+                    display(
+                        window.as_ref(),
+                        &error.to_string(),
+                        Some(desktop::ServiceControl::Start),
+                    );
+                }
+                Err(error) => break Err(error.into()),
             }
-            ready = &mut started, if starting => {
-                starting = false;
-                if let Ok(ready) = ready {
-                    if let Some(window) = &window {
-                        window.show(desktop::View { status: "Started".into(), open_browser: true });
+        }
+        tokio::select! {
+            event = async { service.as_mut().unwrap().next().await }, if service.is_some() => {
+                match event {
+                    Some(service::Event::Ready(access)) => {
+                        if let ServiceStatus::Starting { open_reader } = status {
+                            display(window.as_ref(), "Started", Some(desktop::ServiceControl::Stop));
+                            if open_reader {
+                                launch_reader(&access, &browser, &mut browser_task);
+                            }
+                            status = ServiceStatus::Started(access);
+                        } else {
+                            access.close();
+                        }
                     }
-                    launch_reader(&ready, &browser, &mut browser_task);
-                    access = Some(ready);
+                    Some(service::Event::Finished { configured, outcome }) => {
+                        service = None;
+                        let stopped = matches!(status, ServiceStatus::Stopping);
+                        status = ServiceStatus::Stopped;
+                        reopen_pending = false;
+                        if configured { folders.initial_archive = None; }
+                        if let Some(exit) = &mut exiting {
+                            if exit.is_ok() { *exit = outcome; }
+                        } else if window.is_none() {
+                            break outcome;
+                        } else {
+                            let message = match outcome {
+                                Ok(()) if stopped => "Stopped\nStart restores browser access.".into(),
+                                Ok(()) => "TeleVault stopped unexpectedly. Select Start to try again.".into(),
+                                Err(error) => format!("{error}\nSelect Start to try again."),
+                            };
+                            display(window.as_ref(), &message, Some(desktop::ServiceControl::Start));
+                        }
+                    }
+                    None => {
+                        service = None;
+                        let error = io::Error::other("The service exited before confirming archive cleanup. Reopen TeleVault to retry safely.");
+                        if window.is_none() || exiting.is_some() { break Err(error.into()); }
+                        status = ServiceStatus::Unavailable;
+                        display(window.as_ref(), &error.to_string(), None);
+                    }
                 }
             }
-            Some(command) = requests.recv() => {
+            Some(command) = requests.recv(), if exiting.is_none() => {
                 match command {
-                    desktop::Command::Exit => break Ok(()),
+                    desktop::Command::Exit => exiting = Some(Ok(())),
+                    desktop::Command::Start if matches!(status, ServiceStatus::Stopped) => {
+                        start_requested = true;
+                    }
+                    desktop::Command::Stop if matches!(status, ServiceStatus::Started(_)) => {
+                        stop_service(&mut service, &mut status, window.as_ref());
+                        reopen_pending = false;
+                    }
                     desktop::Command::Activate => {
                         if let Some(window) = &window { window.activate(); }
                     }
-                    desktop::Command::OpenBrowser => {}
+                    _ => {}
                 }
-                if let Some(access) = &access {
+                if matches!(command, desktop::Command::Activate | desktop::Command::OpenBrowser)
+                    && let ServiceStatus::Started(access) = &status {
                     if browser_task.is_empty() {
                         launch_reader(access, &browser, &mut browser_task);
                     } else {
@@ -300,36 +364,73 @@ async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
             Some(outcome) = browser_task.join_next(), if !browser_task.is_empty() => {
                 let outcome = outcome.map_err(io::Error::other).and_then(|result| result);
                 if let Some(window) = &window {
-                    if access.is_some() {
+                    if matches!(status, ServiceStatus::Started(_)) {
                         let status = match outcome {
                             Ok(()) => "Started".into(),
                             Err(error) => format!("Started\n{error}. Use Open browser to try again."),
                         };
-                        window.show(desktop::View { status, open_browser: true });
+                        display(Some(window), &status, Some(desktop::ServiceControl::Stop));
                     }
                 } else if let Err(error) = outcome {
-                    break Err(error.into());
+                    exiting = Some(Err(error.into()));
                 }
-                if let Some(access) = &access
+                if let ServiceStatus::Started(access) = &status
                     && std::mem::take(&mut reopen_pending)
                 {
                     launch_reader(access, &browser, &mut browser_task);
                 }
             }
-            result = &mut handoff => break result.map_err(Into::into),
-            result = &mut shutdown => break result.map_err(Into::into),
+            result = &mut handoff, if exiting.is_none() => exiting = Some(result.map_err(Into::into)),
+            result = &mut shutdown, if exiting.is_none() => exiting = Some(result.map_err(Into::into)),
             result = async {
                 match &mut window {
                     Some(window) => window.closed().await,
                     None => std::future::pending().await,
                 }
-            } => return result.map_err(Into::into),
+            } => {
+                window = None;
+                exiting = Some(result.map_err(Into::into));
+            }
+        }
+        if exiting.is_some() {
+            stop_service(&mut service, &mut status, window.as_ref());
         }
     };
     if let Some(window) = window {
         window.finish().await?;
     }
     result
+}
+
+fn display(
+    window: Option<&desktop::Desktop>,
+    status: &str,
+    service: Option<desktop::ServiceControl>,
+) {
+    if let Some(window) = window {
+        window.show(desktop::View {
+            status: status.into(),
+            open_browser: matches!(service, Some(desktop::ServiceControl::Stop)),
+            service,
+        });
+    }
+}
+
+fn stop_service(
+    service: &mut Option<Service>,
+    status: &mut ServiceStatus,
+    window: Option<&desktop::Desktop>,
+) {
+    if let Some(service) = service
+        && !matches!(status, ServiceStatus::Stopping)
+    {
+        if let ServiceStatus::Started(access) = status {
+            access.close();
+        }
+        *status = ServiceStatus::Stopping;
+        display(window, "Stopping TeleVault…", None);
+        service.stop();
+    }
 }
 
 fn launch_reader(
@@ -340,72 +441,6 @@ fn launch_reader(
     let url = access.launch_url().map_err(io::Error::other);
     let browser = Arc::clone(browser);
     tasks.spawn_blocking(move || browser(url?));
-}
-
-async fn run_service<P: std::future::Future<Output = Result<(), LaunchError>>>(
-    owner: &WindowsOwner,
-    folders: storage::ProfileFolders<'_>,
-    factory: Arc<dyn TransportFactory>,
-    prepare: impl FnOnce(crate::archive::Archive) -> P,
-    ready: oneshot::Sender<Arc<Access>>,
-) -> Result<(), LaunchError> {
-    let listeners = Listeners::bind(0)?;
-    let access = Arc::new(Access::for_port(listeners.port)?);
-    let archive = storage::open(owner, folders.profile, folders.initial_archive).await?;
-    prepare(archive.clone()).await?;
-    let private = folders.profile.join("protected");
-    owner.private_directory(&private, true)?;
-    let credentials = Credentials::new(private, archive.identity().to_string())?;
-    owner.private_directory(credentials.directory(), true)?;
-    let accounts = Accounts::open(archive.clone(), credentials, factory).await?;
-    let media = Arc::new(media::MediaStore::new(
-        archive.directory(),
-        archive.identity().to_string(),
-        owner.clone(),
-    ));
-    if !archive.media_store_initialized().await? && media.initialize().is_ok() {
-        archive.mark_media_store_initialized().await?;
-    }
-    let router = http::router(
-        Arc::clone(&access),
-        archive.clone(),
-        accounts.clone(),
-        Arc::clone(&media),
-    );
-    let workers = Arc::new(media_work::ArchiveWorkers {
-        archive: archive.clone(),
-        accounts: accounts.clone(),
-        media,
-    });
-    let scheduler = crate::work::Scheduler::new(archive.clone(), workers.clone());
-    let (_keep_scheduler_running, shutdown_worker) = tokio::sync::watch::channel(false);
-
-    let _ = ready.send(access);
-
-    tokio::select! {
-        result = listeners.serve(router) => result?,
-        result = reconcile_policy(archive) => result?,
-        result = accounts.supervise_capture() => result?,
-        result = scheduler.run(shutdown_worker) => result?,
-        result = workers.recheck_storage() => result?,
-    }
-    Ok(())
-}
-
-async fn reconcile_policy(archive: crate::archive::Archive) -> Result<(), ArchiveError> {
-    let mut ticks = tokio::time::interval(std::time::Duration::from_secs(1));
-    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut changes = archive.subscribe();
-    loop {
-        match archive.acknowledge_policies().await {
-            Ok(()) | Err(ArchiveError::WriterUnavailable) => {}
-            Err(error) => return Err(error),
-        }
-        tokio::select! {
-            _ = ticks.tick() => {}
-            _ = changes.recv() => {}
-        }
-    }
 }
 
 fn open_browser(url: &str) -> io::Result<()> {

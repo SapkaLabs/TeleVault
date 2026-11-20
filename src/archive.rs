@@ -1,4 +1,9 @@
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    thread::JoinHandle,
+    time::Duration,
+};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -126,9 +131,70 @@ pub enum ArchiveError {
 type Result<T> = std::result::Result<T, ArchiveError>;
 type Work = Box<dyn FnOnce(&mut Connection) + Send>;
 
+#[cfg(test)]
+#[tokio::test]
+async fn stopping_intake_drains_an_admitted_transaction() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive = Archive::open(directory.path().to_path_buf(), (), true, "a".repeat(32))
+        .await
+        .unwrap();
+    let (entered, active) = oneshot::channel();
+    let (finish, release) = std::sync::mpsc::channel();
+    let producer = archive.clone();
+    let admitted = tokio::spawn(async move {
+        producer
+            .execute_intake(move |db| {
+                let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                transaction.execute("INSERT INTO workspaces VALUES (2)", [])?;
+                entered.send(()).unwrap();
+                release.recv_timeout(Duration::from_secs(5)).unwrap();
+                transaction.commit()?;
+                Ok(())
+            })
+            .await
+    });
+    active.await.unwrap();
+    archive.stop_intake();
+    assert!(matches!(
+        archive.execute_intake(|_| Ok(())).await,
+        Err(ArchiveError::WriterUnavailable)
+    ));
+    let owner = archive.clone();
+    let closing = tokio::task::spawn_blocking(move || owner.close());
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while archive.writer.lock().unwrap().queue.is_some() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!closing.is_finished());
+    finish.send(()).unwrap();
+    admitted.await.unwrap().unwrap();
+    closing.await.unwrap().unwrap();
+
+    let db = Connection::open_with_flags(
+        directory.path().join(DATABASE),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let committed: i64 = db
+        .query_row("SELECT id FROM workspaces WHERE id = 2", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(committed, 2);
+}
+
+struct Writer {
+    queue: Option<mpsc::Sender<Work>>,
+    thread: Option<JoinHandle<Result<()>>>,
+    accepting_intake: bool,
+}
+
 #[derive(Clone)]
 pub struct Archive {
-    writer: mpsc::Sender<Work>,
+    writer: Arc<Mutex<Writer>>,
     notifications: broadcast::Sender<()>,
     identity: std::sync::Arc<str>,
     directory: std::sync::Arc<std::path::Path>,
@@ -150,32 +216,42 @@ impl Archive {
         let process_epoch: std::sync::Arc<str> = std::sync::Arc::from(hex::encode(epoch));
         let startup_epoch = std::sync::Arc::clone(&process_epoch);
         let directory = std::sync::Arc::from(root.clone());
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("archive-writer".into())
             .spawn(move || {
-                let _owner_lock = owner_lock;
-                match open_database(root, initialize, &identity).and_then(|mut connection| {
-                    work::recover_on_start(&mut connection, &startup_epoch)?;
-                    Ok(connection)
-                }) {
-                    Ok(mut connection) => {
-                        if ready.send(Ok(())).is_ok() {
-                            while let Some(operation) = queue.blocking_recv() {
-                                operation(&mut connection);
-                            }
+                let mut connection =
+                    match open_database(root, initialize, &identity).and_then(|mut connection| {
+                        work::recover_on_start(&mut connection, &startup_epoch)?;
+                        Ok(connection)
+                    }) {
+                        Ok(connection) => connection,
+                        Err(error) => {
+                            drop(owner_lock);
+                            let _ = ready.send(Err(error));
+                            return Ok(());
                         }
-                    }
-                    Err(error) => {
-                        let _ = ready.send(Err(error));
+                    };
+                if ready.send(Ok(())).is_ok() {
+                    while let Some(operation) = queue.blocking_recv() {
+                        operation(&mut connection);
                     }
                 }
+                let result = connection
+                    .close()
+                    .map_err(|(_, error)| ArchiveError::Sqlite(error));
+                drop(owner_lock);
+                result
             })?;
         opened
             .await
             .map_err(|_| ArchiveError::WriterUnavailable)??;
         let (notifications, _) = broadcast::channel(32);
         Ok(Self {
-            writer,
+            writer: Arc::new(Mutex::new(Writer {
+                queue: Some(writer),
+                thread: Some(thread),
+                accepting_intake: true,
+            })),
             notifications,
             identity: archive_identity,
             directory,
@@ -187,15 +263,60 @@ impl Archive {
         &self,
         operation: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
     ) -> Result<T> {
+        self.enqueue(false, operation).await
+    }
+
+    async fn execute_intake<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        self.enqueue(true, operation).await
+    }
+
+    async fn enqueue<T: Send + 'static>(
+        &self,
+        requires_intake: bool,
+        operation: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         let (result, completed) = oneshot::channel();
-        self.writer
-            .try_send(Box::new(move |connection| {
-                let _ = result.send(operation(connection));
-            }))
-            .map_err(|_| ArchiveError::WriterUnavailable)?;
+        {
+            let writer = self.writer.lock().expect("archive writer lock poisoned");
+            if requires_intake && !writer.accepting_intake {
+                return Err(ArchiveError::WriterUnavailable);
+            }
+            writer
+                .queue
+                .as_ref()
+                .ok_or(ArchiveError::WriterUnavailable)?
+                .try_send(Box::new(move |connection| {
+                    let _ = result.send(operation(connection));
+                }))
+                .map_err(|_| ArchiveError::WriterUnavailable)?;
+        }
         completed
             .await
             .map_err(|_| ArchiveError::WriterUnavailable)?
+    }
+
+    pub(crate) fn stop_intake(&self) {
+        self.writer
+            .lock()
+            .expect("archive writer lock poisoned")
+            .accepting_intake = false;
+    }
+
+    /// The service owner closes admission, drains work already in the queue and waits for
+    /// SQLite and the Windows writer lock to close. Run outside an async worker thread.
+    pub(crate) fn close(self) -> Result<()> {
+        let thread = {
+            let mut writer = self.writer.lock().expect("archive writer lock poisoned");
+            writer.queue.take();
+            writer
+                .thread
+                .take()
+                .ok_or(ArchiveError::WriterUnavailable)?
+        };
+        thread.join().map_err(|_| ArchiveError::WriterUnavailable)?
     }
 
     pub fn directory(&self) -> &std::path::Path {
@@ -354,7 +475,7 @@ impl Archive {
         }
 
         let notifications = self.notifications.clone();
-        self.execute(move |connection| {
+        self.execute_intake(move |connection| {
             let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let AccountScope { workspace, account } = batch.owner;
             if position(&transaction, batch.owner)? != batch.previous {
