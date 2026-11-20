@@ -1,0 +1,59 @@
+diff --git a/dotnet/TeleVault.Worker.Tests/SqliteCaptureArchiveTests.cs b/dotnet/TeleVault.Worker.Tests/SqliteCaptureArchiveTests.cs
+index 75023b2..9010f0a 100644
+--- a/dotnet/TeleVault.Worker.Tests/SqliteCaptureArchiveTests.cs
++++ b/dotnet/TeleVault.Worker.Tests/SqliteCaptureArchiveTests.cs
+@@ -103,0 +104,54 @@ public sealed class SqliteCaptureArchiveTests
++    [TestMethod]
++    public void SqliteCapacityFailurePreservesCommittedStateAndReplaysAfterReopen()
++    {
++        using var fixture = new ArchiveFixture();
++        var initial = fixture.Batch(0, 10, Message(1, "preserved"));
++        byte[] recoveredPosition = new byte[1024 * 1024];
++        recoveredPosition[0] = 11;
++        var retry = fixture.Batch(1, 11, Message(2, "recovered", downloadable: true)) with
++        {
++            Checkpoint = new EligibleCheckpoint(ImmutableArray.Create(recoveredPosition), [9]),
++        };
++        string[] tables = ["capture_batch", "capture_input", "captured_observation", "captured_media",
++            "archive_jobs", "browser_notifications", "reader_documents"];
++        long[] Counts() => tables.Select(table => (long)fixture.Value($"SELECT count(*) FROM {table}")!).ToArray();
++
++        using (var writer = fixture.Open())
++        {
++            Assert.AreEqual(CaptureCommit.Committed, writer.CommitLive(initial));
++            var committed = Counts();
++
++            // The limit applies to this connection. Inject it only in this throwaway test
++            // so the exact packaged writer runs its normal production transaction.
++            var field = typeof(SqliteArchiveMetadata).GetField("_writer",
++                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
++            var connection = (SqliteConnection)field.GetValue(writer)!;
++            using var limit = connection.CreateCommand();
++            limit.CommandText = "PRAGMA main.page_count";
++            long pages = (long)limit.ExecuteScalar()!;
++            limit.CommandText = $"PRAGMA main.max_page_count = {pages}";
++            Assert.AreEqual(pages, (long)limit.ExecuteScalar()!);
++
++            var error = Assert.ThrowsExactly<SqliteException>(() => writer.CommitLive(retry));
++            Assert.AreEqual(13, error.SqliteErrorCode);
++            Assert.AreEqual(1L, writer.ReadLiveResume(fixture.Authority.Scope).Receipt);
++            Assert.AreEqual((byte)10, writer.ReadLiveResume(fixture.Authority.Scope).Position.Single());
++            CollectionAssert.AreEqual(committed, Counts());
++            Assert.AreEqual(1L, fixture.Value("SELECT count(*) FROM reader_message_fts WHERE reader_message_fts MATCH 'preserved'"));
++            Assert.AreEqual(0L, fixture.Value("SELECT count(*) FROM reader_message_fts WHERE reader_message_fts MATCH 'recovered'"));
++            Console.WriteLine($"SQLITE_FULL ({error.SqliteErrorCode}) at {pages} pages; receipt 1 and committed rows preserved.");
++        }
++
++        using var reopened = fixture.Open();
++        Assert.AreEqual(1L, reopened.ReadLiveResume(fixture.Authority.Scope).Receipt);
++        Assert.AreEqual(CaptureCommit.Committed, reopened.CommitLive(retry));
++        Assert.AreEqual(CaptureCommit.AlreadyCommitted, reopened.CommitLive(retry));
++        Assert.AreEqual(2L, reopened.ReadLiveResume(fixture.Authority.Scope).Receipt);
++        CollectionAssert.AreEqual(recoveredPosition, reopened.ReadLiveResume(fixture.Authority.Scope).Position.ToArray());
++        Assert.AreEqual(1L, fixture.Value("SELECT count(*) FROM reader_message_fts WHERE reader_message_fts MATCH 'recovered'"));
++        Assert.AreEqual(1L, fixture.Value("SELECT count(*) FROM archive_jobs WHERE kind = 3"));
++        Assert.AreEqual("ok", fixture.Value("PRAGMA integrity_check"));
++        Console.WriteLine("Reopen and retry committed receipt 2 once; FTS, work, and integrity checks passed.");
++    }
++
++
