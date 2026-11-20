@@ -34,6 +34,20 @@ impl ObjectKey {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlobDigest(pub [u8; 32]);
 
+#[cfg(windows)]
+impl BlobDigest {
+    pub(crate) fn including(self, chunk: Chunk) -> Self {
+        use sha2::{Digest, Sha256};
+
+        let mut hash = Sha256::new();
+        hash.update(self.0);
+        hash.update(chunk.offset.to_le_bytes());
+        hash.update((chunk.len as u64).to_le_bytes());
+        hash.update(chunk.digest.0);
+        Self(hash.finalize().into())
+    }
+}
+
 impl fmt::Display for BlobDigest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&hex::encode(self.0))

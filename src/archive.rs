@@ -11,6 +11,8 @@ pub mod events;
 mod media;
 mod policy;
 mod reader;
+#[cfg(windows)]
+pub(crate) mod recovery;
 mod runtime;
 pub use capture::migration::MigrationView;
 pub use reader::{Roster, RosterCursor};

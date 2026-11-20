@@ -1,12 +1,23 @@
 use std::{
     fs::File,
-    io::Read,
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
 
-use super::super::{LaunchError, security::regular_file};
+use windows_sys::Win32::Storage::FileSystem::{
+    MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+};
+
+use super::{
+    super::{
+        LaunchError,
+        security::{regular_file, wide},
+    },
+    write_file,
+};
+use crate::access;
 
 const MAX_LOCATOR_BYTES: u64 = 32 * 1024;
 
@@ -58,10 +69,34 @@ fn decode(profile: &Path, text: String) -> Result<ArchiveLocation, LaunchError> 
     })
 }
 
-pub(super) fn initial_document(
+pub(super) fn publish(
+    profile: &Path,
     identity: &str,
     selected: Option<&Path>,
-) -> Result<String, LaunchError> {
+    replace: bool,
+) -> Result<(), LaunchError> {
+    let temporary = profile.join(format!(".locator-{}", hex::encode(access::random::<16>()?)));
+    write_file(&temporary, &initial_document(identity, selected)?)?;
+    rename_file(&temporary, &profile.join("archive.locator"), replace)?;
+    Ok(())
+}
+
+pub(super) fn rename_file(source: &Path, target: &Path, replace: bool) -> io::Result<()> {
+    let flags = MOVEFILE_WRITE_THROUGH
+        | if replace {
+            MOVEFILE_REPLACE_EXISTING
+        } else {
+            0
+        };
+    let source = wide(source);
+    let target = wide(target);
+    if unsafe { MoveFileExW(source.as_ptr(), target.as_ptr(), flags) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn initial_document(identity: &str, selected: Option<&Path>) -> Result<String, LaunchError> {
     match selected {
         None => Ok(identity.to_owned()),
         Some(directory) => serde_json::to_string(&ApprovedDirectory {

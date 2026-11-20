@@ -1,12 +1,13 @@
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 use super::security::{WindowsOwner, regular_file};
 
 mod locator;
+pub(super) mod recovery;
 mod root;
 use crate::{access, archive::Archive};
 
@@ -53,16 +54,7 @@ pub async fn open(
         .map_err(root_check)?;
     pins.push(root::pin_directory(&directory).map_err(root_check)?);
 
-    let lock_path = directory.join("writer.lock");
-    regular_file(&lock_path)?;
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(lock_path)?;
-    lock.try_lock()
-        .map_err(|_| super::LaunchError::ArchiveBusy)?;
+    let lock = lock_archive(&directory)?;
 
     let marker = directory.join("store.id");
     let existing_database = regular_file(&directory.join(DATABASE_FILES[0]))?;
@@ -85,13 +77,23 @@ pub async fn open(
 
     let archive = Archive::open(directory, (lock, pins), initialize, identity.clone()).await?;
     if initialize {
-        let staged: PathBuf =
-            profile.join(format!(".locator-{}", hex::encode(access::random::<16>()?)));
-        let document = locator::initial_document(&identity, initial_archive)?;
-        write_file(&staged, &document)?;
-        fs::rename(staged, locator_path)?;
+        locator::publish(profile, &identity, initial_archive, false)?;
     }
     Ok(archive)
+}
+
+fn lock_archive(directory: &Path) -> Result<File, super::LaunchError> {
+    let lock_path = directory.join("writer.lock");
+    regular_file(&lock_path)?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)?;
+    lock.try_lock()
+        .map_err(|_| super::LaunchError::ArchiveBusy)?;
+    Ok(lock)
 }
 
 fn verify_initial_folder(profile: &Path, selected: &Path) -> io::Result<()> {
@@ -116,6 +118,9 @@ fn write_file(path: &Path, contents: &str) -> io::Result<()> {
 }
 
 fn read_identity(path: &Path) -> Result<String, super::LaunchError> {
+    if !regular_file(path)? {
+        return Err(super::LaunchError::ArchiveIdentity);
+    }
     let mut identity = String::new();
     File::open(path)?.take(33).read_to_string(&mut identity)?;
     if locator::valid_identity(&identity) {

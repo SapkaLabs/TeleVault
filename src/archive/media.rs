@@ -446,7 +446,7 @@ fn db_bytes(value: u64) -> Result<i64> {
     i64::try_from(value).map_err(|_| ArchiveError::InvalidWork)
 }
 
-fn unsigned(row: &rusqlite::Row<'_>, position: usize) -> rusqlite::Result<u64> {
+pub(super) fn unsigned(row: &rusqlite::Row<'_>, position: usize) -> rusqlite::Result<u64> {
     let value = row.get::<_, i64>(position)?;
     u64::try_from(value).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(position, value))
 }
@@ -460,7 +460,7 @@ fn optional_unsigned(row: &rusqlite::Row<'_>, position: usize) -> rusqlite::Resu
         .transpose()
 }
 
-fn read_chunk(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chunk> {
+pub(super) fn read_chunk(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chunk> {
     Ok(Chunk {
         offset: unsigned(row, 0)?,
         len: usize::try_from(unsigned(row, 1)?)
@@ -469,13 +469,13 @@ fn read_chunk(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chunk> {
     })
 }
 
-fn read_key(value: String) -> rusqlite::Result<ObjectKey> {
+pub(super) fn read_key(value: String) -> rusqlite::Result<ObjectKey> {
     ObjectKey::parse(value).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
     })
 }
 
-fn read_digest(value: Vec<u8>) -> rusqlite::Result<BlobDigest> {
+pub(super) fn read_digest(value: Vec<u8>) -> rusqlite::Result<BlobDigest> {
     <[u8; 32]>::try_from(value)
         .map(BlobDigest)
         .map_err(|value| rusqlite::Error::IntegralValueOutOfRange(0, value.len() as i64))

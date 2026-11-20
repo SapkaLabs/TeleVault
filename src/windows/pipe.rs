@@ -53,7 +53,7 @@ pub async fn connect_or_claim(
             if !reopen_existing {
                 return Err(io::Error::new(
                     io::ErrorKind::AlreadyExists,
-                    "Close the running TeleVault before choosing an archive folder.",
+                    "Close the running TeleVault before changing or copying its archive folder.",
                 ));
             }
             timeout(Duration::from_secs(8), reopen(owner, name)).await??;

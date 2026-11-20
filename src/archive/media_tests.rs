@@ -177,7 +177,7 @@ async fn storage_wait_and_publication_survive_a_terminated_attempt_without_cross
                 offset: 0,
                 chunk: Some(block),
                 complete: true,
-                manifest: block.digest,
+                manifest: transfer.manifest.including(block),
                 safe_type: None,
                 source_variant: BlobDigest([98; 32]),
                 refreshed_locator: None,
@@ -235,7 +235,8 @@ async fn storage_wait_and_publication_survive_a_terminated_attempt_without_cross
     })
     .await
     .unwrap();
-    let archive = Archive::open(root, next_lock, false, identity)
+    crate::archive::recovery::verify(&root, &identity, &store).unwrap();
+    let archive = Archive::open(root.clone(), next_lock, false, identity.clone())
         .await
         .unwrap();
     assert!(matches!(
@@ -347,6 +348,16 @@ async fn storage_wait_and_publication_survive_a_terminated_attempt_without_cross
         .await
         .unwrap();
     assert!(archive.retained_original(SCOPE, media).await.is_ok());
+    let path = root
+        .join("media")
+        .join("originals")
+        .join(ready.key.as_str());
+    crate::archive::recovery::verify(&root, &identity, &store).unwrap();
+    std::fs::write(&path, vec![b'!'; ORIGINAL.len()]).unwrap();
+    assert!(matches!(
+        crate::archive::recovery::verify(&root, &identity, &store),
+        Err(ArchiveError::UnsupportedArchive)
+    ));
     archive.mark_original_damaged(SCOPE, media).await.unwrap();
     assert!(matches!(
         archive.retained_original(SCOPE, media).await,

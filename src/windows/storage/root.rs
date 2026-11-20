@@ -18,6 +18,22 @@ use windows_sys::Win32::{
 use crate::windows::security::wide;
 
 pub(super) fn pin_parent(path: &Path) -> io::Result<Vec<File>> {
+    use std::ffi::OsString;
+
+    const KNOWN_SYNC_FOLDERS: [&str; 3] = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"];
+    let folded = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let local = folded(path);
+    let synced = KNOWN_SYNC_FOLDERS
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .filter(|folder: &OsString| !folder.is_empty())
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+        .any(|folder| local.starts_with(folded(&folder)));
+    if synced {
+        return Err(unsupported_root());
+    }
+
     let mut components = path.components();
     let Some(Component::Prefix(prefix)) = components.next() else {
         return Err(unsupported_root());
@@ -97,6 +113,14 @@ pub(super) fn pin_directory(path: &Path) -> io::Result<File> {
         return Err(unsupported_root());
     }
     Ok(handle)
+}
+
+pub(super) fn directory_present(path: &Path) -> io::Result<bool> {
+    match pin_directory(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 fn unsupported_root() -> io::Error {

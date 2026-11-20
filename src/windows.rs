@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     },
     UI::{
         Shell::ShellExecuteW,
-        WindowsAndMessaging::{MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL},
+        WindowsAndMessaging::{MB_ICONERROR, MB_ICONINFORMATION, MessageBoxW, SW_SHOWNORMAL},
     },
 };
 
@@ -54,9 +54,13 @@ pub enum LaunchError {
     )]
     ArchiveUnavailable,
     #[error(
-        "Start TeleVault with no arguments or use --archive-folder followed by a new local folder."
+        "Use --archive-folder, --copy-archive, or --move-archive followed by a local folder. To recover a copy, use --restore-archive followed by the backup folder and a separate destination."
     )]
     LaunchArguments,
+    #[error(
+        "The recovery copy does not match this archive. Keep the source and choose a different destination or restore the correct copy."
+    )]
+    RecoveryMismatch,
     #[error(transparent)]
     BrowserAccess(#[from] AccessError),
     #[error(transparent)]
@@ -124,23 +128,52 @@ fn bind(address: SocketAddr) -> io::Result<TcpListener> {
 }
 
 pub async fn launch() -> Result<(), LaunchError> {
-    let mut arguments = std::env::args_os().skip(1);
-    let selected = match (arguments.next(), arguments.next(), arguments.next()) {
-        (None, None, None) => None,
-        (Some(option), Some(path), None) if option == "--archive-folder" => {
-            Some(std::path::PathBuf::from(path))
-        }
-        _ => return Err(LaunchError::LaunchArguments),
-    };
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     let owner = WindowsOwner::current()?;
     let name = owner.pipe_name();
     let profile = security::local_app_data()?.join("TeleVault");
+    let selected = match arguments.as_slice() {
+        [] => None,
+        [option, path] if option == "--archive-folder" => Some(std::path::Path::new(path)),
+        [option, path] if option == "--copy-archive" || option == "--move-archive" => {
+            let pipe::Instance::First(_pipe) = pipe::connect_or_claim(&owner, &name, false).await?
+            else {
+                return Err(LaunchError::ArchiveBusy);
+            };
+            let move_archive = option == "--move-archive";
+            storage::recovery::copy(&owner, &profile, std::path::Path::new(path), move_archive)?;
+            let message = if move_archive {
+                "The verified archive is selected. The source was kept. Open TeleVault to use the destination."
+            } else {
+                "The archive copy is verified. Keep it in a private location."
+            };
+            show_recovery_result(message);
+            return Ok(());
+        }
+        [option, backup, destination] if option == "--restore-archive" => {
+            let pipe::Instance::First(_pipe) = pipe::connect_or_claim(&owner, &name, false).await?
+            else {
+                return Err(LaunchError::ArchiveBusy);
+            };
+            storage::recovery::restore(
+                &owner,
+                &profile,
+                std::path::Path::new(backup),
+                std::path::Path::new(destination),
+            )?;
+            show_recovery_result(
+                "Archive restored. Open TeleVault and verify the Telegram accounts again before capture.",
+            );
+            return Ok(());
+        }
+        _ => return Err(LaunchError::LaunchArguments),
+    };
     run_instance(
         &owner,
         &name,
         storage::ProfileFolders {
             profile: &profile,
-            initial_archive: selected.as_deref(),
+            initial_archive: selected,
         },
         Arc::new(Telegram),
         |_| async { Ok(()) },
@@ -268,6 +301,19 @@ fn open_browser(url: &str) -> io::Result<()> {
             "Windows could not open the default browser",
         ))
     }
+}
+
+fn show_recovery_result(message: &str) {
+    let message = wide(message);
+    let title = wide("TeleVault archive recovery");
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_ICONINFORMATION,
+        )
+    };
 }
 
 pub fn show_launch_error(message: &str) {
