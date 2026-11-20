@@ -18,6 +18,20 @@ The harness was built from the app commit with only the test patch applied. It i
 
 Use one-time Windows elevation to mount only the verified VHD. It already has a partition and filesystem. Identify the mounted drive by the image path and confirm the `TV80-SYNTH` volume label, marker contents and `synthetic-workspace` directory before passing that directory to the harness. [Windows image-to-volume lookup](https://learn.microsoft.com/en-us/powershell/module/storage/get-diskimage) · [VHD attachment privilege](https://learn.microsoft.com/en-us/windows/win32/api/virtdisk/nf-virtdisk-attachvirtualdisk)
 
+Make a disposable copy of the staged image and run the [read-only preflight](Test-NativeFixture.ps1) against the copy. It verifies file length, SHA-256, local NTFS placement and the Storage command names. On PCMAIN the preflight accepted the exact image and refused a same-length copy with a changed byte.
+
+Use the same elevated Windows PowerShell console for the mount, detach and reattach commands. Run the test harness and TeleVault from the ordinary interactive bench session. Start with the following commands after assigning the verified disposable copy's absolute path to `$fixtureCopy`.
+
+```powershell
+if ($env:COMPUTERNAME -ne 'OPERON-BENCH') { throw 'Wrong bench host' }
+$fixture = .\Test-NativeFixture.ps1 -ImagePath $fixtureCopy
+if (-not $fixture.HasAdministratorToken) { throw 'The Storage console needs elevation' }
+Mount-DiskImage -ImagePath $fixture.Path -StorageType VHD -ErrorAction Stop
+Get-DiskImage -ImagePath $fixture.Path | Get-Disk | Get-Partition | Get-Volume
+```
+
+After confirming the label, marker and workspace, record the letter from the VHD-backed volume. Quit the native harness and close the app with the test archive selected before the detach step. Use `Dismount-DiskImage -ImagePath $fixture.Path` and confirm the VHD reports `Attached=False`. After the ordinary-session refusal check, use the same `Mount-DiskImage` command on the same copy. NTFS writes are expected to change the copy's SHA-256. Verify the VHD-backed volume appears at the recorded drive letter before the ordinary-session recovery check. Dismount that copy after the test closes.
+
 Set `TELEVAULT_NATIVE_PRESSURE_WORKSPACE` to the mounted image's `synthetic-workspace` directory. Extract the verified harness to bench scratch and use the installed x64 .NET 11 SDK.
 
 ```powershell
