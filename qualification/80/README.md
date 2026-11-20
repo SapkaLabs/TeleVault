@@ -9,7 +9,7 @@ OPERON-BENCH ran Windows 11 Pro 25H2 x64 build 26200.9711. Before each run and a
 
 Fresh startup, offline restore, retry after an interrupted restore, missing folder and synthetic missing drive-letter recovery all passed. The stopped Rust source database and WAL kept their SHA-256 hashes. The restored media bytes matched the fixture. The CLI refused nonprivate staging before copying any archive data and refused a malformed identity before publishing a copy.
 
-A supplemental Windows terminal run on PCMAIN used the same candidate ZIP and verified worker DLL. The packaged SQLite 3.53.4 library (SHA-256 `6ad8e149f8ce3ed3716402b4b3a2268ebbdc7b64391b5fafed747e03bb1b9418`) reported WAL mode, `synchronous=FULL` (2), foreign-key enforcement, and working FTS5. The existing runtime assertion passed with only its observed values added to test output.
+A supplemental Windows terminal run on PCMAIN used the same candidate ZIP and verified worker DLL. The packaged SQLite 3.53.4 library (SHA-256 `6ad8e149f8ce3ed3716402b4b3a2268ebbdc7b64391b5fafed747e03bb1b9418`) reported WAL mode, `synchronous=FULL` (2), foreign-key enforcement, and working FTS5. The existing runtime assertion passed. The same test process returned [the packaged library compile options](sqlite-compile-options.txt), including `ENABLE_FTS5` and `THREADSAFE=1`.
 
 The native full-disk and detached-volume checks remain pending. The bench token lacked `SeManageVolumePrivilege` to attach an isolated Windows VHD.
 
