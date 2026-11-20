@@ -230,6 +230,32 @@ async fn seed_recovery_walkthrough() {
     archive.seed_recovery_walkthrough(&store).await.unwrap();
 }
 
+#[tokio::test]
+#[ignore = "prepares synthetic media work in the disposable Windows A15 guest"]
+async fn seed_a15_end_session() {
+    assert_eq!(env::var("COMPUTERNAME").as_deref(), Ok("TV-A15-GUEST"));
+    assert_eq!(env::var("USERNAME").as_deref(), Ok("VaultFixture"));
+    let profile = super::security::local_app_data().unwrap().join("TeleVault");
+    assert!(!profile.exists(), "the walkthrough needs a fresh profile");
+    let verification_chunks = env::var("TV_A15_VERIFY_CHUNKS")
+        .map(|value| value.parse::<usize>().unwrap())
+        .unwrap_or(2048);
+    assert!((1..=4096).contains(&verification_chunks));
+    let owner = WindowsOwner::current().unwrap();
+    let archive = super::storage::open(&owner, &profile, None).await.unwrap();
+    archive.seed_walkthrough().await.unwrap();
+    let store =
+        super::media::MediaStore::new(archive.directory(), archive.identity().to_owned(), owner);
+    store.initialize().unwrap();
+    archive.mark_media_store_initialized().await.unwrap();
+    archive.seed_recovery_walkthrough(&store).await.unwrap();
+    archive
+        .seed_a15_media(&store, verification_chunks)
+        .await
+        .unwrap();
+    archive.close().unwrap();
+}
+
 #[test]
 #[ignore = "marks only the disposable relocated archive in the offline Windows Sandbox"]
 fn mark_disposable_archive_incompatible() {

@@ -34,7 +34,10 @@ use super::{
     storage::recovery::{MoveProgress, Proposal},
 };
 
+mod end_session;
 mod tray;
+
+use end_session::EndSession;
 
 const UPDATE: u32 = WM_APP + 1;
 const ACTIVATE: u32 = WM_APP + 2;
@@ -82,6 +85,7 @@ pub(super) struct Desktop {
     window: usize,
     view: Arc<Mutex<View>>,
     folder: Arc<Mutex<ArchiveFolder>>,
+    end_session: Arc<EndSession>,
     stopped: oneshot::Receiver<io::Result<()>>,
 }
 
@@ -97,10 +101,18 @@ impl Desktop {
         let thread_view = Arc::clone(&view);
         let folder = Arc::new(Mutex::new(ArchiveFolder::default()));
         let thread_folder = Arc::clone(&folder);
+        let end_session = Arc::new(EndSession::default());
+        let thread_end_session = Arc::clone(&end_session);
         std::thread::Builder::new()
             .name("televault-window".into())
             .spawn(move || {
-                let result = message_loop(thread_view, thread_folder, commands, created);
+                let result = message_loop(
+                    thread_view,
+                    thread_folder,
+                    thread_end_session,
+                    commands,
+                    created,
+                );
                 let _ = done.send(result);
             })?;
         match ready.await {
@@ -108,6 +120,7 @@ impl Desktop {
                 window,
                 view,
                 folder,
+                end_session,
                 stopped,
             }),
             Err(_) => match stopped.await {
@@ -124,6 +137,10 @@ impl Desktop {
 
     pub fn activate(&self) {
         self.post(ACTIVATE);
+    }
+
+    pub fn end_session(&self) -> Arc<EndSession> {
+        Arc::clone(&self.end_session)
     }
 
     pub fn set_archive_folder(&self, path: Option<PathBuf>) {
@@ -187,6 +204,7 @@ struct WindowState {
     tray: tray::Tray,
     service_button: HWND,
     folder: Arc<Mutex<ArchiveFolder>>,
+    end_session: Arc<EndSession>,
     settings: Settings,
     progress: Cell<Option<ProgressDialog>>,
     choosing_folder: Cell<bool>,
@@ -222,6 +240,7 @@ impl Drop for Icon {
 fn message_loop(
     view: Arc<Mutex<View>>,
     folder: Arc<Mutex<ArchiveFolder>>,
+    end_session: Arc<EndSession>,
     commands: mpsc::Sender<Command>,
     created: oneshot::Sender<usize>,
 ) -> io::Result<()> {
@@ -280,7 +299,15 @@ fn message_loop(
         }
         return Err(error);
     }
-    let result = run_window(window, small.0, view, folder, commands, created);
+    let result = run_window(
+        window,
+        small.0,
+        view,
+        folder,
+        end_session,
+        commands,
+        created,
+    );
     // The normal destruction path already clears the state pointer.
     if unsafe { IsWindow(window) } != 0 {
         unsafe { DestroyWindow(window) };
@@ -297,6 +324,7 @@ fn run_window(
     small_icon: HICON,
     view: Arc<Mutex<View>>,
     folder: Arc<Mutex<ArchiveFolder>>,
+    end_session: Arc<EndSession>,
     commands: mpsc::Sender<Command>,
     created: oneshot::Sender<usize>,
 ) -> io::Result<()> {
@@ -333,6 +361,7 @@ fn run_window(
         tray: tray::Tray::new(window, small_icon)?,
         service_button,
         folder,
+        end_session,
         settings: Settings::new(window)?,
         progress: Cell::new(None),
         choosing_folder: Cell::new(false),
@@ -740,6 +769,19 @@ unsafe extern "system" fn window_proc(
     let state =
         unsafe { (GetWindowLongPtrW(window, GWLP_USERDATA) as *const WindowState).as_ref() };
     match (message, state) {
+        (WM_QUERYENDSESSION, _) => return 1,
+        (WM_ENDSESSION, _) => {
+            if command != 0
+                && let Some(state) = state
+            {
+                state.end_session.commit_and_wait();
+                state.tray.remove();
+            }
+        }
+        (
+            ACTIVATE | CONFIRM_MOVE | tray::CALLBACK | WM_COMMAND | WM_CLOSE | WM_SYSCOMMAND,
+            Some(state),
+        ) if state.end_session.committed() => {}
         (UPDATE, Some(state)) => update(state),
         (ACTIVATE, Some(state)) => activate(window, state),
         (CONFIRM_MOVE, Some(state)) => {
