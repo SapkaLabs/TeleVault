@@ -1,7 +1,5 @@
 using System.Collections.Immutable;
-using System.Security.AccessControl;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
@@ -38,17 +36,14 @@ internal static class ArchiveRecoveryCopy
 
         if (Directory.Exists(destination))
         {
-            using var existing = new PinnedPath(destination);
+            using var existing = WindowsArchivePaths.PinPrivate(destination, create: false);
             using var existingLock = LockDestination(destination, FileMode.Open);
             VerifyDestination(destination, files, identity, receipt, cancellationToken);
             return destination;
         }
 
         bool created = !Directory.Exists(staging);
-        if (created)
-            CreatePrivateDirectory(staging);
-
-        using (var stagingPins = new PinnedPath(staging))
+        using (var stagingPins = WindowsArchivePaths.PinPrivate(staging, create: true))
         {
             string receiptPath = Path.Combine(staging, Receipt);
             if (created || !File.Exists(receiptPath) &&
@@ -117,19 +112,6 @@ internal static class ArchiveRecoveryCopy
     private static bool Contains(string root, string path) =>
         path.Equals(root, StringComparison.OrdinalIgnoreCase) ||
         path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static void CreatePrivateDirectory(string path)
-    {
-        using var identity = WindowsIdentity.GetCurrent();
-        var owner = identity.User ?? throw new IOException("The Windows owner has no account identity.");
-        var security = new DirectorySecurity();
-        security.SetOwner(owner);
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.AddAccessRule(new FileSystemAccessRule(owner, FileSystemRights.FullControl,
-            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        new DirectoryInfo(path).Create(security);
-    }
 
     private static ImmutableArray<RecoveryFile> Inventory(string source, CancellationToken cancellationToken)
     {

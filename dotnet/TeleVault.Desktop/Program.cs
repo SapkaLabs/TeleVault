@@ -17,7 +17,7 @@ internal static class Program
             Console.Error.WriteLine(error.Message);
             return 2;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
                                       InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
         {
             Console.Error.WriteLine("The archive operation failed. Check the selected location and make sure TeleVault is stopped.");

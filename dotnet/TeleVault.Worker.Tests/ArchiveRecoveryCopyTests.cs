@@ -45,6 +45,18 @@ public sealed class ArchiveRecoveryCopyTests
     }
 
     [TestMethod]
+    public void RejectsAnExistingNonprivateStagingDirectoryBeforeWritingArchiveData()
+    {
+        using var fixture = new RecoveryFixture();
+        string staging = fixture.Target + ".copying-" + Identity.Value;
+        Directory.CreateDirectory(staging);
+
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => ArchiveRecoveryCopy.Create(fixture.Source, fixture.Target, Identity));
+        Assert.IsEmpty(Directory.GetFileSystemEntries(staging));
+        Assert.IsFalse(Directory.Exists(fixture.Target));
+    }
+
+    [TestMethod]
     public void ArchiveMustBeStoppedAndExistingDestinationMustMatch()
     {
         using var fixture = new RecoveryFixture();

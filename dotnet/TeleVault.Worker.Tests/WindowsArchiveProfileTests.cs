@@ -58,7 +58,7 @@ public sealed class WindowsArchiveProfileTests
         CollectionAssert.AreEqual(before, File.ReadAllBytes(locator));
 
         Directory.CreateDirectory(moved);
-        Assert.ThrowsExactly<FileNotFoundException>(() => profile.CopyArchive(moved, select: true));
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => profile.CopyArchive(moved, select: true));
         CollectionAssert.AreEqual(before, File.ReadAllBytes(locator));
 
         Directory.Delete(moved);
