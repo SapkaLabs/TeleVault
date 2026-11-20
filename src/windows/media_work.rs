@@ -120,16 +120,7 @@ impl ArchiveWorkers {
             len: chunk.bytes.len(),
             digest: BlobDigest(Sha256::digest(&chunk.bytes).into()),
         });
-        let manifest = if let Some(block) = block {
-            let mut hash = Sha256::new();
-            hash.update(plan.manifest.0);
-            hash.update(block.offset.to_le_bytes());
-            hash.update((block.len as u64).to_le_bytes());
-            hash.update(block.digest.0);
-            BlobDigest(hash.finalize().into())
-        } else {
-            plan.manifest
-        };
+        let manifest = block.map_or(plan.manifest, |block| plan.manifest.including(block));
         Ok(MediaEffect::Receive {
             offset: plan.received,
             chunk: block,

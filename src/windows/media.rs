@@ -21,7 +21,7 @@ use windows_sys::Win32::{
     System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE},
 };
 
-use crate::media::{BlobDigest, CHUNK_BYTES, Chunk, ObjectKey};
+use crate::media::{BlobDigest, CHUNK_BYTES, Chunk, ObjectKey, Phase};
 
 use super::security::{WindowsOwner, regular_file, wide};
 
@@ -193,6 +193,38 @@ impl MediaStore {
         })
     }
 
+    pub(crate) fn verify_recovery_store(&self) -> Result<()> {
+        self.pin().map(|_| ())
+    }
+
+    pub(crate) fn recovery_object(
+        &self,
+        key: &ObjectKey,
+        phase: Phase,
+        committed: u64,
+    ) -> Result<Option<PinnedOriginal>> {
+        if matches!(phase, Phase::Available | Phase::VerifyPublished) {
+            return self.read(key, committed).map(Some);
+        }
+        if phase == Phase::Publish && regular_file(&self.objects.join(key.as_str()))? {
+            return self.read(key, committed).map(Some);
+        }
+        let path = self.stage.join(key.as_str());
+        if phase == Phase::Receiving && committed == 0 && !regular_file(&path)? {
+            return Ok(None);
+        }
+        let store = self.pin()?;
+        let file = open_pin(&path)?;
+        let length = file.metadata()?.len();
+        if length < committed || (phase != Phase::Receiving && length != committed) {
+            return Err(StoreError::Integrity);
+        }
+        Ok(Some(PinnedOriginal {
+            _store: store,
+            file,
+        }))
+    }
+
     fn pin(&self) -> Result<PinnedStore> {
         let archive = open_directory(self.directory.parent().ok_or(StoreError::Integrity)?)?;
         let directory = open_directory(&self.directory)?;
@@ -225,7 +257,7 @@ impl MediaStore {
     }
 }
 
-fn open_pin(path: &Path) -> Result<File> {
+pub(super) fn open_pin(path: &Path) -> Result<File> {
     let file = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)

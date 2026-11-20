@@ -30,13 +30,100 @@ async fn seed_reader_walkthrough() {
     assert!(profile.is_absolute());
     assert!(!profile.exists(), "the walkthrough needs a fresh profile");
     let owner = WindowsOwner::current().expect("Windows owner");
-    let archive = super::storage::open(&owner, &profile)
+    let archive = super::storage::open(&owner, &profile, None)
         .await
         .expect("private archive");
     archive
         .seed_walkthrough()
         .await
         .expect("walkthrough observations");
+}
+
+#[tokio::test]
+#[ignore = "invoked in a disposable Windows Sandbox by storage qualification"]
+async fn seed_recovery_walkthrough() {
+    let profile =
+        PathBuf::from(env::var_os("TV_WALKTHROUGH_PROFILE").expect("walkthrough profile"));
+    assert!(profile.is_absolute());
+    assert!(!profile.exists(), "the walkthrough needs a fresh profile");
+    let owner = WindowsOwner::current().unwrap();
+    let archive = super::storage::open(&owner, &profile, None).await.unwrap();
+    archive.seed_walkthrough().await.unwrap();
+    let store =
+        super::media::MediaStore::new(archive.directory(), archive.identity().to_owned(), owner);
+    store.initialize().unwrap();
+    archive.mark_media_store_initialized().await.unwrap();
+    archive.seed_recovery_walkthrough(&store).await.unwrap();
+}
+
+#[test]
+#[ignore = "marks only the disposable relocated archive in the offline Windows Sandbox"]
+fn mark_disposable_archive_incompatible() {
+    assert_eq!(env::var("USERNAME").as_deref(), Ok("WDAGUtilityAccount"));
+    assert_eq!(
+        env::var("TV_DISPOSABLE_STORAGE_VOLUME").as_deref(),
+        Ok("Q:")
+    );
+    let directory = PathBuf::from(r"Q:\Archive");
+    assert!(directory.join("recovery-verified.json").is_file());
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(directory.join("writer.lock"))
+        .unwrap();
+    lock.try_lock().expect("offline disposable archive");
+    let database = rusqlite::Connection::open_with_flags(
+        directory.join("archive.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )
+    .unwrap();
+    database.pragma_update(None, "user_version", 9999).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "checks the synthetic archive restored by a second disposable Windows owner"]
+async fn verify_disposable_second_owner_restore() {
+    use crate::accounts::model::{Phase, Problem};
+    use crate::archive::{AccountId, AccountScope, WorkspaceId};
+    use crate::work::WorkKind;
+
+    assert_eq!(env::var("USERNAME").as_deref(), Ok("TVFixtureSecond"));
+    let profile = PathBuf::from(env::var_os("TV_WALKTHROUGH_PROFILE").unwrap());
+    assert!(profile.join("archive.locator").is_file());
+    assert!(!profile.join("protected").exists());
+    let owner = WindowsOwner::current().unwrap();
+    let archive = super::storage::open(&owner, &profile, None).await.unwrap();
+    assert_eq!(
+        archive.directory(),
+        std::path::Path::new(r"Q:\Second\Restored")
+    );
+    let (registration, entries) = archive.authorizations().await.unwrap();
+    assert!(registration.is_none());
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+    assert_eq!(entry.name, "Pine");
+    assert_eq!(entry.record.telegram_user, Some(61));
+    assert!(entry.record.attempt.is_none());
+    assert!(entry.record.registration.is_none());
+    assert!(entry.record.generation > 1);
+    assert!(matches!(
+        entry.record.phase,
+        Phase::Interrupted {
+            problem: Problem::FreshLoginRequired
+        }
+    ));
+    let scope = AccountScope {
+        workspace: WorkspaceId::LOCAL,
+        account: AccountId(1),
+    };
+    assert!(archive.start_live(scope, 1).await.unwrap().is_none());
+    assert!(
+        archive
+            .claim_work(&[WorkKind::Backfill, WorkKind::Media])
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 // Intentionally run as a separate process. The parent gives this test a disposable Windows profile
@@ -55,7 +142,10 @@ async fn fixture_process() {
     let result = run_instance(
         &owner,
         &name,
-        &profile,
+        super::storage::ProfileFolders {
+            profile: &profile,
+            initial_archive: None,
+        },
         std::sync::Arc::new(crate::accounts::tests::FixtureTelegram),
         |archive| async move {
             let source = SyntheticSource::mount(archive).await?;
@@ -155,7 +245,7 @@ async fn archive_rejects_a_missing_previously_initialized_root() {
     let owner = WindowsOwner::current().expect("Windows owner");
     let temporary = tempfile::tempdir().expect("disposable profile parent");
     let profile = temporary.path().join("profile");
-    let archive = super::storage::open(&owner, &profile)
+    let archive = super::storage::open(&owner, &profile, None)
         .await
         .expect("private archive");
     drop(archive);
@@ -168,7 +258,7 @@ async fn archive_rejects_a_missing_previously_initialized_root() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert!(moved.exists());
-    assert!(super::storage::open(&owner, &profile).await.is_err());
+    assert!(super::storage::open(&owner, &profile, None).await.is_err());
     assert!(!archive_root.exists());
 }
 

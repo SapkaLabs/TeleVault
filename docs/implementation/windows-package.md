@@ -63,3 +63,23 @@ pwsh -NoProfile -File scripts/windows/test-clean-launch.ps1 -Package $a.FullName
 The resulting report records both the ZIP and fixture digests. It checks account switching, history, deletion presentation, focus restoration, account-scoped search, lock/reopen, and recovery after stopping the backend. Record the timings from `npm run --prefix web test:browser` alongside the report. The commit timing starts when the Windows fixture receives the archive writer's commit result and ends when its Edge locator confirms the visible message. The restart timing starts before the new process launches and ends after the browser displays the retained chat. The two-account fixture reports the observed completed backfill jobs and their durable progress. Record the Windows build, Edge version and synthetic workload with those samples.
 
 The final release record also includes the physical storage and separately authorized Telegram evidence. [Accepted walkthrough](https://github.com/SapkaLabs/TeleVault/blob/e4c931d7abcdaf73960515685f39c2c93204bd6b/docs/planning/staged-delivery.md#windows-acceptance-walkthrough)
+
+## Offline archive copies and recovery
+
+Choose a new folder on a local NTFS drive with `--archive-folder` at first launch. Later launches use the saved location. Use a private drive outside the TeleVault profile and executable folder. Avoid shared and cloud-synced folders.
+
+Pause capture for the affected accounts before stopping TeleVault. Close the backend and any other tools that have the archive open. Wait for the recovery command's confirmation before restarting the application. Use a new destination for each independent recovery copy.
+
+```powershell
+& .\TeleVault.exe --copy-archive 'X:\TeleVault Recovery'
+& .\TeleVault.exe --move-archive 'Y:\TeleVault Archive'
+& .\TeleVault.exe --restore-archive 'X:\TeleVault Recovery' 'Y:\Restored TeleVault'
+```
+
+`--copy-archive` leaves the active location unchanged. `--move-archive` selects the verified copy and keeps the former archive. If either operation is interrupted, leave the original stopped and repeat the command with the same destination. Completed files are checked before reuse. A changed source or a mismatched destination requires a fresh destination. The operation checks SQLite integrity, the archive identity, and the recorded checksums for referenced originals and incomplete transfers. It preserves matching WAL data and lets SQLite recreate its temporary shared-memory index. [SQLite WAL recovery](https://www.sqlite.org/wal.html#the_wal_file)
+
+Check the archive location and retained history after opening the moved archive. Keep the former copy until verification is complete. When the selected drive is unavailable, reconnect it before reopening. Once the destination has received writes, treat the former folder as an older copy.
+
+Use the restore command with a verified copy. Give your recovery Windows user access to the copy, including the lock file, and choose a separate private destination. The command keeps the input copy, preserves captured history, and clears the previous registration and account authorization state before selecting the restored archive. Configure Telegram registration again and verify the same Telegram identity for each recovered account. Restoring the archive does not revoke old Telegram sessions. Review those sessions through Telegram if the previous installation is unavailable.
+
+Before replacing the executable folder for an upgrade, make a verified recovery copy. If the newer application rejects the format, keep the rejected archive and restore the pre-upgrade copy to a separate location. Recovery folders contain private archive content. The copy excludes Telegram authorization files and browser grants. [Storage qualification](https://github.com/SapkaLabs/TeleVault/issues/39)

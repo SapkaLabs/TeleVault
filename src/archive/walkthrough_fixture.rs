@@ -90,6 +90,150 @@ impl Archive {
         Ok(())
     }
 
+    pub async fn seed_recovery_walkthrough(
+        &self,
+        store: &crate::windows::media::MediaStore,
+    ) -> Result<()> {
+        use crate::{
+            accounts::model::{Phase as AccountPhase, Record},
+            capture::{Media, MediaKind},
+            media::{BlobDigest, Chunk, MediaEffect},
+            work::WorkKind,
+        };
+        use sha2::{Digest, Sha256};
+
+        let scope = AccountScope {
+            workspace: WorkspaceId::LOCAL,
+            account: AccountId(1),
+        };
+        let (authority, resume) = self
+            .start_live(scope, 1)
+            .await?
+            .ok_or(ArchiveError::StaleWork)?;
+        let contents = b"synthetic original for offline storage qualification";
+        let input = Input::Message(Message {
+            peer: DEMO_GROUP,
+            id: 9,
+            evidence: Evidence::Transition(Position::Channel {
+                id: DEMO_GROUP.id,
+                pts: 6,
+            }),
+            identity: vec![6],
+            state: State::Present {
+                text: "Pebble recovery original".into(),
+                sent_at: None,
+                edited_at: None,
+                outgoing: None,
+                reply_to: None,
+                sender: None,
+                media: vec![Media {
+                    kind: MediaKind::Document,
+                    source_id: Some(36),
+                    mime: Some("text/plain".into()),
+                    filename: Some("fixture-original.txt".into()),
+                    size: Some(contents.len() as i64),
+                    locator: Some(vec![13, 27]),
+                    metadata: None,
+                }],
+            },
+        });
+        self.commit_live(LiveBatch {
+            authority,
+            previous: resume.receipt,
+            delivery: [6; 16],
+            position: vec![6],
+            protected_peers: Vec::new(),
+            coverage: Some(Coverage::Unverified),
+            inputs: vec![input],
+            migrations: Vec::new(),
+        })
+        .await?;
+
+        let lease = self
+            .claim_work(&[WorkKind::Media])
+            .await?
+            .ok_or(ArchiveError::StaleWork)?;
+        let plan = self
+            .reserve_media(&lease, u64::MAX)
+            .await?
+            .ok_or(ArchiveError::StaleWork)?;
+        let chunk = Chunk {
+            offset: 0,
+            len: contents.len(),
+            digest: BlobDigest(Sha256::digest(contents).into()),
+        };
+        store
+            .stage_chunk(&plan.key, 0, contents)
+            .map_err(|_| ArchiveError::InvalidWork)?;
+        self.finish_media(
+            lease,
+            MediaEffect::Receive {
+                offset: 0,
+                chunk: Some(chunk),
+                complete: true,
+                manifest: plan.manifest.including(chunk),
+                safe_type: None,
+                source_variant: BlobDigest([36; 32]),
+                refreshed_locator: None,
+            },
+        )
+        .await?;
+        let length = contents.len() as u64;
+        store
+            .verify_staged_chunk(&plan.key, length, chunk)
+            .map_err(|_| ArchiveError::InvalidWork)?;
+        let lease = self
+            .claim_work(&[WorkKind::Media])
+            .await?
+            .ok_or(ArchiveError::StaleWork)?;
+        self.finish_media(lease, MediaEffect::Verify { cursor: length })
+            .await?;
+        store
+            .publish(&plan.key)
+            .map_err(|_| ArchiveError::InvalidWork)?;
+        let lease = self
+            .claim_work(&[WorkKind::Media])
+            .await?
+            .ok_or(ArchiveError::StaleWork)?;
+        self.finish_media(lease, MediaEffect::Publish).await?;
+        let mut original = store
+            .read(&plan.key, length)
+            .map_err(|_| ArchiveError::InvalidWork)?;
+        original
+            .chunk(chunk)
+            .map_err(|_| ArchiveError::InvalidWork)?;
+        let lease = self
+            .claim_work(&[WorkKind::Media])
+            .await?
+            .ok_or(ArchiveError::StaleWork)?;
+        self.finish_media(lease, MediaEffect::Verify { cursor: length })
+            .await?;
+        let lease = self
+            .claim_work(&[WorkKind::Media])
+            .await?
+            .ok_or(ArchiveError::StaleWork)?;
+        self.finish_media(lease, MediaEffect::Attach).await?;
+
+        let record = serde_json::to_string(&Record {
+            generation: 1,
+            attempt: Some("22".repeat(16)),
+            registration: Some("13".repeat(16)),
+            telegram_user: Some(61),
+            phase: AccountPhase::Revoking { problem: None },
+            ..Record::default()
+        })
+        .map_err(|_| ArchiveError::AuthorizationState)?;
+        self.execute(move |connection| {
+            connection.execute(
+                "INSERT INTO telegram_registration VALUES (1, ?1)",
+                ["13".repeat(16)],
+            )?;
+            connection.execute("INSERT INTO telegram_accounts VALUES (1, 1, ?1)", [record])?;
+            Ok(())
+        })
+        .await
+    }
+
     async fn walkthrough_authority(
         &self,
         workspace: WorkspaceId,

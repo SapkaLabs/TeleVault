@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     },
     UI::{
         Shell::ShellExecuteW,
-        WindowsAndMessaging::{MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL},
+        WindowsAndMessaging::{MB_ICONERROR, MB_ICONINFORMATION, MessageBoxW, SW_SHOWNORMAL},
     },
 };
 
@@ -45,6 +45,22 @@ pub enum LaunchError {
         "TeleVault could not launch safely. Check the Windows profile, archive access, and local networking. Windows error: {0}"
     )]
     Windows(#[from] io::Error),
+    #[error(
+        "Choose a new local archive only before the first launch. Use the offline recovery procedure for an existing archive."
+    )]
+    ArchiveAlreadyConfigured,
+    #[error(
+        "The configured archive drive or folder is unavailable. Reconnect it and reopen TeleVault."
+    )]
+    ArchiveUnavailable,
+    #[error(
+        "Use --archive-folder, --copy-archive, or --move-archive followed by a local folder. To recover a copy, use --restore-archive followed by the backup folder and a separate destination."
+    )]
+    LaunchArguments,
+    #[error(
+        "The recovery copy does not match this archive. Keep the source and choose a different destination or restore the correct copy."
+    )]
+    RecoveryMismatch,
     #[error(transparent)]
     BrowserAccess(#[from] AccessError),
     #[error(transparent)]
@@ -112,13 +128,53 @@ fn bind(address: SocketAddr) -> io::Result<TcpListener> {
 }
 
 pub async fn launch() -> Result<(), LaunchError> {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     let owner = WindowsOwner::current()?;
     let name = owner.pipe_name();
     let profile = security::local_app_data()?.join("TeleVault");
+    let selected = match arguments.as_slice() {
+        [] => None,
+        [option, path] if option == "--archive-folder" => Some(std::path::Path::new(path)),
+        [option, path] if option == "--copy-archive" || option == "--move-archive" => {
+            let pipe::Instance::First(_pipe) = pipe::connect_or_claim(&owner, &name, false).await?
+            else {
+                return Err(LaunchError::ArchiveBusy);
+            };
+            let move_archive = option == "--move-archive";
+            storage::recovery::copy(&owner, &profile, std::path::Path::new(path), move_archive)?;
+            let message = if move_archive {
+                "The verified archive is selected. The source was kept. Open TeleVault to use the destination."
+            } else {
+                "The archive copy is verified. Keep it in a private location."
+            };
+            show_recovery_result(message);
+            return Ok(());
+        }
+        [option, backup, destination] if option == "--restore-archive" => {
+            let pipe::Instance::First(_pipe) = pipe::connect_or_claim(&owner, &name, false).await?
+            else {
+                return Err(LaunchError::ArchiveBusy);
+            };
+            storage::recovery::restore(
+                &owner,
+                &profile,
+                std::path::Path::new(backup),
+                std::path::Path::new(destination),
+            )?;
+            show_recovery_result(
+                "Archive restored. Open TeleVault and verify the Telegram accounts again before capture.",
+            );
+            return Ok(());
+        }
+        _ => return Err(LaunchError::LaunchArguments),
+    };
     run_instance(
         &owner,
         &name,
-        &profile,
+        storage::ProfileFolders {
+            profile: &profile,
+            initial_archive: selected,
+        },
         Arc::new(Telegram),
         |_| async { Ok(()) },
         |url| open_browser(&url),
@@ -130,20 +186,22 @@ pub async fn launch() -> Result<(), LaunchError> {
 async fn run_instance<P: std::future::Future<Output = Result<(), LaunchError>>>(
     owner: &WindowsOwner,
     name: &str,
-    profile: &std::path::Path,
+    folders: storage::ProfileFolders<'_>,
     factory: Arc<dyn TransportFactory>,
     prepare: impl FnOnce(crate::archive::Archive) -> P,
     browser: impl Fn(String) -> io::Result<()> + Send + Sync + 'static,
     shutdown: impl std::future::Future<Output = io::Result<()>>,
 ) -> Result<(), LaunchError> {
-    let pipe::Instance::First(pipe) = pipe::connect_or_claim(owner, name).await? else {
+    let pipe::Instance::First(pipe) =
+        pipe::connect_or_claim(owner, name, folders.initial_archive.is_none()).await?
+    else {
         return Ok(());
     };
     let listeners = Listeners::bind(0)?;
     let access = Arc::new(Access::for_port(listeners.port)?);
-    let archive = storage::open(owner, profile).await?;
+    let archive = storage::open(owner, folders.profile, folders.initial_archive).await?;
     prepare(archive.clone()).await?;
-    let private = profile.join("protected");
+    let private = folders.profile.join("protected");
     owner.private_directory(&private, true)?;
     let credentials = Credentials::new(private, archive.identity().to_string())?;
     owner.private_directory(credentials.directory(), true)?;
@@ -243,6 +301,19 @@ fn open_browser(url: &str) -> io::Result<()> {
             "Windows could not open the default browser",
         ))
     }
+}
+
+fn show_recovery_result(message: &str) {
+    let message = wide(message);
+    let title = wide("TeleVault archive recovery");
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_ICONINFORMATION,
+        )
+    };
 }
 
 pub fn show_launch_error(message: &str) {
