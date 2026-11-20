@@ -137,7 +137,7 @@ $dependencies = @(
 if ($LASTEXITCODE -ne 0 -or !$dependencies.Count) { throw 'PE import inspection failed.' }
 $systemImports = @(
     'advapi32.dll', 'api-ms-win-core-synch-l1-2-0.dll', 'bcryptprimitives.dll', 'combase.dll',
-    'crypt32.dll', 'kernel32.dll', 'ntdll.dll', 'ole32.dll', 'shell32.dll', 'user32.dll', 'ws2_32.dll'
+    'crypt32.dll', 'gdi32.dll', 'kernel32.dll', 'ntdll.dll', 'ole32.dll', 'shell32.dll', 'user32.dll', 'ws2_32.dll'
 )
 $unexpected = @($dependencies | Where-Object { $_ -cnotin $systemImports })
 if ($unexpected.Count) { throw "Unexpected native imports $($unexpected -join ', ')" }

@@ -57,13 +57,14 @@ impl WindowsOwner {
         identity(token.as_raw_handle())
     }
 
-    pub fn verify_pipe_server(&self, pipe: HANDLE) -> io::Result<()> {
+    pub fn verify_pipe_server(&self, pipe: HANDLE) -> io::Result<u32> {
         let mut server_id = 0;
         checked(unsafe { GetNamedPipeServerProcessId(pipe, &mut server_id) })?;
         let process =
             owned(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, server_id) })?;
         let token = open_process_token(process.as_raw_handle())?;
-        self.matches(identity(token.as_raw_handle())?)
+        self.matches(identity(token.as_raw_handle())?)?;
+        Ok(server_id)
     }
 
     pub fn verify_pipe_client(&self, pipe: HANDLE) -> io::Result<()> {

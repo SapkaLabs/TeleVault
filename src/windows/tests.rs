@@ -11,6 +11,61 @@ use tokio::sync::oneshot;
 use super::{LaunchError, WindowsOwner, run_instance};
 use crate::archive::{ArchiveError, SyntheticSource};
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn owner_accepts_relaunch_while_the_service_is_starting() {
+    let owner = WindowsOwner::current().unwrap();
+    let name = format!(
+        "{}-{}",
+        owner.pipe_name(),
+        hex::encode(crate::access::random::<16>().unwrap())
+    );
+    let profile = tempfile::tempdir().unwrap();
+    let (preparing, waiting_for_start) = oneshot::channel();
+    let (finish_startup, pending_startup) = oneshot::channel();
+    let (shutdown, stop) = oneshot::channel();
+    let (opened, mut launches) = tokio::sync::mpsc::unbounded_channel();
+    let resident = run_instance(
+        &owner,
+        &name,
+        super::storage::ProfileFolders {
+            profile: profile.path(),
+            initial_archive: None,
+        },
+        std::sync::Arc::new(crate::accounts::tests::FixtureTelegram),
+        |_| async move {
+            preparing.send(()).unwrap();
+            pending_startup.await.unwrap();
+            Ok(())
+        },
+        move |url| opened.send(url).map_err(io::Error::other),
+        super::InstanceUi::Fixture(stop),
+    );
+    let second_launch = async {
+        waiting_for_start.await.unwrap();
+        let activate = || super::pipe::connect_or_claim(&owner, &name, true);
+        assert!(matches!(
+            activate().await.unwrap(),
+            super::pipe::Instance::Existing
+        ));
+        assert!(launches.try_recv().is_err());
+        finish_startup.send(()).unwrap();
+        let initial = launches.recv().await.unwrap();
+        assert!(matches!(
+            activate().await.unwrap(),
+            super::pipe::Instance::Existing
+        ));
+        let reopened = launches.recv().await.unwrap();
+        assert!(initial != reopened, "relaunch must mint a fresh grant");
+        shutdown.send(()).unwrap();
+    };
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(resident, second_launch)
+    })
+    .await
+    .unwrap();
+    result.unwrap();
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Action {
@@ -212,7 +267,7 @@ async fn fixture_process() {
             Ok::<_, LaunchError>(())
         },
         |url| respond(json!({ "kind": "launch", "url": url })),
-        async { stop.await.map_err(io::Error::other) },
+        super::InstanceUi::Fixture(stop),
     )
     .await;
     assert!(result.is_ok(), "{result:?}");
