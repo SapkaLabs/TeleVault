@@ -25,11 +25,10 @@ pub(super) struct Tray {
 }
 
 impl Tray {
-    pub fn new(window: HWND) -> io::Result<Self> {
+    pub fn new(window: HWND, image: HICON) -> io::Result<Self> {
         let message = wide("TaskbarCreated");
         let taskbar_created = unsafe { RegisterWindowMessageW(message.as_ptr()) };
-        let image = unsafe { LoadIconW(null_mut(), IDI_APPLICATION) };
-        if taskbar_created == 0 || image.is_null() {
+        if taskbar_created == 0 {
             return Err(io::Error::last_os_error());
         }
         let mut icon = NOTIFYICONDATAW {
