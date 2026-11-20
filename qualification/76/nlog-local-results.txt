@@ -1,0 +1,28 @@
+filter
+Verified all NLog thresholds and persisted severities across 21 emitted records
+Stop elapsed 21 ms
+pressure
+Events 450; peak including active 34100; after drain 30008
+Stop elapsed 23 ms
+startup
+Expired old evidence during startup in 0 ms
+Stop elapsed 25 ms
+idle
+Expired old evidence during idle in 7 846 ms
+Stop elapsed 15 ms
+deny
+Deny signal count 5
+Stop elapsed 2 ms
+write-deny
+Active NTFS write denial signaled 2 health errors; retry passed
+Stop elapsed 27 ms
+restart-first
+Events 23; peak including active 15837; after drain 15837
+Stop elapsed 24 ms
+restart-repeat
+Events 23; peak including active 31638; after drain 31638
+Verified prior and current launches share one retention budget
+Stop elapsed 18 ms
+production
+Events 263000; peak including active 1977658072; after drain 1961299318
+Stop elapsed 24 ms

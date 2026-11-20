@@ -1,0 +1,10 @@
+{
+  "host": "PCMAIN",
+  "os": "Windows 11 Pro x64 26300.9974",
+  "candidate": "1.0.0+a95fc58883652942f3dd92cfc7c548f0d4da8c90",
+  "candidate_zip_sha256": "c04ded5a5d96a0ae2adc6b5c6cb375f21d88f04015096930a473675d51f5d7ad",
+  "initial_launch_bytes": 15837.0,
+  "before_relaunch_bytes": 39819.0,
+  "after_relaunch_bytes": 35622.0,
+  "prior_seed_segments_oldest_first": "evicted,evicted,evicted,evicted,evicted,kept"
+}
