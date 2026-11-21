@@ -1,0 +1,669 @@
+{
+    "Scope":  "Pinned synthetic 2 GiB archive only; no live Telegram or unrelated apps or tabs driven.",
+    "GeneratedUtc":  "2026-11-21T22:36:01.7977552Z",
+    "restore":  {
+                    "StartedUtc":  "2026-11-21T22:28:30.1281783Z",
+                    "ExitedUtc":  "2026-11-21T22:28:47.7246580Z",
+                    "Pid":  7240,
+                    "ExitCode":  0,
+                    "StdoutLength":  0,
+                    "StderrLength":  0,
+                    "Preflight":  {
+                                      "Utc":  "2026-11-21T22:28:30.0846101Z",
+                                      "BootUtc":  "2026-11-21T21:05:56.7802180Z",
+                                      "Host":  "OPERON-BENCH",
+                                      "Mac":  "00-15-5D-E8-76-5A",
+                                      "WindowsBuild":  "26200.9974",
+                                      "Session":  1,
+                                      "SessionState":  "WTSActive/unlocked",
+                                      "Residents":  0,
+                                      "Sdk":  "11.0.100 win-x64",
+                                      "RuntimeFrameworks":  [
+                                                                "Microsoft.AspNetCore.App 11.0.0",
+                                                                "Microsoft.NETCore.App 11.0.0",
+                                                                "Microsoft.WindowsDesktop.App 11.0.0"
+                                                            ],
+                                      "Commit":  "bff393c82f305c14a7bd3d424975c0a6adaa4769",
+                                      "ZipSha256":  "406d104c2b70696c8b1ffffc53955e1aab26c80ff742a8186146af3c2fc9439f",
+                                      "ExeSha256":  "9262eaa99430515dd1b67a012df92a9b09ba2c84a25869a85ec3463e98e7cac3",
+                                      "Images":  {
+                                                     "TeleVault.dll":  {
+                                                                           "Sha256":  "ffa83c92ca6ec86a8cacb40fb6c4d66159ad63088380d6340333d519ded8655e",
+                                                                           "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                       },
+                                                     "TeleVault.Worker.dll":  {
+                                                                                  "Sha256":  "4db6dfa4bc0144805616ca4d5ce9658914dfe2bea9f8fe60a6406d2f36f556e9",
+                                                                                  "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                              }
+                                                 },
+                                      "FixturePinsVerified":  true
+                                  }
+                },
+    "restore-verified":  {
+                             "Utc":  "2026-11-21T22:29:02.3935408Z",
+                             "InputAndSourcePinsMatched":  true,
+                             "Selection":  {
+                                               "LocatorSha256":  "916fef38eea6ffd0caa697c3b36cabf3afc279c0e78c9d2dffd933e2bbe27ff8",
+                                               "Identity":  "6016527e1d21f10e93712531209998a9",
+                                               "Selection":  "source"
+                                           },
+                             "Database":  {
+                                              "OriginalSha256":  "c5f2d2b3f3972213c61d8756a63742fa61e3685b9c8b459430b571365c12d94b",
+                                              "PhysicalChunks":  4096,
+                                              "OriginalBytes":  2147483648,
+                                              "Integrity":  "ok",
+                                              "ForeignKeyViolations":  0,
+                                              "LogicalSha256":  "435ce2cab4bf5a261a7d007cd155728c7ee3ac4edfa51b8d2f93d19c904208f1",
+                                              "PrivateCommittedDbSha256":  "dff3b99b9d16d13d182c151f40c8d5287d73c52b4fd7c5e4986be75772c285bf",
+                                              "LiveHashes":  {
+                                                                 "archive.sqlite3":  "dff3b99b9d16d13d182c151f40c8d5287d73c52b4fd7c5e4986be75772c285bf"
+                                                             }
+                                          }
+                         },
+    "native-before":  {
+                          "StartedUtc":  "2026-11-21T22:29:33.8208274Z",
+                          "Pid":  6976,
+                          "Creation":  "134397737738234549",
+                          "Preflight":  {
+                                            "Utc":  "2026-11-21T22:29:33.7592707Z",
+                                            "BootUtc":  "2026-11-21T21:05:56.7802180Z",
+                                            "Host":  "OPERON-BENCH",
+                                            "Mac":  "00-15-5D-E8-76-5A",
+                                            "WindowsBuild":  "26200.9974",
+                                            "Session":  1,
+                                            "SessionState":  "WTSActive/unlocked",
+                                            "Residents":  0,
+                                            "Sdk":  "11.0.100 win-x64",
+                                            "RuntimeFrameworks":  [
+                                                                      "Microsoft.AspNetCore.App 11.0.0",
+                                                                      "Microsoft.NETCore.App 11.0.0",
+                                                                      "Microsoft.WindowsDesktop.App 11.0.0"
+                                                                  ],
+                                            "Commit":  "bff393c82f305c14a7bd3d424975c0a6adaa4769",
+                                            "ZipSha256":  "406d104c2b70696c8b1ffffc53955e1aab26c80ff742a8186146af3c2fc9439f",
+                                            "ExeSha256":  "9262eaa99430515dd1b67a012df92a9b09ba2c84a25869a85ec3463e98e7cac3",
+                                            "Images":  {
+                                                           "TeleVault.dll":  {
+                                                                                 "Sha256":  "ffa83c92ca6ec86a8cacb40fb6c4d66159ad63088380d6340333d519ded8655e",
+                                                                                 "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                             },
+                                                           "TeleVault.Worker.dll":  {
+                                                                                        "Sha256":  "4db6dfa4bc0144805616ca4d5ce9658914dfe2bea9f8fe60a6406d2f36f556e9",
+                                                                                        "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                                    }
+                                                       },
+                                            "FixturePinsVerified":  true
+                                        }
+                      },
+    "restart-return":  {
+                           "Utc":  "2026-11-21T22:33:03.3589739Z",
+                           "ExitCode":  0,
+                           "LiveGateBytes":  113246208
+                       },
+    "move-restart-postboot":  {
+                                  "Utc":  "2026-11-21T22:33:47.9225771Z",
+                                  "Build":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769",
+                                  "PriorBootUtc":  "2026-11-21T21:05:56.7802180Z",
+                                  "BootUtc":  "2026-11-21T22:33:13.7383280Z",
+                                  "MarkerUtc":  "2026-11-21T22:33:03.2361423Z",
+                                  "OldOwnerAbsent":  true,
+                                  "ResidentCount":  0,
+                                  "PlannedRestartVerified":  true,
+                                  "RestartRequestCount":  1,
+                                  "UnexpectedShutdownCount":  0,
+                                  "WindowsEvents":  [
+                                                        {
+                                                            "Id":  1074,
+                                                            "Provider":  "User32",
+                                                            "Utc":  "2026-11-21T22:33:03.3572295Z",
+                                                            "RecordId":  2483
+                                                        },
+                                                        {
+                                                            "Id":  23,
+                                                            "Provider":  "Microsoft-Windows-TerminalServices-LocalSessionManager",
+                                                            "Utc":  "2026-11-21T22:33:04.8331022Z",
+                                                            "RecordId":  214
+                                                        },
+                                                        {
+                                                            "Id":  6006,
+                                                            "Provider":  "EventLog",
+                                                            "Utc":  "2026-11-21T22:33:07.4580187Z",
+                                                            "RecordId":  2487
+                                                        },
+                                                        {
+                                                            "Id":  12,
+                                                            "Provider":  "Microsoft-Windows-Kernel-General",
+                                                            "Utc":  "2026-11-21T22:33:11.5888680Z",
+                                                            "RecordId":  2504
+                                                        },
+                                                        {
+                                                            "Id":  6005,
+                                                            "Provider":  "EventLog",
+                                                            "Utc":  "2026-11-21T22:33:16.6772188Z",
+                                                            "RecordId":  2499
+                                                        }
+                                                    ],
+                                  "LocatorUnchanged":  true,
+                                  "SourceOriginalAndMarkersMatch":  true,
+                                  "DestinationPublished":  false,
+                                  "StagingPresent":  true,
+                                  "OfflineRestoreDbHashes":  {
+                                                                 "archive.sqlite3":  "dff3b99b9d16d13d182c151f40c8d5287d73c52b4fd7c5e4986be75772c285bf",
+                                                                 "archive.sqlite3-wal":  {
+
+                                                                                         },
+                                                                 "archive.sqlite3-shm":  {
+
+                                                                                         }
+                                                             },
+                                  "PostbootDbHashes":  {
+                                                           "archive.sqlite3":  "4480a39e4080a7a84555cd8e6a6f46e61762a2c5e9cda2d2d809346d202dfc7d",
+                                                           "archive.sqlite3-wal":  {
+
+                                                                                   },
+                                                           "archive.sqlite3-shm":  {
+
+                                                                                   }
+                                                       },
+                                  "StagedCompleteOriginalPresent":  false,
+                                  "PartialState":  "Retained prefix matches",
+                                  "PartialPrefixMatches":  true,
+                                  "PartialBytes":  229507072,
+                                  "CheckpointBytes":  36044800,
+                                  "DiagnosticLaunchCount":  1,
+                                  "DiagnosticWorkerRunCount":  0,
+                                  "CorrelatedMove":  true,
+                                  "EventOrderMatches":  true,
+                                  "TimingMatches":  true,
+                                  "ShutdownFailedCount":  0,
+                                  "CleanDrainVerified":  false,
+                                  "Diagnostics":  [
+                                                      {
+                                                          "Utc":  "2026-11-21T22:32:59.3285113Z",
+                                                          "Event":  "MovePreparing",
+                                                          "Component":  "Storage",
+                                                          "Level":  "INFO",
+                                                          "Sequence":  "7",
+                                                          "Launch":  "63772c78fc3e404ab35422925c195ec4",
+                                                          "ServiceRun":  {
+
+                                                                         },
+                                                          "Operation":  "a219b6545a70444b9f8e4ad8effbce0f"
+                                                      },
+                                                      {
+                                                          "Utc":  "2026-11-21T22:33:03.1707538Z",
+                                                          "Event":  "MoveCopying",
+                                                          "Component":  "Storage",
+                                                          "Level":  "INFO",
+                                                          "Sequence":  "8",
+                                                          "Launch":  "63772c78fc3e404ab35422925c195ec4",
+                                                          "ServiceRun":  {
+
+                                                                         },
+                                                          "Operation":  "a219b6545a70444b9f8e4ad8effbce0f"
+                                                      },
+                                                      {
+                                                          "Utc":  "2026-11-21T22:33:03.5251600Z",
+                                                          "Event":  "EndSessionStarted",
+                                                          "Component":  "Desktop",
+                                                          "Level":  "INFO",
+                                                          "Sequence":  "9",
+                                                          "Launch":  "63772c78fc3e404ab35422925c195ec4",
+                                                          "ServiceRun":  {
+
+                                                                         },
+                                                          "Operation":  {
+
+                                                                        }
+                                                      },
+                                                      {
+                                                          "Utc":  "2026-11-21T22:33:03.5387379Z",
+                                                          "Event":  "MoveInterrupted",
+                                                          "Component":  "Storage",
+                                                          "Level":  "WARN",
+                                                          "Sequence":  "10",
+                                                          "Launch":  "63772c78fc3e404ab35422925c195ec4",
+                                                          "ServiceRun":  {
+
+                                                                         },
+                                                          "Operation":  "a219b6545a70444b9f8e4ad8effbce0f"
+                                                      },
+                                                      {
+                                                          "Utc":  "2026-11-21T22:33:03.5574011Z",
+                                                          "Event":  "EndSessionDrained",
+                                                          "Component":  "Desktop",
+                                                          "Level":  "INFO",
+                                                          "Sequence":  "11",
+                                                          "Launch":  "63772c78fc3e404ab35422925c195ec4",
+                                                          "ServiceRun":  {
+
+                                                                         },
+                                                          "Operation":  {
+
+                                                                        }
+                                                      }
+                                                  ]
+                              },
+    "recovery-preflight":  {
+                               "Utc":  "2026-11-21T22:35:06.2393282Z",
+                               "OldProcessAbsent":  true,
+                               "Selection":  {
+                                                 "LocatorSha256":  "916fef38eea6ffd0caa697c3b36cabf3afc279c0e78c9d2dffd933e2bbe27ff8",
+                                                 "Identity":  "6016527e1d21f10e93712531209998a9",
+                                                 "Selection":  "source"
+                                             },
+                               "Database":  {
+                                                "OriginalSha256":  "c5f2d2b3f3972213c61d8756a63742fa61e3685b9c8b459430b571365c12d94b",
+                                                "PhysicalChunks":  4096,
+                                                "OriginalBytes":  2147483648,
+                                                "Integrity":  "ok",
+                                                "ForeignKeyViolations":  0,
+                                                "LogicalSha256":  "435ce2cab4bf5a261a7d007cd155728c7ee3ac4edfa51b8d2f93d19c904208f1",
+                                                "PrivateCommittedDbSha256":  "4480a39e4080a7a84555cd8e6a6f46e61762a2c5e9cda2d2d809346d202dfc7d",
+                                                "LiveHashes":  {
+                                                                   "archive.sqlite3":  "4480a39e4080a7a84555cd8e6a6f46e61762a2c5e9cda2d2d809346d202dfc7d"
+                                                               }
+                                            },
+                               "CommittedDbBytesMatch":  false,
+                               "SyntheticContentMatches":  true,
+                               "ChangedTables":  [
+                                                     {
+                                                         "name":  "browser_notifications",
+                                                         "root":  15,
+                                                         "old":  22,
+                                                         "now":  2,
+                                                         "changedColumns":  [
+                                                                                [
+                                                                                    "id",
+                                                                                    "workspace_id",
+                                                                                    "resource"
+                                                                                ],
+                                                                                [
+                                                                                    "id",
+                                                                                    "resource"
+                                                                                ],
+                                                                                [
+                                                                                    "id",
+                                                                                    "workspace_id",
+                                                                                    "committed_at",
+                                                                                    "account_id",
+                                                                                    "resource"
+                                                                                ],
+                                                                                [
+                                                                                    "id",
+                                                                                    "workspace_id",
+                                                                                    "committed_at",
+                                                                                    "account_id",
+                                                                                    "resource"
+                                                                                ]
+                                                                            ]
+                                                     },
+                                                     {
+                                                         "name":  "telegram_registration",
+                                                         "old":  0,
+                                                         "now":  0
+                                                     }
+                                                 ],
+                               "Drain":  {
+                                             "CleanDrainVerified":  true,
+                                             "WorkerRunCount":  1,
+                                             "WorkerStoppedBeforeMove":  true,
+                                             "CancellationRecordedOnBothEvents":  true,
+                                             "Launch":  "63772c78fc3e404ab35422925c195ec4",
+                                             "Events":  [
+                                                            {
+                                                                "Utc":  "2026-11-21T22:29:36.7816122Z",
+                                                                "Sequence":  2,
+                                                                "Event":  "WorkerStarting",
+                                                                "ServiceRun":  "75463061b79c48a0a1d1de4ce42aa053",
+                                                                "Operation":  {
+
+                                                                              },
+                                                                "Outcome":  {
+
+                                                                            }
+                                                            },
+                                                            {
+                                                                "Utc":  "2026-11-21T22:29:37.1253332Z",
+                                                                "Sequence":  3,
+                                                                "Event":  "WorkerStarted",
+                                                                "ServiceRun":  "75463061b79c48a0a1d1de4ce42aa053",
+                                                                "Operation":  {
+
+                                                                              },
+                                                                "Outcome":  {
+
+                                                                            }
+                                                            },
+                                                            {
+                                                                "Utc":  "2026-11-21T22:32:59.3029262Z",
+                                                                "Sequence":  5,
+                                                                "Event":  "WorkerStopping",
+                                                                "ServiceRun":  "75463061b79c48a0a1d1de4ce42aa053",
+                                                                "Operation":  {
+
+                                                                              },
+                                                                "Outcome":  {
+
+                                                                            }
+                                                            },
+                                                            {
+                                                                "Utc":  "2026-11-21T22:32:59.3259345Z",
+                                                                "Sequence":  6,
+                                                                "Event":  "WorkerStopped",
+                                                                "ServiceRun":  "75463061b79c48a0a1d1de4ce42aa053",
+                                                                "Operation":  {
+
+                                                                              },
+                                                                "Outcome":  {
+
+                                                                            }
+                                                            },
+                                                            {
+                                                                "Utc":  "2026-11-21T22:32:59.3285113Z",
+                                                                "Sequence":  7,
+                                                                "Event":  "MovePreparing",
+                                                                "ServiceRun":  {
+
+                                                                               },
+                                                                "Operation":  "a219b6545a70444b9f8e4ad8effbce0f",
+                                                                "Outcome":  {
+
+                                                                            }
+                                                            },
+                                                            {
+                                                                "Utc":  "2026-11-21T22:33:03.1707538Z",
+                                                                "Sequence":  8,
+                                                                "Event":  "MoveCopying",
+                                                                "ServiceRun":  {
+
+                                                                               },
+                                                                "Operation":  "a219b6545a70444b9f8e4ad8effbce0f",
+                                                                "Outcome":  {
+
+                                                                            }
+                                                            },
+                                                            {
+                                                                "Utc":  "2026-11-21T22:33:03.5251600Z",
+                                                                "Sequence":  9,
+                                                                "Event":  "EndSessionStarted",
+                                                                "ServiceRun":  {
+
+                                                                               },
+                                                                "Operation":  {
+
+                                                                              },
+                                                                "Outcome":  {
+
+                                                                            }
+                                                            },
+                                                            {
+                                                                "Utc":  "2026-11-21T22:33:03.5387379Z",
+                                                                "Sequence":  10,
+                                                                "Event":  "MoveInterrupted",
+                                                                "ServiceRun":  {
+
+                                                                               },
+                                                                "Operation":  "a219b6545a70444b9f8e4ad8effbce0f",
+                                                                "Outcome":  "Canceled"
+                                                            },
+                                                            {
+                                                                "Utc":  "2026-11-21T22:33:03.5574011Z",
+                                                                "Sequence":  11,
+                                                                "Event":  "EndSessionDrained",
+                                                                "ServiceRun":  {
+
+                                                                               },
+                                                                "Operation":  {
+
+                                                                              },
+                                                                "Outcome":  "Canceled"
+                                                            }
+                                                        ]
+                                         }
+                           },
+    "offline-retry":  {
+                          "StartedUtc":  "2026-11-21T22:35:08.5332036Z",
+                          "ExitedUtc":  "2026-11-21T22:35:22.4578983Z",
+                          "Pid":  5944,
+                          "ExitCode":  0,
+                          "StdoutLength":  0,
+                          "StderrLength":  0,
+                          "Preflight":  {
+                                            "Utc":  "2026-11-21T22:35:08.4876804Z",
+                                            "BootUtc":  "2026-11-21T22:33:13.7383280Z",
+                                            "Host":  "OPERON-BENCH",
+                                            "Mac":  "00-15-5D-E8-76-5A",
+                                            "WindowsBuild":  "26200.9974",
+                                            "Session":  1,
+                                            "SessionState":  "WTSActive/unlocked",
+                                            "Residents":  0,
+                                            "Sdk":  "11.0.100 win-x64",
+                                            "RuntimeFrameworks":  [
+                                                                      "Microsoft.AspNetCore.App 11.0.0",
+                                                                      "Microsoft.NETCore.App 11.0.0",
+                                                                      "Microsoft.WindowsDesktop.App 11.0.0"
+                                                                  ],
+                                            "Commit":  "bff393c82f305c14a7bd3d424975c0a6adaa4769",
+                                            "ZipSha256":  "406d104c2b70696c8b1ffffc53955e1aab26c80ff742a8186146af3c2fc9439f",
+                                            "ExeSha256":  "9262eaa99430515dd1b67a012df92a9b09ba2c84a25869a85ec3463e98e7cac3",
+                                            "Images":  {
+                                                           "TeleVault.dll":  {
+                                                                                 "Sha256":  "ffa83c92ca6ec86a8cacb40fb6c4d66159ad63088380d6340333d519ded8655e",
+                                                                                 "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                             },
+                                                           "TeleVault.Worker.dll":  {
+                                                                                        "Sha256":  "4db6dfa4bc0144805616ca4d5ce9658914dfe2bea9f8fe60a6406d2f36f556e9",
+                                                                                        "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                                    }
+                                                       },
+                                            "FixturePinsVerified":  true
+                                        }
+                      },
+    "published":  {
+                      "Utc":  "2026-11-21T22:35:38.2816197Z",
+                      "Selection":  {
+                                        "LocatorSha256":  "939420bd62d2f80d9dc8951978fb2d36cc59e22a802700d797249872e06d33f0",
+                                        "Identity":  "6016527e1d21f10e93712531209998a9",
+                                        "Selection":  "destination"
+                                    },
+                      "DestinationPublished":  true,
+                      "ActiveStaging":  false,
+                      "Source":  {
+                                     "OriginalSha256":  "c5f2d2b3f3972213c61d8756a63742fa61e3685b9c8b459430b571365c12d94b",
+                                     "PhysicalChunks":  4096,
+                                     "OriginalBytes":  2147483648,
+                                     "Integrity":  "ok",
+                                     "ForeignKeyViolations":  0,
+                                     "LogicalSha256":  "435ce2cab4bf5a261a7d007cd155728c7ee3ac4edfa51b8d2f93d19c904208f1",
+                                     "PrivateCommittedDbSha256":  "4480a39e4080a7a84555cd8e6a6f46e61762a2c5e9cda2d2d809346d202dfc7d",
+                                     "LiveHashes":  {
+                                                        "archive.sqlite3":  "4480a39e4080a7a84555cd8e6a6f46e61762a2c5e9cda2d2d809346d202dfc7d"
+                                                    }
+                                 },
+                      "Destination":  {
+                                          "OriginalSha256":  "c5f2d2b3f3972213c61d8756a63742fa61e3685b9c8b459430b571365c12d94b",
+                                          "PhysicalChunks":  4096,
+                                          "OriginalBytes":  2147483648,
+                                          "Integrity":  "ok",
+                                          "ForeignKeyViolations":  0,
+                                          "LogicalSha256":  "435ce2cab4bf5a261a7d007cd155728c7ee3ac4edfa51b8d2f93d19c904208f1",
+                                          "PrivateCommittedDbSha256":  "4480a39e4080a7a84555cd8e6a6f46e61762a2c5e9cda2d2d809346d202dfc7d",
+                                          "LiveHashes":  {
+                                                             "archive.sqlite3":  "4480a39e4080a7a84555cd8e6a6f46e61762a2c5e9cda2d2d809346d202dfc7d"
+                                                         }
+                                      }
+                  },
+    "native-after":  {
+                         "StartedUtc":  "2026-11-21T22:35:42.3666802Z",
+                         "Pid":  5100,
+                         "Creation":  "134397741423680570",
+                         "Preflight":  {
+                                           "Utc":  "2026-11-21T22:35:42.3338621Z",
+                                           "BootUtc":  "2026-11-21T22:33:13.7383280Z",
+                                           "Host":  "OPERON-BENCH",
+                                           "Mac":  "00-15-5D-E8-76-5A",
+                                           "WindowsBuild":  "26200.9974",
+                                           "Session":  1,
+                                           "SessionState":  "WTSActive/unlocked",
+                                           "Residents":  0,
+                                           "Sdk":  "11.0.100 win-x64",
+                                           "RuntimeFrameworks":  [
+                                                                     "Microsoft.AspNetCore.App 11.0.0",
+                                                                     "Microsoft.NETCore.App 11.0.0",
+                                                                     "Microsoft.WindowsDesktop.App 11.0.0"
+                                                                 ],
+                                           "Commit":  "bff393c82f305c14a7bd3d424975c0a6adaa4769",
+                                           "ZipSha256":  "406d104c2b70696c8b1ffffc53955e1aab26c80ff742a8186146af3c2fc9439f",
+                                           "ExeSha256":  "9262eaa99430515dd1b67a012df92a9b09ba2c84a25869a85ec3463e98e7cac3",
+                                           "Images":  {
+                                                          "TeleVault.dll":  {
+                                                                                "Sha256":  "ffa83c92ca6ec86a8cacb40fb6c4d66159ad63088380d6340333d519ded8655e",
+                                                                                "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                            },
+                                                          "TeleVault.Worker.dll":  {
+                                                                                       "Sha256":  "4db6dfa4bc0144805616ca4d5ce9658914dfe2bea9f8fe60a6406d2f36f556e9",
+                                                                                       "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                                   }
+                                                      },
+                                           "FixturePinsVerified":  true
+                                       }
+                     },
+    "native-verified":  {
+                            "Utc":  "2026-11-21T22:35:46.8839888Z",
+                            "Status":  "Archive worker running",
+                            "NativeFolderMatchesDestination":  true,
+                            "WorkerLoopbackListenerCount":  2,
+                            "Selection":  {
+                                              "LocatorSha256":  "939420bd62d2f80d9dc8951978fb2d36cc59e22a802700d797249872e06d33f0",
+                                              "Identity":  "6016527e1d21f10e93712531209998a9",
+                                              "Selection":  "destination"
+                                          },
+                            "CropUnavailable":  false
+                        },
+    "tray-exit":  {
+                      "RequestedUtc":  "2026-11-21T22:35:46.8940278Z",
+                      "ExitedUtc":  "2026-11-21T22:35:47.6604836Z",
+                      "Pid":  5100,
+                      "ExitCode":  0
+                  },
+    "final":  {
+                  "Utc":  "2026-11-21T22:36:01.7700807Z",
+                  "Preflight":  {
+                                    "Utc":  "2026-11-21T22:35:49.9305591Z",
+                                    "BootUtc":  "2026-11-21T22:33:13.7383280Z",
+                                    "Host":  "OPERON-BENCH",
+                                    "Mac":  "00-15-5D-E8-76-5A",
+                                    "WindowsBuild":  "26200.9974",
+                                    "Session":  1,
+                                    "SessionState":  "WTSActive/unlocked",
+                                    "Residents":  0,
+                                    "Sdk":  "11.0.100 win-x64",
+                                    "RuntimeFrameworks":  [
+                                                              "Microsoft.AspNetCore.App 11.0.0",
+                                                              "Microsoft.NETCore.App 11.0.0",
+                                                              "Microsoft.WindowsDesktop.App 11.0.0"
+                                                          ],
+                                    "Commit":  "bff393c82f305c14a7bd3d424975c0a6adaa4769",
+                                    "ZipSha256":  "406d104c2b70696c8b1ffffc53955e1aab26c80ff742a8186146af3c2fc9439f",
+                                    "ExeSha256":  "9262eaa99430515dd1b67a012df92a9b09ba2c84a25869a85ec3463e98e7cac3",
+                                    "Images":  {
+                                                   "TeleVault.dll":  {
+                                                                         "Sha256":  "ffa83c92ca6ec86a8cacb40fb6c4d66159ad63088380d6340333d519ded8655e",
+                                                                         "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                     },
+                                                   "TeleVault.Worker.dll":  {
+                                                                                "Sha256":  "4db6dfa4bc0144805616ca4d5ce9658914dfe2bea9f8fe60a6406d2f36f556e9",
+                                                                                "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                            }
+                                               },
+                                    "FixturePinsVerified":  true
+                                },
+                  "VerifiedArchivePair":  {
+                                              "Utc":  "2026-11-21T22:36:01.7700807Z",
+                                              "Selection":  {
+                                                                "LocatorSha256":  "939420bd62d2f80d9dc8951978fb2d36cc59e22a802700d797249872e06d33f0",
+                                                                "Identity":  "6016527e1d21f10e93712531209998a9",
+                                                                "Selection":  "destination"
+                                                            },
+                                              "DestinationPublished":  true,
+                                              "ActiveStaging":  false,
+                                              "Source":  {
+                                                             "OriginalSha256":  "c5f2d2b3f3972213c61d8756a63742fa61e3685b9c8b459430b571365c12d94b",
+                                                             "PhysicalChunks":  4096,
+                                                             "OriginalBytes":  2147483648,
+                                                             "Integrity":  "ok",
+                                                             "ForeignKeyViolations":  0,
+                                                             "LogicalSha256":  "435ce2cab4bf5a261a7d007cd155728c7ee3ac4edfa51b8d2f93d19c904208f1",
+                                                             "PrivateCommittedDbSha256":  "4480a39e4080a7a84555cd8e6a6f46e61762a2c5e9cda2d2d809346d202dfc7d",
+                                                             "LiveHashes":  {
+                                                                                "archive.sqlite3":  "4480a39e4080a7a84555cd8e6a6f46e61762a2c5e9cda2d2d809346d202dfc7d"
+                                                                            }
+                                                         },
+                                              "Destination":  {
+                                                                  "OriginalSha256":  "c5f2d2b3f3972213c61d8756a63742fa61e3685b9c8b459430b571365c12d94b",
+                                                                  "PhysicalChunks":  4096,
+                                                                  "OriginalBytes":  2147483648,
+                                                                  "Integrity":  "ok",
+                                                                  "ForeignKeyViolations":  0,
+                                                                  "LogicalSha256":  "435ce2cab4bf5a261a7d007cd155728c7ee3ac4edfa51b8d2f93d19c904208f1",
+                                                                  "PrivateCommittedDbSha256":  "4480a39e4080a7a84555cd8e6a6f46e61762a2c5e9cda2d2d809346d202dfc7d",
+                                                                  "LiveHashes":  {
+                                                                                     "archive.sqlite3":  "4480a39e4080a7a84555cd8e6a6f46e61762a2c5e9cda2d2d809346d202dfc7d"
+                                                                                 }
+                                                              }
+                                          }
+              },
+    "initial-fixture-clone-restore":  {
+                                          "StartedUtc":  "2026-11-21T22:26:25.4076431Z",
+                                          "ExitedUtc":  "2026-11-21T22:26:29.5305998Z",
+                                          "Pid":  8228,
+                                          "ExitCode":  1,
+                                          "StdoutLength":  0,
+                                          "StderrLength":  95,
+                                          "Preflight":  {
+                                                            "Utc":  "2026-11-21T22:26:25.3580623Z",
+                                                            "BootUtc":  "2026-11-21T21:05:56.7802180Z",
+                                                            "Host":  "OPERON-BENCH",
+                                                            "Mac":  "00-15-5D-E8-76-5A",
+                                                            "WindowsBuild":  "26200.9974",
+                                                            "Session":  1,
+                                                            "SessionState":  "WTSActive/unlocked",
+                                                            "Residents":  0,
+                                                            "Sdk":  "11.0.100 win-x64",
+                                                            "RuntimeFrameworks":  [
+                                                                                      "Microsoft.AspNetCore.App 11.0.0",
+                                                                                      "Microsoft.NETCore.App 11.0.0",
+                                                                                      "Microsoft.WindowsDesktop.App 11.0.0"
+                                                                                  ],
+                                                            "Commit":  "bff393c82f305c14a7bd3d424975c0a6adaa4769",
+                                                            "ZipSha256":  "406d104c2b70696c8b1ffffc53955e1aab26c80ff742a8186146af3c2fc9439f",
+                                                            "ExeSha256":  "9262eaa99430515dd1b67a012df92a9b09ba2c84a25869a85ec3463e98e7cac3",
+                                                            "Images":  {
+                                                                           "TeleVault.dll":  {
+                                                                                                 "Sha256":  "ffa83c92ca6ec86a8cacb40fb6c4d66159ad63088380d6340333d519ded8655e",
+                                                                                                 "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                                             },
+                                                                           "TeleVault.Worker.dll":  {
+                                                                                                        "Sha256":  "4db6dfa4bc0144805616ca4d5ce9658914dfe2bea9f8fe60a6406d2f36f556e9",
+                                                                                                        "ProductVersion":  "1.0.0+bff393c82f305c14a7bd3d424975c0a6adaa4769"
+                                                                                                    }
+                                                                       },
+                                                            "FixturePinsVerified":  true
+                                                        }
+                                      },
+    "native-copying-gate":  {
+                                "Utc":  "2026-11-21T22:33:03.2361423Z",
+                                "PriorBootUtc":  "2026-11-21T21:05:56.7802180Z",
+                                "OwnerPid":  6976,
+                                "MainDisabled":  true,
+                                "WorkerTcpListeners":  0,
+                                "FirstBytes":  5898240,
+                                "GrowthBytes":  20840448,
+                                "DurableCheckpointBytes":  36044800,
+                                "MarkerSha256":  "bb32033b0f2c1c1a9e2964a6808ffb2a26b75fc4cfc7a787e8891ea3fae29dd3"
+                            },
+    "RecoveryComplete":  true,
+    "InitialRecoveryVerifierErrorRecorded":  true,
+    "RestartAborted":  false
+}
