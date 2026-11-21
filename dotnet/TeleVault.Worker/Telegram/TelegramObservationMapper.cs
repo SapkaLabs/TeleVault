@@ -1,0 +1,215 @@
+using System.Collections.Immutable;
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text.Json;
+using TeleVault.Worker.Storage;
+using TL;
+
+namespace TeleVault.Worker.Telegram;
+
+internal enum TelegramCaptureSecret { Evidence = 1, OriginalReference = 2, PeerCache = 3 }
+
+/// <summary>Turns public Telegram replies into archive observations without changing the receive position.</summary>
+internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte[], ImmutableArray<byte>> protect)
+{
+    internal IEnumerable<CaptureInput> MapUpdate(Update update, Func<Peer, string?> display) => update switch
+    {
+        UpdateNewChannelMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: true, display)],
+        UpdateEditChannelMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: true, display)],
+        UpdateNewMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: false, display)],
+        UpdateEditMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: false, display)],
+        UpdateDeleteChannelMessages { channel_id: > 0, messages.Length: > 0 } deleted
+            when deleted.messages.All(id => id > 0) => ChannelDeletions(deleted),
+        UpdateDeleteMessages or UpdateDeleteChannelMessages => [Unresolved(update)],
+        _ => [new OutsideMessageArchive()],
+    };
+
+    private CaptureInput PositionedMessage(MessageBase message, int pts, int count, bool channel, Func<Peer, string?> display)
+    {
+        TelegramPeer? peer = ReadPeer(message.Peer);
+        SourceTransition? position = null;
+        if (pts > 0 && count > 0 && peer is not null && (peer.Kind == TelegramPeerKind.Channel) == channel)
+            position = new SourceTransition(channel ? peer.Id : 0, pts);
+        return MapMessage(message, position, display);
+    }
+
+    internal CaptureInput MapMessage(MessageBase input, SourceTransition? position, Func<Peer, string?> display,
+        TelegramPeer? requested = null)
+    {
+        TelegramPeer? peer = ReadPeer(input.Peer);
+        if (input is not Message message || input.ID <= 0 || peer is null || requested is not null && peer != requested)
+            return Unresolved(input, requested ?? peer, input.ID > 0 ? input.ID : null);
+
+        TelegramPeer? sender = ReadPeer(message.From);
+        long? sent = SourceTime(message.date);
+        long? edited = SourceTime(message.edit_date);
+        int? replyTo = message.reply_to is MessageReplyHeader { reply_to_msg_id: > 0 } reply &&
+            (reply.reply_to_peer_id is null || ReadPeer(reply.reply_to_peer_id) == peer) ? reply.reply_to_msg_id : null;
+        bool outgoing = message.flags.HasFlag(Message.Flags.out_);
+        var media = new List<Attachment>();
+        MapMedia(message.media, media, depth: 0);
+        var state = new PresentMessage(message.message ?? string.Empty, [.. media.Select(item => item.Media)], sent, edited,
+            outgoing, replyTo, sender, message.From is { } from ? display(from) : null);
+
+        byte[] identity = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            state.Body, state.SentAt, state.EditedAt, state.Outgoing, state.ReplyTo,
+            SenderKind = sender?.Kind, SenderId = sender?.Id,
+            Entities = message.entities?.Select(entity => Convert.ToHexString(SHA256.HashData(Encode(entity)))).ToArray(),
+            Media = media.Select(item => new
+            {
+                item.Media.Kind, item.Media.SourceId, item.Media.Mime, item.Media.FileName, item.Media.Length, item.Digest,
+            }).ToArray(),
+        });
+        return new MessageObservation(peer, message.id, position, ImmutableArray.Create(SHA256.HashData(identity)), state);
+    }
+
+    private static IEnumerable<CaptureInput> ChannelDeletions(UpdateDeleteChannelMessages deleted)
+    {
+        var peer = new TelegramPeer(TelegramPeerKind.Channel, deleted.channel_id);
+        var transition = deleted.pts > 0 && deleted.pts_count > 0 ? new SourceTransition(peer.Id, deleted.pts) : null;
+        foreach (int id in deleted.messages)
+            yield return new MessageObservation(peer, id, transition, [1], new DeletedMessage());
+    }
+
+    private UnresolvedCapture Unresolved(IObject input, TelegramPeer? peer = null, int? message = null) =>
+        new(peer, message, protect(TelegramCaptureSecret.Evidence, Encode(input)));
+
+    private void MapMedia(MessageMedia? input, List<Attachment> media, int depth)
+    {
+        switch (input)
+        {
+            case null:
+                break;
+            case MessageMediaPhoto photo:
+                AddPhoto(photo.photo, media);
+                if (photo.video is not null)
+                    AddDocument(photo.video, media);
+                break;
+            case MessageMediaDocument document:
+                AddDocument(document.document, media);
+                foreach (var alternate in document.alt_documents ?? [])
+                    AddDocument(alternate, media);
+                if (document.video_cover is not null)
+                    AddPhoto(document.video_cover, media);
+                break;
+            case MessageMediaWebPage { webpage: WebPage page }:
+                if (page.photo is not null)
+                    AddPhoto(page.photo, media);
+                if (page.document is not null)
+                    AddDocument(page.document, media);
+                break;
+            case MessageMediaGame { game: { } game }:
+                AddPhoto(game.photo, media);
+                if (game.document is not null)
+                    AddDocument(game.document, media);
+                break;
+            case MessageMediaPaidMedia paid when depth < 12:
+                foreach (var item in paid.extended_media ?? [])
+                {
+                    if (item is MessageExtendedMedia unlocked)
+                        MapMedia(unlocked.media, media, depth + 1);
+                    else
+                        AddEvidence(item, media);
+                }
+                break;
+            case MessageMediaStory { story: StoryItem story } when depth < 12:
+                MapMedia(story.media, media, depth + 1);
+                break;
+            case MessageMediaInvoice invoice when depth < 12:
+                if (invoice.photo is WebDocument invoicePhoto)
+                    AddTelegramWebDocument(invoicePhoto, media);
+                if (invoice.extended_media is MessageExtendedMedia invoiceMedia)
+                    MapMedia(invoiceMedia.media, media, depth + 1);
+                else if (invoice.extended_media is { } preview)
+                    AddEvidence(preview, media);
+                AddEvidence(invoice, media);
+                break;
+            default:
+                AddEvidence(input, media);
+                break;
+        }
+    }
+
+    private void AddPhoto(PhotoBase? input, List<Attachment> media)
+    {
+        if (input is Photo { id: > 0, LargestPhotoSize: { } size } photo)
+        {
+            var location = new InputPhotoFileLocation
+            {
+                id = photo.id, access_hash = photo.access_hash, file_reference = photo.file_reference ?? [], thumb_size = size.Type,
+            };
+            AddOriginal(media, CapturedMediaKind.Photo, photo.id, photo.dc_id, location, "image/jpeg", null, size.FileSize);
+        }
+        else
+            media.Add(new Attachment(new CapturedMedia(CapturedMediaKind.Photo, null, null, null, null)));
+    }
+
+    private void AddDocument(DocumentBase? input, List<Attachment> media)
+    {
+        if (input is Document { id: > 0 } document)
+        {
+            var location = new InputDocumentFileLocation
+            {
+                id = document.id, access_hash = document.access_hash, file_reference = document.file_reference ?? [], thumb_size = string.Empty,
+            };
+            AddOriginal(media, CapturedMediaKind.Document, document.id, document.dc_id, location,
+                document.mime_type, document.Filename, document.size);
+        }
+        else
+            media.Add(new Attachment(new CapturedMedia(CapturedMediaKind.Document, null, null, null, null)));
+    }
+
+    private void AddTelegramWebDocument(WebDocument document, List<Attachment> media)
+    {
+        if (document.size < 0 || string.IsNullOrEmpty(document.url))
+            return;
+        string? name = document.attributes?.OfType<DocumentAttributeFilename>().FirstOrDefault()?.file_name;
+        byte[] digest = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { document.url, document.size, document.mime_type, name }));
+        long source = BinaryPrimitives.ReadInt64LittleEndian(digest) & long.MaxValue;
+        var location = new InputWebFileLocation { url = document.url, access_hash = document.access_hash };
+        var reference = protect(TelegramCaptureSecret.OriginalReference, Encode(location, 0));
+        media.Add(new Attachment(new CapturedMedia(CapturedMediaKind.Other, Math.Max(source, 1), document.mime_type,
+            name, document.size, reference), Convert.ToHexString(digest)));
+    }
+
+    private void AddOriginal(List<Attachment> items, CapturedMediaKind kind, long id, int dc, InputFileLocationBase location,
+        string? mime, string? name, long length)
+    {
+        var locator = dc > 0 && length >= 0
+            ? protect(TelegramCaptureSecret.OriginalReference, Encode(location, dc)) : ImmutableArray<byte>.Empty;
+        items.Add(new Attachment(new CapturedMedia(kind, id, mime, name, length >= 0 ? length : null, locator)));
+    }
+
+    private void AddEvidence(IObject value, List<Attachment> items)
+    {
+        byte[] raw = Encode(value);
+        string digest = Convert.ToHexString(SHA256.HashData(raw));
+        items.Add(new Attachment(new CapturedMedia(CapturedMediaKind.Other, null, null, null, null,
+            ProtectedMetadata: protect(TelegramCaptureSecret.Evidence, raw)), digest));
+    }
+
+    private static byte[] Encode(IObject value, int? dataCenter = null)
+    {
+        using var buffer = new MemoryStream();
+        using var writer = new BinaryWriter(buffer);
+        if (dataCenter is { } dc)
+            writer.Write(dc);
+        value.WriteTL(writer);
+        writer.Flush();
+        return buffer.ToArray();
+    }
+
+    private static long? SourceTime(DateTime date) => date <= DateTime.UnixEpoch ? null :
+        new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Utc)).ToUnixTimeSeconds();
+
+    internal static TelegramPeer? ReadPeer(Peer? peer) => peer switch
+    {
+        PeerUser { user_id: > 0 } user => new TelegramPeer(TelegramPeerKind.User, user.user_id),
+        PeerChat { chat_id: > 0 } chat => new TelegramPeer(TelegramPeerKind.Group, chat.chat_id),
+        PeerChannel { channel_id: > 0 } channel => new TelegramPeer(TelegramPeerKind.Channel, channel.channel_id),
+        _ => null,
+    };
+
+    private sealed record Attachment(CapturedMedia Media, string? Digest = null);
+}

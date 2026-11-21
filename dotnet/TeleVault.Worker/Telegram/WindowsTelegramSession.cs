@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
@@ -110,6 +111,32 @@ internal sealed class WindowsTelegramSession
     }
 
     internal void DeleteChallenge() => _challenge.Delete();
+
+    internal ImmutableArray<byte> ProtectCaptureRecord(TelegramCaptureSecret purpose, byte[] value)
+    {
+        try
+        {
+            return ImmutableArray.Create(ProtectedData.Protect(value, CaptureEntropy(purpose), DataProtectionScope.CurrentUser));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(value);
+        }
+    }
+
+    internal byte[] ReadCaptureRecord(TelegramCaptureSecret purpose, ImmutableArray<byte> value) =>
+        ProtectedData.Unprotect(value.ToArray(), CaptureEntropy(purpose), DataProtectionScope.CurrentUser);
+
+    private byte[] CaptureEntropy(TelegramCaptureSecret purpose)
+    {
+        var binding = new byte[4 + 32 + 2 * sizeof(long) + sizeof(byte)];
+        "TVB1"u8.CopyTo(binding);
+        Encoding.ASCII.GetBytes(_owner.Archive.Value, binding.AsSpan(4, 32));
+        BinaryPrimitives.WriteInt64LittleEndian(binding.AsSpan(36), _owner.Account.WorkspaceId);
+        BinaryPrimitives.WriteInt64LittleEndian(binding.AsSpan(44), _owner.Account.AccountId);
+        binding[52] = (byte)purpose;
+        return binding;
+    }
 
     internal void DeleteRevokedSession()
     {

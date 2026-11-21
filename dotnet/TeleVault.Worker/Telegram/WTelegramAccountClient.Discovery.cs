@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using TeleVault.Worker.Storage;
 using TL;
 using WTelegram;
+using static TeleVault.Worker.Telegram.TelegramObservationMapper;
 
 namespace TeleVault.Worker.Telegram;
 
@@ -83,14 +84,6 @@ internal sealed partial class WTelegramAccountClient
         string name = $"{user.first_name} {user.last_name}".Trim();
         return name.Length == 0 ? user.MainUsername : name;
     }
-
-    private static TelegramPeer? ReadPeer(Peer? peer) => peer switch
-    {
-        PeerUser { user_id: > 0 } user => new TelegramPeer(TelegramPeerKind.User, user.user_id),
-        PeerChat { chat_id: > 0 } chat => new TelegramPeer(TelegramPeerKind.Group, chat.chat_id),
-        PeerChannel { channel_id: > 0 } channel => new TelegramPeer(TelegramPeerKind.Channel, channel.channel_id),
-        _ => null,
-    };
 
     private sealed record DialogPosition(TelegramPeer Peer, InputPeer Input, int MessageId, DateTime Date);
 }

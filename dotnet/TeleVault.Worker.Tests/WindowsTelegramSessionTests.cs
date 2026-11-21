@@ -94,6 +94,24 @@ public sealed class WindowsTelegramSessionTests
         Assert.IsNull(reopened.LoadChallenge());
     }
 
+    [TestMethod]
+    public void CaptureRecordsBindToArchiveAccountAndPurposeAcrossReauthorization()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Capture source references require Windows DPAPI.");
+
+        using var profile = new PrivateProfile();
+        var owner = profile.Open(ProfileOwner);
+        byte[] clear = [10, 20, 30];
+        var encrypted = owner.ProtectCaptureRecord(TelegramCaptureSecret.OriginalReference, clear);
+        CollectionAssert.AreEqual(new byte[3], clear);
+        var reauthorized = profile.Open(ProfileOwner with { Generation = ProfileOwner.Generation + 1, RegistrationRevision = Guid.NewGuid() });
+        CollectionAssert.AreEqual(new byte[] { 10, 20, 30 }, reauthorized.ReadCaptureRecord(TelegramCaptureSecret.OriginalReference, encrypted));
+        var neighbor = profile.Open(ProfileOwner with { Account = new AccountArchive(1, 12) });
+        Assert.ThrowsExactly<CryptographicException>(() => neighbor.ReadCaptureRecord(TelegramCaptureSecret.OriginalReference, encrypted));
+        Assert.ThrowsExactly<CryptographicException>(() => owner.ReadCaptureRecord(TelegramCaptureSecret.Evidence, encrypted));
+    }
+
     private static TelegramSessionOwner ProfileOwner { get; } = new(
         new ArchiveIdentity("0123456789abcdef0123456789abcdef"),
         new AccountArchive(1, 11), Guid.Parse("501fd1159b1d4c13b9104a2ee9a4bd41"), 4);
