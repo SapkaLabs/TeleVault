@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const { once } = require("node:events");
 const { readFile } = require("node:fs/promises");
 const { join } = require("node:path");
@@ -137,11 +138,19 @@ test("ASP.NET reader supports protected setup, independent challenges, capture, 
       await active.getByText("Pebble from Fixture A", { exact: true }).waitFor();
       await active.getByText("Earlier fixture message", { exact: true }).waitFor();
       assert.equal(await active.getByText("Pebble from Fixture B", { exact: true }).count(), 0);
+      await active.getByRole("button", { name: "Preview original" }).click();
+      const preview = active.getByRole("img", { name: "Synthetic.png" });
+      assert.equal(await preview.evaluate(async image => {
+        await image.decode();
+        return image.naturalWidth;
+      }), 1);
       const download = page.waitForEvent("download");
       await active.getByRole("link", { name: "Save original" }).click();
       const file = await download;
       assert.equal(file.suggestedFilename(), "Synthetic.png");
-      assert.equal((await readFile(await file.path())).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      const bytes = await readFile(await file.path());
+      assert.equal(createHash("sha256").update(bytes).digest("hex"),
+        "a3ddde277d24c767cf92bc0c94b6af6a36652e760d3096aea896f111b356aafa");
 
       phase = "switching accounts and restarting the browser authority";
       await page.getByLabel("Archive account").selectOption({ label: "Fixture B" });

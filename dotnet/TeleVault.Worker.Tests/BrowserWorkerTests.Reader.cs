@@ -30,7 +30,12 @@ public sealed partial class BrowserWorkerTests
 
         var (cedar, cedarChat, peer) = SeedReaderChat(archive, registration, "Synthetic Cedar", 101);
         var (pine, pineChat, _) = SeedReaderChat(archive, registration, "Synthetic Pine", 102);
-        byte[] png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x10, 0x20, 0x30, 0x40];
+        byte[] png = new byte[MediaChunk.MaximumLength + 12];
+        byte[] signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+        signature.CopyTo(png, 0);
+        byte[] acrossBoundary = [1, 2, 3, 4, 5, 6];
+        int boundary = MediaChunk.MaximumLength - 2;
+        acrossBoundary.CopyTo(png, boundary);
         var original = new CapturedMedia(CapturedMediaKind.Document, 303, "application/octet-stream", "Synthetic.png", png.Length, [1]);
         RecordReaderMessage(archive, cedar, peer, 0, 2, new PresentMessage("pebble from cedar", [original], SentAt: 1700000100));
         RecordReaderMessage(archive, pine, peer, 0, 2, new PresentMessage("pebble from pine", []));
@@ -39,7 +44,7 @@ public sealed partial class BrowserWorkerTests
 
         var downloader = new ArchiveMediaDownloader(archive, mounted.BinaryStore);
         var mediaSource = new ReaderOriginalSource(png);
-        for (int step = 0; step < 4; step++)
+        for (int step = 0; step < 7; step++)
             Assert.IsTrue(await downloader.DownloadAsync(cedar, mediaSource));
         long media = archive.ReadArchiveJobs(1, cedar.Scope.AccountId, 0).Single(row => row.Kind == ArchiveJobKind.Media).Original!.Id;
 
@@ -100,9 +105,12 @@ public sealed partial class BrowserWorkerTests
         Assert.AreEqual(HttpStatusCode.NotFound, foreign.StatusCode);
         using var partial = await Send(HttpMethod.Get, originalPath + "?preview=1", bearer, range: "bytes=1-4");
         Assert.AreEqual(HttpStatusCode.PartialContent, partial.StatusCode);
-        Assert.AreEqual("bytes 1-4/12", partial.Content.Headers.ContentRange?.ToString());
+        Assert.AreEqual($"bytes 1-4/{png.Length}", partial.Content.Headers.ContentRange?.ToString());
         Assert.AreEqual("image/png", partial.Content.Headers.ContentType?.MediaType);
         CollectionAssert.AreEqual(png[1..5], await partial.Content.ReadAsByteArrayAsync());
+        using var across = await Send(HttpMethod.Get, originalPath, bearer, range: $"bytes={boundary}-{boundary + 5}");
+        Assert.AreEqual(HttpStatusCode.PartialContent, across.StatusCode);
+        CollectionAssert.AreEqual(acrossBoundary, await across.Content.ReadAsByteArrayAsync());
         using var invalid = await Send(HttpMethod.Get, originalPath, bearer, range: "bytes=0-1,4-5");
         Assert.AreEqual(HttpStatusCode.RequestedRangeNotSatisfiable, invalid.StatusCode);
         using var fallback = await Send(HttpMethod.Get, originalPath, bearer, range: "bytes=-4", ifRange: "\"other\"");
@@ -160,8 +168,12 @@ public sealed partial class BrowserWorkerTests
 
     private sealed class ReaderOriginalSource(byte[] bytes) : ITelegramOriginalSource
     {
-        public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset) =>
-            Task.FromResult(new TelegramOriginalChunk(bytes, true, [1]));
+        public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
+        {
+            int start = checked((int)offset);
+            int stop = Math.Min(bytes.Length, start + MediaChunk.MaximumLength);
+            return Task.FromResult(new TelegramOriginalChunk(bytes[start..stop], stop == bytes.Length, [1]));
+        }
     }
 
     private sealed class ReaderTestDirectory : IDisposable
