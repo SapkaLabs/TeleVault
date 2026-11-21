@@ -1,0 +1,74 @@
+﻿2026-11-21T17:16:57.9856428Z PASS zero TeleVault processes and zero TCP listening rows for all tracked test PIDs.
+2026-11-21T17:16:59.4415965Z PREFLIGHT [A initial launch] TeleVault #84 / PR #95; 956fec6de619f92464e9bdd4e0b215333fc2499c; exact ZIP/exe/two DLL pins; OPERON-BENCH Ethernet 00-15-5D-E8-76-5A; Windows 11 Pro 25H2 x64 26200.9974; RDP session 1 active/unlocked, same shell, WinSta0 Default; owner-only NTFS; isolated SDK 11.0.100 win-x64; HTTP(S) to stock Edge, baseline 2 visible HWND(s) preserved. Applies also to any activation-triggered synthetic browser launch.
+2026-11-21T17:16:59.4750557Z LAUNCH A initial launch PID=4116 creation_filetime_utc=134397550194646269
+2026-11-21T17:17:01.0598957Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=True workers=1 listeners=4116@127.0.0.1:51897,4116@::1:51897.
+2026-11-21T17:17:01.7413025Z PASS Explorer notification-area/overflow snapshot: 1 TeleVault icon(s).
+2026-11-21T17:17:01.7652091Z OBS [A startup] 0,0ms PIDs= windows= visible= TCP=
+2026-11-21T17:17:01.7652091Z OBS [A startup] 1448,4ms PIDs=4116 windows= visible= TCP=
+2026-11-21T17:17:01.7742867Z OBS [A startup] 1575,8ms PIDs=4116 windows=262334 visible= TCP=
+2026-11-21T17:17:01.7813689Z OBS [A startup] 1591,3ms PIDs=4116 windows=262334 visible=262334 TCP=
+2026-11-21T17:17:01.7813689Z OBS [A startup] 1859,5ms PIDs=4116 windows=262334 visible=262334 TCP=4116@127.0.0.1:51897
+2026-11-21T17:17:01.7950246Z OBS [A startup] 1875,7ms PIDs=4116 windows=262334 visible=262334 TCP=4116@::1:51897,4116@127.0.0.1:51897
+2026-11-21T17:17:01.8105910Z OBS [A startup] samples=226 max_sample_gap_ms=63,0 max_processes=1 max_main_windows=1 max_worker_pids=1 max_worker_pid_ports=1 nonloopback_rows=0
+2026-11-21T17:17:01.8544873Z PASS A first launch: profile and approved archive created and selected; locator SHA-256 f982dcafc56727d3db0346543f5cd59e0fc38e0c5e2d1650fb851cbaf6ab84f1.
+2026-11-21T17:17:02.1201983Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=True workers=1 listeners=4116@127.0.0.1:51897,4116@::1:51897.
+2026-11-21T17:17:02.3974327Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=False workers=1 listeners=4116@127.0.0.1:51897,4116@::1:51897.
+2026-11-21T17:17:03.0224074Z PASS Explorer notification-area/overflow snapshot: 1 TeleVault icon(s).
+2026-11-21T17:17:03.5344393Z PREFLIGHT [B cross-profile running activation] TeleVault #84 / PR #95; 956fec6de619f92464e9bdd4e0b215333fc2499c; exact ZIP/exe/two DLL pins; OPERON-BENCH Ethernet 00-15-5D-E8-76-5A; Windows 11 Pro 25H2 x64 26200.9974; RDP session 1 active/unlocked, same shell, WinSta0 Default; owner-only NTFS; isolated SDK 11.0.100 win-x64; HTTP(S) to stock Edge, baseline 2 visible HWND(s) preserved. Applies also to any activation-triggered synthetic browser launch.
+2026-11-21T17:17:03.5503791Z LAUNCH B cross-profile running activation PID=10320 creation_filetime_utc=134397550235455717
+2026-11-21T17:17:03.6334872Z PASS activation client PID=10320 exit=0; stdout/stderr empty.
+2026-11-21T17:17:04.1017927Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=True workers=1 listeners=4116@127.0.0.1:51897,4116@::1:51897.
+2026-11-21T17:17:04.7110314Z PASS Explorer notification-area/overflow snapshot: 1 TeleVault icon(s).
+2026-11-21T17:17:04.7141891Z OBS [B cross-profile running activation] 0,0ms PIDs=4116 windows=262334 visible= TCP=4116@::1:51897,4116@127.0.0.1:51897
+2026-11-21T17:17:04.7211849Z OBS [B cross-profile running activation] 525,4ms PIDs=4116,10320 windows=262334 visible= TCP=4116@::1:51897,4116@127.0.0.1:51897
+2026-11-21T17:17:04.7281974Z OBS [B cross-profile running activation] 587,4ms PIDs=4116,10320 windows=262334 visible=262334 TCP=4116@::1:51897,4116@127.0.0.1:51897
+2026-11-21T17:17:04.7351962Z OBS [B cross-profile running activation] 626,8ms PIDs=4116 windows=262334 visible=262334 TCP=4116@::1:51897,4116@127.0.0.1:51897
+2026-11-21T17:17:04.7412078Z OBS [B cross-profile running activation] samples=96 max_sample_gap_ms=41,4 max_processes=2 max_main_windows=1 max_worker_pids=1 max_worker_pid_ports=1 nonloopback_rows=0
+2026-11-21T17:17:04.7412078Z PASS B cross-profile running activation: stable locator SHA-256 f982dcafc56727d3db0346543f5cd59e0fc38e0c5e2d1650fb851cbaf6ab84f1; alternate profile/archive remain absent when applicable.
+2026-11-21T17:17:04.8442799Z CAPTURE 01-A-revealed-after-B: candidate-owned status/control strip, pending bench inspection.
+2026-11-21T17:17:05.0729600Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=True workers=1 listeners=4116@127.0.0.1:51897,4116@::1:51897.
+2026-11-21T17:17:05.3217427Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=False workers=1 listeners=4116@127.0.0.1:51897,4116@::1:51897.
+2026-11-21T17:17:05.8974107Z PASS Explorer notification-area/overflow snapshot: 1 TeleVault icon(s).
+2026-11-21T17:17:06.3498229Z PREFLIGHT [A same-profile running activation] TeleVault #84 / PR #95; 956fec6de619f92464e9bdd4e0b215333fc2499c; exact ZIP/exe/two DLL pins; OPERON-BENCH Ethernet 00-15-5D-E8-76-5A; Windows 11 Pro 25H2 x64 26200.9974; RDP session 1 active/unlocked, same shell, WinSta0 Default; owner-only NTFS; isolated SDK 11.0.100 win-x64; HTTP(S) to stock Edge, baseline 2 visible HWND(s) preserved. Applies also to any activation-triggered synthetic browser launch.
+2026-11-21T17:17:06.3518260Z LAUNCH A same-profile running activation PID=8536 creation_filetime_utc=134397550263522566
+2026-11-21T17:17:06.4113636Z PASS activation client PID=8536 exit=0; stdout/stderr empty.
+2026-11-21T17:17:06.7324889Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=True workers=1 listeners=4116@127.0.0.1:51897,4116@::1:51897.
+2026-11-21T17:17:07.3036903Z PASS Explorer notification-area/overflow snapshot: 1 TeleVault icon(s).
+2026-11-21T17:17:07.3069013Z OBS [A same-profile running activation] 0,0ms PIDs=4116 windows=262334 visible= TCP=4116@::1:51897,4116@127.0.0.1:51897
+2026-11-21T17:17:07.3069013Z OBS [A same-profile running activation] 456,8ms PIDs=4116,8536 windows=262334 visible= TCP=4116@::1:51897,4116@127.0.0.1:51897
+2026-11-21T17:17:07.3183518Z OBS [A same-profile running activation] 505,6ms PIDs=4116,8536 windows=262334 visible=262334 TCP=4116@::1:51897,4116@127.0.0.1:51897
+2026-11-21T17:17:07.3231537Z OBS [A same-profile running activation] 520,7ms PIDs=4116 windows=262334 visible=262334 TCP=4116@::1:51897,4116@127.0.0.1:51897
+2026-11-21T17:17:07.3231537Z OBS [A same-profile running activation] samples=88 max_sample_gap_ms=30,6 max_processes=2 max_main_windows=1 max_worker_pids=1 max_worker_pid_ports=1 nonloopback_rows=0
+2026-11-21T17:17:07.3389796Z PASS A same-profile running activation: stable locator SHA-256 f982dcafc56727d3db0346543f5cd59e0fc38e0c5e2d1650fb851cbaf6ab84f1; alternate profile/archive remain absent when applicable.
+2026-11-21T17:17:08.2047629Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=True workers=0 listeners=.
+2026-11-21T17:17:08.7734597Z PASS Explorer notification-area/overflow snapshot: 1 TeleVault icon(s).
+2026-11-21T17:17:08.7744650Z PASS native Stop and owned confirmation: worker stops; A remains the desktop resident.
+2026-11-21T17:17:09.0168162Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=True workers=0 listeners=.
+2026-11-21T17:17:09.3658360Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=False workers=0 listeners=.
+2026-11-21T17:17:09.9284533Z PASS Explorer notification-area/overflow snapshot: 1 TeleVault icon(s).
+2026-11-21T17:17:10.3659378Z PREFLIGHT [C cross-profile stopped activation] TeleVault #84 / PR #95; 956fec6de619f92464e9bdd4e0b215333fc2499c; exact ZIP/exe/two DLL pins; OPERON-BENCH Ethernet 00-15-5D-E8-76-5A; Windows 11 Pro 25H2 x64 26200.9974; RDP session 1 active/unlocked, same shell, WinSta0 Default; owner-only NTFS; isolated SDK 11.0.100 win-x64; HTTP(S) to stock Edge, baseline 2 visible HWND(s) preserved. Applies also to any activation-triggered synthetic browser launch.
+2026-11-21T17:17:10.3659378Z LAUNCH C cross-profile stopped activation PID=3408 creation_filetime_utc=134397550303747296
+2026-11-21T17:17:10.4389555Z PASS activation client PID=3408 exit=0; stdout/stderr empty.
+2026-11-21T17:17:10.6998837Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=True workers=0 listeners=.
+2026-11-21T17:17:11.2721197Z PASS Explorer notification-area/overflow snapshot: 1 TeleVault icon(s).
+2026-11-21T17:17:11.2765674Z OBS [C cross-profile stopped activation] 0,0ms PIDs=4116 windows=262334 visible= TCP=
+2026-11-21T17:17:11.2836026Z OBS [C cross-profile stopped activation] 450,2ms PIDs=3408,4116 windows=262334 visible= TCP=
+2026-11-21T17:17:11.2836026Z OBS [C cross-profile stopped activation] 497,3ms PIDs=3408,4116 windows=262334 visible=262334 TCP=
+2026-11-21T17:17:11.2926441Z OBS [C cross-profile stopped activation] 513,2ms PIDs=4116 windows=262334 visible=262334 TCP=
+2026-11-21T17:17:11.3034897Z OBS [C cross-profile stopped activation] samples=85 max_sample_gap_ms=23,6 max_processes=2 max_main_windows=1 max_worker_pids=0 max_worker_pid_ports=0 nonloopback_rows=0
+2026-11-21T17:17:11.3086133Z PASS C cross-profile stopped activation: stable locator SHA-256 f982dcafc56727d3db0346543f5cd59e0fc38e0c5e2d1650fb851cbaf6ab84f1; alternate profile/archive remain absent when applicable.
+2026-11-21T17:17:11.3688045Z CAPTURE 02-A-revealed-still-stopped: candidate-owned status/control strip, pending bench inspection.
+2026-11-21T17:17:11.9023237Z PREFLIGHT [offline --copy-archive from valid independent synthetic profile] TeleVault #84 / PR #95; 956fec6de619f92464e9bdd4e0b215333fc2499c; exact ZIP/exe/two DLL pins; OPERON-BENCH Ethernet 00-15-5D-E8-76-5A; Windows 11 Pro 25H2 x64 26200.9974; RDP session 1 active/unlocked, same shell, WinSta0 Default; owner-only NTFS; isolated SDK 11.0.100 win-x64; HTTP(S) to stock Edge, baseline 2 visible HWND(s) preserved. Applies also to any activation-triggered synthetic browser launch.
+2026-11-21T17:17:11.9088840Z LAUNCH Offline copy attempt PID=3816 creation_filetime_utc=134397550319060496
+2026-11-21T17:17:11.9548575Z PASS offline client PID=3816 exit=1; expected archive-operation rejection; no stdout.
+2026-11-21T17:17:12.1936687Z PASS owner PID=4116 creation_filetime_utc=134397550194646269 HWND=262334 visible=True workers=0 listeners=.
+2026-11-21T17:17:12.7410923Z PASS Explorer notification-area/overflow snapshot: 1 TeleVault icon(s).
+2026-11-21T17:17:12.7466963Z OBS [offline rejection] 0,0ms PIDs=4116 windows=262334 visible=262334 TCP=
+2026-11-21T17:17:12.7466963Z OBS [offline rejection] 461,7ms PIDs=3816,4116 windows=262334 visible=262334 TCP=
+2026-11-21T17:17:12.7466963Z OBS [offline rejection] 508,7ms PIDs=4116 windows=262334 visible=262334 TCP=
+2026-11-21T17:17:12.7626993Z OBS [offline rejection] samples=82 max_sample_gap_ms=19,6 max_processes=2 max_main_windows=1 max_worker_pids=0 max_worker_pid_ports=0 nonloopback_rows=0
+2026-11-21T17:17:12.7785281Z PASS offline rejection: empty destination, alternate locator/source byte-identical, A locator unchanged.
+2026-11-21T17:17:14.0451726Z PASS verified native tray Exit TeleVault: PID=4116 exit=0.
+2026-11-21T17:17:14.3347043Z PASS Explorer notification-area/overflow snapshot: 0 TeleVault icon(s).
+2026-11-21T17:17:14.5222454Z PASS zero TeleVault processes and zero TCP listening rows for all tracked test PIDs.
+2026-11-21T17:17:14.5242492Z PASS SERIAL: running and stopped cross-profile, same-profile, offline exclusion and graceful release.

@@ -1,0 +1,22 @@
+﻿2026-11-21T17:17:32.8253841Z PASS zero TeleVault processes and zero TCP listening rows for all tracked test PIDs.
+2026-11-21T17:17:34.0514720Z PREFLIGHT [race client 1 profile Race-1] TeleVault #84 / PR #95; 956fec6de619f92464e9bdd4e0b215333fc2499c; exact ZIP/exe/two DLL pins; OPERON-BENCH Ethernet 00-15-5D-E8-76-5A; Windows 11 Pro 25H2 x64 26200.9974; RDP session 1 active/unlocked, same shell, WinSta0 Default; owner-only NTFS; isolated SDK 11.0.100 win-x64; HTTP(S) to stock Edge, baseline 2 visible HWND(s) preserved. Applies also to any activation-triggered synthetic browser launch.
+2026-11-21T17:17:34.5243458Z PREFLIGHT [race client 2 profile Race-2 (both gated and released together)] TeleVault #84 / PR #95; 956fec6de619f92464e9bdd4e0b215333fc2499c; exact ZIP/exe/two DLL pins; OPERON-BENCH Ethernet 00-15-5D-E8-76-5A; Windows 11 Pro 25H2 x64 26200.9974; RDP session 1 active/unlocked, same shell, WinSta0 Default; owner-only NTFS; isolated SDK 11.0.100 win-x64; HTTP(S) to stock Edge, baseline 2 visible HWND(s) preserved. Applies also to any activation-triggered synthetic browser launch.
+2026-11-21T17:17:34.5692462Z LAUNCH Race-1 PID=4552 creation_filetime_utc=134397550545587139
+2026-11-21T17:17:34.5692462Z LAUNCH Race-2 PID=3016 creation_filetime_utc=134397550545555291
+2026-11-21T17:17:34.5874278Z RACE barrier-released Process.Start calls delta_ms=0,007 overlap_ms=3,195
+2026-11-21T17:17:34.7438015Z PASS activation client PID=4552 exit=0; stdout/stderr empty.
+2026-11-21T17:17:35.7686479Z PASS owner PID=3016 creation_filetime_utc=134397550545555291 HWND=721062 visible=True workers=1 listeners=3016@127.0.0.1:57116,3016@::1:57116.
+2026-11-21T17:17:36.3975456Z PASS Explorer notification-area/overflow snapshot: 1 TeleVault icon(s).
+2026-11-21T17:17:36.9073423Z OBS [overlapping fresh startup] 0,0ms PIDs= windows= visible= TCP=
+2026-11-21T17:17:36.9073423Z OBS [overlapping fresh startup] 1683,7ms PIDs=3016 windows= visible= TCP=
+2026-11-21T17:17:36.9073423Z OBS [overlapping fresh startup] 1700,2ms PIDs=3016,4552 windows= visible= TCP=
+2026-11-21T17:17:36.9234506Z OBS [overlapping fresh startup] 1810,5ms PIDs=3016,4552 windows=721062 visible= TCP=
+2026-11-21T17:17:36.9285272Z OBS [overlapping fresh startup] 1826,5ms PIDs=3016 windows=721062 visible=721062 TCP=
+2026-11-21T17:17:36.9285272Z OBS [overlapping fresh startup] 2031,2ms PIDs=3016 windows=721062 visible=721062 TCP=3016@::1:57116,3016@127.0.0.1:57116
+2026-11-21T17:17:36.9394463Z OBS [overlapping fresh startup] samples=245 max_sample_gap_ms=50,7 max_processes=2 max_main_windows=1 max_worker_pids=1 max_worker_pid_ports=1 nonloopback_rows=0
+2026-11-21T17:17:37.0317742Z CAPTURE 03-race-winner-running: candidate-owned status/control strip, pending bench inspection.
+2026-11-21T17:17:37.0317742Z PASS Race-2 won; selected locator SHA-256 96b3b2e79237f47199a6d54f1cc7dc5730a77a53e866d4c2a7a1b1f4b8cc58a2; losing profile and archive absent.
+2026-11-21T17:17:38.4599920Z PASS verified native tray Exit TeleVault: PID=3016 exit=0.
+2026-11-21T17:17:39.1159028Z PASS Explorer notification-area/overflow snapshot: 0 TeleVault icon(s).
+2026-11-21T17:17:39.3037334Z PASS zero TeleVault processes and zero TCP listening rows for all tracked test PIDs.
+2026-11-21T17:17:39.3055331Z PASS RACE: single owner/window/tray/worker; activation client zero; normal tray Exit left no test owner or TCP listener.
