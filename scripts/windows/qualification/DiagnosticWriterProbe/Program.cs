@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using TeleVault.Diagnostics;
 using org.apache.logging.log4j;
 using NLog.Config;
 using NLog.Targets;
@@ -34,12 +35,10 @@ else
     if (mode == "restart-first")
         File.WriteAllText(marker, "TeleVault synthetic restart probe");
 }
-long budget = mode == "production" ? 2_000_000_000L : 49_152L;
-long segment = mode == "production" ? 16_777_216L : 4_096L;
-long archiveBudget = budget - 2 * (segment + 12_288L);
-if (mode != "production")
-    archiveBudget = 32_768L;
-string idleAge = mode == "idle" ? "PT6S" : "P7D";
+long budget = mode == "production" ? LogFilePolicy.ProductionBudgetBytes : 49_152L;
+var policy = mode == "production" ? LogFilePolicy.Production : new LogFilePolicy(4_096, 32_768,
+    mode == "idle" ? "PT6S" : LogFilePolicy.WeeklyAge,
+    mode is "boundary" or "write-deny" ? LogFilePolicy.MinuteSchedule : "0/2 * * * * ?");
 string configuration = Path.Combine(root, "log4j2.xml");
 string active = Path.Combine(root, "active.log");
 string unrelated = Path.Combine(root, "unrelated.log");
@@ -54,34 +53,7 @@ if (mode == "startup")
     File.SetLastWriteTimeUtc(active, DateTime.UtcNow.AddDays(-8));
     File.SetCreationTimeUtc(active, DateTime.UtcNow.AddDays(-8));
 }
-File.WriteAllText(configuration, $$"""
-    <Configuration shutdownHook="disable">
-      <Appenders>
-        <RollingFile name="Probe" fileName="${sys:teleVaultLogDir}/active.log"
-                     filePattern="${sys:teleVaultLogDir}/televault.%d{yyyy-MM-dd-HH-mm-ss}{UTC}.%02i.log"
-                     immediateFlush="true" ignoreExceptions="false">
-          <JsonTemplateLayout eventTemplateUri="classpath:JsonLayout.json"/>
-          <Policies>
-            <OnStartupTriggeringPolicy/>
-            <CronTriggeringPolicy schedule="{{(mode is "production" or "boundary" or "write-deny" ? "0 * * * * ?" : "0/2 * * * * ?")}}" evaluateOnStartup="true"/>
-            <SizeBasedTriggeringPolicy size="{{segment}}"/>
-          </Policies>
-          <DefaultRolloverStrategy fileIndex="nomax">
-            <Delete basePath="${sys:teleVaultLogDir}" maxDepth="1">
-              <SortByModificationTime recentFirst="true"/>
-              <IfFileName glob="televault.*.log">
-                <IfAny>
-                   <IfLastModified age="{{idleAge}}"/>
-                   <IfAccumulatedFileSize exceeds="{{archiveBudget}}"/>
-                </IfAny>
-              </IfFileName>
-            </Delete>
-          </DefaultRolloverStrategy>
-        </RollingFile>
-      </Appenders>
-      <Loggers><Root level="trace"><AppenderRef ref="Probe"/></Root></Loggers>
-    </Configuration>
-    """);
+File.WriteAllText(configuration, policy.Configuration());
 java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
 java.lang.System.setProperty("teleVaultLogDir", root);
 java.lang.System.setProperty("log4j2.provider", typeof(Log4jProvider).FullName);
