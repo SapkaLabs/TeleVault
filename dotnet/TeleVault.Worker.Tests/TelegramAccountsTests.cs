@@ -200,6 +200,68 @@ public sealed class TelegramAccountsTests
         }
     }
 
+    [TestMethod]
+    public async Task LiveDifferenceRestartsFromTheCommittedPositionAfterAnInFlightPageIsFenced()
+    {
+        using var fixture = new Fixture();
+        var account = fixture.Archive.CreateTelegramAccount(1, "Synthetic account");
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 300);
+        var client = new SyntheticClient(new Authorized(222))
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(peer, "Synthetic live group")])),
+        };
+        var owner = new TelegramAccounts(fixture.Archive, (_, _) => client);
+        try
+        {
+            await owner.BeginAsync(account.Scope, "+15550100001");
+            await owner.DiscoverAsync(account.Scope, restart: true);
+            var chat = fixture.Archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
+            fixture.Archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
+            var active = fixture.Archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            var live = new TelegramLiveCapture(fixture.Archive);
+            var now = DateTime.UnixEpoch.AddDays(1);
+            var starting = new TelegramCommonPosition(50, 0, 1, now);
+            var received = starting with { Pts = 51 };
+            var requests = new List<TelegramCommonPosition>();
+            var reply = new TelegramDifferencePage<TelegramCommonPosition>(received,
+                [new MessageObservation(peer, 40, new SourceTransition(0, 51), [1], new PresentMessage("Synthetic live post", []))], false);
+            var source = new SyntheticLiveSource(starting, async position =>
+            {
+                requests.Add(position);
+                if (requests.Count == 1)
+                    await owner.ControlAsync(account.Scope, TelegramAccountControl.Pause);
+                return reply;
+            });
+
+            await live.ReceiveAsync(active, source);
+            Assert.AreEqual(1, fixture.Archive.ReadLiveResume(account.Scope).Receipt);
+            await live.ReceiveAsync(active, source);
+            Assert.AreEqual(1, fixture.Archive.ReadLiveResume(account.Scope).Receipt);
+            Assert.AreEqual(0, fixture.Scalar("SELECT count(*) FROM captured_observation"));
+            await owner.ControlAsync(account.Scope, TelegramAccountControl.Resume);
+
+            active = fixture.Archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            await live.ReceiveAsync(active, source);
+            var resumed = fixture.Archive.ReadLiveResume(account.Scope);
+            Assert.AreEqual(2, resumed.Receipt);
+            Assert.AreEqual(received, TelegramReceiveCheckpoint.Read(resumed.Position).Common);
+            CollectionAssert.AreEqual(new[] { starting, starting }, requests);
+            Assert.AreEqual(1, fixture.Scalar("SELECT count(*) FROM captured_observation"));
+        }
+        finally
+        {
+            await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private sealed class SyntheticLiveSource(TelegramCommonPosition initial,
+        Func<TelegramCommonPosition, Task<TelegramDifferencePage<TelegramCommonPosition>>> read) : ITelegramLiveSource
+    {
+        public Task<TelegramCommonPosition> ReadCommonPositionAsync() => Task.FromResult(initial);
+
+        public Task<TelegramDifferencePage<TelegramCommonPosition>> ReadCommonDifferenceAsync(TelegramCommonPosition saved) => read(saved);
+    }
+
     private sealed class SyntheticClient(TelegramLoginReply initial) : ITelegramAccountClient
     {
         internal Func<Task<TelegramLoginReply>> SubmitCode { get; init; } = () => Task.FromResult(initial);

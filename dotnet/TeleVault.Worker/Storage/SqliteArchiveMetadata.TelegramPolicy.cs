@@ -8,6 +8,7 @@ internal sealed record TelegramPolicyRevisions(long Desired, long Applied);
 internal sealed record TelegramCatalogChat(long Id, string Name, bool Selected, TelegramPeer? Peer);
 internal sealed record TelegramCatalogPage(TelegramPolicyRevisions Revisions, IReadOnlyList<TelegramCatalogChat> Chats, long? Next);
 internal sealed record TelegramSelectionEdit(long Chat, bool Selected);
+internal sealed record TelegramLivePlan(LiveCaptureAuthority Authority, bool HasSelection, bool PolicyPending);
 
 internal sealed partial class SqliteArchiveMetadata
 {
@@ -140,15 +141,22 @@ internal sealed partial class SqliteArchiveMetadata
             writer.Enqueue(edit.Chat, WorkKind.Reconciliation, FormattableString.Invariant($"chat:{edit.Chat}:revision:{revision}"));
     }
 
-    internal LiveCaptureAuthority? ReadLiveAuthority(AccountArchive scope)
+    internal TelegramLivePlan? ReadTelegramLivePlan(AccountArchive scope)
     {
         using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
         using var command = CreateScopedCommand(reader, scope, """
-            SELECT generation, policy_revision, control_revision FROM work_account
-            WHERE workspace_id = $workspace AND account_id = $account AND source_enabled AND NOT paused
+            SELECT owner.generation, owner.policy_revision, owner.control_revision, EXISTS (
+                SELECT 1 FROM live_capture_interest AS selected JOIN chats AS chat
+                    ON chat.workspace_id = selected.workspace_id AND chat.account_id = selected.account_id AND chat.id = selected.chat_id
+                WHERE selected.workspace_id = owner.workspace_id AND selected.account_id = owner.account_id AND chat.selected
+            ), EXISTS (SELECT 1 FROM capture_policy AS policy WHERE policy.workspace_id = owner.workspace_id
+                AND policy.account_id = owner.account_id AND policy.desired_revision <> policy.applied_revision)
+            FROM work_account AS owner WHERE owner.workspace_id = $workspace AND owner.account_id = $account
+                AND owner.source_enabled AND NOT owner.paused
             """);
         using var row = command.ExecuteReader();
-        return row.Read() ? new LiveCaptureAuthority(scope, row.GetInt64(0), row.GetInt64(1), row.GetInt64(2)) : null;
+        return row.Read() ? new TelegramLivePlan(new LiveCaptureAuthority(scope, row.GetInt64(0), row.GetInt64(1), row.GetInt64(2)),
+            row.GetBoolean(3), row.GetBoolean(4)) : null;
     }
 
     internal bool TryPublishTelegramDiscovery(LiveCaptureAuthority authority, IReadOnlyList<DiscoveredTelegramChat> chats)

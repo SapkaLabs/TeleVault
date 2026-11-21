@@ -10,12 +10,12 @@ internal sealed partial class SqliteArchiveMetadata
     {
         using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
         using var command = CreateScopedCommand(reader, scope, """
-            SELECT receipt, position, protected_peers FROM capture_live
+            SELECT receipt, position, protected_peers, connection = 2 FROM capture_live
             WHERE workspace_id = $workspace AND account_id = $account
             """);
         using var row = command.ExecuteReader();
         return row.Read()
-            ? new LiveResume(row.GetInt64(0), ReadBytes(row, 1), ReadBytes(row, 2))
+            ? new LiveResume(row.GetInt64(0), ReadBytes(row, 1), ReadBytes(row, 2), row.GetBoolean(3))
             : new LiveResume(0, [], []);
     }
 
@@ -78,6 +78,47 @@ internal sealed partial class SqliteArchiveMetadata
 
             transaction.Commit();
             return CaptureCommit.Committed;
+        }
+    }
+
+    internal bool TryApplyTelegramPolicy(LiveCaptureAuthority authority)
+    {
+        lock (_writes)
+        {
+            using var transaction = _writer.BeginTransaction(deferred: false);
+            var writer = new CaptureWriter(transaction, authority.Scope);
+            if (!writer.HasAuthority(authority))
+                return false;
+
+            using var command = writer.Command("""
+                UPDATE capture_policy SET applied_revision = $revision WHERE workspace_id = $workspace AND account_id = $account
+                    AND desired_revision = $revision AND applied_revision <> $revision
+                """, ("$revision", authority.PolicyRevision));
+            if (command.ExecuteNonQuery() != 0)
+                AppendNotification(transaction, authority.Scope, ArchiveResource.Account);
+            transaction.Commit();
+            return true;
+        }
+    }
+
+    internal void MarkTelegramCaptureInterrupted(LiveCaptureAuthority authority)
+    {
+        lock (_writes)
+        {
+            using var transaction = _writer.BeginTransaction(deferred: false);
+            var writer = new CaptureWriter(transaction, authority.Scope);
+            if (!writer.HasAuthority(authority))
+                return;
+            using var command = writer.Command("""
+                INSERT INTO capture_live (workspace_id, account_id, connection) VALUES ($workspace, $account, 3)
+                ON CONFLICT (workspace_id, account_id) DO UPDATE SET connection = 3 WHERE capture_live.connection <> 3
+                """);
+            if (command.ExecuteNonQuery() != 0)
+            {
+                writer.RecordCoverage(null, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), CaptureCoverage.Interrupted);
+                AppendNotification(transaction, authority.Scope, ArchiveResource.Archive);
+            }
+            transaction.Commit();
         }
     }
 
@@ -285,7 +326,7 @@ internal sealed partial class SqliteArchiveMetadata
                 Enqueue(chat, WorkKind.Media, "media:" + id.ToString(CultureInfo.InvariantCulture));
         }
 
-        internal void RecordCoverage(long batch, long observed, CaptureCoverage coverage)
+        internal void RecordCoverage(long? batch, long observed, CaptureCoverage coverage)
         {
             Execute("""
                 INSERT INTO capture_coverage (workspace_id, account_id, reason, observed_at, batch_id)

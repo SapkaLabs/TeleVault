@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Hosting;
 using TeleVault.Worker.Storage;
 using static TeleVault.Worker.Telegram.TelegramAccountPhase;
@@ -28,6 +29,9 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
 {
     private readonly Lock _state = new();
     private readonly Dictionary<AccountArchive, AccountRuntime> _accounts = [];
+    private readonly CancellationTokenSource _captureStop = new();
+    private readonly TelegramLiveCapture _capture = new(archive);
+    private Task? _captureLoop;
     private bool _stopping;
 
     internal Task<TelegramAccountSnapshot> BeginAsync(AccountArchive scope, string phone)
@@ -128,7 +132,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
             var runtime = Runtime(scope);
             RequireIdle(runtime);
             if (account.Authorization.Phase is not Connected { Paused: false } ||
-                archive.ReadLiveAuthority(scope) is not { } authority || authority.Generation != account.Authorization.Generation)
+                archive.ReadTelegramLivePlan(scope) is not { Authority: { } authority } || authority.Generation != account.Authorization.Generation)
                 throw new TelegramAccountConflictException();
 
             return Schedule(runtime, async () =>
@@ -164,6 +168,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
                         break;
                 }
             }
+            _captureLoop = Task.Run(() => RunCaptureAsync(_captureStop.Token));
         }
         return Task.CompletedTask;
     }
@@ -177,7 +182,66 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
             runtimes = _accounts.Values.ToArray();
         }
 
-        await Task.WhenAll(runtimes.Select(StopAccountAsync));
+        await _captureStop.CancelAsync();
+        try
+        {
+            if (_captureLoop is { } capture)
+                await capture;
+        }
+        finally
+        {
+            _captureStop.Dispose();
+            await Task.WhenAll(runtimes.Select(StopAccountAsync));
+        }
+    }
+
+    private async Task RunCaptureAsync(CancellationToken stopping)
+    {
+        using var cadence = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        try
+        {
+            while (await cadence.WaitForNextTickAsync(stopping))
+            {
+                lock (_state)
+                {
+                    if (_stopping)
+                        return;
+                    foreach (var (scope, runtime) in _accounts)
+                    {
+                        if (runtime.Pending is { IsCompleted: false } || runtime.LiveRetryAt > DateTimeOffset.UtcNow ||
+                            runtime.Client is not ITelegramLiveSource source ||
+                            archive.ReadTelegramLivePlan(scope) is not { } plan || !plan.HasSelection && !plan.PolicyPending)
+                            continue;
+
+                        Schedule(runtime, async () =>
+                        {
+                            try
+                            {
+                                if (plan.HasSelection)
+                                    await _capture.ReceiveAsync(plan.Authority, source);
+                                if (plan.PolicyPending)
+                                    archive.TryApplyTelegramPolicy(plan.Authority);
+                            }
+                            catch (TelegramCaptureUnavailableException failure)
+                            {
+                                runtime.LiveRetryAt = failure.RetryAt;
+                                archive.MarkTelegramCaptureInterrupted(plan.Authority);
+                            }
+                            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+                                SqliteException or CryptographicException)
+                            {
+                                runtime.LiveRetryAt = DateTimeOffset.UtcNow.AddSeconds(10);
+                                archive.MarkTelegramCaptureInterrupted(plan.Authority);
+                            }
+                            return true;
+                        });
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+        }
     }
 
     private static async Task StopAccountAsync(AccountRuntime runtime)
@@ -220,7 +284,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         if (pending is null)
             return;
         try { await pending; }
-        catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or
+        catch (Exception error) when (error is SqliteException or
                                       TelegramDiscoveryUnavailableException or TelegramAccountConflictException)
         {
             // The prior command observed its own failure. Continue draining or running the next durable command.
@@ -398,6 +462,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         internal ITelegramAccountClient? Client { get; set; }
         internal Task? Pending { get; set; }
         internal string? Phone { get; set; }
+        internal DateTimeOffset LiveRetryAt { get; set; }
 
         internal async ValueTask RetireAsync(bool clearPhone = true)
         {
