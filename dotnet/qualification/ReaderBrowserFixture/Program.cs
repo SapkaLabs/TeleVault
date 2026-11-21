@@ -75,7 +75,7 @@ internal static class Program
         private static readonly TelegramPeer Group = new(TelegramPeerKind.Group, 555);
         private static readonly DateTime SourceDate = DateTime.UnixEpoch.AddDays(3);
         private static readonly byte[] Png = Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jIfsAAAAASUVORK5CYII=");
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgaPj/HwAEggJ/59habAAAAABJRU5ErkJggg==");
 
         public Task<TelegramLoginReply> SendCodeAsync(string phone) => Reply(new TelegramLoginReply.Code(
             new TelegramCodePrompt(TelegramCodeDelivery.Telegram, 5, TelegramCodeDelivery.Sms, DateTimeOffset.UnixEpoch)));
