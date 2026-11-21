@@ -10,7 +10,7 @@ namespace TeleVault.Worker.Telegram;
 
 /// <summary>The qualified client for one authorization generation. Its owner serializes login commands.</summary>
 [SupportedOSPlatform("windows")]
-internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, ITelegramLiveSource, ITelegramHistorySource
+internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, ITelegramLiveSource, ITelegramHistorySource, ITelegramOriginalSource
 {
     private readonly Client _client;
     private readonly WindowsTelegramSession _session;

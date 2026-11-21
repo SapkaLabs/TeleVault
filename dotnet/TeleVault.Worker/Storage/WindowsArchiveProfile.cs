@@ -37,7 +37,8 @@ public sealed class WindowsArchiveProfile
         services.AddHostedService<MountGuard>();
         services.AddSingleton(provider =>
         {
-            var metadata = provider.GetRequiredService<MountedArchive>().Metadata;
+            var mounted = provider.GetRequiredService<MountedArchive>();
+            var metadata = mounted.Metadata;
             var registrations = provider.GetRequiredService<WindowsTelegramRegistration>();
             WindowsTelegramSession SessionFor(TelegramSessionOwner owner) => new(_root, owner, metadata.IsTelegramSessionCurrent);
             return new TelegramAccounts(metadata,
@@ -47,7 +48,7 @@ public sealed class WindowsArchiveProfile
                         ?? throw new FileNotFoundException("The protected Telegram registration is unavailable.");
                     return new WTelegramAccountClient(registration, SessionFor(owner), requireExistingSession);
                 },
-                owner => SessionFor(owner).DeleteRevokedSession());
+                owner => SessionFor(owner).DeleteRevokedSession(), new ArchiveMediaDownloader(metadata, mounted.BinaryStore));
         });
         services.AddHostedService(provider => provider.GetRequiredService<TelegramAccounts>());
     }
@@ -63,6 +64,7 @@ public sealed class WindowsArchiveProfile
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
                 app.MapTelegramBrowser(access, api);
+                app.MapArchiveWork(access, archive.Metadata, archive.BinaryStore);
                 new BrowserEventStream(archive.Metadata, access).Map(app);
             });
         });

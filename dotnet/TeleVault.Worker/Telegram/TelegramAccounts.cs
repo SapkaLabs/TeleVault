@@ -25,7 +25,7 @@ internal sealed class TelegramAccountConflictException() : InvalidOperationExcep
 /// <summary>Owns account commands and one client per authorization generation for the mounted archive.</summary>
 internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
     Func<TelegramSessionOwner, bool, ITelegramAccountClient> mount,
-    Action<TelegramSessionOwner>? deleteRevokedSession = null) : IHostedService
+    Action<TelegramSessionOwner>? deleteRevokedSession = null, ArchiveMediaDownloader? media = null) : IHostedService
 {
     private readonly Lock _state = new();
     private readonly Dictionary<AccountArchive, AccountRuntime> _accounts = [];
@@ -244,6 +244,8 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
                                     archive.ScheduleTelegramReconciliation(plan.Authority);
                                     runtime.NextReconciliationAt = DateTimeOffset.UtcNow.Add(ReconciliationInterval);
                                 }
+                                if (plan.HasSelection && media is not null && runtime.Client is ITelegramOriginalSource originals)
+                                    await media.DownloadAsync(plan.Authority, originals);
                             }
                             catch (TelegramCaptureUnavailableException failure)
                             {

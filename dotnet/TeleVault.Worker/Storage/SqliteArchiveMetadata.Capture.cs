@@ -362,7 +362,7 @@ internal sealed partial class SqliteArchiveMetadata
                     ("$size", media.Length), ("$locator", Blob(media.ProtectedLocator)),
                     ("$metadata", Blob(media.ProtectedMetadata)))!.Value;
             if (!media.ProtectedLocator.IsDefaultOrEmpty)
-                Enqueue(chat, WorkKind.Media, "media:" + id.ToString(CultureInfo.InvariantCulture));
+                Enqueue(chat, ArchiveJobKind.Media, "media:" + id.ToString(CultureInfo.InvariantCulture));
         }
 
         internal void RecordCoverage(long? batch, long observed, CaptureCoverage coverage)
@@ -395,11 +395,11 @@ internal sealed partial class SqliteArchiveMetadata
 
             bool changed = false;
             foreach (long chat in chats)
-                changed |= Enqueue(chat, WorkKind.Reconciliation, FormattableString.Invariant($"chat:{chat}:interval:{observed / 300}"));
+                changed |= Enqueue(chat, ArchiveJobKind.Reconciliation, FormattableString.Invariant($"chat:{chat}:interval:{observed / 300}"));
             return changed;
         }
 
-        internal bool Enqueue(long chat, WorkKind kind, string target)
+        internal bool Enqueue(long chat, ArchiveJobKind kind, string target)
         {
             using var command = Command("""
                 INSERT INTO archive_jobs (workspace_id, account_id, kind, target, parameters_version)
@@ -439,6 +439,5 @@ internal sealed partial class SqliteArchiveMetadata
         private enum Projection { Current = 1, Historical = 2, Unresolved = 4 }
     }
 
-    private enum WorkKind { Reconciliation = 2, Media = 3, Backfill = 4 }
     private enum InputOutcome { Captured = 1, OutsidePolicy = 2, OutsideMessageArchive = 3, Unresolved = 4, Repeated = 5 }
 }

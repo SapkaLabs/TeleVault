@@ -50,6 +50,8 @@ internal sealed partial class SqliteArchiveMetadata
                 WHERE job.workspace_id = $workspace AND job.account_id = $account AND job.kind IN (2, 4)
                     AND (job.status = 1 OR job.status = 3 AND job.eligible_at <= $now)
                     AND (SELECT count(*) FROM archive_jobs WHERE status = 2) < 2
+                    AND NOT EXISTS (SELECT 1 FROM archive_jobs AS running WHERE running.status = 2
+                        AND (running.workspace_id = $workspace AND running.account_id = $account OR running.kind = 4 AND job.kind = 4))
                 ORDER BY job.id LIMIT 1
                 """, ("$now", now)))
             using (var row = select.ExecuteReader())
