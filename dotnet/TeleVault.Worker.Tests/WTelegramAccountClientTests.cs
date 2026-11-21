@@ -64,7 +64,8 @@ public sealed class WTelegramAccountClientTests
             bool current = true;
             var session = new WindowsTelegramSession(profile, owner, binding => current && binding == owner);
             var registration = new TelegramApplicationRegistration(1, "0123456789abcdef0123456789abcdef");
-            await using var adapter = new WTelegramAccountClient(registration, session);
+            Assert.ThrowsExactly<FileNotFoundException>(() => new WTelegramAccountClient(registration, session, requireExistingSession: true));
+            await using var adapter = new WTelegramAccountClient(registration, session, requireExistingSession: false);
 
             var unsupported = new TelegramLoginReply.Failed(TelegramLoginProblem.UnsupportedChallenge);
             Assert.AreEqual(unsupported, await adapter.SubmitCodeAsync("12345"));

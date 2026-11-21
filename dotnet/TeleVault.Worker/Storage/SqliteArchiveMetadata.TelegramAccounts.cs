@@ -12,6 +12,30 @@ internal sealed partial class SqliteArchiveMetadata
         return ReadRegistration(snapshot, workspace);
     }
 
+    internal IReadOnlyList<long> ReadTelegramWorkspaces()
+    {
+        using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
+        using var command = reader.CreateCommand();
+        command.CommandText = "SELECT DISTINCT workspace_id FROM telegram_accounts ORDER BY workspace_id";
+        using var rows = command.ExecuteReader();
+        var workspaces = new List<long>();
+        while (rows.Read())
+            workspaces.Add(rows.GetInt64(0));
+        return workspaces;
+    }
+
+    internal TelegramAccountSnapshot? ReadTelegramAccount(AccountArchive scope)
+    {
+        using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
+        using var command = CreateScopedCommand(reader, scope, """
+            SELECT account.name, credentials.authorization FROM accounts AS account
+            JOIN telegram_accounts AS credentials ON credentials.workspace_id = account.workspace_id AND credentials.account_id = account.id
+            WHERE account.workspace_id = $workspace AND account.id = $account
+            """);
+        using var row = command.ExecuteReader();
+        return row.Read() ? new TelegramAccountSnapshot(scope, row.GetString(0), TelegramAuthorizationJson.Read(row.GetString(1))) : null;
+    }
+
     internal (Guid? Registration, IReadOnlyList<TelegramAccountSnapshot> Accounts) ReadTelegramSetup(long workspace)
     {
         using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);

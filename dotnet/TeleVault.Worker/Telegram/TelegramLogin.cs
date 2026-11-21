@@ -36,3 +36,13 @@ internal abstract record TelegramLoginReply
     internal sealed record Revoked : TelegramLoginReply;
     internal sealed record Failed(TelegramLoginProblem Problem, DateTimeOffset? RetryAt = null) : TelegramLoginReply;
 }
+
+internal interface ITelegramAccountClient : IAsyncDisposable
+{
+    Task<TelegramLoginReply> SendCodeAsync(string phone);
+    Task<TelegramLoginReply> ResendCodeAsync();
+    Task<TelegramLoginReply> SubmitCodeAsync(string code);
+    Task<TelegramLoginReply> SubmitPasswordAsync(string password);
+    Task<TelegramLoginReply> VerifyAsync();
+    Task<TelegramLoginReply> RevokeAsync(bool unconfirmedLogin);
+}

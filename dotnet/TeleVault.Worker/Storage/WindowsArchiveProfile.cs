@@ -34,6 +34,21 @@ public sealed class WindowsArchiveProfile
         services.AddSingleton(provider => new WindowsTelegramRegistration(
             _root, provider.GetRequiredService<MountedArchive>().Metadata));
         services.AddHostedService<MountGuard>();
+        services.AddSingleton(provider =>
+        {
+            var metadata = provider.GetRequiredService<MountedArchive>().Metadata;
+            var registrations = provider.GetRequiredService<WindowsTelegramRegistration>();
+            WindowsTelegramSession SessionFor(TelegramSessionOwner owner) => new(_root, owner, metadata.IsTelegramSessionCurrent);
+            return new TelegramAccounts(metadata,
+                (owner, requireExistingSession) =>
+                {
+                    var registration = registrations.Read(owner.Account.WorkspaceId, owner.RegistrationRevision)
+                        ?? throw new FileNotFoundException("The protected Telegram registration is unavailable.");
+                    return new WTelegramAccountClient(registration, SessionFor(owner), requireExistingSession);
+                },
+                owner => SessionFor(owner).DeleteRevokedSession());
+        });
+        services.AddHostedService(provider => provider.GetRequiredService<TelegramAccounts>());
     }
 
     public void CopyArchive(string destination, bool select)

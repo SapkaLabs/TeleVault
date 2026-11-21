@@ -70,6 +70,30 @@ public sealed class WindowsTelegramSessionTests
         Assert.AreEqual(1, Directory.GetFiles(profile.Sessions).Length);
     }
 
+    [TestMethod]
+    public void ReopensProtectedChallengeAndRemovesRevokedFiles()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("The protected session adapter requires Windows DPAPI.");
+
+        using var profile = new PrivateProfile();
+        var session = profile.Open(ProfileOwner);
+        var challenge = new TelegramChallenge(TelegramChallengeKind.Code, "+15550100001", "synthetic-challenge-token",
+            new TelegramCodePrompt(TelegramCodeDelivery.Telegram, 5, TelegramCodeDelivery.Sms, DateTimeOffset.UnixEpoch));
+        session.Save([1]);
+        session.SaveChallenge(challenge);
+        string path = Directory.GetFiles(profile.Sessions, "*.challenge").Single();
+        Assert.AreEqual(-1, File.ReadAllBytes(path).AsSpan().IndexOf("synthetic-challenge-token"u8));
+
+        var reopened = profile.Open(ProfileOwner);
+        Assert.AreEqual(challenge, reopened.LoadChallenge());
+        Assert.IsNull(profile.Open(ProfileOwner with { Generation = ProfileOwner.Generation + 1 }).LoadChallenge());
+        Assert.AreEqual(TelegramChallengeKind.Code.ToString(), challenge.ToString());
+        reopened.DeleteRevokedSession();
+        Assert.IsNull(reopened.Load());
+        Assert.IsNull(reopened.LoadChallenge());
+    }
+
     private static TelegramSessionOwner ProfileOwner { get; } = new(
         new ArchiveIdentity("0123456789abcdef0123456789abcdef"),
         new AccountArchive(1, 11), Guid.Parse("501fd1159b1d4c13b9104a2ee9a4bd41"), 4);

@@ -10,12 +10,13 @@ namespace TeleVault.Worker.Telegram;
 
 /// <summary>The qualified client for one authorization generation. Its owner serializes login commands.</summary>
 [SupportedOSPlatform("windows")]
-internal sealed class WTelegramAccountClient : IAsyncDisposable
+internal sealed class WTelegramAccountClient : ITelegramAccountClient
 {
     private readonly Client _client;
     private readonly WindowsTelegramSession _session;
     private readonly TelegramApplicationRegistration _registration;
-    private Challenge? _challenge;
+    private readonly bool _restoredSession;
+    private TelegramChallenge? _challenge;
 
     static WTelegramAccountClient()
     {
@@ -23,13 +24,18 @@ internal sealed class WTelegramAccountClient : IAsyncDisposable
         Helpers.Log = static (_, _) => { };
     }
 
-    internal WTelegramAccountClient(TelegramApplicationRegistration registration, WindowsTelegramSession session)
+    internal WTelegramAccountClient(TelegramApplicationRegistration registration, WindowsTelegramSession session,
+        bool requireExistingSession)
     {
         _registration = registration;
         _session = session;
         byte[]? saved = session.Load();
+        if (requireExistingSession && saved is null)
+            throw new FileNotFoundException("The protected Telegram session is unavailable.");
+        _restoredSession = saved is not null;
         try
         {
+            _challenge = _restoredSession ? session.LoadChallenge() : null;
             _client = new Client(key => key switch
             {
                 "api_id" => registration.ApiId.ToString(CultureInfo.InvariantCulture),
@@ -40,6 +46,10 @@ internal sealed class WTelegramAccountClient : IAsyncDisposable
                 FloodRetryThreshold = 0,
             };
         }
+        catch (WTException error)
+        {
+            throw new InvalidDataException("The protected Telegram client session cannot be mounted.", error);
+        }
         finally
         {
             if (saved is not null)
@@ -49,40 +59,44 @@ internal sealed class WTelegramAccountClient : IAsyncDisposable
 
     // The application owns the typed challenge and the durable authorization result.
 #pragma warning disable CS0618
-    internal Task<TelegramLoginReply> SendCodeAsync(string phone) => RunAsync(async () =>
+    public Task<TelegramLoginReply> SendCodeAsync(string phone) => RunAsync(async () =>
     {
         _challenge = null;
+        await _client.ConnectAsync();
         return ReceiveCode(phone, await _client.Auth_SendCode(phone, _registration.ApiId, _registration.ApiHash, new CodeSettings()));
     }, authorizationPossible: true);
 
-    internal Task<TelegramLoginReply> ResendCodeAsync() => RunAsync(async () =>
+    public Task<TelegramLoginReply> ResendCodeAsync() => RunAsync(async () =>
     {
-        if (_challenge is not CodeChallenge { Prompt.ResendAt: { } resendAt } waiting)
+        if (_challenge is not { Kind: TelegramChallengeKind.Code, Prompt.ResendAt: { } resendAt } waiting)
             return new Failed(TelegramLoginProblem.UnsupportedChallenge);
         if (resendAt > DateTimeOffset.UtcNow)
             return new Failed(TelegramLoginProblem.Wait, resendAt);
-        return ReceiveCode(waiting.Phone, await _client.Auth_ResendCode(waiting.Phone, waiting.Hash));
+        await _client.ConnectAsync();
+        return ReceiveCode(waiting.Phone, await _client.Auth_ResendCode(waiting.Phone, waiting.Token));
     }, authorizationPossible: true);
 
-    internal Task<TelegramLoginReply> SubmitCodeAsync(string code) => RunAsync(async () =>
+    public Task<TelegramLoginReply> SubmitCodeAsync(string code) => RunAsync(async () =>
     {
-        if (_challenge is not CodeChallenge waiting)
+        if (_challenge is not { Kind: TelegramChallengeKind.Code } waiting)
             return new Failed(TelegramLoginProblem.UnsupportedChallenge);
+        await _client.ConnectAsync();
         try
         {
-            return Authorize(await _client.Auth_SignIn(waiting.Phone, waiting.Hash, code));
+            return Authorize(await _client.Auth_SignIn(waiting.Phone, waiting.Token, code));
         }
         catch (RpcException error) when (error.Message == "SESSION_PASSWORD_NEEDED")
         {
-            _challenge = new PasswordChallenge(waiting.Phone, waiting.Hash);
+            SetChallenge(new TelegramChallenge(TelegramChallengeKind.Password, waiting.Phone, waiting.Token));
             return new Password();
         }
     }, authorizationPossible: true);
 
-    internal Task<TelegramLoginReply> SubmitPasswordAsync(string password) => RunAsync(async () =>
+    public Task<TelegramLoginReply> SubmitPasswordAsync(string password) => RunAsync(async () =>
     {
-        if (_challenge is not PasswordChallenge)
+        if (_challenge is not { Kind: TelegramChallengeKind.Password })
             return new Failed(TelegramLoginProblem.UnsupportedChallenge);
+        await _client.ConnectAsync();
         var parameters = await _client.Account_GetPassword();
         if (parameters.current_algo is not PasswordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow)
             return new Failed(TelegramLoginProblem.UnsupportedChallenge);
@@ -90,17 +104,20 @@ internal sealed class WTelegramAccountClient : IAsyncDisposable
         return Authorize(await _client.Auth_CheckPassword(proof));
     }, authorizationPossible: true);
 
-    internal Task<TelegramLoginReply> VerifyAsync() => RunAsync(async () =>
+    public Task<TelegramLoginReply> VerifyAsync() => RunAsync(async () =>
     {
-        if (_client.UserId == 0)
+        if (_client.UserId == 0 && !_restoredSession)
             return new Failed(TelegramLoginProblem.FreshLoginRequired);
+        await _client.ConnectAsync();
         var users = await _client.Users_GetUsers([new InputUserSelf()]);
-        return users is [User { id: > 0 } user] && !user.flags.HasFlag(User.Flags.bot)
-            ? new Authorized(user.id)
-            : new Failed(TelegramLoginProblem.FreshLoginRequired);
+        if (users is not [User { id: > 0 } user] || user.flags.HasFlag(User.Flags.bot))
+            return new Failed(TelegramLoginProblem.FreshLoginRequired);
+        if (_client.UserId != user.id)
+            _client.LoginAlreadyDone(new Auth_Authorization { user = user });
+        return new Authorized(user.id);
     });
 
-    internal async Task<TelegramLoginReply> RevokeAsync(bool unconfirmedLogin)
+    public async Task<TelegramLoginReply> RevokeAsync(bool unconfirmedLogin)
     {
         // A stale attempt or a lost save cannot authorize capture, but can still need remote revocation.
         bool challengeCancelled = false;
@@ -108,7 +125,8 @@ internal sealed class WTelegramAccountClient : IAsyncDisposable
         {
             try
             {
-                challengeCancelled = await _client.Auth_CancelCode(challenge.Phone, challenge.Hash);
+                await _client.ConnectAsync();
+                challengeCancelled = await _client.Auth_CancelCode(challenge.Phone, challenge.Token);
             }
             catch (RpcException error) when (error.Message is "PHONE_CODE_EXPIRED" or "PHONE_CODE_HASH_INVALID")
             {
@@ -122,13 +140,11 @@ internal sealed class WTelegramAccountClient : IAsyncDisposable
 
         try
         {
-            await _client.Auth_LogOut();
-            ClearChallenge();
-            return new Revoked();
+            await _client.ConnectAsync();
+            return await _client.Auth_LogOut() is null ? new Failed(TelegramLoginProblem.RevocationUnconfirmed) : new Revoked();
         }
         catch (RpcException error) when (IsRevoked(error) && (challengeCancelled || !unconfirmedLogin))
         {
-            ClearChallenge();
             return new Revoked();
         }
         catch (RpcException error) when (IsFloodWait(error))
@@ -151,11 +167,11 @@ internal sealed class WTelegramAccountClient : IAsyncDisposable
 
         if (ReadPrompt(sent, DateTimeOffset.UtcNow) is { } prompt)
         {
-            _challenge = new CodeChallenge(phone, sent.phone_code_hash, prompt);
+            SetChallenge(new TelegramChallenge(TelegramChallengeKind.Code, phone, sent.phone_code_hash, prompt));
             return new Code(prompt);
         }
 
-        _challenge = new UnsupportedChallenge(phone, sent.phone_code_hash);
+        SetChallenge(new TelegramChallenge(TelegramChallengeKind.Unsupported, phone, sent.phone_code_hash));
         return new Failed(TelegramLoginProblem.UnsupportedChallenge);
     }
 
@@ -182,13 +198,27 @@ internal sealed class WTelegramAccountClient : IAsyncDisposable
         {
             return ReadRpcFailure(error, DateTimeOffset.UtcNow);
         }
-        catch (Exception error) when (error is WTException or IOException or SocketException or CryptographicException)
+        catch (Exception error) when (error is WTException or IOException or InvalidDataException or UnauthorizedAccessException or SocketException or CryptographicException)
         {
             return new Failed(authorizationPossible ? TelegramLoginProblem.OutcomeUnknown : TelegramLoginProblem.ServiceUnavailable);
         }
     }
 
-    private void ClearChallenge() => _challenge = null;
+    private void SetChallenge(TelegramChallenge challenge)
+    {
+        _challenge = challenge;
+        _session.SaveChallenge(challenge);
+    }
+
+    private void ClearChallenge()
+    {
+        _challenge = null;
+        try { _session.DeleteChallenge(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A previously saved challenge stays encrypted and is not an authorization.
+        }
+    }
 
     internal static TelegramCodePrompt? ReadPrompt(Auth_SentCode sent, DateTimeOffset now)
     {
@@ -233,21 +263,7 @@ internal sealed class WTelegramAccountClient : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        ClearChallenge();
+        _challenge = null;
         await _client.DisposeAsync();
     }
-
-    private abstract class Challenge(string phone, string hash)
-    {
-        internal string Phone { get; } = phone;
-        internal string Hash { get; } = hash;
-    }
-
-    private sealed class CodeChallenge(string phone, string hash, TelegramCodePrompt prompt) : Challenge(phone, hash)
-    {
-        internal TelegramCodePrompt Prompt { get; } = prompt;
-    }
-
-    private sealed class PasswordChallenge(string phone, string hash) : Challenge(phone, hash);
-    private sealed class UnsupportedChallenge(string phone, string hash) : Challenge(phone, hash);
 }
