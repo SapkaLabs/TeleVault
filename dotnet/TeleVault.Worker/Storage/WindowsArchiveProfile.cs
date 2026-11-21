@@ -54,12 +54,17 @@ public sealed class WindowsArchiveProfile
 
     public void RegisterBrowser(IServiceCollection services, string assetDirectory)
     {
+        services.AddHostedService(provider => new BrowserReplayMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();
             var api = new TelegramBrowserApi(archive.Metadata, provider.GetRequiredService<WindowsTelegramRegistration>(),
                 provider.GetRequiredService<TelegramAccounts>());
-            return new BrowserWorker(assetDirectory, (app, access) => app.MapTelegramBrowser(access, api));
+            return new BrowserWorker(assetDirectory, (app, access) =>
+            {
+                app.MapTelegramBrowser(access, api);
+                new BrowserEventStream(archive.Metadata, access).Map(app);
+            });
         });
         services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());
     }

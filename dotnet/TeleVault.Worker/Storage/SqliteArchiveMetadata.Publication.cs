@@ -91,7 +91,6 @@ internal sealed partial class SqliteArchiveMetadata
             UPDATE browser_streams SET high_water = last_insert_rowid() WHERE workspace_id = $workspace;
             """;
         command.ExecuteNonQuery();
+        PruneBrowserNotifications(transaction, workspace);
     }
-
-    private enum ArchiveResource { Archive = 1, Account = 2, Work = 3 }
 }

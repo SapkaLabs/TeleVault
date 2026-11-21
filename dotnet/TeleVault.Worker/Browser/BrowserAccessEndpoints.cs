@@ -48,7 +48,7 @@ internal static class BrowserAccessEndpoints
                 response.StatusCode = error switch
                 {
                     BrowserAccessExpiredException => StatusCodes.Status401Unauthorized,
-                    BrowserAccessCapacityException => StatusCodes.Status503ServiceUnavailable,
+                    BrowserAccessCapacityException => StatusCodes.Status429TooManyRequests,
                     Microsoft.AspNetCore.Http.BadHttpRequestException badRequest => badRequest.StatusCode,
                     JsonException or ArgumentException => StatusCodes.Status400BadRequest,
                     KeyNotFoundException => StatusCodes.Status404NotFound,

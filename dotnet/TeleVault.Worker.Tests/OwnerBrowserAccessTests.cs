@@ -63,6 +63,24 @@ public sealed class OwnerBrowserAccessTests
         Assert.AreEqual(64, owner.Exchange(owner.MintLaunchPath().Split('#')[1]).Length);
     }
 
+    [TestMethod]
+    public void EventStreamsShareTheGrantLimitAndAreSignaledOnRevocation()
+    {
+        var owner = new OwnerBrowserAccess(1, new TestClock());
+        string token = owner.Exchange(owner.MintLaunchPath().Split('#')[1]);
+        using var first = owner.Authorize(token).OpenEventStream();
+        using var second = owner.Authorize(token).OpenEventStream();
+        using var third = owner.Authorize(token).OpenEventStream();
+        using var fourth = owner.Authorize(token).OpenEventStream();
+        Assert.ThrowsExactly<BrowserAccessCapacityException>(() => owner.Authorize(token).OpenEventStream());
+        third.Dispose();
+        using var replacement = owner.Authorize(token).OpenEventStream();
+        owner.Revoke(token);
+        Assert.IsTrue(first.Revoked.IsCancellationRequested);
+        Assert.IsTrue(replacement.Revoked.IsCancellationRequested);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Authorize(token));
+    }
+
     private sealed class TestClock : TimeProvider
     {
         private long _ticks;
