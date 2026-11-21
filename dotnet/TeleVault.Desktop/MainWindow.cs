@@ -219,6 +219,11 @@ internal sealed class MainWindow : Form
                     _diagnostics.Write(new(drained ? DiagnosticLevel.Info : DiagnosticLevel.Warn, DiagnosticComponent.Desktop,
                         drained ? DiagnosticEvent.EndSessionDrained : DiagnosticEvent.EndSessionTimedOut));
                 }
+                catch (AggregateException error) when (error.Flatten().InnerExceptions.All(fault => fault is OperationCanceledException))
+                {
+                    _diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Desktop, DiagnosticEvent.EndSessionDrained,
+                        Outcome: DiagnosticOutcome.Canceled));
+                }
                 catch (AggregateException)
                 {
                     _diagnostics.Write(new(DiagnosticLevel.Error, DiagnosticComponent.Desktop, DiagnosticEvent.ShutdownFailed));
@@ -272,15 +277,13 @@ internal sealed class MainWindow : Form
             _status.Text = running ? "Archive worker running" : "Archive worker stopped";
             return true;
         }
-        catch (Exception error)
+        catch (Exception)
         {
             _running = false;
             RefreshFolder();
             _status.Text = running ? "Archive worker could not start" : "Archive worker could not stop cleanly";
             if (_service.UnsafeToRestart && !EndSessionCommitted)
             {
-                _diagnostics.Write(new(DiagnosticLevel.Fatal, DiagnosticComponent.Worker, DiagnosticEvent.UnsafeWriterState,
-                    Outcome: DiagnosticEntry.Classify(error)));
                 ControlledFatal = true;
                 _closeReady = true;
                 BeginInvoke(Close);

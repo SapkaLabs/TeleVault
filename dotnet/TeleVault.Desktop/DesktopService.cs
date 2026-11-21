@@ -40,6 +40,8 @@ internal sealed class DesktopService : IAsyncDisposable
         catch (Exception error)
         {
             Record(DiagnosticLevel.Error, DiagnosticEvent.WorkerStartFailed, error, elapsed);
+            if (UnsafeToRestart)
+                Record(DiagnosticLevel.Fatal, DiagnosticEvent.UnsafeWriterState, error, elapsed);
             throw;
         }
     }
@@ -60,6 +62,8 @@ internal sealed class DesktopService : IAsyncDisposable
         catch (Exception error)
         {
             Record(DiagnosticLevel.Error, DiagnosticEvent.WorkerStopFailed, error, elapsed);
+            if (UnsafeToRestart)
+                Record(DiagnosticLevel.Fatal, DiagnosticEvent.UnsafeWriterState, error, elapsed);
             throw;
         }
         finally { _run = Guid.Empty; }
