@@ -11,7 +11,7 @@ namespace TeleVault.Worker.Tests;
 
 [TestClass]
 [SupportedOSPlatform("windows")]
-public sealed class BrowserWorkerTests
+public sealed partial class BrowserWorkerTests
 {
     [TestMethod]
     public async Task LoopbackBootstrapAndTelegramSetupUseTheExistingWireContract()
@@ -262,9 +262,9 @@ public sealed class BrowserWorkerTests
     }
 
     private static async Task<HttpResponseMessage> SendAsync(HttpClient http, Uri launch, IPAddress address, HttpMethod method,
-        string path, string? bearer = null, object? body = null, bool origin = true)
+        string path, string? bearer = null, object? body = null, bool origin = true, string? range = null, string? ifRange = null)
     {
-        var target = new UriBuilder("http", address.ToString(), launch.Port, path).Uri;
+        var target = new Uri(new UriBuilder("http", address.ToString(), launch.Port).Uri, path);
         using var request = new HttpRequestMessage(method, target);
         request.Headers.Host = launch.Authority;
         if (origin && method != HttpMethod.Get)
@@ -273,6 +273,10 @@ public sealed class BrowserWorkerTests
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearer);
         if (body is not null)
             request.Content = JsonContent.Create(body);
+        if (range is not null)
+            request.Headers.TryAddWithoutValidation("Range", range);
+        if (ifRange is not null)
+            request.Headers.TryAddWithoutValidation("If-Range", ifRange);
         return await http.SendAsync(request);
     }
 }

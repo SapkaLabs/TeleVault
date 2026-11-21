@@ -52,7 +52,7 @@ internal static class BrowserAccessEndpoints
                     Microsoft.AspNetCore.Http.BadHttpRequestException badRequest => badRequest.StatusCode,
                     JsonException or ArgumentException => StatusCodes.Status400BadRequest,
                     KeyNotFoundException => StatusCodes.Status404NotFound,
-                    Telegram.TelegramAccountConflictException => StatusCodes.Status409Conflict,
+                    Telegram.TelegramAccountConflictException or Storage.ReaderPreferenceConflictException => StatusCodes.Status409Conflict,
                     TimeoutException => StatusCodes.Status408RequestTimeout,
                     _ => StatusCodes.Status503ServiceUnavailable,
                 };

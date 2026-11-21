@@ -68,13 +68,13 @@ public sealed class OwnerBrowserAccessTests
     {
         var owner = new OwnerBrowserAccess(1, new TestClock());
         string token = owner.Exchange(owner.MintLaunchPath().Split('#')[1]);
-        using var first = owner.Authorize(token).OpenEventStream();
-        using var second = owner.Authorize(token).OpenEventStream();
-        using var third = owner.Authorize(token).OpenEventStream();
-        using var fourth = owner.Authorize(token).OpenEventStream();
-        Assert.ThrowsExactly<BrowserAccessCapacityException>(() => owner.Authorize(token).OpenEventStream());
+        using var first = owner.Authorize(token).OpenStream();
+        using var second = owner.Authorize(token).OpenStream();
+        using var third = owner.Authorize(token).OpenStream();
+        using var fourth = owner.Authorize(token).OpenStream();
+        Assert.ThrowsExactly<BrowserAccessCapacityException>(() => owner.Authorize(token).OpenStream());
         third.Dispose();
-        using var replacement = owner.Authorize(token).OpenEventStream();
+        using var replacement = owner.Authorize(token).OpenStream();
         owner.Revoke(token);
         Assert.IsTrue(first.Revoked.IsCancellationRequested);
         Assert.IsTrue(replacement.Revoked.IsCancellationRequested);

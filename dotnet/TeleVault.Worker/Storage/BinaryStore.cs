@@ -13,7 +13,13 @@ internal interface IBinaryStore
     void VerifyRecovery(MediaManifest manifest, MediaRecoveryPhase phase);
     void MoveVerifiedStage(MediaObjectKey key, long length);
     void VerifyTransferChunk(MediaObjectKey key, long length, MediaChunk? chunk, bool published);
+    IPublishedOriginal OpenPublishedOriginal(MediaObjectKey key, long length);
     Task CopyPublishedRangeAsync(MediaManifest manifest, long start, long length, Stream destination, CancellationToken cancellationToken);
+}
+
+internal interface IPublishedOriginal : IDisposable
+{
+    void ReadVerified(MediaChunk chunk, Span<byte> destination);
 }
 
 internal enum MediaRecoveryPhase { Receiving = 1, VerifyStage = 2, Publish = 3, VerifyPublished = 4, Available = 5 }

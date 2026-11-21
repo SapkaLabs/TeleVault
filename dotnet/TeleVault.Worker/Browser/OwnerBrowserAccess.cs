@@ -137,7 +137,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
             }
         }
 
-        internal EventStreamLease OpenEventStream()
+        internal StreamLease OpenStream()
         {
             lock (owner._gate)
             {
@@ -145,7 +145,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
                 if (active.Streams >= 4)
                     throw new BrowserAccessCapacityException();
                 active.Streams++;
-                return new EventStreamLease(active.Revoked.Token, () =>
+                return new StreamLease(active.Revoked.Token, () =>
                 {
                     lock (owner._gate)
                         active.Streams--;
@@ -154,7 +154,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
         }
     }
 
-    internal sealed class EventStreamLease(CancellationToken revoked, Action release) : IDisposable
+    internal sealed class StreamLease(CancellationToken revoked, Action release) : IDisposable
     {
         private Action? _release = release;
         internal CancellationToken Revoked { get; } = revoked;

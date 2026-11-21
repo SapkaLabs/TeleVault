@@ -6,7 +6,7 @@ namespace TeleVault.Worker.Storage;
 
 internal sealed partial class SqliteArchiveMetadata
 {
-    private const long ArchiveVolumeReserve = 512L * 1024 * 1024;
+    internal const long ArchiveVolumeReserve = 512L * 1024 * 1024;
     private const long ArchiveVolumeResumeMargin = 128L * 1024 * 1024;
 
     internal ArchiveMediaTransfer? TryClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes)

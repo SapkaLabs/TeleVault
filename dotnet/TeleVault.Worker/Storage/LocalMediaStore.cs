@@ -101,6 +101,20 @@ internal sealed class LocalMediaStore : IBinaryStore
         Verify(file, manifest);
     }
 
+    public IPublishedOriginal OpenPublishedOriginal(MediaObjectKey key, long length)
+    {
+        var pins = Pin();
+        try
+        {
+            return new PinnedOriginal(OpenOriginal(Path.Combine(_originals, key.Value), length), pins);
+        }
+        catch
+        {
+            pins.Dispose();
+            throw;
+        }
+    }
+
     public void MoveVerifiedStage(MediaObjectKey key, long length)
     {
         using var pins = Pin();
@@ -200,12 +214,15 @@ internal sealed class LocalMediaStore : IBinaryStore
         }
     }
 
-    private static FileStream OpenOriginal(string path, MediaManifest manifest, FileShare share = FileShare.Read)
+    private static FileStream OpenOriginal(string path, MediaManifest manifest, FileShare share = FileShare.Read) =>
+        OpenOriginal(path, manifest.Length, share);
+
+    private static FileStream OpenOriginal(string path, long length, FileShare share = FileShare.Read)
     {
         var file = WindowsMediaFiles.OpenFile(path, FileAccess.Read, share, FileMode.Open);
         try
         {
-            if (file.Length != manifest.Length)
+            if (file.Length != length)
                 throw new InvalidDataException("The original length does not match the committed media manifest.");
 
             return file;
@@ -214,6 +231,17 @@ internal sealed class LocalMediaStore : IBinaryStore
         {
             file.Dispose();
             throw;
+        }
+    }
+
+    private sealed class PinnedOriginal(FileStream file, StorePins pins) : IPublishedOriginal
+    {
+        public void ReadVerified(MediaChunk chunk, Span<byte> destination) => ReadVerifiedChunk(file, chunk, destination);
+
+        public void Dispose()
+        {
+            try { file.Dispose(); }
+            finally { pins.Dispose(); }
         }
     }
 

@@ -65,6 +65,8 @@ public sealed class WindowsArchiveProfile
             {
                 app.MapTelegramBrowser(access, api);
                 app.MapArchiveWork(access, archive.Metadata, archive.BinaryStore);
+                app.MapArchiveReader(access, archive.Metadata, archive.BinaryStore);
+                new ArchiveMediaEndpoint(archive.Metadata, archive.BinaryStore, access).Map(app);
                 new BrowserEventStream(archive.Metadata, access).Map(app);
             });
         });
