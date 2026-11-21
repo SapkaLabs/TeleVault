@@ -5,6 +5,32 @@ namespace TeleVault.Worker.Storage;
 
 internal sealed partial class SqliteArchiveMetadata
 {
+    public void MarkOriginalDamaged(AccountArchive scope, MediaRevisionId revision)
+    {
+        lock (_writes)
+        {
+            using var transaction = _writer.BeginTransaction(deferred: false);
+            var writer = new CaptureWriter(transaction, scope);
+            using var command = writer.Command("""
+                UPDATE retained_original SET damaged = 1
+                WHERE media_id = $media AND phase = 5 AND NOT damaged AND job_id IN (
+                    SELECT id FROM archive_jobs WHERE workspace_id = $workspace AND account_id = $account AND kind = 3
+                )
+                RETURNING job_id
+                """, ("$media", revision.Value));
+            if (command.ExecuteScalar() is not long job)
+                return;
+
+            using var fault = writer.Command("""
+                UPDATE archive_jobs SET status = 5, wait_reason = 7, eligible_at = 0, current_attempt = NULL
+                WHERE id = $job AND workspace_id = $workspace AND account_id = $account
+                """, ("$job", job));
+            fault.ExecuteNonQuery();
+            AppendNotification(transaction, scope, ArchiveResource.Work);
+            transaction.Commit();
+        }
+    }
+
     public MediaManifest? FindAvailableOriginal(AccountArchive scope, MediaRevisionId revision)
     {
         using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);

@@ -2,13 +2,11 @@ using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Storage;
 
-internal sealed record TelegramHistoryClaim(LiveCaptureAuthority Authority, long Job, long Attempt, long ExpiresAt,
+internal sealed record TelegramHistoryClaim(LiveCaptureAuthority Authority, long Job, long Attempt,
     TelegramHistoryRequest Request, bool Backfill);
 
 internal sealed partial class SqliteArchiveMetadata
 {
-    private readonly string _historyWorkerEpoch = Guid.NewGuid().ToString("N");
-    private static readonly int[] HistoryRetryDelays = [1, 5, 30, 120];
 
     internal TelegramHistoryClaim? TryClaimTelegramHistory(LiveCaptureAuthority authority)
     {
@@ -20,19 +18,7 @@ internal sealed partial class SqliteArchiveMetadata
             if (!writer.HasAuthority(authority))
                 return null;
 
-            using (var reclaim = writer.Command("""
-                UPDATE work_attempt SET result = 9 WHERE id IN (
-                    SELECT j.current_attempt FROM archive_jobs AS j JOIN work_attempt AS a ON a.id = j.current_attempt
-                    WHERE j.workspace_id = $workspace AND j.account_id = $account AND j.kind IN (2, 4) AND j.status = 2
-                        AND a.result IS NULL AND (a.process_epoch <> $epoch OR a.expires_at <= $now)
-                );
-                UPDATE archive_jobs AS job SET status = 1, current_attempt = NULL
-                WHERE workspace_id = $workspace AND account_id = $account AND kind IN (2, 4) AND status = 2
-                    AND EXISTS (SELECT 1 FROM work_attempt AS a WHERE a.id = job.current_attempt AND a.result = 9);
-                """, ("$epoch", _historyWorkerEpoch), ("$now", now)))
-            {
-                reclaim.ExecuteNonQuery();
-            }
+            RecoverInterruptedBulkClaims(transaction, writer, authority.Scope, now);
 
             long job;
             bool backfill;
@@ -48,8 +34,11 @@ internal sealed partial class SqliteArchiveMetadata
                     AND source.chat_id = bound.chat_id
                 LEFT JOIN history_page AS page ON page.job_id = job.id
                 WHERE job.workspace_id = $workspace AND job.account_id = $account AND job.kind IN (2, 4)
-                    AND (job.status = 1 OR job.status = 3 AND job.eligible_at <= $now)
+                    AND (job.status = 1 OR job.status = 3 AND job.eligible_at <= $now
+                        OR job.status = 4 AND job.wait_reason IN (1, 2, 5) AND job.eligible_at <= $now)
                     AND (SELECT count(*) FROM archive_jobs WHERE status = 2) < 2
+                    AND NOT EXISTS (SELECT 1 FROM archive_jobs AS running WHERE running.status = 2
+                        AND (running.workspace_id = $workspace AND running.account_id = $account OR running.kind = 4 AND job.kind = 4))
                 ORDER BY job.id LIMIT 1
                 """, ("$now", now)))
             using (var row = select.ExecuteReader())
@@ -65,20 +54,11 @@ internal sealed partial class SqliteArchiveMetadata
                     row.GetInt32(4), row.GetInt32(5));
             }
 
-            long expires = now + 120;
-            using var claim = writer.Command("""
-                INSERT INTO work_attempt (job_id, process_epoch, generation, policy_revision, episode, expires_at)
-                SELECT id, $epoch, $generation, $policy, episode, $expires FROM archive_jobs WHERE id = $job
-                RETURNING id
-                """, ("$job", job), ("$epoch", _historyWorkerEpoch), ("$generation", authority.Generation),
-                ("$policy", authority.PolicyRevision), ("$expires", expires));
-            long attempt = (long)claim.ExecuteScalar()!;
-            claim.Parameters.AddWithValue("$attempt", attempt);
-            claim.CommandText = "UPDATE archive_jobs SET status = 2, current_attempt = $attempt, wait_reason = NULL WHERE id = $job";
-            claim.ExecuteNonQuery();
+            long attempt = StartBulkClaim(writer, authority, job);
             AppendNotification(transaction, authority.Scope, ArchiveResource.Work);
             transaction.Commit();
-            return new TelegramHistoryClaim(authority, job, attempt, expires, request, backfill);
+            RememberBulkClaim(authority.Scope, attempt);
+            return new TelegramHistoryClaim(authority, job, attempt, request, backfill);
         }
     }
 
@@ -90,7 +70,7 @@ internal sealed partial class SqliteArchiveMetadata
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             using var transaction = _writer.BeginTransaction(deferred: false);
             var writer = new CaptureWriter(transaction, claim.Authority.Scope);
-            if (!OwnsHistoryClaim(writer, claim, now))
+            if (!OwnsHistoryClaim(writer, claim))
                 return false;
 
             if (!page.Inputs.IsEmpty)
@@ -127,35 +107,39 @@ internal sealed partial class SqliteArchiveMetadata
         }
     }
 
-    internal void RetryTelegramHistory(TelegramHistoryClaim claim, DateTimeOffset retryAt)
+    internal void RetryTelegramHistory(TelegramHistoryClaim claim, DateTimeOffset retryAt, ArchiveJobCondition? condition = null)
     {
         lock (_writes)
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             using var transaction = _writer.BeginTransaction(deferred: false);
             var writer = new CaptureWriter(transaction, claim.Authority.Scope);
-            if (!OwnsHistoryClaim(writer, claim, now))
+            if (!OwnsHistoryClaim(writer, claim))
                 return;
             using var command = writer.Command("SELECT failures FROM archive_jobs WHERE id = $job", ("$job", claim.Job));
             int failures = checked((int)(long)command.ExecuteScalar()!);
-            bool attention = failures >= HistoryRetryDelays.Length;
+            bool attention = failures >= BulkRetryDelays.Length;
             command.CommandText = """
-                UPDATE work_attempt SET result = 3 WHERE id = $attempt;
-                UPDATE archive_jobs SET status = $status, current_attempt = NULL, failures = min(failures + 1, 5),
-                    eligible_at = $eligible WHERE id = $job;
+                UPDATE work_attempt SET result = $result WHERE id = $attempt;
+                UPDATE archive_jobs SET status = $status, current_attempt = NULL,
+                    failures = CASE WHEN $reason IS NULL THEN min(failures + 1, 5) ELSE failures END,
+                    wait_reason = $reason, eligible_at = $eligible WHERE id = $job;
                 """;
             command.Parameters.AddWithValue("$attempt", claim.Attempt);
-            command.Parameters.AddWithValue("$status", attention ? 5 : 3);
-            command.Parameters.AddWithValue("$eligible", attention ? 0 : Math.Max(retryAt.ToUnixTimeSeconds(), now + HistoryRetryDelays[failures]));
+            command.Parameters.AddWithValue("$status", condition.HasValue ? 4 : attention ? 5 : 3);
+            command.Parameters.AddWithValue("$result", condition.HasValue ? 4 : 3);
+            command.Parameters.AddWithValue("$reason", (object?)(int?)condition ?? DBNull.Value);
+            command.Parameters.AddWithValue("$eligible", condition.HasValue ? retryAt.ToUnixTimeSeconds()
+                : attention ? 0 : Math.Max(retryAt.ToUnixTimeSeconds(), BulkRetryAt(now, failures)));
             command.ExecuteNonQuery();
             AppendNotification(transaction, claim.Authority.Scope, ArchiveResource.Work);
             transaction.Commit();
         }
     }
 
-    private bool OwnsHistoryClaim(CaptureWriter writer, TelegramHistoryClaim claim, long now)
+    private bool OwnsHistoryClaim(CaptureWriter writer, TelegramHistoryClaim claim)
     {
-        if (claim.ExpiresAt <= now || !writer.HasAuthority(claim.Authority))
+        if (!HasLiveBulkClaim(claim.Authority.Scope, claim.Attempt) || !writer.HasAuthority(claim.Authority))
             return false;
         using var command = writer.Command("""
             SELECT 1 FROM archive_jobs AS job JOIN work_attempt AS attempt ON attempt.id = job.current_attempt
@@ -168,10 +152,10 @@ internal sealed partial class SqliteArchiveMetadata
             WHERE job.id = $job AND job.workspace_id = $workspace AND job.account_id = $account AND job.status = 2
                 AND attempt.id = $attempt AND attempt.job_id = job.id AND attempt.process_epoch = $epoch
                 AND attempt.generation = $generation AND attempt.policy_revision = $policy
-                AND attempt.result IS NULL AND attempt.expires_at > $now
+                AND attempt.result IS NULL AND attempt.episode = job.episode
                 AND source.peer_kind = $kind AND source.peer_id = $peer
                 AND COALESCE(page.next_before, 0) = $before AND COALESCE(page.upper_bound, 0) = $bound
-            """, ("$job", claim.Job), ("$attempt", claim.Attempt), ("$epoch", _historyWorkerEpoch), ("$now", now),
+            """, ("$job", claim.Job), ("$attempt", claim.Attempt), ("$epoch", _bulkEpoch),
             ("$generation", claim.Authority.Generation), ("$policy", claim.Authority.PolicyRevision),
             ("$kind", (int)claim.Request.Peer.Kind), ("$peer", claim.Request.Peer.Id), ("$before", claim.Request.Before),
             ("$bound", claim.Request.UpperBound));

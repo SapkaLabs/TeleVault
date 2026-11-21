@@ -202,6 +202,9 @@ internal sealed partial class SqliteArchiveMetadata
             );
             UPDATE archive_jobs SET status = 1, current_attempt = NULL
             WHERE workspace_id = $workspace AND account_id = $account AND status = 2;
+            UPDATE retained_original SET reserved = 0 WHERE reserved > 0 AND job_id IN (
+                SELECT id FROM archive_jobs WHERE workspace_id = $workspace AND account_id = $account
+            );
             """);
         command.Transaction = transaction;
 

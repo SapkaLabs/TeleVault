@@ -1,0 +1,78 @@
+using System.Collections.Immutable;
+using System.Text.Json.Serialization;
+
+namespace TeleVault.Worker.Storage;
+
+internal sealed record ReaderAccount(long Id, string Name);
+internal enum ReaderPeerKind { Person = 1, Group = 2, Channel = 3 }
+
+internal record ReaderChat(long Account, string AccountName, long Chat, string Name, bool Selected,
+    long DesiredRevision, long AppliedRevision, ReaderPeerKind? PeerKind);
+
+internal sealed record ReaderRosterChat(long Account, string AccountName, long Chat, string Name, bool Selected,
+    long DesiredRevision, long AppliedRevision, ReaderPeerKind? PeerKind, string? Preview, long? SourceTime)
+    : ReaderChat(Account, AccountName, Chat, Name, Selected, DesiredRevision, AppliedRevision, PeerKind);
+
+internal sealed record ReaderRosterCursor(long Time, long Chat);
+internal sealed record ReaderRoster(IReadOnlyList<ReaderRosterChat> Chats, ReaderRosterCursor? Next);
+
+internal enum ReaderMigrationState { Verified, Inherited, KeptUnselected, Unverified, NeedsSelection }
+
+internal sealed record ReaderMigration(long Predecessor, string PredecessorName, long? Successor, string? SuccessorName,
+    ReaderMigrationState State)
+{
+    internal long? RelatedChat(long chat) => Successor is { } successor ? chat == Predecessor ? successor : Predecessor : null;
+}
+
+internal sealed record ReaderSnapshotMessage(long Id, string Text,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? SourceChat);
+
+internal sealed record ReaderSnapshot(IReadOnlyList<ReaderChat> Chats, IReadOnlyList<ReaderSnapshotMessage> Messages,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReaderMigration? Migration, ArchiveCursor Cursor);
+
+internal sealed record ReaderAnchor(long Chat, long Message);
+
+internal enum ReaderTimelinePage { Latest, Before, After, Around }
+
+internal sealed record ReaderTimelineQuery(ReaderTimelinePage Page, ReaderAnchor? Anchor = null);
+
+internal enum ReaderMediaAvailability { Pending, Downloading, Waiting, Paused, Repair, Unavailable, Available }
+internal sealed record ReaderMedia(long Id, string? Name, string? Preview, ReaderMediaAvailability State);
+
+internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, string? Text, long? SentAt, long? EditedAt,
+    long? ObservedAt, string? Sender, bool? Outgoing, long? ReplyTo, bool Deleted, long Revisions, IReadOnlyList<ReaderMedia> Media);
+
+internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summary, IReadOnlyList<ReaderMessage> Rows,
+    bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration);
+
+internal enum ReaderProvenance { Legacy = 0, Live = 1, Backfill = 2, Reconciliation = 3 }
+internal enum ReaderResolution { Confirmed, Historical, Unresolved }
+internal sealed record ReaderRevision(long Id, string? Text, long? SentAt, long? EditedAt, long? SeenAt, string? Sender,
+    ReaderProvenance Provenance, ReaderResolution Resolution, bool Deleted, IReadOnlyList<ReaderMedia> Media);
+internal sealed record ReaderHistory(long Account, ReaderAnchor Anchor, IReadOnlyList<ReaderRevision> Revisions, long? Next);
+
+internal sealed record ReaderMediaGroup(ReaderAnchor Anchor, long Observation, IReadOnlyList<ReaderMedia> Media);
+internal sealed record ReaderSharedMedia(IReadOnlyList<ReaderMediaGroup> Groups, long? Next);
+
+internal sealed record ReaderSearchQuery(string Text, long? Chat = null, long? After = null, long? ChatAfter = null);
+internal sealed record ReaderChatHit(long Id, string Name);
+internal sealed record ReaderSearchHit(long Key, ReaderAnchor Anchor, long Observation, string ChatName, string Text, long? SentAt, bool Deleted);
+internal sealed record ReaderSearchResult(long Account, IReadOnlyList<ReaderChatHit> Chats, IReadOnlyList<ReaderSearchHit> Messages,
+    long MessageCount, long ChatCount, long? ChatNext, long? Next);
+
+internal enum ReaderTheme { System = 1, Light = 2, Dark = 3 }
+internal sealed record ReaderPreferences(long? Account, long? Chat, bool MissingTarget, ReaderTheme Theme, long ThemeRevision);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(ReaderPreferenceChange.Location), "location")]
+[JsonDerivedType(typeof(ReaderPreferenceChange.SetTheme), "theme")]
+internal abstract record ReaderPreferenceChange
+{
+    internal sealed record Location(long Account, long? Chat = null) : ReaderPreferenceChange;
+    internal sealed record SetTheme(ReaderTheme Theme, long ExpectedRevision) : ReaderPreferenceChange;
+}
+
+internal sealed class ReaderPreferenceConflictException() : InvalidOperationException("The reader setting revision changed.");
+
+internal sealed record ReaderOriginal(MediaObjectKey Key, long Length, ImmutableArray<byte> Digest,
+    OriginalPreviewType? Preview, string? FileName);

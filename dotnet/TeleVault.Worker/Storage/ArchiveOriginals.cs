@@ -4,6 +4,7 @@ internal interface IArchiveOriginals
 {
     MediaManifest? FindAvailableOriginal(AccountArchive scope, MediaRevisionId revision);
     bool TryAttachPublishedOriginal(MediaPublication claim, MediaManifest manifest);
+    void MarkOriginalDamaged(AccountArchive scope, MediaRevisionId revision);
 }
 
 internal sealed record AccountArchive
@@ -49,12 +50,19 @@ internal sealed class ArchiveOriginals(IArchiveOriginals metadata, IBinaryStore 
         Stream destination, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        MediaManifest? original = metadata.FindAvailableOriginal(scope, revision);
-        if (original is null)
-            return false;
-
-        await binaryStore.CopyPublishedRangeAsync(original, start, length, destination, cancellationToken)
-            .ConfigureAwait(false);
-        return true;
+        try
+        {
+            MediaManifest? original = metadata.FindAvailableOriginal(scope, revision);
+            if (original is null)
+                return false;
+            await binaryStore.CopyPublishedRangeAsync(original, start, length, destination, cancellationToken)
+                .ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception error) when (error is FileNotFoundException or InvalidDataException)
+        {
+            metadata.MarkOriginalDamaged(scope, revision);
+            throw;
+        }
     }
 }
