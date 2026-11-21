@@ -1,0 +1,8 @@
+﻿2026-11-21T12:02:36.3592320Z PASS installed Edge 157.0.4341.60 ready in a new disposable Playwright-controlled profile; no pre-existing browser windows targeted.
+2026-11-21T12:02:37.6754990Z PASS verified candidate started packaged worker at loopback-only origin; candidate PID 9588, CoreCLR under DOTNET_ROOT_X64.
+2026-11-21T12:02:54.8363771Z PASS confirmed Stop closes the packaged worker listener and disables browser launch.
+2026-11-21T12:02:57.2014196Z PASS manual Start restores a distinct loopback worker, leaving old origin down.
+2026-11-21T12:02:59.5102473Z RESULT reader harness exit 0; 4 guarded native shell dispatches.
+2026-11-21T12:02:59.5552611Z CLEANUP temporary route removed; both original Windows browser commands restored.
+2026-11-21T12:02:59.5893589Z CLEANUP ended only the verified candidate PID.
+2026-11-21T12:02:59.5953777Z CLEANUP 5 of 5 original Edge PIDs remain.
