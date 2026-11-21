@@ -1,6 +1,21 @@
 # Windows diagnostic writer qualification
 
-[#76](https://github.com/SapkaLabs/TeleVault/issues/76) remains open. The first probes ran as framework-dependent .NET 11 console programs on Windows 11 Pro x64 build 26300 with SDK 11.0.100 and runtime 11.0.0. They used disposable directories, synthetic trace records, and the file lifecycle supplied by each library.
+[#76](https://github.com/SapkaLabs/TeleVault/issues/76) qualified NLog 6.2.2 with its MethodCallTarget and the Apache Log4j 2.26.1 rolling appender under IKVM 8.16.3. The standalone package ran without an external JRE. On Windows 11 x64 build 26200, the 263,000-record run peaked at 1,966,933,075 bytes including the active file, scaled idle expiry took 6,963 ms, and the writer recovered after native NTFS write denial. [Qualification findings](https://github.com/SapkaLabs/TeleVault/issues/76#issuecomment-7050969915) · [Seven-day expiry](https://github.com/SapkaLabs/TeleVault/issues/76#issuecomment-7051275593) · [Deployment evidence](https://github.com/SapkaLabs/TeleVault/issues/76#issuecomment-7051334951)
+
+The [standalone probe](../../scripts/windows/qualification/DiagnosticWriterProbe/README.md) and the desktop use the same package versions and retention policy. The app writes owner-private JSON Lines at `%LOCALAPPDATA%\TeleVault\logs`. It filters typed events before a 1,024-record queue. Settings shows cumulative write or preference failures and dropped records. The app limits its diagnostic drain to one second and gives the archive worker and any archive move the other three seconds of the Windows end-session budget.
+
+Use native Settings or the Windows CLI to read or change the effective threshold. CLI success prints the selected uppercase level with exit code 0. Invalid input returns 2 and an I/O or resident request failure returns 1. The commands work without starting the worker. Run from a command shell that waits for GUI-subsystem programs or redirect stdout and wait for the process.
+
+```powershell
+Start-Process .\TeleVault.exe -ArgumentList '--log-level' -Wait -NoNewWindow
+Start-Process .\TeleVault.exe -ArgumentList '--log-level', 'DEBUG' -Wait -NoNewWindow
+```
+
+The basis for file names is a UTC day and minute. The appender seals up to 16 MiB segments and schedules a rollover each UTC minute so age eviction also runs when the writer is idle. Startup seals a previous active file. Log4j owns deletion of expired and oldest segments matching `televault.*.log`. The 2,000,000,000-byte budget reserves space for an active and a crossing segment, plus record overhead. [Rolling file configuration](https://logging.apache.org/log4j/2.x/manual/appenders/rolling-file.html) · [JSON layout configuration](https://logging.apache.org/log4j/2.x/manual/json-template-layout.html)
+
+## Earlier candidates
+
+The first probes ran as framework-dependent .NET 11 console programs on Windows 11 Pro x64 build 26300 with SDK 11.0.100 and runtime 11.0.0. They used disposable directories, synthetic trace records, and the file lifecycle supplied by each library.
 
 ```powershell
 dotnet run --project dotnet/qualification/DiagnosticWriter -c Release
@@ -16,7 +31,7 @@ dotnet run --project dotnet/qualification/DiagnosticWriter -c Release
 
 The tests resolve the measured cases only. A file count cannot substitute for aggregate retention. MMP.RollingFiles excludes the current segment from pruning and would require an active-file reserve. Its explicit-roll result does not demonstrate autonomous idle expiry. TSLAppLogger's time-shift result reused the volume from the budget pass and did not isolate age from budget cleanup.
 
-Before integration in #85, run the remaining independent age and size tests on an eligible writer. Measure startup cleanup, idle expiry, sustained TRACE around the full budget, unrelated-file preservation, bounded shutdown, and failure visibility. [Full diagnostic contract](../specs/windows-diagnostic-logging.md)
+Integrated acceptance measures startup cleanup, idle expiry, sustained TRACE, unrelated-file preservation, bounded shutdown, and failure visibility on the Windows release candidate. [Full diagnostic contract](../specs/windows-diagnostic-logging.md)
 
 ## Source references
 

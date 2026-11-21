@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Telegram;
@@ -21,9 +22,9 @@ internal sealed class TelegramCaptureUnavailableException(DateTimeOffset retryAt
 internal sealed class TelegramSourceAuthorizationLostException() : IOException("The Telegram account requires a fresh sign-in.");
 
 /// <summary>Fetches from the committed position and publishes the entire page in one archive transaction.</summary>
-internal sealed class TelegramLiveCapture(ICaptureArchive archive)
+internal sealed class TelegramLiveCapture(ICaptureArchive archive, WorkerDiagnostics? diagnostics = null)
 {
-    internal async Task ReceiveAsync(LiveCaptureAuthority authority, ITelegramLiveSource source)
+    internal async Task ReceiveAsync(LiveCaptureAuthority authority, ITelegramLiveSource source, Guid operation = default)
     {
         var resume = archive.ReadLiveResume(authority.Scope);
         var checkpoint = TelegramReceiveCheckpoint.Read(resume.Position);
@@ -32,7 +33,7 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive)
             var initial = await source.ReadCommonPositionAsync();
             ValidatePosition(initial);
             var initialized = new EligibleCheckpoint((checkpoint with { Common = initial }).Write(), resume.ProtectedPeers);
-            archive.CommitLive(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), initialized, [], CaptureCoverage.Unverified));
+            Commit(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), initialized, [], CaptureCoverage.Unverified), operation);
             return;
         }
 
@@ -57,10 +58,11 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive)
             CommonHole = difference.Eligible is null || checkpoint.CommonHole,
         };
         var proposed = new EligibleCheckpoint(next.Write(), resume.ProtectedPeers);
-        archive.CommitLive(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, difference.Inputs, difference.Coverage));
+        Commit(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, difference.Inputs, difference.Coverage), operation);
     }
 
-    internal async Task ReceiveChannelAsync(LiveCaptureAuthority authority, ITelegramLiveSource source, TelegramPeer channel)
+    internal async Task ReceiveChannelAsync(LiveCaptureAuthority authority, ITelegramLiveSource source, TelegramPeer channel,
+        Guid operation = default)
     {
         var resume = archive.ReadLiveResume(authority.Scope);
         var checkpoint = TelegramReceiveCheckpoint.Read(resume.Position);
@@ -81,7 +83,29 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive)
         if (page.Eligible is null)
             next = next with { ChannelHoles = checkpoint.ChannelHoles.Add(channel.Id) };
         var proposed = new EligibleCheckpoint(next.Write(), recovered.ProtectedPeers);
-        archive.CommitLive(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, page.Inputs, page.Coverage));
+        Commit(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, page.Inputs, page.Coverage), operation);
+    }
+
+    private void Commit(LiveCaptureBatch batch, Guid operation)
+    {
+        long started = Stopwatch.GetTimestamp();
+        diagnostics?.Write(new(DiagnosticLevel.Trace, DiagnosticComponent.Capture, DiagnosticEvent.CaptureAdmitted,
+            operation, Count: batch.Inputs.Length));
+        var committed = archive.CommitLive(batch);
+        long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (committed == CaptureCommit.Committed)
+        {
+            diagnostics?.Write(new(DiagnosticLevel.Trace, DiagnosticComponent.Capture, DiagnosticEvent.CaptureCommitted, operation,
+                Outcome: DiagnosticOutcome.Complete, Count: batch.Inputs.Length, ElapsedMs: milliseconds));
+            if (batch.Checkpoint is not null)
+                diagnostics?.Write(new(DiagnosticLevel.Debug, DiagnosticComponent.Capture, DiagnosticEvent.CheckpointCommitted, operation,
+                    Outcome: DiagnosticOutcome.Complete));
+        }
+        else if (committed != CaptureCommit.AlreadyCommitted)
+        {
+            diagnostics?.Write(new(DiagnosticLevel.Warn, DiagnosticComponent.Capture, DiagnosticEvent.CaptureFailed, operation,
+                Outcome: DiagnosticOutcome.InvalidState, ElapsedMs: milliseconds));
+        }
     }
 
     private static void ValidatePosition(TelegramCommonPosition value)

@@ -41,6 +41,7 @@ public sealed class WindowsArchiveProfile
         {
             var mounted = provider.GetRequiredService<MountedArchive>();
             var metadata = mounted.Metadata;
+            var diagnostics = provider.GetService<WorkerDiagnostics>();
             var registrations = provider.GetRequiredService<WindowsTelegramRegistration>();
             WindowsTelegramSession SessionFor(TelegramSessionOwner owner) => new(_root, owner, metadata.IsTelegramSessionCurrent);
             return new TelegramAccounts(metadata,
@@ -50,7 +51,8 @@ public sealed class WindowsArchiveProfile
                         ?? throw new FileNotFoundException("The protected Telegram registration is unavailable.");
                     return new WTelegramAccountClient(registration, SessionFor(owner), requireExistingSession);
                 },
-                owner => SessionFor(owner).DeleteRevokedSession(), new ArchiveMediaDownloader(metadata, mounted.BinaryStore));
+                owner => SessionFor(owner).DeleteRevokedSession(),
+                new ArchiveMediaDownloader(metadata, mounted.BinaryStore, diagnostics), diagnostics);
         });
         services.AddHostedService(provider => provider.GetRequiredService<TelegramAccounts>());
     }

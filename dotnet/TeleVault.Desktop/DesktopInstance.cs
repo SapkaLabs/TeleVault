@@ -4,13 +4,42 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
+using TeleVault.Worker;
 
 namespace TeleVault.Desktop;
+
+internal enum ResidentCommand : byte { Activate = 1, ReadLevel = 4, SetLevel = 5 }
+
+internal readonly record struct ResidentRequest(ResidentCommand Command, Guid Launch, Guid Request,
+    DiagnosticLevel Level = DiagnosticLevel.Trace)
+{
+    internal const int WireSize = 34;
+
+    internal byte[] Encode()
+    {
+        var bytes = new byte[WireSize];
+        bytes[0] = (byte)Command;
+        bytes[1] = (byte)Level;
+        Launch.TryWriteBytes(bytes.AsSpan(2, 16));
+        Request.TryWriteBytes(bytes.AsSpan(18, 16));
+        return bytes;
+    }
+
+    internal static ResidentRequest Decode(byte[] bytes)
+    {
+        var command = (ResidentCommand)bytes[0];
+        var level = (DiagnosticLevel)bytes[1];
+        var launch = new Guid(bytes.AsSpan(2, 16));
+        var request = new Guid(bytes.AsSpan(18, 16));
+        if (!Enum.IsDefined(command) || !Enum.IsDefined(level) || launch == Guid.Empty || request == Guid.Empty)
+            throw new InvalidDataException("Invalid desktop request.");
+        return new(command, launch, request, level);
+    }
+}
 
 /// <summary>The first process holds the local activation pipe until the desktop exits.</summary>
 internal sealed class DesktopInstance : IDisposable
 {
-    private const byte Activation = 1;
     private const byte Accepted = 2;
     private const byte Received = 3;
     private const uint PipeAccessDuplex = 0x00000003;
@@ -34,9 +63,10 @@ internal sealed class DesktopInstance : IDisposable
         _owner = owner;
     }
 
-    /// <summary>Returns null when the verified resident instance accepted activation.</summary>
-    internal static DesktopInstance? Open(bool activateExisting)
+    /// <summary>Returns null when a request was sent to the verified resident instance.</summary>
+    internal static DesktopInstance? Open(ResidentRequest? request, out DiagnosticLevel? level)
     {
+        level = null;
         using var identity = WindowsIdentity.GetCurrent();
         Owner owner = Owner.FromIdentity(identity);
         string name = $"TeleVault.DotNet.{owner.User.Value}.v1";
@@ -46,9 +76,9 @@ internal sealed class DesktopInstance : IDisposable
         }
         catch (Win32Exception error) when (error.NativeErrorCode is AccessDenied or PipeBusy)
         {
-            if (!activateExisting)
+            if (request is null)
                 throw new IOException("Exit the resident TeleVault before running an offline archive command.");
-            ActivateExistingAsync(name, owner).GetAwaiter().GetResult();
+            level = SendAsync(name, owner, request.Value).GetAwaiter().GetResult();
             return null;
         }
         catch (Win32Exception error)
@@ -57,9 +87,9 @@ internal sealed class DesktopInstance : IDisposable
         }
     }
 
-    internal void Listen(Action activate) => _listener = Task.Run(() => ListenAsync(activate));
+    internal void Listen(Func<ResidentRequest, DiagnosticLevel?> handle) => _listener = Task.Run(() => ListenAsync(handle));
 
-    private async Task ListenAsync(Action activate)
+    private async Task ListenAsync(Func<ResidentRequest, DiagnosticLevel?> handle)
     {
         while (!_stopping.IsCancellationRequested)
         {
@@ -70,13 +100,14 @@ internal sealed class DesktopInstance : IDisposable
             {
                 using var request = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
                 request.CancelAfter(TimeSpan.FromSeconds(2));
-                var command = new byte[1];
+                var command = new byte[ResidentRequest.WireSize];
                 await _pipe.ReadExactlyAsync(command, request.Token);
-                if (command[0] == Activation && ReadClientOwner() == _owner)
+                if (ReadClientOwner() == _owner)
                 {
-                    activate();
-                    await _pipe.WriteAsync(new byte[] { Accepted }, request.Token);
-                    await _pipe.ReadExactlyAsync(command, request.Token);
+                    var decoded = ResidentRequest.Decode(command);
+                    DiagnosticLevel? level = handle(decoded);
+                    await _pipe.WriteAsync(new byte[] { Accepted, level is { } value ? (byte)value : byte.MaxValue }, request.Token);
+                    await _pipe.ReadExactlyAsync(command.AsMemory(0, 1), request.Token);
                     if (command[0] != Received)
                         throw new InvalidDataException("Invalid desktop activation acknowledgement.");
                 }
@@ -105,7 +136,7 @@ internal sealed class DesktopInstance : IDisposable
         return client;
     }
 
-    private static async Task ActivateExistingAsync(string name, Owner expected)
+    private static async Task<DiagnosticLevel?> SendAsync(string name, Owner expected, ResidentRequest request)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous,
@@ -125,17 +156,20 @@ internal sealed class DesktopInstance : IDisposable
                     throw new UnauthorizedAccessException("The resident TeleVault belongs to another Windows sign-in or elevation level.");
             }
 
-            AllowSetForegroundWindow(serverId);
-            await client.WriteAsync(new byte[] { Activation }, timeout.Token);
-            var reply = new byte[1];
+            if (request.Command == ResidentCommand.Activate)
+                AllowSetForegroundWindow(serverId);
+            await client.WriteAsync(request.Encode(), timeout.Token);
+            var reply = new byte[2];
             await client.ReadExactlyAsync(reply, timeout.Token);
             if (reply[0] != Accepted)
-                throw new IOException("The resident TeleVault did not accept activation.");
+                throw new IOException("The resident TeleVault did not accept the request.");
             await client.WriteAsync(new byte[] { Received }, timeout.Token);
+            var level = (DiagnosticLevel)reply[1];
+            return Enum.IsDefined(level) ? level : null;
         }
         catch (Exception error) when (error is Win32Exception or OperationCanceledException)
         {
-            throw new IOException("Could not activate the resident TeleVault in this Windows session.", error);
+            throw new IOException("Could not contact the resident TeleVault in this Windows session.", error);
         }
     }
 

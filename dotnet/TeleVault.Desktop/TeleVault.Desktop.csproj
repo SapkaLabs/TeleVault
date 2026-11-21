@@ -11,6 +11,10 @@
     <ApplicationIcon>../../assets/windows/televault.ico</ApplicationIcon>
     <ReaderRoot>$(MSBuildProjectDirectory)/../../web</ReaderRoot>
   </PropertyGroup>
+  <Import Project="Diagnostics/DiagnosticWriter.props" />
+  <ItemGroup Condition="'$(TeleVaultStableBuild)' == 'true'">
+    <AssemblyMetadata Include="TeleVaultChannel" Value="stable" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../TeleVault.Worker/TeleVault.Worker.csproj" />
     <Content Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

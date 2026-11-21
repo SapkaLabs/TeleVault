@@ -1,4 +1,7 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
+using TeleVault.Diagnostics;
+using TeleVault.Worker;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Desktop;
@@ -8,6 +11,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Contains("--log-level", StringComparer.Ordinal) && !Console.IsOutputRedirected)
+            AttachConsole(uint.MaxValue);
         try
         {
             return Run(args);
@@ -20,10 +25,16 @@ internal static class Program
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
                                       InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or Win32Exception)
         {
-            Console.Error.WriteLine("The archive operation failed. Check the selected location and make sure TeleVault is stopped.");
+            Console.Error.WriteLine(args.Contains("--log-level", StringComparer.Ordinal)
+                ? "TeleVault could not read or save the diagnostic level."
+                : "The archive operation failed. Check the selected location and make sure TeleVault is stopped.");
             return 1;
         }
     }
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AttachConsole(uint processId);
 
     private static int Run(string[] args)
     {
@@ -35,48 +46,138 @@ internal static class Program
             args = args[2..];
         }
 
+        Guid launch = Guid.NewGuid();
+        Guid request = Guid.NewGuid();
+        DiagnosticLevel? threshold = null;
+        bool control = args is ["--log-level", ..];
+        if (control && args.Length != 1)
+        {
+            if (args.Length != 2 || !DiagnosticPreferences.TryParse(args[1], out var parsed))
+                throw new ArgumentException("Use --log-level with TRACE, DEBUG, INFO, WARN, ERROR, or FATAL.");
+            threshold = parsed;
+        }
+
         bool offline = args is ["--copy-archive" or "--move-archive", _] or ["--restore-archive", _, _];
-        string? folder = offline ? null : args switch
+        string? folder = offline || control ? null : args switch
         {
             [] => null,
             ["--archive-folder", string initialFolder] => initialFolder,
-            _ => throw new ArgumentException("Use --archive-folder, --copy-archive, --move-archive, or --restore-archive."),
+            _ => throw new ArgumentException("Use --archive-folder, --copy-archive, --move-archive, --restore-archive, or --log-level."),
         };
-        using var instance = DesktopInstance.Open(activateExisting: !offline);
+        ResidentRequest? command = offline ? null : new ResidentRequest(
+            threshold.HasValue ? ResidentCommand.SetLevel : control ? ResidentCommand.ReadLevel : ResidentCommand.Activate,
+            launch, request, threshold.GetValueOrDefault());
+        using var instance = DesktopInstance.Open(command, out DiagnosticLevel? residentLevel);
         if (instance is null)
-            return 0;
+            return control ? ReportLevel(residentLevel) : 0;
 
+        var preferences = new DiagnosticPreferences(DiagnosticPreferences.DefaultRoot);
+        if (control)
+        {
+            if (threshold is { } level)
+                preferences.Save(level);
+            return ReportLevel(preferences.Read());
+        }
+        using var diagnostics = new DiagnosticLog(preferences, launch);
+        try
+        {
+            return RunOwned(args, profileDirectory, folder, instance, diagnostics);
+        }
+        catch (Exception error)
+        {
+            diagnostics.Write(new(DiagnosticLevel.Error, DiagnosticComponent.Desktop, DiagnosticEvent.ArchiveCommandFailed,
+                Outcome: DiagnosticEntry.Classify(error)));
+            throw;
+        }
+    }
+
+    private static int RunOwned(string[] args, string profileDirectory, string? folder, DesktopInstance instance, DiagnosticLog diagnostics)
+    {
         var archive = new WindowsArchiveProfile(profileDirectory);
         if (args is ["--copy-archive", string copy])
         {
+            Guid operation = Guid.NewGuid();
+            diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Storage, DiagnosticEvent.ArchiveCopyStarted, operation));
             archive.CopyArchive(copy, select: false);
+            diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Storage, DiagnosticEvent.ArchiveCopyCompleted, operation));
             return 0;
         }
         if (args is ["--move-archive", string moved])
         {
-            archive.CopyArchive(moved, select: true);
+            var move = new MoveDiagnostics(diagnostics);
+            try
+            {
+                archive.MoveArchive(moved, move, CancellationToken.None);
+                move.Committed();
+            }
+            catch (Exception error)
+            {
+                move.Failed(error);
+                throw;
+            }
             return 0;
         }
         if (args is ["--restore-archive", string source, string destination])
         {
+            Guid operation = Guid.NewGuid();
+            diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Storage, DiagnosticEvent.ArchiveRestoreStarted, operation));
             archive.RestoreArchive(source, destination);
+            diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Storage, DiagnosticEvent.ArchiveRestoreCompleted, operation));
             return 0;
         }
 
         ApplicationConfiguration.Initialize();
-        var service = new DesktopService(archive, folder);
-        using var window = new MainWindow(service, archive);
+        var service = new DesktopService(archive, folder, diagnostics);
+        using var window = new MainWindow(service, archive, diagnostics);
         try
         {
             _ = window.Handle;
-            instance.Listen(() => window.BeginInvoke(() => _ = window.ActivateFromLaunchAsync()));
+            instance.Listen(command => HandleRequest(command, window, diagnostics));
             Application.Run(window);
-            return 0;
+            return window.ControlledFatal ? 1 : 0;
         }
         finally
         {
             if (!window.EndSessionCommitted)
-                service.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            {
+                try { service.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+                finally { diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Desktop, DiagnosticEvent.LaunchExited)); }
+            }
         }
+    }
+
+    private static DiagnosticLevel? HandleRequest(ResidentRequest command, MainWindow window, DiagnosticLog diagnostics)
+    {
+        bool activate = command.Command == ResidentCommand.Activate;
+        diagnostics.WriteHandoff(command.Launch, new(DiagnosticLevel.Info, DiagnosticComponent.Handoff,
+            activate ? DiagnosticEvent.ActivationSent : DiagnosticEvent.ControlSent, Request: command.Request));
+        DiagnosticLevel? level = command.Command switch
+        {
+            ResidentCommand.Activate => ActivateWindow(),
+            ResidentCommand.ReadLevel => diagnostics.Level,
+            ResidentCommand.SetLevel => diagnostics.TrySetLevel(command.Level) ? command.Level : null,
+            _ => throw new InvalidDataException("Unknown desktop command."),
+        };
+        diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Handoff,
+            activate ? DiagnosticEvent.ActivationAccepted : DiagnosticEvent.ControlAccepted, Request: command.Request,
+            Outcome: activate || level.HasValue ? DiagnosticOutcome.Complete : DiagnosticOutcome.Unavailable));
+        return level;
+
+        DiagnosticLevel? ActivateWindow()
+        {
+            window.BeginInvoke(() => _ = window.ActivateFromLaunchAsync(command.Request));
+            return null;
+        }
+    }
+
+    private static int ReportLevel(DiagnosticLevel? level)
+    {
+        if (level is null)
+        {
+            Console.Error.WriteLine("TeleVault could not save the diagnostic level.");
+            return 1;
+        }
+        Console.WriteLine(DiagnosticPreferences.Name(level.Value));
+        return 0;
     }
 }
