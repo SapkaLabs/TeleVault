@@ -165,7 +165,8 @@ internal sealed partial class SqliteArchiveMetadata
         return new MediaChunk(candidate.Checked, row.GetInt32(0), ReadBytes(row, 1));
     }
 
-    internal bool TryCommitMediaChunk(ArchiveMediaTransfer transfer, MediaChunk? chunk, bool complete, ImmutableArray<byte> reference)
+    internal bool TryCommitMediaChunk(ArchiveMediaTransfer transfer, MediaChunk? chunk, bool complete, ImmutableArray<byte> reference,
+        OriginalPreviewType? preview = null)
     {
         if (transfer.Phase != MediaRecoveryPhase.Receiving || !complete && chunk is null || reference.IsDefaultOrEmpty ||
             chunk is not null && chunk.Offset != transfer.Prefix.Length)
@@ -190,12 +191,13 @@ internal sealed partial class SqliteArchiveMetadata
             }
             using var command = writer.Command("""
                 UPDATE retained_original SET received = $length, checked = 0, manifest = $digest, reserved = 0,
-                    phase = CASE WHEN $complete THEN 2 ELSE 1 END, refreshed_locator = $reference WHERE media_id = $media;
+                    phase = CASE WHEN $complete THEN 2 ELSE 1 END, refreshed_locator = $reference,
+                    safe_type = COALESCE(safe_type, $preview) WHERE media_id = $media;
                 UPDATE work_attempt SET result = 2 WHERE id = $attempt;
                 UPDATE archive_jobs SET status = 1, progress = $length, current_attempt = NULL, failures = 0, eligible_at = 0,
                     episode = episode + 1 WHERE id = $job;
                 """, ("$length", length), ("$digest", digest.ToArray()), ("$complete", complete),
-                ("$reference", reference.ToArray()), ("$media", transfer.Claim.Revision.Value),
+                ("$reference", reference.ToArray()), ("$media", transfer.Claim.Revision.Value), ("$preview", (int?)preview),
                 ("$attempt", transfer.Claim.AttemptId), ("$job", transfer.Claim.JobId));
             command.ExecuteNonQuery();
             AppendNotification(transaction, transfer.Claim.Scope, ArchiveResource.Work);

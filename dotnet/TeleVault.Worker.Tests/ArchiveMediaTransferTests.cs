@@ -21,6 +21,8 @@ public sealed class ArchiveMediaTransferTests
         var archive = fixture.Archive.Metadata;
         var store = fixture.Archive.BinaryStore;
         byte[] initial = Enumerable.Repeat((byte)35, MediaChunk.MaximumLength).ToArray();
+        byte[] png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+        png.CopyTo(initial, 0);
         byte[] tail = [7, 9, 11, 13, 15];
         byte[] expected = [.. initial, .. tail];
         fixture.Enqueue(expected.Length);
@@ -60,6 +62,21 @@ public sealed class ArchiveMediaTransferTests
         var job = archive.ReadArchiveJobs(1, null, 0).Single(job => job.Kind == ArchiveJobKind.Media);
         Assert.AreEqual(ArchiveJobStatus.Complete, job.Status);
         Assert.AreEqual(publishing.Claim.Revision.Value, job.Original?.Id);
+        Assert.AreEqual("image/png", job.Original?.Mime);
+
+        string published = fixture.OriginalPath(available.Key);
+        File.Move(published, published + ".missing");
+        var originals = new ArchiveOriginals(archive, store);
+        Assert.IsFalse(await originals.CopyRangeAsync(new AccountArchive(1, 999), publishing.Claim.Revision,
+            0, available.Length, Stream.Null, CancellationToken.None));
+        Assert.AreEqual(ArchiveJobStatus.Complete, archive.ReadArchiveJobs(1, null, 0).Single(item => item.Id == job.Id).Status);
+        await Assert.ThrowsExactlyAsync<FileNotFoundException>(() => originals.CopyRangeAsync(publishing.Claim.Scope,
+            publishing.Claim.Revision, 0, available.Length, Stream.Null, CancellationToken.None));
+        Assert.IsNull(archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision));
+        var damaged = archive.ReadArchiveJobs(1, null, 0).Single(item => item.Id == job.Id);
+        Assert.AreEqual(ArchiveJobStatus.NeedsAttention, damaged.Status);
+        Assert.AreEqual(ArchiveJobCondition.IntegrityRepair, damaged.Condition);
+        Assert.AreEqual(RetryArchiveJob.Blocked, archive.RetryJob(1, job.Id));
     }
 
     [TestMethod]
@@ -242,6 +259,7 @@ public sealed class ArchiveMediaTransferTests
 
         internal WindowsArchiveProfile.MountedArchive Archive { get; private set; }
         internal LiveCaptureAuthority Authority => Archive.Metadata.ReadTelegramLivePlan(_account.Scope)!.Authority;
+        internal string OriginalPath(MediaObjectKey key) => Path.Combine(_archiveLocation, "media", "originals", key.Value);
 
         internal void Restart()
         {

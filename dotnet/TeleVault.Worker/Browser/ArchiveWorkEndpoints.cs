@@ -17,6 +17,12 @@ internal static class ArchiveWorkEndpoints
             return grant.Admit(() => TypedResults.Ok(jobs));
         }).WithName("ReadArchiveWork").WithSummary("List the authorized workspace's durable archive jobs");
 
+        work.MapGet("/snapshot", (HttpRequest request, long? account, long? after) =>
+        {
+            var grant = access.Authorize(BrowserAccessEndpoints.Bearer(request));
+            return grant.Admit(() => TypedResults.Ok(archive.ReadWorkSnapshot(grant.Workspace, account, after ?? 0)));
+        }).WithName("SnapshotArchiveWork").WithSummary("Read archive jobs and their committed event cursor in one snapshot");
+
         work.MapPost("/{job:long}/retry", Results<NoContent, NotFound, Conflict> (HttpRequest request, long job, CancellationToken _) =>
         {
             var grant = access.Authorize(BrowserAccessEndpoints.Bearer(request));

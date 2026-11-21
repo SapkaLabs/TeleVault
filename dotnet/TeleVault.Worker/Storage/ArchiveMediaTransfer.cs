@@ -42,7 +42,8 @@ internal sealed class ArchiveMediaDownloader(SqliteArchiveMetadata archive, IBin
                 chunk = MediaChunk.FromBytes(transfer.Prefix.Length, bytes.Bytes);
                 store.Stage(transfer.Prefix.Key, chunk, bytes.Bytes);
             }
-            archive.TryCommitMediaChunk(transfer, chunk, bytes.Complete, bytes.ProtectedReference);
+            var preview = transfer.Prefix.Length == 0 ? OriginalPreviewTypes.FromPrefix(bytes.Bytes) : null;
+            archive.TryCommitMediaChunk(transfer, chunk, bytes.Complete, bytes.ProtectedReference, preview);
         }
         catch (TelegramOriginalUnavailableException)
         {

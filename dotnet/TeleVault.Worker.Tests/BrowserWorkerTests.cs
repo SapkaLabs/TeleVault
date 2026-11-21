@@ -169,7 +169,6 @@ public sealed class BrowserWorkerTests
                     metadata = provider.GetRequiredService<WindowsArchiveProfile.MountedArchive>().Metadata));
             });
             await host.StartAsync();
-            var cursor = metadata!.ReadArchiveCursor(1);
             Uri launch = (await host.MintBrowserLaunchAsync())!;
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
             {
@@ -179,7 +178,14 @@ public sealed class BrowserWorkerTests
                 body: new { bootstrap = launch.Fragment[1..] });
             using var grant = JsonDocument.Parse(await bootstrap.Content.ReadAsStringAsync());
             string bearer = grant.RootElement.GetProperty("bearer").GetString()!;
-            metadata.CreateTelegramAccount(1, "Synthetic replay account");
+            using var work = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Get, "/api/v1/work/snapshot", bearer);
+            Assert.AreEqual(HttpStatusCode.OK, work.StatusCode);
+            using var view = JsonDocument.Parse(await work.Content.ReadAsStringAsync());
+            Assert.AreEqual(0, view.RootElement.GetProperty("jobs").GetArrayLength());
+            var mark = view.RootElement.GetProperty("cursor");
+            var cursor = new ArchiveCursor(mark.GetProperty("archive").GetString()!, mark.GetProperty("epoch").GetString()!,
+                mark.GetProperty("workspace").GetInt64(), mark.GetProperty("sequence").GetInt64());
+            metadata!.CreateTelegramAccount(1, "Synthetic replay account");
             string query = FormattableString.Invariant($"archive={cursor.Archive}&epoch={cursor.Epoch}&workspace={cursor.Workspace}&sequence={cursor.Sequence}");
             var eventsUrl = new UriBuilder("http", IPAddress.Loopback.ToString(), launch.Port, "/api/v1/events") { Query = query }.Uri;
             using var request = new HttpRequestMessage(HttpMethod.Get, eventsUrl);
@@ -205,6 +211,8 @@ public sealed class BrowserWorkerTests
             using var revoke = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Delete, "/api/v1/access", bearer);
             Assert.AreEqual(HttpStatusCode.NoContent, revoke.StatusCode);
             Assert.IsNull(await reader.ReadLineAsync(timeout.Token));
+            using var revokedView = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Get, "/api/v1/work/snapshot", bearer);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, revokedView.StatusCode);
         }
         finally
         {

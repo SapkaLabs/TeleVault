@@ -10,7 +10,24 @@ internal sealed partial class SqliteArchiveMetadata
             throw new ArgumentException("Invalid archive work page.");
 
         using var connection = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
-        using var command = connection.CreateCommand();
+        using var snapshot = connection.BeginTransaction(deferred: true);
+        return ReadArchiveJobs(snapshot, workspace, account, after);
+    }
+
+    internal ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long? account, long after)
+    {
+        if (workspace <= 0 || account is <= 0 || after < 0)
+            throw new ArgumentException("Invalid archive work page.");
+
+        using var connection = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
+        using var snapshot = connection.BeginTransaction(deferred: true);
+        return new ArchiveWorkSnapshot(ReadArchiveJobs(snapshot, workspace, account, after), ReadArchiveCursor(snapshot, workspace));
+    }
+
+    private static IReadOnlyList<ArchiveJobView> ReadArchiveJobs(SqliteTransaction snapshot, long workspace, long? account, long after)
+    {
+        using var command = snapshot.Connection!.CreateCommand();
+        command.Transaction = snapshot;
         command.CommandText = """
             SELECT job.id, job.account_id, account.name, job.kind, job.status, job.wait_reason, job.progress, job.failures, job.eligible_at,
                 COALESCE(owner.paused, 0), COALESCE(owner.source_enabled, 0), COALESCE(chat.selected, 1),
@@ -53,11 +70,8 @@ internal sealed partial class SqliteArchiveMetadata
             }
         }
 
-        var original = row.IsDBNull(12) ? null : new WorkOriginal(row.GetInt64(12), row.IsDBNull(13) ? null : row.GetInt32(13) switch
-        {
-            1 => "image/jpeg", 2 => "image/png", 3 => "audio/wav", 4 => "video/mp4", 5 => "audio/ogg",
-            _ => throw new InvalidDataException("An archive original has an invalid preview type."),
-        });
+        var original = row.IsDBNull(12) ? null : new WorkOriginal(row.GetInt64(12),
+            row.IsDBNull(13) ? null : ((OriginalPreviewType)row.GetInt32(13)).Mime());
         return new ArchiveJobView(row.GetInt64(0), row.GetInt64(1), row.GetString(2), kind, status, condition,
             row.GetInt64(6), row.GetInt32(7), row.GetInt64(8), original);
     }
