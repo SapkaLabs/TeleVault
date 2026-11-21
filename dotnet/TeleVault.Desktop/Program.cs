@@ -35,7 +35,6 @@ internal static class Program
             args = args[2..];
         }
 
-        var archive = new WindowsArchiveProfile(profileDirectory);
         bool offline = args is ["--copy-archive" or "--move-archive", _] or ["--restore-archive", _, _];
         string? folder = offline ? null : args switch
         {
@@ -43,10 +42,11 @@ internal static class Program
             ["--archive-folder", string initialFolder] => initialFolder,
             _ => throw new ArgumentException("Use --archive-folder, --copy-archive, --move-archive, or --restore-archive."),
         };
-        using var instance = DesktopInstance.Open(profileDirectory, activateExisting: !offline);
+        using var instance = DesktopInstance.Open(activateExisting: !offline);
         if (instance is null)
             return 0;
 
+        var archive = new WindowsArchiveProfile(profileDirectory);
         if (args is ["--copy-archive", string copy])
         {
             archive.CopyArchive(copy, select: false);

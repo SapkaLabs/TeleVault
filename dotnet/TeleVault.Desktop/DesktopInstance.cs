@@ -2,9 +2,7 @@ using System.ComponentModel;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
-using System.Security.Cryptography;
 using System.Security.Principal;
-using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace TeleVault.Desktop;
@@ -37,13 +35,11 @@ internal sealed class DesktopInstance : IDisposable
     }
 
     /// <summary>Returns null when the verified resident instance accepted activation.</summary>
-    internal static DesktopInstance? Open(string profile, bool activateExisting)
+    internal static DesktopInstance? Open(bool activateExisting)
     {
         using var identity = WindowsIdentity.GetCurrent();
         Owner owner = Owner.FromIdentity(identity);
-        string normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profile)).ToUpperInvariant();
-        string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
-        string name = $"TeleVault.DotNet.{owner.User.Value}.{digest}.v1";
+        string name = $"TeleVault.DotNet.{owner.User.Value}.v1";
         try
         {
             return new DesktopInstance(CreateServer(name, owner.User), owner);

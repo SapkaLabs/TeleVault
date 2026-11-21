@@ -17,7 +17,7 @@ The owner requested one visible desktop control window on normal launch. The bro
 
 Use a recognizable TeleVault icon for the packaged executable, native window and tray. [Windows icon ticket](https://github.com/SapkaLabs/TeleVault/issues/66)
 
-The single-instance scope follows the implemented Windows owner boundary. Showing the window, reopening the browser and restarting the service must all respect that boundary. The stopped-button state, tray activation and second-launch focus are derived interaction choices. [Local access contract](local-access.md)
+Allow one resident TeleVault desktop and archive worker per Windows user, regardless of the profile or archive folder supplied at launch. A later authorized launch reopens the resident window without changing its archive selection. Showing the window, reopening the browser and restarting the service must all respect the Windows owner boundary. The stopped-button state, tray activation and second-launch focus are derived interaction choices. [Local access contract](local-access.md)
 
 ## Orderly service shutdown
 
@@ -27,7 +27,7 @@ Show Stopping until cleanup finishes. If startup or shutdown fails, surface the 
 
 ## Proposed Windows acceptance checks
 
-1. Launch twice concurrently on a disposable profile. Count one main window, one tray icon and one active service. Check Maximize is disabled. Close, restore from the tray, minimize and relaunch. Each path returns to the same window. Eligible capture continues while hidden.
+1. Launch twice concurrently on a disposable profile. Repeat with different disposable profile and archive-folder arguments under the same Windows user. Count one main window, one tray icon and one active service and verify the original archive stays selected. Check Maximize is disabled. Close, restore from the tray, minimize and relaunch. Each path returns to the same window. Eligible capture continues while hidden.
 2. Close the browser tab and use **Open browser**. Verify fresh authorized access to the same archive. Cancel a Stop confirmation during capture and verify both the tab and capture still work.
 3. Confirm Stop with two configured accounts, one individually paused. Verify the reader endpoint closes, streams terminate and source and media work cease. Relaunch while stopped, then press Start. Open the reader with fresh access, verify old grants fail and only eligible work resumes. A startup failure must leave a useful error and a retry path.
 4. Trigger actual OS sign-out or shutdown with the window in the tray and a synthetic batch or download in progress. Repeat with a Stop confirmation open. Reopen the same archive, check database integrity, committed history and checkpoint agreement, and verify incomplete media resumes without a false completion. Record the OS build and outcome. Forced termination is a separate crash-recovery test.

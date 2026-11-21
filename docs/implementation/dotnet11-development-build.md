@@ -35,4 +35,4 @@ The .NET build stores its archive selection in the private `%LOCALAPPDATA%\TeleV
 .\TeleVault.exe
 ```
 
-On a fresh .NET profile, set a new archive location with `--archive-folder <path>` before the first launch. Close the worker before using `--copy-archive <path>` to make a verified backup or `--move-archive <path>` to select a verified copy. All destinations require an existing local NTFS parent. For synthetic runs, put `--profile <absolute-path>` before the archive operation to use a disposable profile.
+On a fresh .NET profile, set a new archive location with `--archive-folder <path>` before the first launch. Choose **Exit TeleVault** from the tray before using `--copy-archive <path>` to make a verified backup or `--move-archive <path>` to select a verified copy. All destinations require an existing local NTFS parent. For synthetic runs, put `--profile <absolute-path>` before the archive operation to use a disposable profile. Each Windows user can run one TeleVault instance at a time across all profile paths.
