@@ -101,6 +101,57 @@ internal sealed class LocalMediaStore : IBinaryStore
         Verify(file, manifest);
     }
 
+    public IPublishedOriginal OpenPublishedOriginal(MediaObjectKey key, long length)
+    {
+        var pins = Pin();
+        try
+        {
+            return new PinnedOriginal(OpenOriginal(Path.Combine(_originals, key.Value), length), pins);
+        }
+        catch
+        {
+            pins.Dispose();
+            throw;
+        }
+    }
+
+    public void MoveVerifiedStage(MediaObjectKey key, long length)
+    {
+        using var pins = Pin();
+        string staged = Path.Combine(_staging, key.Value);
+        string original = Path.Combine(_originals, key.Value);
+        if (File.Exists(original))
+            return;
+        if (length == 0 && !File.Exists(staged))
+        {
+            using var empty = WindowsMediaFiles.OpenFile(staged, FileAccess.ReadWrite, FileShare.None, FileMode.CreateNew);
+            empty.Flush(flushToDisk: true);
+        }
+
+        using var file = WindowsMediaFiles.OpenFile(staged, FileAccess.Read, FileShare.Read | FileShare.Delete, FileMode.Open);
+        if (file.Length != length)
+            throw new InvalidDataException("The staged file changed length before publication.");
+        WindowsMediaFiles.TryPublish(staged, original);
+    }
+
+    public void VerifyTransferChunk(MediaObjectKey key, long length, MediaChunk? chunk, bool published)
+    {
+        using var pins = Pin();
+        string path = Path.Combine(published ? _originals : _staging, key.Value);
+        if (!published && length == 0 && !File.Exists(path))
+            return;
+
+        using var file = WindowsMediaFiles.OpenFile(path, FileAccess.Read, FileShare.Read, FileMode.Open);
+        if (file.Length != length)
+            throw new InvalidDataException("The original does not match the committed transfer length.");
+        if (chunk is null)
+            return;
+
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(chunk.Length);
+        try { ReadVerifiedChunk(file, chunk, buffer); }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
     public void VerifyRecovery(MediaManifest manifest, MediaRecoveryPhase phase)
     {
         using var pins = Pin();
@@ -163,12 +214,15 @@ internal sealed class LocalMediaStore : IBinaryStore
         }
     }
 
-    private static FileStream OpenOriginal(string path, MediaManifest manifest, FileShare share = FileShare.Read)
+    private static FileStream OpenOriginal(string path, MediaManifest manifest, FileShare share = FileShare.Read) =>
+        OpenOriginal(path, manifest.Length, share);
+
+    private static FileStream OpenOriginal(string path, long length, FileShare share = FileShare.Read)
     {
         var file = WindowsMediaFiles.OpenFile(path, FileAccess.Read, share, FileMode.Open);
         try
         {
-            if (file.Length != manifest.Length)
+            if (file.Length != length)
                 throw new InvalidDataException("The original length does not match the committed media manifest.");
 
             return file;
@@ -177,6 +231,17 @@ internal sealed class LocalMediaStore : IBinaryStore
         {
             file.Dispose();
             throw;
+        }
+    }
+
+    private sealed class PinnedOriginal(FileStream file, StorePins pins) : IPublishedOriginal
+    {
+        public void ReadVerified(MediaChunk chunk, Span<byte> destination) => ReadVerifiedChunk(file, chunk, destination);
+
+        public void Dispose()
+        {
+            try { file.Dispose(); }
+            finally { pins.Dispose(); }
         }
     }
 

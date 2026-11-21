@@ -72,12 +72,18 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
 
     internal SqliteRuntime ReadRuntime()
     {
-        return new SqliteRuntime(
-            (string)Scalar(_writer, "SELECT sqlite_version()"),
-            (string)Scalar(_writer, "PRAGMA journal_mode"),
-            (long)Scalar(_writer, "PRAGMA synchronous"),
-            (long)Scalar(_writer, "PRAGMA foreign_keys") == 1,
-            (long)Scalar(_writer, "SELECT sqlite_compileoption_used('ENABLE_FTS5')") == 1);
+        lock (_writes)
+        {
+            using var command = _writer.CreateCommand();
+            command.CommandText = "PRAGMA compile_options";
+            var compileOptions = ReadRows(command, row => row.GetString(0));
+            return new SqliteRuntime(
+                (string)Scalar(_writer, "SELECT sqlite_version()"),
+                (string)Scalar(_writer, "PRAGMA journal_mode"),
+                (long)Scalar(_writer, "PRAGMA synchronous"),
+                (long)Scalar(_writer, "PRAGMA foreign_keys") == 1,
+                (long)Scalar(_writer, "SELECT sqlite_compileoption_used('ENABLE_FTS5')") == 1, compileOptions);
+        }
     }
 
     private static SqliteArchiveMetadata OpenUnderLock(
@@ -299,5 +305,6 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
         }
     }
 
-    internal sealed record SqliteRuntime(string Version, string JournalMode, long Synchronous, bool ForeignKeys, bool Fts5);
+    internal sealed record SqliteRuntime(string Version, string JournalMode, long Synchronous, bool ForeignKeys, bool Fts5,
+        IReadOnlyList<string> CompileOptions);
 }

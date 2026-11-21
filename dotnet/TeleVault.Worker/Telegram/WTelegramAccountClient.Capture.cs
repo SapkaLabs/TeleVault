@@ -11,6 +11,7 @@ namespace TeleVault.Worker.Telegram;
 internal sealed partial class WTelegramAccountClient
 {
     private DialogPosition? _peerLookup;
+    private readonly SemaphoreSlim _peerLookupTurn = new(1, 1);
 
     public async Task<TelegramCommonPosition> ReadCommonPositionAsync()
     {
@@ -86,12 +87,20 @@ internal sealed partial class WTelegramAccountClient
 
     private async Task LearnNextPeerPageAsync()
     {
-        var dialogs = await ReadCaptureAsync(() => _client.Messages_GetDialogs(_peerLookup?.Date ?? default,
-            _peerLookup?.MessageId ?? 0, _peerLookup?.Input, DialogPageSize, exclude_pinned: _peerLookup is not null));
-        if (dialogs is not Messages_Dialogs)
-            throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(10));
-        CachePeerAccess(dialogs);
-        _peerLookup = AdvanceDialogs(dialogs, _peerLookup);
+        var previous = _peerLookup;
+        await _peerLookupTurn.WaitAsync();
+        try
+        {
+            if (_peerLookup != previous)
+                return;
+            var dialogs = await ReadCaptureAsync(() => _client.Messages_GetDialogs(previous?.Date ?? default,
+                previous?.MessageId ?? 0, previous?.Input, DialogPageSize, exclude_pinned: previous is not null));
+            if (dialogs is not Messages_Dialogs)
+                throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(10));
+            CachePeerAccess(dialogs);
+            _peerLookup = AdvanceDialogs(dialogs, previous);
+        }
+        finally { _peerLookupTurn.Release(); }
     }
 
     private Dictionary<long, long> ReadProtectedChannels(ImmutableArray<byte> peers)
