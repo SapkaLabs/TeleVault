@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Storage;
@@ -9,12 +11,19 @@ internal sealed record ArchiveMediaTransfer(MediaPublication Claim, LiveCaptureA
 internal sealed record MediaTransferProgress(MediaObjectKey Key, long Length, ImmutableArray<byte> Digest);
 
 /// <summary>Moves one authorized original through staging or verified publication.</summary>
-internal sealed class ArchiveMediaDownloader(SqliteArchiveMetadata archive, IBinaryStore store)
+internal sealed class ArchiveMediaDownloader(SqliteArchiveMetadata archive, IBinaryStore store, WorkerDiagnostics? diagnostics = null)
 {
+    private readonly ConcurrentDictionary<AccountArchive, DiagnosticTransfer> _operations = new();
+
     internal async Task<bool> DownloadAsync(LiveCaptureAuthority authority, ITelegramOriginalSource source)
     {
         if (archive.TryClaimMediaTransfer(authority, store.AvailableBytes) is not { } transfer)
             return false;
+        long job = transfer.Claim.JobId;
+        var operation = _operations.AddOrUpdate(authority.Scope, _ => new(job, Guid.NewGuid(), 1),
+            (_, prior) => prior.Job == job ? prior with { Attempt = prior.Attempt + 1 } : new(job, Guid.NewGuid(), 1));
+        long started = Stopwatch.GetTimestamp();
+        Record(DiagnosticLevel.Debug, DiagnosticEvent.OriginalStarted);
 
         using var finished = new CancellationTokenSource();
         var renewal = archive.RenewBulkClaimUntilAsync(authority, transfer.Claim.JobId, transfer.Claim.AttemptId, finished.Token);
@@ -23,7 +32,8 @@ internal sealed class ArchiveMediaDownloader(SqliteArchiveMetadata archive, IBin
             if (transfer.Phase == MediaRecoveryPhase.Publish)
             {
                 store.MoveVerifiedStage(transfer.Prefix.Key, transfer.Prefix.Length);
-                archive.TryCommitMediaVerification(transfer);
+                if (archive.TryCommitMediaVerification(transfer))
+                    Record(DiagnosticLevel.Debug, DiagnosticEvent.OriginalProgress, DiagnosticOutcome.Complete);
                 return true;
             }
 
@@ -31,7 +41,15 @@ internal sealed class ArchiveMediaDownloader(SqliteArchiveMetadata archive, IBin
             {
                 store.VerifyTransferChunk(transfer.Prefix.Key, transfer.Prefix.Length, transfer.VerificationChunk,
                     published: transfer.Phase == MediaRecoveryPhase.VerifyPublished);
-                archive.TryCommitMediaVerification(transfer);
+                if (archive.TryCommitMediaVerification(transfer))
+                {
+                    bool available = transfer.Phase == MediaRecoveryPhase.VerifyPublished &&
+                        transfer.Checked + (transfer.VerificationChunk?.Length ?? 0) == transfer.Prefix.Length;
+                    Record(DiagnosticLevel.Debug, available ? DiagnosticEvent.OriginalPublished : DiagnosticEvent.OriginalProgress,
+                        DiagnosticOutcome.Complete, transfer.VerificationChunk?.Length);
+                    if (available)
+                        _operations.TryRemove(authority.Scope, out _);
+                }
                 return true;
             }
 
@@ -43,45 +61,55 @@ internal sealed class ArchiveMediaDownloader(SqliteArchiveMetadata archive, IBin
                 store.Stage(transfer.Prefix.Key, chunk, bytes.Bytes);
             }
             var preview = transfer.Prefix.Length == 0 ? OriginalPreviewTypes.FromPrefix(bytes.Bytes) : null;
-            archive.TryCommitMediaChunk(transfer, chunk, bytes.Complete, bytes.ProtectedReference, preview);
+            if (archive.TryCommitMediaChunk(transfer, chunk, bytes.Complete, bytes.ProtectedReference, preview))
+                Record(DiagnosticLevel.Trace, DiagnosticEvent.OriginalProgress, DiagnosticOutcome.Complete, chunk?.Length);
         }
         catch (TelegramOriginalUnavailableException)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.HistoricalBytes);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.Unavailable);
         }
         catch (TelegramCaptureUnavailableException delay) when (!delay.FloodWait)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Offline, delay.RetryAt);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.Transport);
         }
         catch (TelegramCaptureUnavailableException delay)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Telegram, delay.RetryAt);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.Backoff);
             throw;
         }
         catch (TelegramSourceAuthorizationLostException)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Authorization);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.AccessDenied);
             throw;
         }
         catch (IOException error) when ((uint)error.HResult is 0x80070070 or 0x80070027)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.StoragePressure);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.StoragePressure);
         }
         catch (DirectoryNotFoundException)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.StorageMissing);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.Unavailable);
         }
         catch (FileNotFoundException)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.IntegrityRepair);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.Unavailable);
         }
         catch (InvalidDataException)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.IntegrityRepair);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.InvalidData);
         }
         catch (IOException)
         {
             archive.DeferMediaTransfer(transfer, null);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.Io);
         }
         finally
         {
@@ -89,5 +117,11 @@ internal sealed class ArchiveMediaDownloader(SqliteArchiveMetadata archive, IBin
             await renewal;
         }
         return true;
+
+        void Record(DiagnosticLevel level, DiagnosticEvent step, DiagnosticOutcome? outcome = null, long? count = null) =>
+            diagnostics?.Write(new(level, DiagnosticComponent.Media, step, operation.Id, Outcome: outcome, Count: count,
+                Attempt: operation.Attempt, ElapsedMs: (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds));
     }
+
+    private sealed record DiagnosticTransfer(long Job, Guid Id, int Attempt);
 }

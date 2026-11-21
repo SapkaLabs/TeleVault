@@ -50,3 +50,9 @@ The [package recipe](docs/implementation/windows-package.md) creates an artifact
 
 - WTelegramClient 4.4.11 calls Telegram through its public typed methods and supplies the client session serialization callback. The package pins source revision `3bc41d719e2d95c5432bab8cb1d8b75080cc1de6`. [Upstream MIT license](https://github.com/wiz0u/WTelegramClient/blob/3bc41d719e2d95c5432bab8cb1d8b75080cc1de6/LICENSE.txt) · [Packaged copy](scripts/windows/package/dotnet-licenses/WTelegramClient-LICENSE.txt)
 - System.Security.Cryptography.ProtectedData 11.0.0 protects the session bytes under the Windows user account. The framework-dependent package uses the implementation in the installed Windows Desktop shared framework. [Upstream MIT license](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/LICENSE.TXT)
+
+## .NET diagnostic file writer
+
+- NLog 6.2.2 uses its public MethodCallTarget to route typed application records. [Pinned source and BSD-3-Clause license](https://github.com/NLog/NLog/blob/d9ebf823ee8ba54977c336709928a96a58c6259/LICENSE.txt)
+- Apache Log4j API, Core and JSON Template Layout 2.26.1 provide file rotation, retention and JSON formatting. JSpecify 1.0.0 supplies annotations in the resolved Maven graph. [Apache-2.0 license and Log4j sources](https://github.com/apache/logging-log4j2/tree/rel/2.26.1) · [JSpecify sources](https://github.com/jspecify/jspecify/tree/v1.0.0)
+- IKVM 8.16.3 and its Windows runtime image run the Maven libraries in the .NET 11 process. The published image's `ikvm/win-x64/LICENSE.md` is identical to the IKVM package's license inventory. IKVM.Maven.Sdk 1.12.2 is a build dependency. [Pinned IKVM source and license](https://github.com/ikvmnet/ikvm/tree/0ba72f4545e40138ebf378f7abd56b89a60f179b) · [IKVM Maven SDK](https://github.com/ikvmnet/ikvm-maven/releases/tag/1.12.2)

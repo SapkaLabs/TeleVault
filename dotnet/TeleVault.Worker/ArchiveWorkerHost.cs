@@ -12,6 +12,7 @@ public sealed class ArchiveWorkerHost(Action<IServiceCollection>? registerModule
     private IHost? _runningHost;
     private bool _disposed;
     private Exception? _shutdownFailure;
+    internal bool ShutdownFailed => _shutdownFailure is not null;
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {

@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using TeleVault.Diagnostics;
+using TeleVault.Worker;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Desktop;
@@ -10,8 +12,13 @@ internal sealed class MainWindow : Form
     private const int EndSession = 0x0016;
     private const int ShowRestore = 9;
     private static readonly TimeSpan EndSessionBudget = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan DiagnosticDrainBudget = TimeSpan.FromSeconds(1);
     private readonly DesktopService _service;
     private readonly WindowsArchiveProfile _archive;
+    private readonly DiagnosticLog _diagnostics;
+    private readonly ComboBox _logLevel = new() { AccessibleName = "Diagnostic level", DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly Label _diagnosticHealth = new() { AutoSize = true, AccessibleName = "Diagnostic health" };
+    private readonly System.Windows.Forms.Timer _diagnosticRefresh = new() { Interval = 500 };
     private readonly Label _status = new() { AutoSize = true };
     private readonly Button _toggle = new() { AutoSize = true };
     private readonly Button _openBrowser = new() { Text = "Open browser", AutoSize = true };
@@ -28,18 +35,21 @@ internal sealed class MainWindow : Form
     private bool _openingBrowser;
     private bool _closeReady;
     private bool _revealing;
+    private bool _updatingLevel;
     private string? _selectedDirectory;
 
     internal bool EndSessionCommitted { get; private set; }
+    internal bool ControlledFatal { get; private set; }
 
-    internal MainWindow(DesktopService service, WindowsArchiveProfile archive)
+    internal MainWindow(DesktopService service, WindowsArchiveProfile archive, DiagnosticLog diagnostics)
     {
         _service = service;
         _archive = archive;
+        _diagnostics = diagnostics;
         _appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
         Text = "TeleVault";
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(520, 238);
+        ClientSize = new Size(520, 348);
         MinimumSize = Size;
         MaximizeBox = false;
         Icon = _appIcon;
@@ -49,13 +59,24 @@ internal sealed class MainWindow : Form
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var settings = new GroupBox { Text = "Settings", Dock = DockStyle.Fill, Padding = new Padding(12) };
-        var folders = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
-        folders.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        folders.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        folders.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var folders = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7 };
+        for (int row = 0; row < folders.RowCount; row++)
+            folders.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         folders.Controls.Add(new Label { Text = "Archive folder", AutoSize = true }, 0, 0);
         folders.Controls.Add(_folder, 0, 1);
         folders.Controls.Add(_changeFolder, 0, 2);
+        folders.Controls.Add(new Label { Text = "Diagnostic level", AutoSize = true }, 0, 3);
+        folders.Controls.Add(_logLevel, 0, 4);
+        folders.Controls.Add(new TextBox
+        {
+            AccessibleName = "Diagnostic folder", ReadOnly = true, Text = _diagnostics.Preferences.Folder, Dock = DockStyle.Top,
+        }, 0, 5);
+        folders.Controls.Add(_diagnosticHealth, 0, 6);
+        _logLevel.Items.AddRange(Enum.GetValues<DiagnosticLevel>().Select(DiagnosticPreferences.Name).ToArray());
+        _logLevel.SelectedIndexChanged += (_, _) => ChangeDiagnosticLevel();
+        _diagnosticRefresh.Tick += (_, _) => RefreshDiagnostics();
+        RefreshDiagnostics();
+        _diagnosticRefresh.Start();
         settings.Controls.Add(folders);
         layout.Controls.Add(_status, 0, 0);
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
@@ -106,13 +127,13 @@ internal sealed class MainWindow : Form
         }
     }
 
-    internal async Task ActivateFromLaunchAsync()
+    internal async Task ActivateFromLaunchAsync(Guid request)
     {
         Reveal();
-        await OpenBrowserAsync();
+        await OpenBrowserAsync(request);
     }
 
-    private async Task OpenBrowserAsync()
+    private async Task OpenBrowserAsync(Guid request = default)
     {
         if (!_running || _changing || _openingBrowser || _move is not null || EndSessionCommitted)
             return;
@@ -121,7 +142,7 @@ internal sealed class MainWindow : Form
         _openBrowser.Enabled = false;
         try
         {
-            await Task.Run(() => _service.OpenBrowserAsync(_sessionEnding.Token));
+            await Task.Run(() => _service.OpenBrowserAsync(_sessionEnding.Token, request));
         }
         catch (OperationCanceledException) when (EndSessionCommitted)
         {
@@ -185,14 +206,29 @@ internal sealed class MainWindow : Form
             {
                 EndSessionCommitted = true;
                 _tray.Visible = false;
+                _diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Desktop, DiagnosticEvent.EndSessionStarted));
                 Task copy = _copy ?? Task.CompletedTask;
                 Task drain = Task.Run(async () =>
                 {
                     await _sessionEnding.CancelAsync().ConfigureAwait(false);
                     await Task.WhenAll(copy, _service.DisposeAsync().AsTask()).ConfigureAwait(false);
                 });
-                try { drain.Wait(EndSessionBudget); }
-                catch (AggregateException) { /* Durable archive state survives an interrupted drain. */ }
+                try
+                {
+                    bool drained = drain.Wait(EndSessionBudget - DiagnosticDrainBudget);
+                    _diagnostics.Write(new(drained ? DiagnosticLevel.Info : DiagnosticLevel.Warn, DiagnosticComponent.Desktop,
+                        drained ? DiagnosticEvent.EndSessionDrained : DiagnosticEvent.EndSessionTimedOut));
+                }
+                catch (AggregateException error) when (error.Flatten().InnerExceptions.All(fault => fault is OperationCanceledException))
+                {
+                    _diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Desktop, DiagnosticEvent.EndSessionDrained,
+                        Outcome: DiagnosticOutcome.Canceled));
+                }
+                catch (AggregateException)
+                {
+                    _diagnostics.Write(new(DiagnosticLevel.Error, DiagnosticComponent.Desktop, DiagnosticEvent.ShutdownFailed));
+                }
+                _diagnostics.Finish(DiagnosticDrainBudget);
                 PostQuitMessage(0);
             }
             message.Result = 0;
@@ -208,6 +244,7 @@ internal sealed class MainWindow : Form
             _tray.Dispose();
             _trayMenu.Dispose();
             _appIcon.Dispose();
+            _diagnosticRefresh.Dispose();
             if (!EndSessionCommitted)
                 _sessionEnding.Dispose();
         }
@@ -245,6 +282,12 @@ internal sealed class MainWindow : Form
             _running = false;
             RefreshFolder();
             _status.Text = running ? "Archive worker could not start" : "Archive worker could not stop cleanly";
+            if (_service.UnsafeToRestart && !EndSessionCommitted)
+            {
+                ControlledFatal = true;
+                _closeReady = true;
+                BeginInvoke(Close);
+            }
             return false;
         }
         finally
@@ -307,6 +350,7 @@ internal sealed class MainWindow : Form
     private async Task MoveArchiveAsync(string destination, MoveProgressWindow progress)
     {
         string? failure = null;
+        var move = new MoveDiagnostics(_diagnostics, new Progress<ArchiveMovePhase>(progress.UpdatePhase));
         try
         {
             if (_running && !await SetRunningAsync(false))
@@ -314,8 +358,19 @@ internal sealed class MainWindow : Form
             if (EndSessionCommitted)
                 return;
 
-            var phases = new Progress<ArchiveMovePhase>(progress.UpdatePhase);
-            _copy = Task.Run(() => _archive.MoveArchive(destination, phases, _sessionEnding.Token));
+            _copy = Task.Run(() =>
+            {
+                try
+                {
+                    _archive.MoveArchive(destination, move, _sessionEnding.Token);
+                    move.Committed();
+                }
+                catch (Exception error)
+                {
+                    move.Failed(error);
+                    throw;
+                }
+            });
             await _copy;
             RefreshFolder();
             _status.Text = "Archive moved. Press Start to resume.";
@@ -337,6 +392,29 @@ internal sealed class MainWindow : Form
 
         if (failure is not null && !EndSessionCommitted)
             MessageBox.Show(this, failure, "Archive folder", MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+
+    private void ChangeDiagnosticLevel()
+    {
+        if (_updatingLevel || _logLevel.SelectedIndex < 0)
+            return;
+        if (!_diagnostics.TrySetLevel((DiagnosticLevel)_logLevel.SelectedIndex))
+            MessageBox.Show(this, "The diagnostic level could not be saved.", "Diagnostic level", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        RefreshDiagnostics();
+    }
+
+    private void RefreshDiagnostics()
+    {
+        if (!_logLevel.DroppedDown && _logLevel.SelectedIndex != (int)_diagnostics.Level)
+        {
+            _updatingLevel = true;
+            try { _logLevel.SelectedIndex = (int)_diagnostics.Level; }
+            finally { _updatingLevel = false; }
+        }
+        long failures = _diagnostics.Failures;
+        long dropped = _diagnostics.Dropped;
+        _diagnosticHealth.Text = failures == 0 && dropped == 0 ? "Diagnostics ready" :
+            $"Diagnostics degraded. Write or settings errors: {failures}. Records dropped: {dropped}.";
     }
 
     private void RefreshFolder()
