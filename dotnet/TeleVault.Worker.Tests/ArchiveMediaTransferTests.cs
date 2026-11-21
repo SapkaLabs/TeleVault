@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Runtime.Versioning;
+using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
@@ -80,6 +81,75 @@ public sealed class ArchiveMediaTransferTests
     }
 
     [TestMethod]
+    public void InterruptedAttemptAndRetryBudgetSurviveRestart()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(length: 512);
+        var first = fixture.Archive.Metadata.TryClaimMediaTransfer(fixture.Authority, long.MaxValue)!;
+        Assert.IsNotNull(first);
+        Assert.IsNull(fixture.Archive.Metadata.TryClaimMediaTransfer(fixture.Authority, long.MaxValue));
+        fixture.Restart();
+        var archive = fixture.Archive.Metadata;
+        Assert.IsFalse(archive.TryCommitMediaChunk(first, MediaChunk.FromBytes(0, new byte[512]), complete: true, [1]));
+        Assert.IsNull(archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue));
+
+        int[] expectedDelays = [1, 5, 30, 120];
+        for (int failures = 1; failures <= 5; failures++)
+        {
+            var job = archive.ReadArchiveJobs(1, fixture.Authority.Scope.AccountId, 0).Single(job => job.Kind == ArchiveJobKind.Media);
+            Assert.AreEqual(failures, job.Failures);
+            if (failures == 5)
+            {
+                Assert.AreEqual(ArchiveJobStatus.NeedsAttention, job.Status);
+                Assert.IsNull(archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue));
+                Assert.AreEqual(RetryArchiveJob.Missing, archive.RetryJob(2, job.Id));
+                fixture.Pause(true);
+                Assert.AreEqual(RetryArchiveJob.Blocked, archive.RetryJob(1, job.Id));
+                fixture.Pause(false);
+                Assert.AreEqual(RetryArchiveJob.Accepted, archive.RetryJob(1, job.Id));
+                Assert.AreEqual(0, archive.ReadArchiveJobs(1, null, 0).Single(item => item.Id == job.Id).Failures);
+                break;
+            }
+
+            Assert.AreEqual(ArchiveJobStatus.RetryScheduled, job.Status);
+            int delay = expectedDelays[failures - 1];
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            Assert.IsTrue(job.EligibleAt >= now + delay - 1 && job.EligibleAt <= now + delay + delay / 5);
+            fixture.MakeRetryDue(job.Id);
+            var attempt = archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue)!;
+            Assert.IsNotNull(attempt);
+            Assert.AreNotEqual(first.Claim.AttemptId, attempt.Claim.AttemptId);
+            Assert.AreEqual(first.Prefix.Key, attempt.Prefix.Key);
+            archive.DeferMediaTransfer(attempt, null);
+        }
+    }
+
+    [TestMethod]
+    public async Task LiveCaptureCommitsWhileAnOriginalIsWaitingOnItsSource()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(length: 512);
+        var archive = fixture.Archive.Metadata;
+        var scope = fixture.Authority.Scope;
+        var source = new BlockingOriginalClient();
+        var owner = new TelegramAccounts(archive, (_, _) => source,
+            media: new(archive, fixture.Archive.BinaryStore));
+        await owner.StartAsync(CancellationToken.None);
+        try
+        {
+            await source.DownloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            await source.LiveReadDuringDownload.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            Assert.IsFalse(source.AllowDownload.Task.IsCompleted);
+            Assert.IsTrue(archive.ReadLiveResume(scope).Receipt >= 2);
+        }
+        finally
+        {
+            source.AllowDownload.TrySetResult();
+            await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [TestMethod]
     public void RefreshedTelegramReferenceMustPreserveTheIntendedFileAndVariant()
     {
         var original = Location(id: 12, thumb: "x", [1, 2]);
@@ -108,15 +178,55 @@ public sealed class ArchiveMediaTransferTests
         }
     }
 
+    private sealed class BlockingOriginalClient : ITelegramAccountClient, ITelegramLiveSource, ITelegramOriginalSource
+    {
+        internal TaskCompletionSource DownloadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource LiveReadDuringDownload { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource AllowDownload { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<TelegramLoginReply> VerifyAsync() => Task.FromResult<TelegramLoginReply>(new TelegramLoginReply.Authorized(101));
+        public Task<TelegramLoginReply> SendCodeAsync(string phone) => throw new NotSupportedException();
+        public Task<TelegramLoginReply> ResendCodeAsync() => throw new NotSupportedException();
+        public Task<TelegramLoginReply> SubmitCodeAsync(string code) => throw new NotSupportedException();
+        public Task<TelegramLoginReply> SubmitPasswordAsync(string password) => throw new NotSupportedException();
+        public Task<TelegramLoginReply> RevokeAsync(bool unconfirmedLogin) => throw new NotSupportedException();
+        public Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish) => throw new NotSupportedException();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        public Task<TelegramCommonPosition> ReadCommonPositionAsync() =>
+            Task.FromResult(new TelegramCommonPosition(50, 0, 0, DateTime.UnixEpoch.AddDays(1)));
+
+        public Task<TelegramDifferencePage<TelegramCommonPosition>> ReadCommonDifferenceAsync(TelegramCommonPosition saved)
+        {
+            if (DownloadStarted.Task.IsCompleted && !AllowDownload.Task.IsCompleted)
+                LiveReadDuringDownload.TrySetResult();
+            return Task.FromResult(new TelegramDifferencePage<TelegramCommonPosition>(saved, [], false));
+        }
+
+        public Task<TelegramChannelRead?> ReadChannelAsync(TelegramPeer channel, int? saved, ImmutableArray<byte> peers) =>
+            throw new NotSupportedException();
+
+        public async Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
+        {
+            DownloadStarted.TrySetResult();
+            await AllowDownload.Task;
+            return new TelegramOriginalChunk(new byte[512], true, [1]);
+        }
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("TeleVault-original-job-");
         private readonly TelegramPeer _peer = new(TelegramPeerKind.Group, 111);
+        private readonly WindowsArchiveProfile _profile;
+        private readonly string _archiveLocation;
         private TelegramAccountSnapshot _account;
 
         internal Fixture()
         {
-            Archive = new WindowsArchiveProfile(Path.Combine(_root.FullName, "profile")).Open();
+            _profile = new WindowsArchiveProfile(Path.Combine(_root.FullName, "profile"));
+            _archiveLocation = Path.Combine(_root.FullName, "archive");
+            Archive = _profile.Open(_archiveLocation);
             var metadata = Archive.Metadata;
             Guid registration = Guid.NewGuid();
             Assert.IsTrue(metadata.TrySaveTelegramRegistration(1, null, registration));
@@ -130,8 +240,27 @@ public sealed class ArchiveMediaTransferTests
             Assert.IsNotNull(metadata.TrySetTelegramSelection(_account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]));
         }
 
-        internal WindowsArchiveProfile.MountedArchive Archive { get; }
+        internal WindowsArchiveProfile.MountedArchive Archive { get; private set; }
         internal LiveCaptureAuthority Authority => Archive.Metadata.ReadTelegramLivePlan(_account.Scope)!.Authority;
+
+        internal void Restart()
+        {
+            Archive.Dispose();
+            Archive = _profile.Open();
+        }
+
+        internal void MakeRetryDue(long job)
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(_archiveLocation, "archive.sqlite3"), Mode = SqliteOpenMode.ReadWrite, Pooling = false,
+            }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE archive_jobs SET eligible_at = 0 WHERE id = $job";
+            command.Parameters.AddWithValue("$job", job);
+            command.ExecuteNonQuery();
+        }
 
         internal void Enqueue(long length)
         {

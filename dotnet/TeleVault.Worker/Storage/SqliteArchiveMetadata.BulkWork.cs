@@ -33,6 +33,29 @@ internal sealed partial class SqliteArchiveMetadata
         _bulkClaims.TryGetValue(scope, out var claim) && claim.Attempt == attempt &&
         Stopwatch.GetElapsedTime(claim.Renewed) < BulkClaimLifetime;
 
+    internal void RecoverBulkWork(AccountArchive scope)
+    {
+        lock (_writes)
+        {
+            using var transaction = _writer.BeginTransaction(deferred: false);
+            var writer = new CaptureWriter(transaction, scope);
+            RecoverInterruptedBulkClaims(transaction, writer, scope, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            transaction.Commit();
+        }
+    }
+
+    internal void SuspendBulkWork(AccountArchive scope)
+    {
+        lock (_writes)
+        {
+            if (!_bulkClaims.Remove(scope))
+                return;
+            using var transaction = _writer.BeginTransaction(deferred: false);
+            RequeueTelegramWork(transaction, scope);
+            transaction.Commit();
+        }
+    }
+
     internal async Task RenewBulkClaimUntilAsync(LiveCaptureAuthority authority, long job, long attempt, CancellationToken completed)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));

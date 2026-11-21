@@ -264,6 +264,7 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
     public async ValueTask DisposeAsync()
     {
         _challenge = null;
-        await _client.DisposeAsync();
+        try { await _client.DisposeAsync(); }
+        finally { _peerLookupTurn.Dispose(); }
     }
 }
