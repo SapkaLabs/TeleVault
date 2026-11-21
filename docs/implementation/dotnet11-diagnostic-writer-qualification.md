@@ -2,7 +2,7 @@
 
 [#76](https://github.com/SapkaLabs/TeleVault/issues/76) qualified NLog 6.2.2 with its MethodCallTarget and the Apache Log4j 2.26.1 rolling appender under IKVM 8.16.3. The standalone package ran without an external JRE. On Windows 11 x64 build 26200, the 263,000-record run peaked at 1,966,933,075 bytes including the active file, scaled idle expiry took 6,963 ms, and the writer recovered after native NTFS write denial. [Qualification findings](https://github.com/SapkaLabs/TeleVault/issues/76#issuecomment-7050969915) · [Seven-day expiry](https://github.com/SapkaLabs/TeleVault/issues/76#issuecomment-7051275593) · [Deployment evidence](https://github.com/SapkaLabs/TeleVault/issues/76#issuecomment-7051334951)
 
-The [standalone probe](../../scripts/windows/qualification/DiagnosticWriterProbe/README.md) and the desktop use the same package versions and retention policy. The app writes owner-private JSON Lines at `%LOCALAPPDATA%\TeleVault\logs`. It filters typed events before a 1,024-record queue. Settings shows cumulative write or preference failures and dropped records. The app limits its diagnostic drain to one second and gives the archive worker and any archive move the other three seconds of the Windows end-session budget.
+The [standalone probe](../../scripts/windows/qualification/DiagnosticWriterProbe/README.md) and the desktop use the same package versions and retention policy. The app writes owner-private JSON Lines at `%LOCALAPPDATA%\TeleVault\logs`. It filters typed events before a 1,024-record queue. Settings shows cumulative write or preference failures and dropped records. The desktop gives the writer up to three seconds to initialize before opening the archive. The app limits its diagnostic drain to one second and gives the archive worker and any archive move the other three seconds of the Windows end-session budget.
 
 Use native Settings or the Windows CLI to read or change the effective threshold. CLI success prints the selected uppercase level with exit code 0. Invalid input returns 2 and an I/O or resident request failure returns 1. The commands work without starting the worker. Run from a command shell that waits for GUI-subsystem programs or redirect stdout and wait for the process.
 
@@ -31,7 +31,7 @@ dotnet run --project dotnet/qualification/DiagnosticWriter -c Release
 
 The tests resolve the measured cases only. A file count cannot substitute for aggregate retention. MMP.RollingFiles excludes the current segment from pruning and would require an active-file reserve. Its explicit-roll result does not demonstrate autonomous idle expiry. TSLAppLogger's time-shift result reused the volume from the budget pass and did not isolate age from budget cleanup.
 
-Integrated acceptance measures startup cleanup, idle expiry, sustained TRACE, unrelated-file preservation, bounded shutdown, and failure visibility on the Windows release candidate. [Full diagnostic contract](../specs/windows-diagnostic-logging.md)
+Integrated acceptance measures startup cleanup, idle expiry, sustained TRACE, unrelated-file preservation, bounded shutdown, and failure visibility on the Windows release candidate. [Integrated qualification probe](../../scripts/windows/qualification/DiagnosticIntegrationProbe/README.md) · [Full diagnostic contract](../specs/windows-diagnostic-logging.md)
 
 ## Source references
 

@@ -11,7 +11,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Contains("--log-level", StringComparer.Ordinal) && !Console.IsOutputRedirected)
+        if (args.Contains("--log-level", StringComparer.Ordinal) && GetStdHandle(-11) is 0 or -1)
             AttachConsole(uint.MaxValue);
         try
         {
@@ -35,6 +35,9 @@ internal static class Program
     [DllImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool AttachConsole(uint processId);
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GetStdHandle(int standardHandle);
 
     private static int Run(string[] args)
     {
@@ -79,6 +82,7 @@ internal static class Program
             return ReportLevel(preferences.Read());
         }
         using var diagnostics = new DiagnosticLog(preferences, launch);
+        diagnostics.WaitForStartup(TimeSpan.FromSeconds(3));
         try
         {
             return RunOwned(args, profileDirectory, folder, instance, diagnostics);

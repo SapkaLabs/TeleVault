@@ -7,6 +7,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <InternalsVisibleTo Include="TeleVault" />
+    <InternalsVisibleTo Include="TeleVault.DiagnosticIntegrationProbe" />
     <InternalsVisibleTo Include="TeleVault.Worker.Tests" />
     <InternalsVisibleTo Include="TeleVault.ReaderBrowserFixture" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />

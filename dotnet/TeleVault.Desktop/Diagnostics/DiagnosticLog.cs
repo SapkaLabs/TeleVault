@@ -15,17 +15,20 @@ internal sealed class DiagnosticLog : IWorkerDiagnostics, IDisposable
     });
     private readonly object _settings = new();
     private readonly object _enqueue = new();
+    private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task _writer;
+    private readonly LogFilePolicy _policy;
     private long _failures;
     private long _dropped;
     private long _sequence;
     private int _level;
     private int _finishRequested;
 
-    internal DiagnosticLog(DiagnosticPreferences preferences, Guid launch)
+    internal DiagnosticLog(DiagnosticPreferences preferences, Guid launch, LogFilePolicy? policy = null)
     {
         Preferences = preferences;
         Launch = launch;
+        _policy = policy ?? LogFilePolicy.Production;
         try { _level = (int)preferences.Read(); }
         catch (Exception error) when (IsFileFailure(error))
         {
@@ -41,6 +44,12 @@ internal sealed class DiagnosticLog : IWorkerDiagnostics, IDisposable
     internal DiagnosticLevel Level => (DiagnosticLevel)Volatile.Read(ref _level);
     internal long Failures => Interlocked.Read(ref _failures);
     internal long Dropped => Interlocked.Read(ref _dropped);
+
+    internal void WaitForStartup(TimeSpan budget)
+    {
+        if (!_started.Task.Wait(budget))
+            RecordFailure();
+    }
 
     internal bool TrySetLevel(DiagnosticLevel level)
     {
@@ -91,7 +100,8 @@ internal sealed class DiagnosticLog : IWorkerDiagnostics, IDisposable
             string version = assembly.GetName().Version!.ToString();
             string build = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? version;
             using var folder = Preferences.PinFolder();
-            using var writer = new DiagnosticFileWriter(Preferences.Folder, LogFilePolicy.Production, RecordFailure);
+            using var writer = new DiagnosticFileWriter(Preferences.Folder, _policy, RecordFailure);
+            _started.TrySetResult();
             await foreach (Record record in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
             {
                 try { writer.Write(record, version, build); }
@@ -109,6 +119,7 @@ internal sealed class DiagnosticLog : IWorkerDiagnostics, IDisposable
         }
         finally
         {
+            _started.TrySetResult();
             _queue.Writer.TryComplete();
             while (_queue.Reader.TryRead(out _))
                 Interlocked.Increment(ref _dropped);
