@@ -314,18 +314,24 @@ internal sealed partial class SqliteArchiveMetadata
                 Enqueue(chat, WorkKind.Reconciliation, FormattableString.Invariant($"chat:{chat}:interval:{observed / 300}"));
         }
 
-        private void Enqueue(long chat, WorkKind kind, string target)
+        internal bool Enqueue(long chat, WorkKind kind, string target)
         {
-            Execute("""
+            using var command = Command("""
                 INSERT INTO archive_jobs (workspace_id, account_id, kind, target, parameters_version)
                 VALUES ($workspace, $account, $kind, $target, 1)
-                ON CONFLICT (workspace_id, account_id, kind, target, parameters_version) DO NOTHING;
+                ON CONFLICT (workspace_id, account_id, kind, target, parameters_version) DO NOTHING
+                RETURNING id
+                """, ("$chat", chat), ("$kind", (int)kind), ("$target", target));
+            bool created = command.ExecuteScalar() is long;
+            command.CommandText = """
                 INSERT INTO work_chat (job_id, workspace_id, account_id, chat_id)
                 SELECT id, $workspace, $account, $chat FROM archive_jobs
                 WHERE workspace_id = $workspace AND account_id = $account
                     AND kind = $kind AND target = $target AND parameters_version = 1
                 ON CONFLICT (job_id) DO NOTHING;
-                """, ("$chat", chat), ("$kind", (int)kind), ("$target", target));
+                """;
+            command.ExecuteNonQuery();
+            return created;
         }
 
         internal void SaveResume(long receipt, long observed, EligibleCheckpoint? checkpoint)
@@ -346,8 +352,8 @@ internal sealed partial class SqliteArchiveMetadata
 
         private sealed record CurrentObservation(SourceTransition? Transition, bool Deleted);
         private enum Projection { Current = 1, Historical = 2, Unresolved = 4 }
-        private enum WorkKind { Reconciliation = 2, Media = 3 }
     }
 
+    private enum WorkKind { Reconciliation = 2, Media = 3, Backfill = 4 }
     private enum InputOutcome { Captured = 1, OutsidePolicy = 2, OutsideMessageArchive = 3, Unresolved = 4, Repeated = 5 }
 }

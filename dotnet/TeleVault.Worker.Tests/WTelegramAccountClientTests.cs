@@ -49,6 +49,23 @@ public sealed class WTelegramAccountClientTests
     }
 
     [TestMethod]
+    public void DialogDiscoveryKeepsUsersAndGroupsWithTheSameNumericIdSeparate()
+    {
+        var response = new Messages_Dialogs
+        {
+            dialogs = [new Dialog { peer = new PeerUser { user_id = 123 } }, new Dialog { peer = new PeerChat { chat_id = 123 } }],
+            users = new() { [123] = new User { id = 123, first_name = "Synthetic", last_name = "Discussion" } },
+            chats = new() { [123] = new Chat { id = 123, title = "Synthetic Discussion" } },
+        };
+        var discovered = WTelegramAccountClient.ReadDiscoveredChats(response);
+        CollectionAssert.AreEqual(new[]
+        {
+            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.User, 123), "Synthetic Discussion"),
+            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.Group, 123), "Synthetic Discussion"),
+        }, discovered.ToArray());
+    }
+
+    [TestMethod]
     public async Task CommandsRequiringAChallengeFailBeforeConnecting()
     {
         if (!OperatingSystem.IsWindows())

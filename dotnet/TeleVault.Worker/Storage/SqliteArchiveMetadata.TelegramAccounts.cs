@@ -191,13 +191,20 @@ internal sealed partial class SqliteArchiveMetadata
         if (command.ExecuteNonQuery() == 0)
             return;
 
-        command.CommandText = """
+        RequeueTelegramWork(transaction, scope);
+    }
+
+    private static void RequeueTelegramWork(SqliteTransaction transaction, AccountArchive scope)
+    {
+        using var command = CreateScopedCommand(transaction.Connection!, scope, """
             UPDATE work_attempt SET result = 8 WHERE result IS NULL AND job_id IN (
                 SELECT id FROM archive_jobs WHERE workspace_id = $workspace AND account_id = $account AND status = 2
             );
             UPDATE archive_jobs SET status = 1, current_attempt = NULL
             WHERE workspace_id = $workspace AND account_id = $account AND status = 2;
-            """;
+            """);
+        command.Transaction = transaction;
+
         command.ExecuteNonQuery();
         AppendNotification(transaction, scope, ArchiveResource.Work);
     }

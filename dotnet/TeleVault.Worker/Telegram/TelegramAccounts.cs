@@ -120,6 +120,25 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         }
     }
 
+    internal Task<bool> DiscoverAsync(AccountArchive scope, bool restart)
+    {
+        lock (_state)
+        {
+            var account = Read(scope);
+            var runtime = Runtime(scope);
+            RequireIdle(runtime);
+            if (account.Authorization.Phase is not Connected { Paused: false } ||
+                archive.ReadLiveAuthority(scope) is not { } authority || authority.Generation != account.Authorization.Generation)
+                throw new TelegramAccountConflictException();
+
+            return Schedule(runtime, async () =>
+            {
+                var client = MountClient(runtime, account) ?? throw new TelegramDiscoveryUnavailableException();
+                return await client.DiscoverAsync(restart, chats => archive.TryPublishTelegramDiscovery(authority, chats));
+            });
+        }
+    }
+
     public Task StartAsync(CancellationToken cancellationToken)
     {
         lock (_state)
@@ -165,8 +184,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
     {
         try
         {
-            if (runtime.Pending is { } pending)
-                await pending;
+            await DrainCommandAsync(runtime.Pending);
         }
         finally
         {
@@ -186,13 +204,9 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
             ? mismatch.Problem : null;
         var started = Save(current, current.Authorization with { Attempt = null, Phase = new Revoking(problem) });
         var predecessor = runtime.Pending;
-        return runtime.Pending = Task.Run(async () =>
+        return Schedule(runtime, async () =>
         {
-            if (predecessor is not null)
-            {
-                try { await predecessor; }
-                catch (Microsoft.Data.Sqlite.SqliteException) { /* The durable revocation still needs to run. */ }
-            }
+            await DrainCommandAsync(predecessor);
 
             TelegramAccountSnapshot pending;
             lock (_state)
@@ -201,9 +215,21 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         });
     }
 
+    private static async Task DrainCommandAsync(Task? pending)
+    {
+        if (pending is null)
+            return;
+        try { await pending; }
+        catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or
+                                      TelegramDiscoveryUnavailableException or TelegramAccountConflictException)
+        {
+            // The prior command observed its own failure. Continue draining or running the next durable command.
+        }
+    }
+
     private Task<TelegramAccountSnapshot> Start(AccountRuntime runtime, TelegramAccountSnapshot started,
         Request request, TelegramAccountPhase previous, string? input = null, bool fresh = false) =>
-        runtime.Pending = Task.Run(async () =>
+        Schedule(runtime, async () =>
         {
             TelegramLoginReply reply;
             if (fresh)
@@ -228,6 +254,13 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
                 runtime.Phone = null;
             return completed;
         });
+
+    private static Task<T> Schedule<T>(AccountRuntime runtime, Func<Task<T>> execute)
+    {
+        var pending = Task.Run(execute);
+        runtime.Pending = pending;
+        return pending;
+    }
 
     private TelegramAccountSnapshot Finish(TelegramAccountSnapshot started, Request request, TelegramAccountPhase previous,
         TelegramLoginReply reply, bool clientMounted)
@@ -363,7 +396,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
     private sealed class AccountRuntime
     {
         internal ITelegramAccountClient? Client { get; set; }
-        internal Task<TelegramAccountSnapshot>? Pending { get; set; }
+        internal Task? Pending { get; set; }
         internal string? Phone { get; set; }
 
         internal async ValueTask RetireAsync(bool clearPhone = true)

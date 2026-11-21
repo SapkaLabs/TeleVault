@@ -1,3 +1,5 @@
+using TeleVault.Worker.Storage;
+
 namespace TeleVault.Worker.Telegram;
 
 internal sealed class TelegramApplicationRegistration
@@ -45,4 +47,5 @@ internal interface ITelegramAccountClient : IAsyncDisposable
     Task<TelegramLoginReply> SubmitPasswordAsync(string password);
     Task<TelegramLoginReply> VerifyAsync();
     Task<TelegramLoginReply> RevokeAsync(bool unconfirmedLogin);
+    Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish);
 }

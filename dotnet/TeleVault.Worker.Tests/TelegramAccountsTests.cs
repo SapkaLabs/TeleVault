@@ -1,4 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Data.Sqlite;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
 using static TeleVault.Worker.Telegram.TelegramLoginReply;
@@ -137,12 +138,76 @@ public sealed class TelegramAccountsTests
         }
     }
 
+    [TestMethod]
+    public async Task DiscoveryAndReselectionStayScopedAndFenceAnInFlightPage()
+    {
+        using var fixture = new Fixture();
+        var first = fixture.Archive.CreateTelegramAccount(1, "First synthetic account");
+        var second = fixture.Archive.CreateTelegramAccount(1, "Second synthetic account");
+        var peer = new TelegramPeer(TelegramPeerKind.Channel, 1001);
+        var pageStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completePage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int firstPages = 0;
+        var owner = new TelegramAccounts(fixture.Archive, (binding, _) => new SyntheticClient(new Authorized(binding.Account.AccountId + 100))
+        {
+            Discover = async publish =>
+            {
+                if (binding.Account == first.Scope && ++firstPages == 2)
+                {
+                    pageStarted.SetResult();
+                    await completePage.Task;
+                }
+                if (!publish([new DiscoveredTelegramChat(peer, "Synthetic discussion")]))
+                    throw new TelegramAccountConflictException();
+                return false;
+            },
+        });
+        try
+        {
+            await owner.BeginAsync(first.Scope, "+15550100001");
+            await owner.BeginAsync(second.Scope, "+15550100002");
+            Assert.IsFalse(await owner.DiscoverAsync(first.Scope, restart: true));
+            Assert.IsFalse(await owner.DiscoverAsync(second.Scope, restart: true));
+            var firstChat = fixture.Archive.ReadTelegramCatalog(first.Scope, 0, "DISCUSSION").Chats.Single();
+            var secondChat = fixture.Archive.ReadTelegramCatalog(second.Scope, 0, "").Chats.Single();
+            Assert.AreEqual(firstChat, secondChat);
+            Assert.IsFalse(firstChat.Selected);
+            Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM capture_live"));
+
+            var select = new TelegramSelectionEdit(firstChat.Id, true);
+            Assert.AreEqual(new TelegramPolicyRevisions(1, 0), fixture.Archive.TrySetTelegramSelection(first.Scope, 0, [select]));
+            Assert.IsNull(fixture.Archive.TrySetTelegramSelection(first.Scope, 0, [select with { Selected = false }]));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE account_id = 1 AND kind = 4"));
+            Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE account_id = 2"));
+
+            var page = owner.DiscoverAsync(first.Scope, restart: false);
+            await pageStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await owner.ControlAsync(first.Scope, TelegramAccountControl.Pause);
+            completePage.SetResult();
+            await Assert.ThrowsExactlyAsync<TelegramAccountConflictException>(async () => await page);
+            await owner.ControlAsync(first.Scope, TelegramAccountControl.Resume);
+            fixture.Archive.TrySetTelegramSelection(first.Scope, 1, [select with { Selected = false }]);
+            Assert.AreEqual(new TelegramPolicyRevisions(3, 0), fixture.Archive.TrySetTelegramSelection(first.Scope, 2, [select]));
+            Assert.IsTrue(fixture.Archive.ReadTelegramCatalog(first.Scope, 0, "").Chats.Single().Selected);
+            Assert.IsFalse(fixture.Archive.ReadTelegramCatalog(second.Scope, 0, "").Chats.Single().Selected);
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE account_id = 1 AND kind = 2"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE account_id = 1 AND kind = 4"));
+        }
+        finally
+        {
+            completePage.TrySetResult();
+            await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
     private sealed class SyntheticClient(TelegramLoginReply initial) : ITelegramAccountClient
     {
         internal Func<Task<TelegramLoginReply>> SubmitCode { get; init; } = () => Task.FromResult(initial);
         internal Func<Task<TelegramLoginReply>> SubmitPassword { get; init; } = () => Task.FromResult(initial);
         internal Func<Task<TelegramLoginReply>> Verify { get; init; } = () => Task.FromResult(initial);
         internal Queue<TelegramLoginReply> Revocations { get; init; } = new([new Revoked()]);
+        internal Func<Func<IReadOnlyList<DiscoveredTelegramChat>, bool>, Task<bool>> Discover { get; init; } =
+            publish => Task.FromResult(publish([]));
         internal List<bool> RevocationRequests { get; } = [];
         internal bool Disposed { get; private set; }
 
@@ -151,6 +216,7 @@ public sealed class TelegramAccountsTests
         public Task<TelegramLoginReply> SubmitCodeAsync(string code) => SubmitCode();
         public Task<TelegramLoginReply> SubmitPasswordAsync(string password) => SubmitPassword();
         public Task<TelegramLoginReply> VerifyAsync() => Verify();
+        public Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish) => Discover(publish);
         public Task<TelegramLoginReply> RevokeAsync(bool unconfirmedLogin)
         {
             RevocationRequests.Add(unconfirmedLogin);
@@ -175,6 +241,18 @@ public sealed class TelegramAccountsTests
         }
 
         internal SqliteArchiveMetadata Archive { get; }
+
+        internal long Scalar(string sql)
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(_root.FullName, "archive.sqlite3"), Mode = SqliteOpenMode.ReadOnly, Pooling = false,
+            }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            return (long)command.ExecuteScalar()!;
+        }
 
         public void Dispose()
         {
