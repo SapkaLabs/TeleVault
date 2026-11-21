@@ -37,7 +37,7 @@ internal sealed class BrowserEventStream(SqliteArchiveMetadata archive, OwnerBro
 
         try
         {
-            using var stream = grant.OpenEventStream();
+            using var stream = grant.OpenStream();
             using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stream.Revoked);
             var page = grant.Admit(() => archive.ReadArchiveReplay(grant.Workspace, cursor));
             if (page is ArchiveReplay.Rejected rejected)
