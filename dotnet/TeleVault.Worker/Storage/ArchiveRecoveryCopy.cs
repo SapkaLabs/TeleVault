@@ -11,7 +11,7 @@ internal static class ArchiveRecoveryCopy
 
     /// <summary>Copies a stopped archive. The caller can select the returned directory after it has verified.</summary>
     internal static string Create(string sourceDirectory, string destinationDirectory, ArchiveIdentity identity,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, IProgress<ArchiveMovePhase>? progress = null)
     {
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("Local archive recovery requires Windows file semantics.");
@@ -37,6 +37,7 @@ internal static class ArchiveRecoveryCopy
 
         if (Directory.Exists(destination))
         {
+            progress?.Report(ArchiveMovePhase.Verifying);
             using var existing = WindowsArchivePaths.PinPrivate(destination, create: false);
             using var existingLock = LockDestination(destination, FileMode.Open);
             VerifyDestination(destination, files, identity, receipt, cancellationToken);
@@ -61,12 +62,14 @@ internal static class ArchiveRecoveryCopy
                 Directory.CreateDirectory(Path.Combine(media, "staging"));
                 Directory.CreateDirectory(Path.Combine(media, "originals"));
             }
+            progress?.Report(ArchiveMovePhase.Copying);
             foreach (RecoveryFile file in files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                CopyFile(source, staging, file);
+                CopyFile(source, staging, file, cancellationToken);
             }
 
+            progress?.Report(ArchiveMovePhase.Verifying);
             VerifyDestination(staging, files, identity, receipt, cancellationToken);
         }
 
@@ -160,7 +163,7 @@ internal static class ArchiveRecoveryCopy
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
-    private static void CopyFile(string source, string destination, RecoveryFile file)
+    private static void CopyFile(string source, string destination, RecoveryFile file, CancellationToken cancellationToken)
     {
         string output = Path.Combine(destination, file.Name);
         using var outputPins = new PinnedPath(Path.GetDirectoryName(output)!);
@@ -176,7 +179,7 @@ internal static class ArchiveRecoveryCopy
         using (var copy = WindowsMediaFiles.OpenFile(partial, FileAccess.ReadWrite, FileShare.None, FileMode.OpenOrCreate))
         {
             copy.SetLength(0);
-            input.CopyTo(copy);
+            input.CopyToAsync(copy, cancellationToken).GetAwaiter().GetResult();
             copy.Flush(flushToDisk: true);
         }
         VerifyFile(partial, file);
