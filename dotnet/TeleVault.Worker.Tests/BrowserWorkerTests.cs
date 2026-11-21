@@ -150,6 +150,87 @@ public sealed class BrowserWorkerTests
         }
     }
 
+    [TestMethod]
+    public async Task EventStreamReplaysCommittedChangesAndClosesAfterGrantRevocation()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("The browser worker fixture uses the Windows archive profile.");
+
+        var scratch = Directory.CreateTempSubdirectory("TeleVault-browser-replay-");
+        try
+        {
+            SqliteArchiveMetadata? metadata = null;
+            var profile = new WindowsArchiveProfile(Path.Combine(scratch.FullName, "profile"));
+            await using var host = new ArchiveWorkerHost(services =>
+            {
+                profile.RegisterArchive(services);
+                profile.RegisterBrowser(services, scratch.FullName);
+                services.AddHostedService(provider => new ReplayRecorder(() =>
+                    metadata = provider.GetRequiredService<WindowsArchiveProfile.MountedArchive>().Metadata));
+            });
+            await host.StartAsync();
+            Uri launch = (await host.MintBrowserLaunchAsync())!;
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
+            {
+                Timeout = TimeSpan.FromSeconds(5),
+            };
+            using var bootstrap = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, "/api/v1/access/bootstrap",
+                body: new { bootstrap = launch.Fragment[1..] });
+            using var grant = JsonDocument.Parse(await bootstrap.Content.ReadAsStringAsync());
+            string bearer = grant.RootElement.GetProperty("bearer").GetString()!;
+            using var work = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Get, "/api/v1/work/snapshot", bearer);
+            Assert.AreEqual(HttpStatusCode.OK, work.StatusCode);
+            using var view = JsonDocument.Parse(await work.Content.ReadAsStringAsync());
+            Assert.AreEqual(0, view.RootElement.GetProperty("jobs").GetArrayLength());
+            var mark = view.RootElement.GetProperty("cursor");
+            var cursor = new ArchiveCursor(mark.GetProperty("archive").GetString()!, mark.GetProperty("epoch").GetString()!,
+                mark.GetProperty("workspace").GetInt64(), mark.GetProperty("sequence").GetInt64());
+            metadata!.CreateTelegramAccount(1, "Synthetic replay account");
+            string query = FormattableString.Invariant($"archive={cursor.Archive}&epoch={cursor.Epoch}&workspace={cursor.Workspace}&sequence={cursor.Sequence}");
+            var eventsUrl = new UriBuilder("http", IPAddress.Loopback.ToString(), launch.Port, "/api/v1/events") { Query = query }.Uri;
+            using var request = new HttpRequestMessage(HttpMethod.Get, eventsUrl);
+            request.Headers.Host = launch.Authority;
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearer);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+            Assert.AreEqual("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(": connected", await reader.ReadLineAsync(timeout.Token));
+            Assert.AreEqual(string.Empty, await reader.ReadLineAsync(timeout.Token));
+            Assert.AreEqual("event: archive", await reader.ReadLineAsync(timeout.Token));
+            Assert.AreEqual(FormattableString.Invariant($"id: {cursor.Sequence + 1}"), await reader.ReadLineAsync(timeout.Token));
+            string data = (await reader.ReadLineAsync(timeout.Token))!;
+            using var item = JsonDocument.Parse(data[6..]);
+            Assert.AreEqual(1, item.RootElement.GetProperty("version").GetInt32());
+            Assert.AreEqual(1L, item.RootElement.GetProperty("account").GetInt64());
+            Assert.AreEqual("account", item.RootElement.GetProperty("resource").GetString());
+            Assert.IsFalse(data.Contains("Synthetic replay account", StringComparison.Ordinal));
+            Assert.AreEqual(string.Empty, await reader.ReadLineAsync(timeout.Token));
+
+            using var revoke = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Delete, "/api/v1/access", bearer);
+            Assert.AreEqual(HttpStatusCode.NoContent, revoke.StatusCode);
+            Assert.IsNull(await reader.ReadLineAsync(timeout.Token));
+            using var revokedView = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Get, "/api/v1/work/snapshot", bearer);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, revokedView.StatusCode);
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
+    }
+
+    private sealed class ReplayRecorder(Action opened) : Microsoft.Extensions.Hosting.IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            opened();
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
     private static async Task<JsonElement> WaitForPhaseAsync(HttpClient http, Uri launch, string bearer, string kind)
     {
         for (int attempt = 0; attempt < 20; attempt++)

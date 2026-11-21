@@ -11,6 +11,8 @@ internal interface IBinaryStore
     void Publish(MediaManifest manifest);
     void VerifyPublished(MediaManifest manifest);
     void VerifyRecovery(MediaManifest manifest, MediaRecoveryPhase phase);
+    void MoveVerifiedStage(MediaObjectKey key, long length);
+    void VerifyTransferChunk(MediaObjectKey key, long length, MediaChunk? chunk, bool published);
     Task CopyPublishedRangeAsync(MediaManifest manifest, long start, long length, Stream destination, CancellationToken cancellationToken);
 }
 
@@ -69,10 +71,7 @@ internal sealed class MediaManifest
             if (chunk.Offset != end || chunk.Length > length - end)
                 throw new InvalidDataException("Media chunks are not contiguous or exceed the declared length.");
 
-            BinaryPrimitives.WriteInt64LittleEndian(chain[32..40], chunk.Offset);
-            BinaryPrimitives.WriteInt64LittleEndian(chain[40..48], chunk.Length);
-            chunk.Sha256.AsSpan().CopyTo(chain[48..]);
-            SHA256.HashData(chain).CopyTo(chain[..32]);
+            ExtendDigest(chain, chunk);
             end += chunk.Length;
         }
         if (end != length)
@@ -88,4 +87,20 @@ internal sealed class MediaManifest
     internal long Length { get; }
     internal ImmutableArray<MediaChunk> Chunks { get; }
     internal ImmutableArray<byte> Digest { get; }
+
+    internal static ImmutableArray<byte> AppendDigest(ImmutableArray<byte> previous, MediaChunk chunk)
+    {
+        Span<byte> chain = stackalloc byte[80];
+        previous.AsSpan().CopyTo(chain[..32]);
+        ExtendDigest(chain, chunk);
+        return ImmutableArray.Create(chain[..32].ToArray());
+    }
+
+    private static void ExtendDigest(Span<byte> chain, MediaChunk chunk)
+    {
+        BinaryPrimitives.WriteInt64LittleEndian(chain[32..40], chunk.Offset);
+        BinaryPrimitives.WriteInt64LittleEndian(chain[40..48], chunk.Length);
+        chunk.Sha256.AsSpan().CopyTo(chain[48..]);
+        SHA256.HashData(chain).CopyTo(chain[..32]);
+    }
 }

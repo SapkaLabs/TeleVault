@@ -25,7 +25,7 @@ internal sealed class TelegramAccountConflictException() : InvalidOperationExcep
 /// <summary>Owns account commands and one client per authorization generation for the mounted archive.</summary>
 internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
     Func<TelegramSessionOwner, bool, ITelegramAccountClient> mount,
-    Action<TelegramSessionOwner>? deleteRevokedSession = null) : IHostedService
+    Action<TelegramSessionOwner>? deleteRevokedSession = null, ArchiveMediaDownloader? media = null) : IHostedService
 {
     private readonly Lock _state = new();
     private readonly Dictionary<AccountArchive, AccountRuntime> _accounts = [];
@@ -34,6 +34,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
     private static readonly TimeSpan ReconciliationInterval = TimeSpan.FromMinutes(5);
     private Task? _captureLoop;
     private bool _stopping;
+    private int _nextBulkAccount;
 
     internal Task<TelegramAccountSnapshot> BeginAsync(AccountArchive scope, string phone)
     {
@@ -134,7 +135,8 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         {
             var account = Read(scope);
             var runtime = Runtime(scope);
-            RequireIdle(runtime);
+            if (runtime.Pending is { IsCompleted: false })
+                throw new TelegramAccountConflictException();
             if (account.Authorization.Phase is not Connected { Paused: false } ||
                 archive.ReadTelegramLivePlan(scope) is not { Authority: { } authority } || authority.Generation != account.Authorization.Generation)
                 throw new TelegramAccountConflictException();
@@ -156,6 +158,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
             foreach (long workspace in archive.ReadTelegramWorkspaces())
             foreach (var account in archive.ReadTelegramSetup(workspace).Accounts)
             {
+                archive.RecoverBulkWork(account.Scope);
                 var record = account.Authorization;
                 switch (record.Phase)
                 {
@@ -181,11 +184,11 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        AccountRuntime[] runtimes;
+        KeyValuePair<AccountArchive, AccountRuntime>[] runtimes;
         lock (_state)
         {
             _stopping = true;
-            runtimes = _accounts.Values.ToArray();
+            runtimes = _accounts.ToArray();
         }
 
         await _captureStop.CancelAsync();
@@ -197,13 +200,13 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         finally
         {
             _captureStop.Dispose();
-            await Task.WhenAll(runtimes.Select(StopAccountAsync));
+            await Task.WhenAll(runtimes.Select(item => StopAccountAsync(item.Key, item.Value)));
         }
     }
 
     private async Task RunCaptureAsync(CancellationToken stopping)
     {
-        using var cadence = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        using var cadence = new PeriodicTimer(TimeSpan.FromSeconds(1));
         try
         {
             while (await cadence.WaitForNextTickAsync(stopping))
@@ -212,57 +215,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
                 {
                     if (_stopping)
                         return;
-                    foreach (var (scope, runtime) in _accounts)
-                    {
-                        if (runtime.Pending is { IsCompleted: false } || runtime.LiveRetryAt > DateTimeOffset.UtcNow ||
-                            runtime.Client is not ITelegramLiveSource source ||
-                            archive.ReadTelegramLivePlan(scope) is not { } plan || !plan.HasSelection && !plan.PolicyPending)
-                            continue;
-
-                        int stream = runtime.NextLiveStream % (plan.Channels.Count + 1);
-                        bool historyTurn = ++runtime.CaptureTurns == 5;
-                        if (historyTurn)
-                            runtime.CaptureTurns = 0;
-                        Schedule(runtime, async () =>
-                        {
-                            try
-                            {
-                                if (historyTurn && plan.HasSelection && runtime.Client is ITelegramHistorySource history &&
-                                    await ReceiveHistoryAsync(plan.Authority, history, runtime))
-                                    return true;
-
-                                runtime.NextLiveStream = stream + 1;
-                                if (stream != 0)
-                                    await _capture.ReceiveChannelAsync(plan.Authority, source,
-                                        new TelegramPeer(TelegramPeerKind.Channel, plan.Channels[stream - 1]));
-                                else if (plan.HasSelection)
-                                    await _capture.ReceiveAsync(plan.Authority, source);
-                                if (plan.PolicyPending)
-                                    archive.TryApplyTelegramPolicy(plan.Authority);
-                                if (plan.HasSelection && runtime.NextReconciliationAt <= DateTimeOffset.UtcNow)
-                                {
-                                    archive.ScheduleTelegramReconciliation(plan.Authority);
-                                    runtime.NextReconciliationAt = DateTimeOffset.UtcNow.Add(ReconciliationInterval);
-                                }
-                            }
-                            catch (TelegramCaptureUnavailableException failure)
-                            {
-                                runtime.LiveRetryAt = failure.RetryAt;
-                                archive.MarkTelegramCaptureInterrupted(plan.Authority);
-                            }
-                            catch (TelegramSourceAuthorizationLostException)
-                            {
-                                await RequireFreshLoginAsync(plan.Authority, runtime);
-                            }
-                            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
-                                SqliteException or CryptographicException)
-                            {
-                                runtime.LiveRetryAt = DateTimeOffset.UtcNow.AddSeconds(10);
-                                archive.MarkTelegramCaptureInterrupted(plan.Authority);
-                            }
-                            return true;
-                        });
-                    }
+                    ScheduleCaptureTurns();
                 }
             }
         }
@@ -271,10 +224,123 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         }
     }
 
+    private void ScheduleCaptureTurns()
+    {
+        var accounts = _accounts.ToArray();
+        int bulkSlots = 2 - accounts.Count(item => item.Value.Bulk is { IsCompleted: false });
+        int first = accounts.Length == 0 ? 0 : _nextBulkAccount % accounts.Length;
+        for (int offset = 0; offset < accounts.Length; offset++)
+        {
+            int index = (first + offset) % accounts.Length;
+            var (scope, runtime) = accounts[index];
+            if (runtime.LiveRetryAt > DateTimeOffset.UtcNow ||
+                runtime.Client is not ITelegramLiveSource source ||
+                archive.ReadTelegramLivePlan(scope) is not { } plan || !plan.HasSelection && !plan.PolicyPending)
+                continue;
+
+            if (runtime.Pending is not { IsCompleted: false } && runtime.NextLiveTurn <= DateTimeOffset.UtcNow)
+            {
+                runtime.NextLiveTurn = DateTimeOffset.UtcNow.AddSeconds(2);
+                Schedule(runtime, () => ReceiveLiveAsync(plan, source, runtime));
+            }
+
+            if (bulkSlots <= 0 || !plan.HasSelection || runtime.Bulk is { IsCompleted: false } || runtime.Client is not { } client)
+                continue;
+
+            runtime.Bulk = Task.Run(() => RunBulkTurnAsync(plan.Authority, client, runtime));
+            bulkSlots--;
+            _nextBulkAccount = index + 1;
+        }
+    }
+
+    private async Task<bool> ReceiveLiveAsync(TelegramLivePlan plan, ITelegramLiveSource source, AccountRuntime runtime)
+    {
+        try
+        {
+            int stream = runtime.NextLiveStream % (plan.Channels.Count + 1);
+            runtime.NextLiveStream = stream + 1;
+            if (stream != 0)
+                await _capture.ReceiveChannelAsync(plan.Authority, source,
+                    new TelegramPeer(TelegramPeerKind.Channel, plan.Channels[stream - 1]));
+            else if (plan.HasSelection)
+                await _capture.ReceiveAsync(plan.Authority, source);
+            if (plan.PolicyPending)
+                archive.TryApplyTelegramPolicy(plan.Authority);
+            if (plan.HasSelection && runtime.NextReconciliationAt <= DateTimeOffset.UtcNow)
+            {
+                archive.ScheduleTelegramReconciliation(plan.Authority);
+                runtime.NextReconciliationAt = DateTimeOffset.UtcNow.Add(ReconciliationInterval);
+            }
+        }
+        catch (TelegramSourceAuthorizationLostException)
+        {
+            if (RequireFreshLogin(plan.Authority))
+            {
+                await DrainCommandAsync(runtime.Bulk);
+                await runtime.RetireAsync();
+            }
+        }
+        catch (TelegramCaptureUnavailableException failure)
+        {
+            DelayCapture(runtime, failure.RetryAt);
+            archive.MarkTelegramCaptureInterrupted(plan.Authority);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or SqliteException or CryptographicException)
+        {
+            DelayCapture(runtime, DateTimeOffset.UtcNow.AddSeconds(10));
+            archive.MarkTelegramCaptureInterrupted(plan.Authority);
+        }
+        return true;
+    }
+
+    private async Task RunBulkTurnAsync(LiveCaptureAuthority authority, ITelegramAccountClient client, AccountRuntime runtime)
+    {
+        try
+        {
+            bool historyTurn = runtime.ForegroundTurns == 4;
+            var history = client as ITelegramHistorySource;
+            if (historyTurn && history is not null && await ReceiveHistoryAsync(authority, history, runtime))
+            {
+                runtime.ForegroundTurns = 0;
+                return;
+            }
+            if (media is not null && client is ITelegramOriginalSource originals && await media.DownloadAsync(authority, originals))
+            {
+                runtime.ForegroundTurns = Math.Min(runtime.ForegroundTurns + 1, 4);
+                return;
+            }
+            if (!historyTurn && history is not null && await ReceiveHistoryAsync(authority, history, runtime))
+                runtime.ForegroundTurns = 0;
+        }
+        catch (TelegramSourceAuthorizationLostException)
+        {
+            RequireFreshLogin(authority);
+        }
+        catch (TelegramCaptureUnavailableException failure)
+        {
+            DelayCapture(runtime, failure.RetryAt);
+            archive.MarkTelegramCaptureInterrupted(authority);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or SqliteException or CryptographicException)
+        {
+            DelayCapture(runtime, DateTimeOffset.UtcNow.AddSeconds(10));
+            archive.MarkTelegramCaptureInterrupted(authority);
+        }
+    }
+
+    private void DelayCapture(AccountRuntime runtime, DateTimeOffset retryAt)
+    {
+        lock (_state)
+            if (runtime.LiveRetryAt < retryAt)
+                runtime.LiveRetryAt = retryAt;
+    }
+
     private async Task<bool> ReceiveHistoryAsync(LiveCaptureAuthority authority, ITelegramHistorySource source, AccountRuntime runtime)
     {
         if (archive.TryClaimTelegramHistory(authority) is not { } work)
             return false;
+        using var finished = new CancellationTokenSource();
+        var renewal = archive.RenewBulkClaimUntilAsync(authority, work.Job, work.Attempt, finished.Token);
 
         try
         {
@@ -285,43 +351,51 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         catch (TelegramCaptureUnavailableException delay)
         {
             if (delay.FloodWait)
-                runtime.LiveRetryAt = delay.RetryAt;
-            archive.RetryTelegramHistory(work, delay.RetryAt);
+                DelayCapture(runtime, delay.RetryAt);
+            archive.RetryTelegramHistory(work, delay.RetryAt,
+                delay.FloodWait ? ArchiveJobCondition.Telegram : ArchiveJobCondition.Offline);
         }
         catch (TelegramSourceAuthorizationLostException)
         {
+            archive.RetryTelegramHistory(work, DateTimeOffset.UtcNow, ArchiveJobCondition.Authorization);
             throw;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or SqliteException or CryptographicException)
         {
             archive.RetryTelegramHistory(work, DateTimeOffset.UtcNow);
         }
+        finally
+        {
+            await finished.CancelAsync();
+            await renewal;
+        }
         return true;
     }
 
-    private async Task RequireFreshLoginAsync(LiveCaptureAuthority authority, AccountRuntime runtime)
+    private bool RequireFreshLogin(LiveCaptureAuthority authority)
     {
         lock (_state)
         {
             var account = Read(authority.Scope);
             var record = account.Authorization;
             if (record.Generation != authority.Generation || record.Phase is not Connected)
-                return;
+                return false;
 
             Save(account, record with
             {
                 Attempt = null, Registration = null, UnconfirmedLogin = false,
                 Phase = new Interrupted(new(TelegramLoginProblem.FreshLoginRequired)),
             });
+            return true;
         }
-        await runtime.RetireAsync();
     }
 
-    private static async Task StopAccountAsync(AccountRuntime runtime)
+    private async Task StopAccountAsync(AccountArchive scope, AccountRuntime runtime)
     {
         try
         {
-            await DrainCommandAsync(runtime.Pending);
+            try { archive.SuspendBulkWork(scope); }
+            finally { await Task.WhenAll(DrainCommandAsync(runtime.Pending), DrainCommandAsync(runtime.Bulk)); }
         }
         finally
         {
@@ -341,9 +415,10 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
             ? mismatch.Problem : null;
         var started = Save(current, current.Authorization with { Attempt = null, Phase = new Revoking(problem) });
         var predecessor = runtime.Pending;
+        var bulk = runtime.Bulk;
         return Schedule(runtime, async () =>
         {
-            await DrainCommandAsync(predecessor);
+            await Task.WhenAll(DrainCommandAsync(predecessor), DrainCommandAsync(bulk));
 
             TelegramAccountSnapshot pending;
             lock (_state)
@@ -524,7 +599,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
 
     private static void RequireIdle(AccountRuntime runtime)
     {
-        if (runtime.Pending is { IsCompleted: false })
+        if (runtime.Pending is { IsCompleted: false } || runtime.Bulk is { IsCompleted: false })
             throw new TelegramAccountConflictException();
     }
 
@@ -534,11 +609,13 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
     {
         internal ITelegramAccountClient? Client { get; set; }
         internal Task? Pending { get; set; }
+        internal Task? Bulk { get; set; }
         internal string? Phone { get; set; }
         internal DateTimeOffset LiveRetryAt { get; set; }
+        internal DateTimeOffset NextLiveTurn { get; set; }
         internal DateTimeOffset NextReconciliationAt { get; set; } = DateTimeOffset.UtcNow.Add(ReconciliationInterval);
         internal int NextLiveStream { get; set; }
-        internal int CaptureTurns { get; set; }
+        internal int ForegroundTurns { get; set; }
 
         internal async ValueTask RetireAsync(bool clearPhone = true)
         {

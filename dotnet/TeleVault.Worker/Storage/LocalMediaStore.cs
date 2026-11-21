@@ -101,6 +101,43 @@ internal sealed class LocalMediaStore : IBinaryStore
         Verify(file, manifest);
     }
 
+    public void MoveVerifiedStage(MediaObjectKey key, long length)
+    {
+        using var pins = Pin();
+        string staged = Path.Combine(_staging, key.Value);
+        string original = Path.Combine(_originals, key.Value);
+        if (File.Exists(original))
+            return;
+        if (length == 0 && !File.Exists(staged))
+        {
+            using var empty = WindowsMediaFiles.OpenFile(staged, FileAccess.ReadWrite, FileShare.None, FileMode.CreateNew);
+            empty.Flush(flushToDisk: true);
+        }
+
+        using var file = WindowsMediaFiles.OpenFile(staged, FileAccess.Read, FileShare.Read | FileShare.Delete, FileMode.Open);
+        if (file.Length != length)
+            throw new InvalidDataException("The staged file changed length before publication.");
+        WindowsMediaFiles.TryPublish(staged, original);
+    }
+
+    public void VerifyTransferChunk(MediaObjectKey key, long length, MediaChunk? chunk, bool published)
+    {
+        using var pins = Pin();
+        string path = Path.Combine(published ? _originals : _staging, key.Value);
+        if (!published && length == 0 && !File.Exists(path))
+            return;
+
+        using var file = WindowsMediaFiles.OpenFile(path, FileAccess.Read, FileShare.Read, FileMode.Open);
+        if (file.Length != length)
+            throw new InvalidDataException("The original does not match the committed transfer length.");
+        if (chunk is null)
+            return;
+
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(chunk.Length);
+        try { ReadVerifiedChunk(file, chunk, buffer); }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
     public void VerifyRecovery(MediaManifest manifest, MediaRecoveryPhase phase)
     {
         using var pins = Pin();

@@ -14,7 +14,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
     private const int GrantLimit = 64;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, long> _bootstraps = [];
-    private readonly Dictionary<string, long> _grants = [];
+    private readonly Dictionary<string, GrantState> _grants = [];
     private bool _closed;
 
     internal string MintLaunchPath()
@@ -43,11 +43,16 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
             if (!_bootstraps.Remove(digest, out long issued) || Expired(issued, BootstrapLifetime, now))
                 throw new BrowserAccessExpiredException();
 
-            RemoveExpired(_grants, GrantLifetime, now);
+            foreach (string key in _grants.Where(entry => Expired(entry.Value.Issued, GrantLifetime, now)).Select(entry => entry.Key).ToArray())
+            {
+                var expired = _grants[key];
+                _grants.Remove(key);
+                _ = expired.Revoked.CancelAsync();
+            }
             if (_grants.Count >= GrantLimit)
                 throw new BrowserAccessCapacityException();
             string bearer = NewToken(32);
-            _grants.Add(Digest(bearer)!, now);
+            _grants.Add(Digest(bearer)!, new GrantState(now));
             return bearer;
         }
     }
@@ -63,18 +68,25 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
     internal void Revoke(string bearer)
     {
         string digest = Digest(bearer) ?? throw new BrowserAccessExpiredException();
+        GrantState? revoked;
         lock (_gate)
-            _grants.Remove(digest);
+            _grants.Remove(digest, out revoked);
+        if (revoked is not null)
+            _ = revoked.Revoked.CancelAsync();
     }
 
     internal void Close()
     {
+        GrantState[] active;
         lock (_gate)
         {
             _closed = true;
             _bootstraps.Clear();
+            active = _grants.Values.ToArray();
             _grants.Clear();
         }
+        foreach (var grant in active)
+            _ = grant.Revoked.CancelAsync();
     }
 
     private void RequireOpen()
@@ -83,11 +95,12 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
             throw new BrowserAccessExpiredException();
     }
 
-    private void RequireActive(string digest)
+    private GrantState RequireActive(string digest)
     {
         RequireOpen();
-        if (!_grants.TryGetValue(digest, out long issued) || Expired(issued, GrantLifetime, clock.GetTimestamp()))
+        if (!_grants.TryGetValue(digest, out var grant) || Expired(grant.Issued, GrantLifetime, clock.GetTimestamp()))
             throw new BrowserAccessExpiredException();
+        return grant;
     }
 
     private bool Expired(long issued, TimeSpan lifetime, long now) => clock.GetElapsedTime(issued, now) >= lifetime;
@@ -123,6 +136,36 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
                 return commit();
             }
         }
+
+        internal EventStreamLease OpenEventStream()
+        {
+            lock (owner._gate)
+            {
+                var active = owner.RequireActive(digest);
+                if (active.Streams >= 4)
+                    throw new BrowserAccessCapacityException();
+                active.Streams++;
+                return new EventStreamLease(active.Revoked.Token, () =>
+                {
+                    lock (owner._gate)
+                        active.Streams--;
+                });
+            }
+        }
+    }
+
+    internal sealed class EventStreamLease(CancellationToken revoked, Action release) : IDisposable
+    {
+        private Action? _release = release;
+        internal CancellationToken Revoked { get; } = revoked;
+        public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
+    }
+
+    private sealed class GrantState(long issued)
+    {
+        internal long Issued { get; } = issued;
+        internal int Streams { get; set; }
+        internal CancellationTokenSource Revoked { get; } = new();
     }
 
     private long Workspace { get; } = workspace;

@@ -139,8 +139,8 @@ internal sealed partial class SqliteArchiveMetadata
         command.ExecuteNonQuery();
 
         var writer = new CaptureWriter(transaction, scope);
-        if (!writer.Enqueue(edit.Chat, WorkKind.Backfill, FormattableString.Invariant($"chat:{edit.Chat}")))
-            writer.Enqueue(edit.Chat, WorkKind.Reconciliation, FormattableString.Invariant($"chat:{edit.Chat}:revision:{revision}"));
+        if (!writer.Enqueue(edit.Chat, ArchiveJobKind.Backfill, FormattableString.Invariant($"chat:{edit.Chat}")))
+            writer.Enqueue(edit.Chat, ArchiveJobKind.Reconciliation, FormattableString.Invariant($"chat:{edit.Chat}:revision:{revision}"));
     }
 
     internal TelegramLivePlan? ReadTelegramLivePlan(AccountArchive scope)

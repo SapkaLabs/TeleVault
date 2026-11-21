@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using TeleVault.Worker.Storage;
@@ -14,8 +15,8 @@ internal sealed partial class WTelegramAccountClient
     private const int DialogPageSize = 64;
     private DialogPosition? _discoveryPosition;
     private bool _discoveryComplete;
-    private readonly Dictionary<long, long> _channelAccess = [];
-    private readonly Dictionary<long, long> _userAccess = [];
+    private readonly ConcurrentDictionary<long, long> _channelAccess = new();
+    private readonly ConcurrentDictionary<long, long> _userAccess = new();
 
     public async Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish)
     {
