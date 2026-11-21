@@ -25,7 +25,7 @@ internal sealed record TelegramCodePrompt(
 internal enum TelegramLoginProblem
 {
     InvalidCode, CodeExpired, WrongPassword, UnsupportedChallenge, ServiceUnavailable,
-    OutcomeUnknown, FreshLoginRequired, RevocationUnconfirmed, Wait,
+    OutcomeUnknown, FreshLoginRequired, IdentityMismatch, RevocationUnconfirmed, Wait,
 }
 
 internal abstract record TelegramLoginReply

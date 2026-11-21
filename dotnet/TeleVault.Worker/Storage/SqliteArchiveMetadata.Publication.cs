@@ -72,12 +72,15 @@ internal sealed partial class SqliteArchiveMetadata
         }
     }
 
-    private static void AppendNotification(SqliteTransaction transaction, AccountArchive scope, ArchiveResource resource)
+    private static void AppendNotification(SqliteTransaction transaction, AccountArchive scope, ArchiveResource resource) =>
+        AppendNotification(transaction, scope.WorkspaceId, scope.AccountId, resource);
+
+    private static void AppendNotification(SqliteTransaction transaction, long workspace, long? account, ArchiveResource resource)
     {
         using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
-        command.Parameters.AddWithValue("$workspace", scope.WorkspaceId);
-        command.Parameters.AddWithValue("$account", scope.AccountId);
+        command.Parameters.AddWithValue("$workspace", workspace);
+        command.Parameters.AddWithValue("$account", (object?)account ?? DBNull.Value);
         command.Parameters.AddWithValue("$resource", (int)resource);
         command.CommandText = """
             INSERT INTO browser_streams (workspace_id, epoch)
@@ -90,5 +93,5 @@ internal sealed partial class SqliteArchiveMetadata
         command.ExecuteNonQuery();
     }
 
-    private enum ArchiveResource { Archive = 1, Work = 3 }
+    private enum ArchiveResource { Archive = 1, Account = 2, Work = 3 }
 }
