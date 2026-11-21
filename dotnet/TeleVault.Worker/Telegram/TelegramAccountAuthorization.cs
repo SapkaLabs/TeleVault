@@ -57,6 +57,8 @@ internal static class TelegramAuthorizationJson
 
     internal static string Write(TelegramAccountAuthorization authorization) => JsonSerializer.Serialize(authorization, Options);
 
+    internal static JsonElement WritePhase(TelegramAccountPhase phase) => JsonSerializer.SerializeToElement(phase, Options);
+
     internal static TelegramAccountAuthorization Read(string encoded)
     {
         try

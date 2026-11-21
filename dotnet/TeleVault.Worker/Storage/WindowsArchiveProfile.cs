@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using TeleVault.Worker.Browser;
 using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Storage;
@@ -49,6 +50,18 @@ public sealed class WindowsArchiveProfile
                 owner => SessionFor(owner).DeleteRevokedSession());
         });
         services.AddHostedService(provider => provider.GetRequiredService<TelegramAccounts>());
+    }
+
+    public void RegisterBrowser(IServiceCollection services, string assetDirectory)
+    {
+        services.AddSingleton(provider =>
+        {
+            var archive = provider.GetRequiredService<MountedArchive>();
+            var api = new TelegramBrowserApi(archive.Metadata, provider.GetRequiredService<WindowsTelegramRegistration>(),
+                provider.GetRequiredService<TelegramAccounts>());
+            return new BrowserWorker(assetDirectory, (app, access) => app.MapTelegramBrowser(access, api));
+        });
+        services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());
     }
 
     public void CopyArchive(string destination, bool select)

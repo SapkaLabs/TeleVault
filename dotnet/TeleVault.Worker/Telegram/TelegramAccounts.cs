@@ -128,7 +128,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         }
     }
 
-    internal Task<bool> DiscoverAsync(AccountArchive scope, bool restart)
+    internal Task<bool> DiscoverAsync(AccountArchive scope, bool restart, Func<Func<bool>, bool>? admit = null)
     {
         lock (_state)
         {
@@ -142,7 +142,9 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
             return Schedule(runtime, async () =>
             {
                 var client = MountClient(runtime, account) ?? throw new TelegramDiscoveryUnavailableException();
-                return await client.DiscoverAsync(restart, chats => archive.TryPublishTelegramDiscovery(authority, chats));
+                return await client.DiscoverAsync(restart, chats => admit is null
+                    ? archive.TryPublishTelegramDiscovery(authority, chats)
+                    : admit(() => archive.TryPublishTelegramDiscovery(authority, chats)));
             });
         }
     }

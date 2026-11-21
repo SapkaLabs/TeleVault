@@ -60,7 +60,11 @@ internal static class Program
         };
 
         ApplicationConfiguration.Initialize();
-        var worker = new ArchiveWorkerHost(services => archive.RegisterArchive(services, folder));
+        var worker = new ArchiveWorkerHost(services =>
+        {
+            archive.RegisterArchive(services, folder);
+            archive.RegisterBrowser(services, Path.Combine(AppContext.BaseDirectory, "reader"));
+        });
         try
         {
             using var window = new MainWindow(worker);

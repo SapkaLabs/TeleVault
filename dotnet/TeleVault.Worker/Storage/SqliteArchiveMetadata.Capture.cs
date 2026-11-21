@@ -19,6 +19,25 @@ internal sealed partial class SqliteArchiveMetadata
             : new LiveResume(0, [], []);
     }
 
+    internal (string Connection, bool KnownGap)? ReadTelegramCaptureHealth(AccountArchive scope)
+    {
+        using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
+        using var command = CreateScopedCommand(reader, scope, """
+            SELECT live.connection, EXISTS (SELECT 1 FROM capture_coverage AS coverage
+                WHERE coverage.workspace_id = live.workspace_id AND coverage.account_id = live.account_id AND coverage.reason IN (2, 3))
+            FROM capture_live AS live
+            WHERE live.workspace_id = $workspace AND live.account_id = $account
+                AND EXISTS (SELECT 1 FROM live_capture_interest AS selected WHERE selected.workspace_id = live.workspace_id
+                    AND selected.account_id = live.account_id)
+            """);
+        using var row = command.ExecuteReader();
+        return row.Read() ? (row.GetInt32(0) switch
+        {
+            1 => "connecting", 2 => "receiving", 3 => "interrupted",
+            _ => throw new InvalidDataException("Invalid Telegram capture connection state."),
+        }, row.GetBoolean(1)) : null;
+    }
+
     public CaptureCommit CommitLive(LiveCaptureBatch batch)
     {
         batch.Validate();
