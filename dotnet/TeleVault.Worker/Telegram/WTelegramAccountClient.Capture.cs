@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text.Json;
 using TeleVault.Worker.Storage;
 using TL;
 using WTelegram;
@@ -8,6 +10,8 @@ namespace TeleVault.Worker.Telegram;
 
 internal sealed partial class WTelegramAccountClient
 {
+    private DialogPosition? _peerLookup;
+
     public async Task<TelegramCommonPosition> ReadCommonPositionAsync()
     {
         var state = await ReadCaptureAsync(() => _client.Updates_GetState());
@@ -20,11 +24,95 @@ internal sealed partial class WTelegramAccountClient
         return ReadDifference().Common(response, saved);
     }
 
-    internal async Task<TelegramDifferencePage<int>> ReadChannelDifferenceAsync(long channelId, long accessHash, int saved)
+    public async Task<TelegramChannelRead?> ReadChannelAsync(TelegramPeer peer, int? saved, ImmutableArray<byte> peers)
     {
-        var channel = new InputChannel(channelId, accessHash);
-        var response = await ReadCaptureAsync(() => _client.Updates_GetChannelDifference(channel, filter: null, pts: saved, limit: 128));
-        return ReadDifference().Channel(response, new TelegramPeer(TelegramPeerKind.Channel, channelId), saved);
+        var known = ReadProtectedChannels(peers);
+        if (!_channelAccess.TryGetValue(peer.Id, out long accessHash) && !known.TryGetValue(peer.Id, out accessHash))
+        {
+            await LearnNextPeerPageAsync();
+            if (!_channelAccess.TryGetValue(peer.Id, out accessHash))
+                return _peerLookup is null ? new TelegramChannelRead(new(null, [], false, CaptureCoverage.Unverified), peers) : null;
+        }
+
+        var channel = new InputChannel(peer.Id, accessHash);
+        TelegramDifferencePage<int> page;
+        if (saved is { } position)
+        {
+            var response = await ReadCaptureAsync(() => _client.Updates_GetChannelDifference(channel, filter: null, pts: position, limit: 128));
+            page = ReadDifference().Channel(response, peer, position);
+        }
+        else
+        {
+            var full = await ReadCaptureAsync(() => _client.Channels_GetFullChannel(channel));
+            page = new TelegramDifferencePage<int>(full.full_chat is ChannelFull { pts: > 0 } info ? info.pts : null,
+                [], false, CaptureCoverage.Unverified);
+        }
+
+        if (!known.TryGetValue(peer.Id, out long stored) || stored != accessHash)
+        {
+            known[peer.Id] = accessHash;
+            var data = _session.ProtectCaptureRecord(TelegramCaptureSecret.PeerCache, JsonSerializer.SerializeToUtf8Bytes(known));
+            peers = [.. "TVP1"u8, .. data];
+        }
+        return new TelegramChannelRead(page, peers);
+    }
+
+    internal async Task<TelegramHistoryPage> ReadHistoryAsync(TelegramHistoryRequest request, ImmutableArray<byte> peers)
+    {
+        InputPeer? input = HistoryInput(request.Peer, peers);
+        for (int page = 0; input is null && page < 8; page++)
+        {
+            await LearnNextPeerPageAsync();
+            input = HistoryInput(request.Peer, peers);
+            if (_peerLookup is null)
+                break;
+        }
+        if (input is null)
+            throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(10));
+        var result = await ReadCaptureAsync(() => _client.Messages_GetHistory(input, offset_id: request.Before,
+            limit: TelegramHistory.PageSize));
+        return new TelegramHistory(new TelegramObservationMapper(_session.ProtectCaptureRecord)).Map(request, result);
+    }
+
+    private InputPeer? HistoryInput(TelegramPeer peer, ImmutableArray<byte> protectedPeers) => peer.Kind switch
+    {
+        TelegramPeerKind.Group => new InputPeerChat(peer.Id),
+        TelegramPeerKind.User when peer.Id == _client.UserId => new InputPeerSelf(),
+        TelegramPeerKind.User when _userAccess.TryGetValue(peer.Id, out long access) => new InputPeerUser(peer.Id, access),
+        TelegramPeerKind.Channel when _channelAccess.TryGetValue(peer.Id, out long access) ||
+            ReadProtectedChannels(protectedPeers).TryGetValue(peer.Id, out access) => new InputPeerChannel(peer.Id, access),
+        _ => null,
+    };
+
+    private async Task LearnNextPeerPageAsync()
+    {
+        var dialogs = await ReadCaptureAsync(() => _client.Messages_GetDialogs(_peerLookup?.Date ?? default,
+            _peerLookup?.MessageId ?? 0, _peerLookup?.Input, DialogPageSize, exclude_pinned: _peerLookup is not null));
+        if (dialogs is not Messages_Dialogs)
+            throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(10));
+        CachePeerAccess(dialogs);
+        _peerLookup = AdvanceDialogs(dialogs, _peerLookup);
+    }
+
+    private Dictionary<long, long> ReadProtectedChannels(ImmutableArray<byte> peers)
+    {
+        if (!peers.AsSpan().StartsWith("TVP1"u8))
+            return [];
+        byte[] plain;
+        try { plain = _session.ReadCaptureRecord(TelegramCaptureSecret.PeerCache, peers[4..]); }
+        catch (CryptographicException) { return []; }
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<long, long>>(plain) ?? throw new InvalidDataException("Invalid Telegram peer cache.");
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException("Invalid Telegram peer cache.", error);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
+        }
     }
 
     private async Task<T> ReadCaptureAsync<T>(Func<Task<T>> command)

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Telegram;
@@ -6,7 +7,10 @@ internal interface ITelegramLiveSource
 {
     Task<TelegramCommonPosition> ReadCommonPositionAsync();
     Task<TelegramDifferencePage<TelegramCommonPosition>> ReadCommonDifferenceAsync(TelegramCommonPosition saved);
+    Task<TelegramChannelRead?> ReadChannelAsync(TelegramPeer channel, int? saved, ImmutableArray<byte> peers);
 }
+
+internal sealed record TelegramChannelRead(TelegramDifferencePage<int> Page, ImmutableArray<byte> ProtectedPeers);
 
 internal sealed class TelegramCaptureUnavailableException(DateTimeOffset retryAt) : IOException("Telegram live capture is unavailable.")
 {
@@ -43,5 +47,27 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive)
         };
         var proposed = new EligibleCheckpoint(next.Write(), resume.ProtectedPeers);
         archive.CommitLive(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, difference.Inputs, difference.Coverage));
+    }
+
+    internal async Task ReceiveChannelAsync(LiveCaptureAuthority authority, ITelegramLiveSource source, TelegramPeer channel)
+    {
+        var resume = archive.ReadLiveResume(authority.Scope);
+        var checkpoint = TelegramReceiveCheckpoint.Read(resume.Position);
+        int? saved = checkpoint.Channels.TryGetValue(channel.Id, out int pts) && pts > 0 ? pts : null;
+        var recovered = await source.ReadChannelAsync(channel, saved, resume.ProtectedPeers);
+        if (recovered is null)
+            return;
+        var page = recovered.Page;
+        if (resume.Receiving && saved == page.Eligible && page.Inputs.IsEmpty && page.Coverage is null &&
+            recovered.ProtectedPeers.AsSpan().SequenceEqual(resume.ProtectedPeers.AsSpan()))
+            return;
+        if (page.Eligible is null && checkpoint.ChannelHoles.Contains(channel.Id))
+            return;
+
+        var next = page.Eligible is { } eligible
+            ? checkpoint with { Channels = checkpoint.Channels.SetItem(channel.Id, eligible) }
+            : checkpoint with { ChannelHoles = checkpoint.ChannelHoles.Add(channel.Id) };
+        var proposed = new EligibleCheckpoint(next.Write(), recovered.ProtectedPeers);
+        archive.CommitLive(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, page.Inputs, page.Coverage));
     }
 }

@@ -122,6 +122,20 @@ internal sealed partial class SqliteArchiveMetadata
         }
     }
 
+    internal void ScheduleTelegramReconciliation(LiveCaptureAuthority authority)
+    {
+        lock (_writes)
+        {
+            using var transaction = _writer.BeginTransaction(deferred: false);
+            var writer = new CaptureWriter(transaction, authority.Scope);
+            if (!writer.HasAuthority(authority))
+                return;
+            if (writer.EnqueueReconciliation(DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
+                AppendNotification(transaction, authority.Scope, ArchiveResource.Work);
+            transaction.Commit();
+        }
+    }
+
     private static ImmutableArray<byte> ReadBytes(SqliteDataReader row, int ordinal) =>
         ImmutableArray.Create(row.GetFieldValue<byte[]>(ordinal));
 
@@ -332,9 +346,12 @@ internal sealed partial class SqliteArchiveMetadata
                 INSERT INTO capture_coverage (workspace_id, account_id, reason, observed_at, batch_id)
                 VALUES ($workspace, $account, $reason, $observed, $batch)
                 """, ("$reason", (int)coverage), ("$observed", observed), ("$batch", batch));
-            if (coverage != CaptureCoverage.Interrupted)
-                return;
+            if (coverage != CaptureCoverage.Unverified)
+                EnqueueReconciliation(observed);
+        }
 
+        internal bool EnqueueReconciliation(long observed)
+        {
             var chats = new List<long>();
             using (var command = Command("""
                 SELECT selected.chat_id FROM live_capture_interest AS selected
@@ -351,8 +368,10 @@ internal sealed partial class SqliteArchiveMetadata
                     chats.Add(rows.GetInt64(0));
             }
 
+            bool changed = false;
             foreach (long chat in chats)
-                Enqueue(chat, WorkKind.Reconciliation, FormattableString.Invariant($"chat:{chat}:interval:{observed / 300}"));
+                changed |= Enqueue(chat, WorkKind.Reconciliation, FormattableString.Invariant($"chat:{chat}:interval:{observed / 300}"));
+            return changed;
         }
 
         internal bool Enqueue(long chat, WorkKind kind, string target)

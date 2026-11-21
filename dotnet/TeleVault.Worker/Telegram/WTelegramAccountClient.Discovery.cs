@@ -14,6 +14,8 @@ internal sealed partial class WTelegramAccountClient
     private const int DialogPageSize = 64;
     private DialogPosition? _discoveryPosition;
     private bool _discoveryComplete;
+    private readonly Dictionary<long, long> _channelAccess = [];
+    private readonly Dictionary<long, long> _userAccess = [];
 
     public async Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish)
     {
@@ -38,26 +40,48 @@ internal sealed partial class WTelegramAccountClient
         if (response is not Messages_Dialogs)
             throw new TelegramDiscoveryUnavailableException();
 
-        var dialogs = response.Dialogs.OfType<Dialog>().ToArray();
         var chats = ReadDiscoveredChats(response);
-        DialogPosition? next = null;
-        if (response is Messages_DialogsSlice && dialogs.Length != 0)
-        {
-            var last = dialogs[^1];
-            var peer = ReadPeer(last.Peer);
-            var message = response.Messages.FirstOrDefault(candidate => candidate.ID == last.TopMessage && ReadPeer(candidate.Peer) == peer);
-            var input = response.UserOrChat(last.Peer)?.ToInputPeer();
-            if (peer is null || input is null || message is null || last.TopMessage <= 0 || message.Date == default ||
-                previous is { } offset && offset.Peer == peer && offset.MessageId == last.TopMessage)
-                throw new TelegramDiscoveryUnavailableException();
-            next = new DialogPosition(peer, input, last.TopMessage, message.Date);
-        }
-
+        var next = AdvanceDialogs(response, previous);
         if (!publish(chats))
             throw new TelegramAccountConflictException();
+        CachePeerAccess(response);
         _discoveryPosition = next;
         _discoveryComplete = next is null;
         return !_discoveryComplete;
+    }
+
+    private static DialogPosition? AdvanceDialogs(Messages_DialogsBase response, DialogPosition? previous)
+    {
+        if (response is not Messages_DialogsSlice)
+            return null;
+        foreach (var last in response.Dialogs.OfType<Dialog>().Reverse())
+        {
+            var peer = ReadPeer(last.Peer);
+            var message = response.Messages.FirstOrDefault(candidate => candidate.ID == last.TopMessage && ReadPeer(candidate.Peer) == peer);
+            var input = response.UserOrChat(last.Peer)?.ToInputPeer();
+            if (peer is not null && input is not null && message is not null && message.Date != default && last.TopMessage > 0 &&
+                (previous is null || previous.Peer != peer || previous.MessageId != last.TopMessage))
+                return new DialogPosition(peer, input, last.TopMessage, message.Date);
+        }
+        if (response.Dialogs.Length == 0)
+            return null;
+        throw new TelegramDiscoveryUnavailableException();
+    }
+
+    private void CachePeerAccess(Messages_DialogsBase response)
+    {
+        if (response is not Messages_Dialogs dialogs)
+            return;
+        foreach (var channel in dialogs.chats.Values.OfType<Channel>())
+        {
+            if (channel.id > 0 && channel.access_hash != 0 && !channel.flags.HasFlag(Channel.Flags.min))
+                _channelAccess[channel.id] = channel.access_hash;
+        }
+        foreach (var user in dialogs.users.Values)
+        {
+            if (user.id > 0 && user.access_hash != 0 && !user.flags.HasFlag(User.Flags.min))
+                _userAccess[user.id] = user.access_hash;
+        }
     }
 
     internal static IReadOnlyList<DiscoveredTelegramChat> ReadDiscoveredChats(Messages_DialogsBase response)

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace TeleVault.Worker.Storage;
@@ -8,7 +9,8 @@ internal sealed record TelegramPolicyRevisions(long Desired, long Applied);
 internal sealed record TelegramCatalogChat(long Id, string Name, bool Selected, TelegramPeer? Peer);
 internal sealed record TelegramCatalogPage(TelegramPolicyRevisions Revisions, IReadOnlyList<TelegramCatalogChat> Chats, long? Next);
 internal sealed record TelegramSelectionEdit(long Chat, bool Selected);
-internal sealed record TelegramLivePlan(LiveCaptureAuthority Authority, bool HasSelection, bool PolicyPending);
+internal sealed record TelegramLivePlan(LiveCaptureAuthority Authority, bool HasSelection, bool PolicyPending,
+    IReadOnlyList<long> Channels);
 
 internal sealed partial class SqliteArchiveMetadata
 {
@@ -150,13 +152,19 @@ internal sealed partial class SqliteArchiveMetadata
                     ON chat.workspace_id = selected.workspace_id AND chat.account_id = selected.account_id AND chat.id = selected.chat_id
                 WHERE selected.workspace_id = owner.workspace_id AND selected.account_id = owner.account_id AND chat.selected
             ), EXISTS (SELECT 1 FROM capture_policy AS policy WHERE policy.workspace_id = owner.workspace_id
-                AND policy.account_id = owner.account_id AND policy.desired_revision <> policy.applied_revision)
+                AND policy.account_id = owner.account_id AND policy.desired_revision <> policy.applied_revision),
+            (SELECT json_group_array(source.peer_id ORDER BY source.peer_id) FROM live_capture_interest AS selected
+                JOIN chat_source AS source ON source.workspace_id = selected.workspace_id AND source.account_id = selected.account_id
+                    AND source.chat_id = selected.chat_id
+                JOIN chats AS chat ON chat.workspace_id = source.workspace_id AND chat.account_id = source.account_id AND chat.id = source.chat_id
+                WHERE selected.workspace_id = owner.workspace_id AND selected.account_id = owner.account_id AND chat.selected
+                    AND source.peer_kind = 3)
             FROM work_account AS owner WHERE owner.workspace_id = $workspace AND owner.account_id = $account
                 AND owner.source_enabled AND NOT owner.paused
             """);
         using var row = command.ExecuteReader();
         return row.Read() ? new TelegramLivePlan(new LiveCaptureAuthority(scope, row.GetInt64(0), row.GetInt64(1), row.GetInt64(2)),
-            row.GetBoolean(3), row.GetBoolean(4)) : null;
+            row.GetBoolean(3), row.GetBoolean(4), JsonSerializer.Deserialize<long[]>(row.GetString(5)) ?? []) : null;
     }
 
     internal bool TryPublishTelegramDiscovery(LiveCaptureAuthority authority, IReadOnlyList<DiscoveredTelegramChat> chats)

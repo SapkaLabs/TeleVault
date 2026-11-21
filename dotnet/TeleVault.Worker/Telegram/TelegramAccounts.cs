@@ -31,6 +31,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
     private readonly Dictionary<AccountArchive, AccountRuntime> _accounts = [];
     private readonly CancellationTokenSource _captureStop = new();
     private readonly TelegramLiveCapture _capture = new(archive);
+    private static readonly TimeSpan ReconciliationInterval = TimeSpan.FromMinutes(5);
     private Task? _captureLoop;
     private bool _stopping;
 
@@ -213,14 +214,24 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
                             archive.ReadTelegramLivePlan(scope) is not { } plan || !plan.HasSelection && !plan.PolicyPending)
                             continue;
 
+                        int stream = runtime.NextLiveStream % (plan.Channels.Count + 1);
+                        runtime.NextLiveStream = stream + 1;
                         Schedule(runtime, async () =>
                         {
                             try
                             {
-                                if (plan.HasSelection)
+                                if (stream != 0)
+                                    await _capture.ReceiveChannelAsync(plan.Authority, source,
+                                        new TelegramPeer(TelegramPeerKind.Channel, plan.Channels[stream - 1]));
+                                else if (plan.HasSelection)
                                     await _capture.ReceiveAsync(plan.Authority, source);
                                 if (plan.PolicyPending)
                                     archive.TryApplyTelegramPolicy(plan.Authority);
+                                if (plan.HasSelection && runtime.NextReconciliationAt <= DateTimeOffset.UtcNow)
+                                {
+                                    archive.ScheduleTelegramReconciliation(plan.Authority);
+                                    runtime.NextReconciliationAt = DateTimeOffset.UtcNow.Add(ReconciliationInterval);
+                                }
                             }
                             catch (TelegramCaptureUnavailableException failure)
                             {
@@ -463,6 +474,8 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         internal Task? Pending { get; set; }
         internal string? Phone { get; set; }
         internal DateTimeOffset LiveRetryAt { get; set; }
+        internal DateTimeOffset NextReconciliationAt { get; set; } = DateTimeOffset.UtcNow.Add(ReconciliationInterval);
+        internal int NextLiveStream { get; set; }
 
         internal async ValueTask RetireAsync(bool clearPhone = true)
         {

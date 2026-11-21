@@ -107,5 +107,29 @@ public sealed class TelegramDifferenceTests
         Assert.ThrowsExactly<InvalidDataException>(() => TelegramReceiveCheckpoint.Read([6]));
     }
 
+    [TestMethod]
+    public void HistoryKeepsAnUpperBoundAndRejectsARepeatedPage()
+    {
+        var history = new TelegramHistory(Mapper);
+        var requested = new TelegramHistoryRequest(Channel, Before: 0, UpperBound: 0);
+        var first = history.Map(requested, new Messages_ChannelMessages
+        {
+            messages = [MakeMessage("Newest", 12, new PeerChannel { channel_id = Channel.Id }),
+                MakeMessage("Older", 8, new PeerChannel { channel_id = Channel.Id })],
+        });
+        Assert.AreEqual(12, first.UpperBound);
+        Assert.AreEqual(8, first.NextBefore);
+        Assert.IsTrue(first.Inputs.All(input => input is MessageObservation { Transition: null }));
+
+        var next = new TelegramHistoryRequest(Channel, first.NextBefore, first.UpperBound);
+        Assert.ThrowsExactly<InvalidDataException>(() => history.Map(next, new Messages_ChannelMessages
+        {
+            messages = [MakeMessage("Repeated", 8, new PeerChannel { channel_id = Channel.Id })],
+        }));
+        var finished = history.Map(next, new Messages_ChannelMessages { messages = [] });
+        Assert.AreEqual(0, finished.NextBefore);
+        Assert.AreEqual(first.UpperBound, finished.UpperBound);
+    }
+
     private static Message MakeMessage(string body, int id, Peer peer) => new() { id = id, peer_id = peer, message = body, date = Start };
 }

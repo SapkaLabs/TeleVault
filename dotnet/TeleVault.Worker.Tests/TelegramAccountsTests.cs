@@ -1,5 +1,6 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Data.Sqlite;
+using System.Collections.Immutable;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
 using static TeleVault.Worker.Telegram.TelegramLoginReply;
@@ -254,12 +255,69 @@ public sealed class TelegramAccountsTests
         }
     }
 
+    [TestMethod]
+    public async Task ChannelPositionAndPeerCacheRecoverTogetherWithoutReplacingTheCommonPosition()
+    {
+        using var fixture = new Fixture();
+        var account = fixture.Archive.CreateTelegramAccount(1, "Synthetic channel account");
+        var channel = new TelegramPeer(TelegramPeerKind.Channel, 100);
+        var location = ImmutableArray.Create<byte>(5, 10, 15);
+        var client = new SyntheticClient(new Authorized(444))
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(channel, "Synthetic channel")])),
+        };
+        var owner = new TelegramAccounts(fixture.Archive, (_, _) => client);
+        try
+        {
+            await owner.BeginAsync(account.Scope, "+15550100001");
+            await owner.DiscoverAsync(account.Scope, restart: true);
+            var chat = fixture.Archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
+            fixture.Archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
+            var plan = fixture.Archive.ReadTelegramLivePlan(account.Scope)!;
+            CollectionAssert.AreEqual(new[] { channel.Id }, plan.Channels.ToArray());
+            var capture = new TelegramLiveCapture(fixture.Archive);
+            var common = new TelegramCommonPosition(7, 0, 1, DateTime.UnixEpoch.AddDays(1));
+            var bootstrap = new SyntheticLiveSource(common, _ => throw new AssertFailedException("No common difference expected"));
+            await capture.ReceiveAsync(plan.Authority, bootstrap);
+            var channelSource = new SyntheticLiveSource(common, _ => throw new AssertFailedException("No common difference expected"))
+            {
+                Channel = (actual, previous, protectedPeers) =>
+                {
+                    Assert.AreEqual(channel, actual);
+                    CollectionAssert.AreEqual(previous is null ? [] : location.ToArray(), protectedPeers.ToArray());
+                    return previous is null
+                        ? new TelegramChannelRead(new(30, [], false, CaptureCoverage.Unverified), location)
+                        : new TelegramChannelRead(new(31,
+                            [new MessageObservation(channel, 9, new SourceTransition(channel.Id, 31), [1], new DeletedMessage())], false), location);
+                },
+            };
+            await capture.ReceiveChannelAsync(plan.Authority, channelSource, channel);
+            await capture.ReceiveChannelAsync(plan.Authority, channelSource, channel);
+            var committed = fixture.Archive.ReadLiveResume(account.Scope);
+            var checkpoint = TelegramReceiveCheckpoint.Read(committed.Position);
+            Assert.AreEqual(common, checkpoint.Common);
+            Assert.AreEqual(31, checkpoint.Channels[channel.Id]);
+            Assert.IsTrue(committed.ProtectedPeers.AsSpan().SequenceEqual(location.AsSpan()));
+            Assert.AreEqual(3L, committed.Receipt);
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM captured_observation WHERE deleted"));
+        }
+        finally
+        {
+            await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
     private sealed class SyntheticLiveSource(TelegramCommonPosition initial,
         Func<TelegramCommonPosition, Task<TelegramDifferencePage<TelegramCommonPosition>>> read) : ITelegramLiveSource
     {
+        internal Func<TelegramPeer, int?, ImmutableArray<byte>, TelegramChannelRead?> Channel { get; init; } = (_, _, _) => null;
+
         public Task<TelegramCommonPosition> ReadCommonPositionAsync() => Task.FromResult(initial);
 
         public Task<TelegramDifferencePage<TelegramCommonPosition>> ReadCommonDifferenceAsync(TelegramCommonPosition saved) => read(saved);
+
+        public Task<TelegramChannelRead?> ReadChannelAsync(TelegramPeer channel, int? saved, ImmutableArray<byte> peers) =>
+            Task.FromResult(Channel(channel, saved, peers));
     }
 
     private sealed class SyntheticClient(TelegramLoginReply initial) : ITelegramAccountClient
