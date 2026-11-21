@@ -10,13 +10,32 @@ internal sealed partial class SqliteArchiveMetadata
     {
         using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
         using var command = CreateScopedCommand(reader, scope, """
-            SELECT receipt, position, protected_peers FROM capture_live
+            SELECT receipt, position, protected_peers, connection = 2 FROM capture_live
             WHERE workspace_id = $workspace AND account_id = $account
             """);
         using var row = command.ExecuteReader();
         return row.Read()
-            ? new LiveResume(row.GetInt64(0), ReadBytes(row, 1), ReadBytes(row, 2))
+            ? new LiveResume(row.GetInt64(0), ReadBytes(row, 1), ReadBytes(row, 2), row.GetBoolean(3))
             : new LiveResume(0, [], []);
+    }
+
+    internal (string Connection, bool KnownGap)? ReadTelegramCaptureHealth(AccountArchive scope)
+    {
+        using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
+        using var command = CreateScopedCommand(reader, scope, """
+            SELECT live.connection, EXISTS (SELECT 1 FROM capture_coverage AS coverage
+                WHERE coverage.workspace_id = live.workspace_id AND coverage.account_id = live.account_id AND coverage.reason IN (2, 3))
+            FROM capture_live AS live
+            WHERE live.workspace_id = $workspace AND live.account_id = $account
+                AND EXISTS (SELECT 1 FROM live_capture_interest AS selected WHERE selected.workspace_id = live.workspace_id
+                    AND selected.account_id = live.account_id)
+            """);
+        using var row = command.ExecuteReader();
+        return row.Read() ? (row.GetInt32(0) switch
+        {
+            1 => "connecting", 2 => "receiving", 3 => "interrupted",
+            _ => throw new InvalidDataException("Invalid Telegram capture connection state."),
+        }, row.GetBoolean(1)) : null;
     }
 
     public CaptureCommit CommitLive(LiveCaptureBatch batch)
@@ -81,6 +100,61 @@ internal sealed partial class SqliteArchiveMetadata
         }
     }
 
+    internal bool TryApplyTelegramPolicy(LiveCaptureAuthority authority)
+    {
+        lock (_writes)
+        {
+            using var transaction = _writer.BeginTransaction(deferred: false);
+            var writer = new CaptureWriter(transaction, authority.Scope);
+            if (!writer.HasAuthority(authority))
+                return false;
+
+            using var command = writer.Command("""
+                UPDATE capture_policy SET applied_revision = $revision WHERE workspace_id = $workspace AND account_id = $account
+                    AND desired_revision = $revision AND applied_revision <> $revision
+                """, ("$revision", authority.PolicyRevision));
+            if (command.ExecuteNonQuery() != 0)
+                AppendNotification(transaction, authority.Scope, ArchiveResource.Account);
+            transaction.Commit();
+            return true;
+        }
+    }
+
+    internal void MarkTelegramCaptureInterrupted(LiveCaptureAuthority authority)
+    {
+        lock (_writes)
+        {
+            using var transaction = _writer.BeginTransaction(deferred: false);
+            var writer = new CaptureWriter(transaction, authority.Scope);
+            if (!writer.HasAuthority(authority))
+                return;
+            using var command = writer.Command("""
+                INSERT INTO capture_live (workspace_id, account_id, connection) VALUES ($workspace, $account, 3)
+                ON CONFLICT (workspace_id, account_id) DO UPDATE SET connection = 3 WHERE capture_live.connection <> 3
+                """);
+            if (command.ExecuteNonQuery() != 0)
+            {
+                writer.RecordCoverage(null, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), CaptureCoverage.Interrupted);
+                AppendNotification(transaction, authority.Scope, ArchiveResource.Archive);
+            }
+            transaction.Commit();
+        }
+    }
+
+    internal void ScheduleTelegramReconciliation(LiveCaptureAuthority authority)
+    {
+        lock (_writes)
+        {
+            using var transaction = _writer.BeginTransaction(deferred: false);
+            var writer = new CaptureWriter(transaction, authority.Scope);
+            if (!writer.HasAuthority(authority))
+                return;
+            if (writer.EnqueueReconciliation(DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
+                AppendNotification(transaction, authority.Scope, ArchiveResource.Work);
+            transaction.Commit();
+        }
+    }
+
     private static ImmutableArray<byte> ReadBytes(SqliteDataReader row, int ordinal) =>
         ImmutableArray.Create(row.GetFieldValue<byte[]>(ordinal));
 
@@ -125,16 +199,16 @@ internal sealed partial class SqliteArchiveMetadata
                 """, ("$generation", authority.Generation), ("$policy", authority.PolicyRevision),
                     ("$control", authority.ControlRevision)) == 1;
 
-        internal long BeginBatch(LiveCaptureAuthority authority, byte[] delivery, long receipt, long observed) =>
+        internal long BeginBatch(LiveCaptureAuthority authority, byte[] delivery, long? receipt, long observed, int origin = 1) =>
             ReadInt64("""
                 INSERT INTO capture_batch
                     (workspace_id, account_id, origin, generation, policy_revision, observed_at, delivery, live_receipt)
-                VALUES ($workspace, $account, 1, $generation, $policy, $observed, $delivery, $receipt)
+                VALUES ($workspace, $account, $origin, $generation, $policy, $observed, $delivery, $receipt)
                 RETURNING id
                 """, ("$generation", authority.Generation), ("$policy", authority.PolicyRevision),
-                    ("$observed", observed), ("$delivery", delivery), ("$receipt", receipt))!.Value;
+                    ("$observed", observed), ("$delivery", delivery), ("$receipt", receipt), ("$origin", origin))!.Value;
 
-        internal InputOutcome RecordInput(long batch, int ordinal, CaptureInput input)
+        internal InputOutcome RecordInput(long batch, int ordinal, CaptureInput input, bool history = false)
         {
             var (peer, messageId) = input switch
             {
@@ -170,15 +244,20 @@ internal sealed partial class SqliteArchiveMetadata
                         ? unresolvedInput.ProtectedEvidence.ToArray() : null));
 
             return input is MessageObservation message && chat is { } chatId
-                ? RecordObservation(batch, ordinal, chatId, message)
+                ? RecordObservation(batch, ordinal, chatId, message, history)
                 : outcome;
         }
 
-        private InputOutcome RecordObservation(long batch, int ordinal, long chat, MessageObservation message)
+        private InputOutcome RecordObservation(long batch, int ordinal, long chat, MessageObservation message, bool history)
         {
             byte[] identity = message.SourceIdentity.ToArray();
             var transition = message.Transition;
-            long? repeated = transition is null ? null : ReadInt64("""
+            long? repeated = history ? ReadInt64("""
+                SELECT id FROM captured_observation
+                WHERE workspace_id = $workspace AND account_id = $account AND chat_id = $chat
+                    AND message_id = $message AND source_identity = $identity
+                ORDER BY id LIMIT 1
+                """, ("$chat", chat), ("$message", message.MessageId), ("$identity", identity)) : transition is null ? null : ReadInt64("""
                 SELECT id FROM captured_observation
                 WHERE workspace_id = $workspace AND account_id = $account AND chat_id = $chat
                     AND message_id = $message AND stream_kind = $kind AND stream_id = $stream
@@ -202,7 +281,8 @@ internal sealed partial class SqliteArchiveMetadata
 
             var current = ReadCurrent(chat, message.MessageId);
             bool deleted = message.State is DeletedMessage;
-            Projection projection = ChooseProjection(current, transition, deleted);
+            Projection projection = history && current is { Deleted: true }
+                ? Projection.Historical : ChooseProjection(current, transition, deleted);
             var present = message.State as PresentMessage;
             long observation = ReadInt64("""
                 INSERT INTO captured_observation (workspace_id, account_id, chat_id, message_id, batch_id, ordinal,
@@ -285,15 +365,18 @@ internal sealed partial class SqliteArchiveMetadata
                 Enqueue(chat, WorkKind.Media, "media:" + id.ToString(CultureInfo.InvariantCulture));
         }
 
-        internal void RecordCoverage(long batch, long observed, CaptureCoverage coverage)
+        internal void RecordCoverage(long? batch, long observed, CaptureCoverage coverage)
         {
             Execute("""
                 INSERT INTO capture_coverage (workspace_id, account_id, reason, observed_at, batch_id)
                 VALUES ($workspace, $account, $reason, $observed, $batch)
                 """, ("$reason", (int)coverage), ("$observed", observed), ("$batch", batch));
-            if (coverage != CaptureCoverage.Interrupted)
-                return;
+            if (coverage != CaptureCoverage.Unverified)
+                EnqueueReconciliation(observed);
+        }
 
+        internal bool EnqueueReconciliation(long observed)
+        {
             var chats = new List<long>();
             using (var command = Command("""
                 SELECT selected.chat_id FROM live_capture_interest AS selected
@@ -310,22 +393,30 @@ internal sealed partial class SqliteArchiveMetadata
                     chats.Add(rows.GetInt64(0));
             }
 
+            bool changed = false;
             foreach (long chat in chats)
-                Enqueue(chat, WorkKind.Reconciliation, FormattableString.Invariant($"chat:{chat}:interval:{observed / 300}"));
+                changed |= Enqueue(chat, WorkKind.Reconciliation, FormattableString.Invariant($"chat:{chat}:interval:{observed / 300}"));
+            return changed;
         }
 
-        private void Enqueue(long chat, WorkKind kind, string target)
+        internal bool Enqueue(long chat, WorkKind kind, string target)
         {
-            Execute("""
+            using var command = Command("""
                 INSERT INTO archive_jobs (workspace_id, account_id, kind, target, parameters_version)
                 VALUES ($workspace, $account, $kind, $target, 1)
-                ON CONFLICT (workspace_id, account_id, kind, target, parameters_version) DO NOTHING;
+                ON CONFLICT (workspace_id, account_id, kind, target, parameters_version) DO NOTHING
+                RETURNING id
+                """, ("$chat", chat), ("$kind", (int)kind), ("$target", target));
+            bool created = command.ExecuteScalar() is long;
+            command.CommandText = """
                 INSERT INTO work_chat (job_id, workspace_id, account_id, chat_id)
                 SELECT id, $workspace, $account, $chat FROM archive_jobs
                 WHERE workspace_id = $workspace AND account_id = $account
                     AND kind = $kind AND target = $target AND parameters_version = 1
                 ON CONFLICT (job_id) DO NOTHING;
-                """, ("$chat", chat), ("$kind", (int)kind), ("$target", target));
+                """;
+            command.ExecuteNonQuery();
+            return created;
         }
 
         internal void SaveResume(long receipt, long observed, EligibleCheckpoint? checkpoint)
@@ -346,8 +437,8 @@ internal sealed partial class SqliteArchiveMetadata
 
         private sealed record CurrentObservation(SourceTransition? Transition, bool Deleted);
         private enum Projection { Current = 1, Historical = 2, Unresolved = 4 }
-        private enum WorkKind { Reconciliation = 2, Media = 3 }
     }
 
+    private enum WorkKind { Reconciliation = 2, Media = 3, Backfill = 4 }
     private enum InputOutcome { Captured = 1, OutsidePolicy = 2, OutsideMessageArchive = 3, Unresolved = 4, Repeated = 5 }
 }

@@ -5,6 +5,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using TeleVault.Worker.Browser;
+using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Storage;
 
@@ -30,7 +32,36 @@ public sealed class WindowsArchiveProfile
     public void RegisterArchive(IServiceCollection services, string? initialDirectory = null)
     {
         services.AddSingleton(_ => Open(initialDirectory));
+        services.AddSingleton(provider => new WindowsTelegramRegistration(
+            _root, provider.GetRequiredService<MountedArchive>().Metadata));
         services.AddHostedService<MountGuard>();
+        services.AddSingleton(provider =>
+        {
+            var metadata = provider.GetRequiredService<MountedArchive>().Metadata;
+            var registrations = provider.GetRequiredService<WindowsTelegramRegistration>();
+            WindowsTelegramSession SessionFor(TelegramSessionOwner owner) => new(_root, owner, metadata.IsTelegramSessionCurrent);
+            return new TelegramAccounts(metadata,
+                (owner, requireExistingSession) =>
+                {
+                    var registration = registrations.Read(owner.Account.WorkspaceId, owner.RegistrationRevision)
+                        ?? throw new FileNotFoundException("The protected Telegram registration is unavailable.");
+                    return new WTelegramAccountClient(registration, SessionFor(owner), requireExistingSession);
+                },
+                owner => SessionFor(owner).DeleteRevokedSession());
+        });
+        services.AddHostedService(provider => provider.GetRequiredService<TelegramAccounts>());
+    }
+
+    public void RegisterBrowser(IServiceCollection services, string assetDirectory)
+    {
+        services.AddSingleton(provider =>
+        {
+            var archive = provider.GetRequiredService<MountedArchive>();
+            var api = new TelegramBrowserApi(archive.Metadata, provider.GetRequiredService<WindowsTelegramRegistration>(),
+                provider.GetRequiredService<TelegramAccounts>());
+            return new BrowserWorker(assetDirectory, (app, access) => app.MapTelegramBrowser(access, api));
+        });
+        services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());
     }
 
     public void CopyArchive(string destination, bool select)
@@ -295,6 +326,7 @@ public sealed class WindowsArchiveProfile
 
     internal sealed class MountedArchive(IDisposable profile, MountedStorage storage) : IDisposable
     {
+        internal SqliteArchiveMetadata Metadata => storage.Metadata;
         internal ICaptureArchive Capture => storage.Metadata;
         internal IArchiveOriginals Originals => storage.Metadata;
         internal IBinaryStore BinaryStore => storage.BinaryStore;

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using TeleVault.Worker.Browser;
 
 namespace TeleVault.Worker;
 
@@ -61,6 +62,19 @@ public sealed class ArchiveWorkerHost(Action<IServiceCollection>? registerModule
         try
         {
             await StopCurrentRunAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _transition.Release();
+        }
+    }
+
+    public async Task<Uri?> MintBrowserLaunchAsync(CancellationToken cancellationToken = default)
+    {
+        await _transition.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return _runningHost?.Services.GetService<BrowserWorker>()?.MintLaunch();
         }
         finally
         {
