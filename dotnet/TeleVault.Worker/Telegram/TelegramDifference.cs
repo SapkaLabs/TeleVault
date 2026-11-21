@@ -7,7 +7,7 @@ namespace TeleVault.Worker.Telegram;
 internal readonly record struct TelegramCommonPosition(int Pts, int Qts, int Seq, DateTime Date);
 
 internal sealed record TelegramDifferencePage<T>(T? Eligible, ImmutableArray<CaptureInput> Inputs, bool More,
-    CaptureCoverage? Coverage = null) where T : struct;
+    CaptureCoverage? Coverage = null, int? RecoveryFloor = null) where T : struct;
 
 /// <summary>A reply proposes a checkpoint. A caller still has to commit every input to advance it.</summary>
 internal sealed class TelegramDifference(TelegramObservationMapper observations)
@@ -21,6 +21,8 @@ internal sealed class TelegramDifference(TelegramObservationMapper observations)
             return new(before with { Date = empty.date, Seq = empty.seq }, [], false);
         }
 
+        if (response is Updates_DifferenceTooLong { pts: > 0 } tooLong && tooLong.pts >= before.Pts)
+            return new(null, [], false, CaptureCoverage.Interrupted, RecoveryFloor: tooLong.pts);
         if (response is not (Updates_Difference or Updates_DifferenceSlice) || response.State is not { } state)
             return new(null, [], false, CaptureCoverage.Unverified);
 
@@ -46,8 +48,10 @@ internal sealed class TelegramDifference(TelegramObservationMapper observations)
         switch (response)
         {
             case Updates_ChannelDifferenceTooLong snapshot:
+                int? recovered = snapshot.dialog is Dialog { pts: > 0 } dialog &&
+                    TelegramObservationMapper.ReadPeer(dialog.Peer) == channel && dialog.pts >= before ? dialog.pts : null;
                 return new(null, Map(snapshot.messages, null, peer => ReadChannelDisplay(peer, snapshot.users, snapshot.chats), channel),
-                    false, CaptureCoverage.Unverified);
+                    false, recovered.HasValue ? CaptureCoverage.Interrupted : CaptureCoverage.Unverified, RecoveryFloor: recovered);
             case Updates_ChannelDifference page:
                 var inputs = Map(page.NewMessages, page.OtherUpdates, peer => ReadChannelDisplay(peer, page.users, page.chats), channel);
                 if (page.Pts < before || page.Pts > before && inputs.IsEmpty)

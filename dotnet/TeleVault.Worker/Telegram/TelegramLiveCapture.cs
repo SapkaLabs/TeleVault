@@ -30,8 +30,7 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive)
         if (checkpoint.Common.Pts == 0)
         {
             var initial = await source.ReadCommonPositionAsync();
-            if (initial.Pts <= 0 || initial.Qts < 0 || initial.Seq < 0 || initial.Date <= DateTime.UnixEpoch)
-                throw new InvalidDataException("Telegram returned an invalid starting receive position.");
+            ValidatePosition(initial);
             var initialized = new EligibleCheckpoint((checkpoint with { Common = initial }).Write(), resume.ProtectedPeers);
             archive.CommitLive(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), initialized, [], CaptureCoverage.Unverified));
             return;
@@ -40,12 +39,21 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive)
         var difference = await source.ReadCommonDifferenceAsync(checkpoint.Common);
         if (resume.Receiving && difference.Eligible == checkpoint.Common && difference.Inputs.IsEmpty && difference.Coverage is null)
             return;
-        if (difference.Eligible is null && checkpoint.CommonHole)
+        if (difference.Eligible is null && difference.RecoveryFloor is null && checkpoint.CommonHole)
             return;
+
+        var position = difference.Eligible ?? checkpoint.Common;
+        if (difference.RecoveryFloor is { } floor)
+        {
+            position = await source.ReadCommonPositionAsync();
+            ValidatePosition(position);
+            if (position.Pts < floor || position.Qts < checkpoint.Common.Qts || position.Date < checkpoint.Common.Date)
+                throw new InvalidDataException("Telegram's recovery position is behind the reported gap.");
+        }
 
         var next = checkpoint with
         {
-            Common = difference.Eligible ?? checkpoint.Common,
+            Common = position,
             CommonHole = difference.Eligible is null || checkpoint.CommonHole,
         };
         var proposed = new EligibleCheckpoint(next.Write(), resume.ProtectedPeers);
@@ -64,13 +72,21 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive)
         if (resume.Receiving && saved == page.Eligible && page.Inputs.IsEmpty && page.Coverage is null &&
             recovered.ProtectedPeers.AsSpan().SequenceEqual(resume.ProtectedPeers.AsSpan()))
             return;
-        if (page.Eligible is null && checkpoint.ChannelHoles.Contains(channel.Id))
+        if (page.Eligible is null && page.RecoveryFloor is null && checkpoint.ChannelHoles.Contains(channel.Id))
             return;
 
-        var next = page.Eligible is { } eligible
-            ? checkpoint with { Channels = checkpoint.Channels.SetItem(channel.Id, eligible) }
-            : checkpoint with { ChannelHoles = checkpoint.ChannelHoles.Add(channel.Id) };
+        var next = checkpoint;
+        if ((page.Eligible ?? page.RecoveryFloor) is { } position)
+            next = next with { Channels = checkpoint.Channels.SetItem(channel.Id, position) };
+        if (page.Eligible is null)
+            next = next with { ChannelHoles = checkpoint.ChannelHoles.Add(channel.Id) };
         var proposed = new EligibleCheckpoint(next.Write(), recovered.ProtectedPeers);
         archive.CommitLive(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, page.Inputs, page.Coverage));
+    }
+
+    private static void ValidatePosition(TelegramCommonPosition value)
+    {
+        if (value.Pts <= 0 || value.Qts < 0 || value.Seq < 0 || value.Date <= DateTime.UnixEpoch)
+            throw new InvalidDataException("Telegram returned an invalid starting receive position.");
     }
 }

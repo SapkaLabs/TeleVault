@@ -359,6 +359,53 @@ public sealed class TelegramAccountsTests
         }
     }
 
+    [TestMethod]
+    public async Task TooOldCursorReseedsOnlyWithDurableGapAndReconciliation()
+    {
+        using var fixture = new Fixture();
+        var account = fixture.Archive.CreateTelegramAccount(1, "Synthetic gap account");
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 78);
+        var client = new SyntheticClient(new Authorized(123))
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(peer, "Synthetic gap group")])),
+        };
+        var owner = new TelegramAccounts(fixture.Archive, (_, _) => client);
+        try
+        {
+            await owner.BeginAsync(account.Scope, "+15550100001");
+            await owner.DiscoverAsync(account.Scope, restart: true);
+            var chat = fixture.Archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
+            fixture.Archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
+            var authority = fixture.Archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            var capture = new TelegramLiveCapture(fixture.Archive);
+            var previous = new TelegramCommonPosition(100, 0, 1, DateTime.UnixEpoch.AddDays(1));
+            var fresh = previous with { Pts = 400, Date = previous.Date.AddSeconds(10) };
+            await capture.ReceiveAsync(authority, new SyntheticLiveSource(previous, _ => throw new AssertFailedException("Expected bootstrap")));
+
+            var source = new SyntheticLiveSource(fresh, _ => Task.FromResult(new TelegramDifferencePage<TelegramCommonPosition>(
+                null, [], false, CaptureCoverage.Interrupted, RecoveryFloor: 350)));
+            fixture.Execute("""
+                CREATE TRIGGER stop_gap BEFORE INSERT ON capture_coverage WHEN NEW.reason = 2
+                BEGIN SELECT RAISE(ABORT, 'synthetic gap write failure'); END;
+                """);
+            await Assert.ThrowsExactlyAsync<SqliteException>(() => capture.ReceiveAsync(authority, source));
+            Assert.AreEqual(previous, TelegramReceiveCheckpoint.Read(fixture.Archive.ReadLiveResume(account.Scope).Position).Common);
+            Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE kind = 2"));
+
+            fixture.Execute("DROP TRIGGER stop_gap");
+            await capture.ReceiveAsync(authority, source);
+            var recovered = TelegramReceiveCheckpoint.Read(fixture.Archive.ReadLiveResume(account.Scope).Position);
+            Assert.AreEqual(fresh, recovered.Common);
+            Assert.IsTrue(recovered.CommonHole);
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM capture_coverage WHERE reason = 2"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE kind = 2"));
+        }
+        finally
+        {
+            await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
     private sealed class SyntheticLiveSource(TelegramCommonPosition initial,
         Func<TelegramCommonPosition, Task<TelegramDifferencePage<TelegramCommonPosition>>> read) : ITelegramLiveSource
     {
@@ -415,15 +462,20 @@ public sealed class TelegramAccountsTests
         internal SqliteArchiveMetadata Archive { get; }
 
         internal long Scalar(string sql)
+            => (long)Command(sql, command => command.ExecuteScalar())!;
+
+        internal void Execute(string sql) => Command(sql, command => command.ExecuteNonQuery());
+
+        private object? Command(string sql, Func<SqliteCommand, object?> execute)
         {
             using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
             {
-                DataSource = Path.Combine(_root.FullName, "archive.sqlite3"), Mode = SqliteOpenMode.ReadOnly, Pooling = false,
+                DataSource = Path.Combine(_root.FullName, "archive.sqlite3"), Mode = SqliteOpenMode.ReadWrite, Pooling = false,
             }.ToString());
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = sql;
-            return (long)command.ExecuteScalar()!;
+            return execute(command);
         }
 
         public void Dispose()

@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Worker.Storage;
+using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Tests;
 
@@ -80,6 +82,102 @@ public sealed class BrowserWorkerTests
         {
             scratch.Delete(recursive: true);
         }
+    }
+
+    [TestMethod]
+    public async Task AuthorizedBrowserCommandsContinueTheSameCodeAndPasswordAttempt()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("The browser worker fixture uses the Windows archive profile.");
+
+        var root = Directory.CreateTempSubdirectory("TeleVault-browser-login-");
+        try
+        {
+            var profile = new WindowsArchiveProfile(Path.Combine(root.FullName, "profile"));
+            await using var host = new ArchiveWorkerHost(services =>
+            {
+                profile.RegisterArchive(services);
+                services.AddSingleton(provider => new TelegramAccounts(
+                    provider.GetRequiredService<WindowsArchiveProfile.MountedArchive>().Metadata,
+                    (_, _) => new SyntheticLogin()));
+                profile.RegisterBrowser(services, root.FullName);
+            });
+            await host.StartAsync();
+            Uri launch = (await host.MintBrowserLaunchAsync())!;
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
+            {
+                Timeout = TimeSpan.FromSeconds(5),
+            };
+            using var bootstrap = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, "/api/v1/access/bootstrap",
+                body: new { bootstrap = launch.Fragment[1..] });
+            using var bootstrapBody = JsonDocument.Parse(await bootstrap.Content.ReadAsStringAsync());
+            string bearer = bootstrapBody.RootElement.GetProperty("bearer").GetString()!;
+            using var register = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Put, "/api/v1/telegram/setup", bearer,
+                new { api_id = 456, api_hash = "0123456789abcdef0123456789abcdef" });
+            Assert.AreEqual(HttpStatusCode.NoContent, register.StatusCode);
+            using var created = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, "/api/v1/telegram/accounts", bearer,
+                new { name = "Synthetic challenged account" });
+            Assert.AreEqual(HttpStatusCode.Created, created.StatusCode);
+
+            const string attempts = "/api/v1/telegram/accounts/1/login-attempts";
+            using var begin = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, attempts, bearer, new { phone = "+15550100001" });
+            Assert.AreEqual(HttpStatusCode.Accepted, begin.StatusCode);
+            using var beginBody = JsonDocument.Parse(await begin.Content.ReadAsStringAsync());
+            string attempt = beginBody.RootElement.GetProperty("attempt").GetString()!;
+            var code = await WaitForPhaseAsync(http, launch, bearer, "code");
+            Assert.AreEqual(attempt, code.GetProperty("attempt").GetString());
+            Assert.AreEqual(1700000000L, code.GetProperty("phase").GetProperty("prompt").GetProperty("resend_at").GetInt64());
+            Assert.AreEqual("telegram", code.GetProperty("phase").GetProperty("prompt").GetProperty("delivery").GetString());
+
+            using var stale = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, $"{attempts}/{Guid.NewGuid():N}", bearer,
+                new { kind = "code", code = "12345" });
+            Assert.AreEqual(HttpStatusCode.NotFound, stale.StatusCode);
+            using var submitCode = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, $"{attempts}/{attempt}", bearer,
+                new { kind = "code", code = "12345" });
+            Assert.AreEqual(HttpStatusCode.Accepted, submitCode.StatusCode);
+            var password = await WaitForPhaseAsync(http, launch, bearer, "password");
+            Assert.AreEqual(attempt, password.GetProperty("attempt").GetString());
+            using var submitPassword = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, $"{attempts}/{attempt}", bearer,
+                new { kind = "password", password = "synthetic password" });
+            Assert.AreEqual(HttpStatusCode.Accepted, submitPassword.StatusCode);
+            var connected = await WaitForPhaseAsync(http, launch, bearer, "connected");
+            Assert.IsFalse(connected.GetProperty("phase").GetProperty("paused").GetBoolean());
+            Assert.IsFalse(connected.TryGetProperty("telegram_user", out _));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static async Task<JsonElement> WaitForPhaseAsync(HttpClient http, Uri launch, string bearer, string kind)
+    {
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            using var response = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Get, "/api/v1/telegram/setup", bearer);
+            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var account = body.RootElement.GetProperty("accounts")[0];
+            if (account.GetProperty("phase").GetProperty("kind").GetString() == kind)
+                return account.Clone();
+            await Task.Delay(15);
+        }
+        throw new AssertFailedException($"Timed out waiting for Telegram phase {kind}.");
+    }
+
+    private sealed class SyntheticLogin : ITelegramAccountClient
+    {
+        public Task<TelegramLoginReply> SendCodeAsync(string phone) => Task.FromResult<TelegramLoginReply>(new TelegramLoginReply.Code(
+            new TelegramCodePrompt(TelegramCodeDelivery.Telegram, 5, TelegramCodeDelivery.Sms, DateTimeOffset.FromUnixTimeSeconds(1700000000))));
+
+        public Task<TelegramLoginReply> ResendCodeAsync() => throw new AssertFailedException("Resend was not requested");
+        public Task<TelegramLoginReply> SubmitCodeAsync(string code) => Task.FromResult<TelegramLoginReply>(new TelegramLoginReply.Password());
+        public Task<TelegramLoginReply> SubmitPasswordAsync(string password) => Task.FromResult<TelegramLoginReply>(new TelegramLoginReply.Authorized(717));
+        public Task<TelegramLoginReply> VerifyAsync() => throw new AssertFailedException("Verification was not requested");
+        public Task<TelegramLoginReply> RevokeAsync(bool unconfirmedLogin) => throw new AssertFailedException("Revocation was not requested");
+        public Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish) =>
+            throw new AssertFailedException("Discovery was not requested");
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private static async Task<HttpResponseMessage> SendAsync(HttpClient http, Uri launch, IPAddress address, HttpMethod method,
