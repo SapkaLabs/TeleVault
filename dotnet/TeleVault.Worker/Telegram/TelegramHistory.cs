@@ -9,6 +9,11 @@ internal sealed record TelegramHistoryRequest(TelegramPeer Peer, int Before, int
 internal sealed record TelegramHistoryPage(TelegramHistoryRequest Request, int NextBefore, int UpperBound,
     ImmutableArray<CaptureInput> Inputs);
 
+internal interface ITelegramHistorySource
+{
+    Task<TelegramHistoryPage> ReadHistoryAsync(TelegramHistoryRequest request, ImmutableArray<byte> peers);
+}
+
 internal sealed class TelegramHistory(TelegramObservationMapper observations)
 {
     internal const int PageSize = 64;

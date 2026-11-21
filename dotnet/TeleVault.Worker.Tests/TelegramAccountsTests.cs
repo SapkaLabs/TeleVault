@@ -307,6 +307,58 @@ public sealed class TelegramAccountsTests
         }
     }
 
+    [TestMethod]
+    public async Task BackfillRestartsAtTheCommittedPageAndPreservesTheLiveProjection()
+    {
+        using var fixture = new Fixture();
+        var account = fixture.Archive.CreateTelegramAccount(1, "Synthetic archive account");
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 78);
+        var client = new SyntheticClient(new Authorized(123))
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(peer, "Synthetic archive group")])),
+        };
+        var owner = new TelegramAccounts(fixture.Archive, (_, _) => client);
+        try
+        {
+            await owner.BeginAsync(account.Scope, "+15550100001");
+            await owner.DiscoverAsync(account.Scope, restart: true);
+            var chat = fixture.Archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
+            fixture.Archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
+            var active = fixture.Archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            fixture.Archive.CommitLive(new LiveCaptureBatch(active, 0, Guid.NewGuid(), null,
+                [new MessageObservation(peer, 7, new SourceTransition(0, 8), [1], new PresentMessage("live", []))]));
+
+            var first = fixture.Archive.TryClaimTelegramHistory(active)!;
+            Assert.IsTrue(first.Backfill);
+            var older = new MessageObservation(peer, 7, null, [2], new PresentMessage("older backfill", []));
+            var page = new TelegramHistoryPage(first.Request, 7, 7, [older]);
+            Assert.IsTrue(fixture.Archive.TryCommitTelegramHistory(first, page));
+            Assert.IsFalse(fixture.Archive.TryCommitTelegramHistory(first, page));
+
+            var pending = fixture.Archive.TryClaimTelegramHistory(active)!;
+            Assert.AreEqual(new TelegramHistoryRequest(peer, 7, 7), pending.Request);
+            await owner.ControlAsync(account.Scope, TelegramAccountControl.Pause);
+            Assert.IsFalse(fixture.Archive.TryCommitTelegramHistory(pending, new TelegramHistoryPage(pending.Request, 0, 7, [])));
+            await owner.ControlAsync(account.Scope, TelegramAccountControl.Resume);
+            active = fixture.Archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            var retried = fixture.Archive.TryClaimTelegramHistory(active)!;
+            Assert.AreEqual(pending.Request, retried.Request);
+            Assert.AreNotEqual(pending.Attempt, retried.Attempt);
+            Assert.IsTrue(fixture.Archive.TryCommitTelegramHistory(retried, new TelegramHistoryPage(retried.Request, 0, 7, [])));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE kind = 4 AND status = 7"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM capture_batch WHERE origin = 2"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT receipt FROM capture_live"));
+            Assert.AreEqual(1L, fixture.Scalar("""
+                SELECT count(*) FROM current_message AS current JOIN captured_observation AS observation
+                    ON observation.id = current.observation_id WHERE observation.body = 'live'
+                """));
+        }
+        finally
+        {
+            await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
     private sealed class SyntheticLiveSource(TelegramCommonPosition initial,
         Func<TelegramCommonPosition, Task<TelegramDifferencePage<TelegramCommonPosition>>> read) : ITelegramLiveSource
     {

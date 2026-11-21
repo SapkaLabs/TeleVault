@@ -109,6 +109,9 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
                 case (TelegramAccountControl.Pause or TelegramAccountControl.Resume, Connected):
                     bool paused = control == TelegramAccountControl.Pause;
                     return Task.FromResult(Save(current, current.Authorization with { WasPaused = paused, Phase = new Connected(paused) }));
+                case (TelegramAccountControl.Disconnect, Interrupted { Problem.Kind: TelegramLoginProblem.FreshLoginRequired })
+                    when current.Authorization.Registration is null:
+                    return Task.FromResult(Save(current, current.Authorization with { Phase = new Disconnected() }));
                 case (TelegramAccountControl.Disconnect, Connected or Checking or Interrupted):
                     return StartRevocation(runtime, current);
                 case (TelegramAccountControl.RetryRevocation, Revoking { Problem: not null }) when RetryAt(phase) <= DateTimeOffset.UtcNow:
@@ -215,11 +218,18 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
                             continue;
 
                         int stream = runtime.NextLiveStream % (plan.Channels.Count + 1);
-                        runtime.NextLiveStream = stream + 1;
+                        bool historyTurn = ++runtime.CaptureTurns == 5;
+                        if (historyTurn)
+                            runtime.CaptureTurns = 0;
                         Schedule(runtime, async () =>
                         {
                             try
                             {
+                                if (historyTurn && plan.HasSelection && runtime.Client is ITelegramHistorySource history &&
+                                    await ReceiveHistoryAsync(plan.Authority, history, runtime))
+                                    return true;
+
+                                runtime.NextLiveStream = stream + 1;
                                 if (stream != 0)
                                     await _capture.ReceiveChannelAsync(plan.Authority, source,
                                         new TelegramPeer(TelegramPeerKind.Channel, plan.Channels[stream - 1]));
@@ -238,6 +248,10 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
                                 runtime.LiveRetryAt = failure.RetryAt;
                                 archive.MarkTelegramCaptureInterrupted(plan.Authority);
                             }
+                            catch (TelegramSourceAuthorizationLostException)
+                            {
+                                await RequireFreshLoginAsync(plan.Authority, runtime);
+                            }
                             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
                                 SqliteException or CryptographicException)
                             {
@@ -253,6 +267,52 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
         }
+    }
+
+    private async Task<bool> ReceiveHistoryAsync(LiveCaptureAuthority authority, ITelegramHistorySource source, AccountRuntime runtime)
+    {
+        if (archive.TryClaimTelegramHistory(authority) is not { } work)
+            return false;
+
+        try
+        {
+            var resume = archive.ReadLiveResume(authority.Scope);
+            var page = await source.ReadHistoryAsync(work.Request, resume.ProtectedPeers);
+            archive.TryCommitTelegramHistory(work, page);
+        }
+        catch (TelegramCaptureUnavailableException delay)
+        {
+            if (delay.FloodWait)
+                runtime.LiveRetryAt = delay.RetryAt;
+            archive.RetryTelegramHistory(work, delay.RetryAt);
+        }
+        catch (TelegramSourceAuthorizationLostException)
+        {
+            throw;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or SqliteException or CryptographicException)
+        {
+            archive.RetryTelegramHistory(work, DateTimeOffset.UtcNow);
+        }
+        return true;
+    }
+
+    private async Task RequireFreshLoginAsync(LiveCaptureAuthority authority, AccountRuntime runtime)
+    {
+        lock (_state)
+        {
+            var account = Read(authority.Scope);
+            var record = account.Authorization;
+            if (record.Generation != authority.Generation || record.Phase is not Connected)
+                return;
+
+            Save(account, record with
+            {
+                Attempt = null, Registration = null, UnconfirmedLogin = false,
+                Phase = new Interrupted(new(TelegramLoginProblem.FreshLoginRequired)),
+            });
+        }
+        await runtime.RetireAsync();
     }
 
     private static async Task StopAccountAsync(AccountRuntime runtime)
@@ -476,6 +536,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         internal DateTimeOffset LiveRetryAt { get; set; }
         internal DateTimeOffset NextReconciliationAt { get; set; } = DateTimeOffset.UtcNow.Add(ReconciliationInterval);
         internal int NextLiveStream { get; set; }
+        internal int CaptureTurns { get; set; }
 
         internal async ValueTask RetireAsync(bool clearPhone = true)
         {

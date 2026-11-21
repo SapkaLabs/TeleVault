@@ -180,16 +180,16 @@ internal sealed partial class SqliteArchiveMetadata
                 """, ("$generation", authority.Generation), ("$policy", authority.PolicyRevision),
                     ("$control", authority.ControlRevision)) == 1;
 
-        internal long BeginBatch(LiveCaptureAuthority authority, byte[] delivery, long receipt, long observed) =>
+        internal long BeginBatch(LiveCaptureAuthority authority, byte[] delivery, long? receipt, long observed, int origin = 1) =>
             ReadInt64("""
                 INSERT INTO capture_batch
                     (workspace_id, account_id, origin, generation, policy_revision, observed_at, delivery, live_receipt)
-                VALUES ($workspace, $account, 1, $generation, $policy, $observed, $delivery, $receipt)
+                VALUES ($workspace, $account, $origin, $generation, $policy, $observed, $delivery, $receipt)
                 RETURNING id
                 """, ("$generation", authority.Generation), ("$policy", authority.PolicyRevision),
-                    ("$observed", observed), ("$delivery", delivery), ("$receipt", receipt))!.Value;
+                    ("$observed", observed), ("$delivery", delivery), ("$receipt", receipt), ("$origin", origin))!.Value;
 
-        internal InputOutcome RecordInput(long batch, int ordinal, CaptureInput input)
+        internal InputOutcome RecordInput(long batch, int ordinal, CaptureInput input, bool history = false)
         {
             var (peer, messageId) = input switch
             {
@@ -225,15 +225,20 @@ internal sealed partial class SqliteArchiveMetadata
                         ? unresolvedInput.ProtectedEvidence.ToArray() : null));
 
             return input is MessageObservation message && chat is { } chatId
-                ? RecordObservation(batch, ordinal, chatId, message)
+                ? RecordObservation(batch, ordinal, chatId, message, history)
                 : outcome;
         }
 
-        private InputOutcome RecordObservation(long batch, int ordinal, long chat, MessageObservation message)
+        private InputOutcome RecordObservation(long batch, int ordinal, long chat, MessageObservation message, bool history)
         {
             byte[] identity = message.SourceIdentity.ToArray();
             var transition = message.Transition;
-            long? repeated = transition is null ? null : ReadInt64("""
+            long? repeated = history ? ReadInt64("""
+                SELECT id FROM captured_observation
+                WHERE workspace_id = $workspace AND account_id = $account AND chat_id = $chat
+                    AND message_id = $message AND source_identity = $identity
+                ORDER BY id LIMIT 1
+                """, ("$chat", chat), ("$message", message.MessageId), ("$identity", identity)) : transition is null ? null : ReadInt64("""
                 SELECT id FROM captured_observation
                 WHERE workspace_id = $workspace AND account_id = $account AND chat_id = $chat
                     AND message_id = $message AND stream_kind = $kind AND stream_id = $stream
@@ -257,7 +262,8 @@ internal sealed partial class SqliteArchiveMetadata
 
             var current = ReadCurrent(chat, message.MessageId);
             bool deleted = message.State is DeletedMessage;
-            Projection projection = ChooseProjection(current, transition, deleted);
+            Projection projection = history && current is { Deleted: true }
+                ? Projection.Historical : ChooseProjection(current, transition, deleted);
             var present = message.State as PresentMessage;
             long observation = ReadInt64("""
                 INSERT INTO captured_observation (workspace_id, account_id, chat_id, message_id, batch_id, ordinal,

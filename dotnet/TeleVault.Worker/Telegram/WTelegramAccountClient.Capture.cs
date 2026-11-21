@@ -57,7 +57,7 @@ internal sealed partial class WTelegramAccountClient
         return new TelegramChannelRead(page, peers);
     }
 
-    internal async Task<TelegramHistoryPage> ReadHistoryAsync(TelegramHistoryRequest request, ImmutableArray<byte> peers)
+    public async Task<TelegramHistoryPage> ReadHistoryAsync(TelegramHistoryRequest request, ImmutableArray<byte> peers)
     {
         InputPeer? input = HistoryInput(request.Peer, peers);
         for (int page = 0; input is null && page < 8; page++)
@@ -127,7 +127,11 @@ internal sealed partial class WTelegramAccountClient
         }
         catch (RpcException error) when (error.Code == 420 && error.X > 0)
         {
-            throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(error.X));
+            throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(error.X), floodWait: true);
+        }
+        catch (RpcException error) when (IsRevoked(error))
+        {
+            throw new TelegramSourceAuthorizationLostException();
         }
         catch (Exception error) when (error is WTException or IOException or SocketException or CryptographicException or RpcException)
         {

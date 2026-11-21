@@ -12,10 +12,13 @@ internal interface ITelegramLiveSource
 
 internal sealed record TelegramChannelRead(TelegramDifferencePage<int> Page, ImmutableArray<byte> ProtectedPeers);
 
-internal sealed class TelegramCaptureUnavailableException(DateTimeOffset retryAt) : IOException("Telegram live capture is unavailable.")
+internal sealed class TelegramCaptureUnavailableException(DateTimeOffset retryAt, bool floodWait = false) : IOException("Telegram live capture is unavailable.")
 {
     internal DateTimeOffset RetryAt { get; } = retryAt;
+    internal bool FloodWait { get; } = floodWait;
 }
+
+internal sealed class TelegramSourceAuthorizationLostException() : IOException("The Telegram account requires a fresh sign-in.");
 
 /// <summary>Fetches from the committed position and publishes the entire page in one archive transaction.</summary>
 internal sealed class TelegramLiveCapture(ICaptureArchive archive)
