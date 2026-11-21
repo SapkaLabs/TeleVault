@@ -159,6 +159,9 @@ internal sealed class MainWindow : Form
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ShowWindow(nint window, int command);
 
+    [DllImport("user32.dll")]
+    private static extern void PostQuitMessage(int exitCode);
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
@@ -190,6 +193,7 @@ internal sealed class MainWindow : Form
                 });
                 try { drain.Wait(EndSessionBudget); }
                 catch (AggregateException) { /* Durable archive state survives an interrupted drain. */ }
+                PostQuitMessage(0);
             }
             message.Result = 0;
             return;
