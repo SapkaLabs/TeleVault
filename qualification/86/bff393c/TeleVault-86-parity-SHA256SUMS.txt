@@ -1,0 +1,4 @@
+5cc32c90207bad99daa300cd3dd08ccae78277e0c92ef2585c626038145f3895  TeleVault-86-packaged-parity-report.md
+95115ef51bc377d33d36eb13b486de86e5c5223faaa28f73e3ed68d4c26aaeea  TeleVault-86-vstest-trx-summary.md
+d48d7128b85c8b85cdad2ede8826cf523980fe3ad8ba51a8dc5ada723e208262  TeleVault-86-browser-summary.md
+f914b681293d4a7f73871d3185a95bd3b1ab61e663dce655332a97004157fb04  TeleVault-86-synthetic-search-crop.png
