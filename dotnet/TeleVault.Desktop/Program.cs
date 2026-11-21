@@ -69,7 +69,7 @@ internal static class Program
         try
         {
             _ = window.Handle;
-            instance.Listen(() => window.BeginInvoke(window.Reveal));
+            instance.Listen(() => window.BeginInvoke(() => _ = window.ActivateFromLaunchAsync()));
             Application.Run(window);
             return 0;
         }

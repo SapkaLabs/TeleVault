@@ -1,0 +1,135 @@
+using System.Collections.Immutable;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using TeleVault.Worker.Storage;
+using TeleVault.Worker.Telegram;
+using TL;
+
+namespace TeleVault.Worker.Tests;
+
+[TestClass]
+public sealed class TelegramDifferenceTests
+{
+    private static readonly DateTime Start = DateTime.UnixEpoch.AddDays(1);
+    private static readonly TelegramPeer Channel = new(TelegramPeerKind.Channel, 120);
+    private static readonly TelegramObservationMapper Mapper = new((purpose, _) => [(byte)purpose]);
+
+    [TestMethod]
+    public void CommonDifferencePreservesBothTransitionsAtOnePositionAndUnresolvedDeletion()
+    {
+        var response = new Updates_DifferenceSlice
+        {
+            intermediate_state = new Updates_State { pts = 15, qts = 0, seq = 4, date = Start.AddSeconds(1) },
+            new_messages = [],
+            new_encrypted_messages = [],
+            other_updates =
+            [
+                new UpdateNewMessage { message = MakeMessage("Original", 8, new PeerChat { chat_id = 30 }), pts = 14, pts_count = 1 },
+                new UpdateEditMessage { message = MakeMessage("Changed", 8, new PeerChat { chat_id = 30 }), pts = 14, pts_count = 1 },
+                new UpdateDeleteMessages { messages = [8], pts = 15, pts_count = 1 },
+            ],
+            chats = [],
+            users = [],
+        };
+
+        var page = new TelegramDifference(Mapper).Common(response, new TelegramCommonPosition(13, 0, 3, Start));
+        Assert.AreEqual(15, page.Eligible?.Pts);
+        Assert.IsTrue(page.More);
+        var created = (MessageObservation)page.Inputs[0];
+        var edited = (MessageObservation)page.Inputs[1];
+        Assert.AreEqual(created.Transition, edited.Transition);
+        Assert.IsFalse(created.SourceIdentity.AsSpan().SequenceEqual(edited.SourceIdentity.AsSpan()));
+        Assert.IsTrue(page.Inputs[2] is UnresolvedCapture { Peer: null });
+        Assert.IsNull(page.Coverage);
+    }
+
+    [TestMethod]
+    public void ChannelSnapshotDoesNotAdvanceThePositionAndKnownDeleteStaysScoped()
+    {
+        var reply = new Updates_ChannelDifferenceTooLong
+        {
+            messages = [MakeMessage("Surviving snapshot", 8, new PeerChannel { channel_id = Channel.Id })],
+            chats = [], users = [],
+        };
+        var replies = new TelegramDifference(Mapper);
+        var snapshot = replies.Channel(reply, Channel, 11);
+        Assert.IsNull(snapshot.Eligible);
+        Assert.AreEqual(CaptureCoverage.Unverified, snapshot.Coverage);
+        Assert.IsTrue(snapshot.Inputs.Single() is MessageObservation { Transition: null });
+
+        var page = replies.Channel(new Updates_ChannelDifference
+        {
+            pts = 12,
+            other_updates = [new UpdateDeleteChannelMessages { channel_id = Channel.Id, messages = [8], pts = 12, pts_count = 1 }],
+            new_messages = [], users = [], chats = [],
+        }, Channel, 11);
+        Assert.AreEqual(12, page.Eligible);
+        Assert.IsTrue(page.Inputs.Single() is MessageObservation { State: DeletedMessage } deleted &&
+            deleted.Peer == Channel && deleted.Transition == new SourceTransition(Channel.Id, 12));
+    }
+
+    [TestMethod]
+    public void RenewalOfTheSameDocumentLeavesMessageIdentityStable()
+    {
+        var message = MakeMessage("Contains a synthetic file", 8, new PeerChannel { channel_id = Channel.Id });
+        var document = new Document { id = 100, access_hash = 12, dc_id = 4, file_reference = [10], size = 256,
+            mime_type = "application/octet-stream", attributes = [new DocumentAttributeFilename { file_name = "sample.bin" }] };
+        message.media = new MessageMediaDocument { document = document };
+        var mapper = new TelegramObservationMapper((_, bytes) => ImmutableArray.Create(bytes));
+        var before = (MessageObservation)mapper.MapMessage(message, new SourceTransition(Channel.Id, 12), _ => null);
+        document.file_reference = [11, 20];
+        var after = (MessageObservation)mapper.MapMessage(message, new SourceTransition(Channel.Id, 12), _ => null);
+        Assert.IsTrue(before.SourceIdentity.AsSpan().SequenceEqual(after.SourceIdentity.AsSpan()));
+        var beforeMedia = ((PresentMessage)before.State).Media.Single();
+        var afterMedia = ((PresentMessage)after.State).Media.Single();
+        Assert.IsFalse(beforeMedia.ProtectedLocator.AsSpan().SequenceEqual(afterMedia.ProtectedLocator.AsSpan()));
+        Assert.AreEqual(100L, afterMedia.SourceId);
+        document.id = 101;
+        var replaced = (MessageObservation)mapper.MapMessage(message, new SourceTransition(Channel.Id, 12), _ => null);
+        Assert.IsFalse(replaced.SourceIdentity.AsSpan().SequenceEqual(after.SourceIdentity.AsSpan()));
+    }
+
+    [TestMethod]
+    public void ReadsTheRustCursorAndPreservesIndependentPositionsAndHoles()
+    {
+        var bytes = ImmutableArray.Create("""
+            {"version":1,"eligible":{"pts":103,"qts":14,"date":1700000000,"seq":63,
+              "channels":[{"id":9001,"pts":337},{"id":9002,"pts":737}]},
+              "common_hole":true,"secondary_hole":false,"channel_holes":[9002]}
+            """u8.ToArray());
+        var checkpoint = TelegramReceiveCheckpoint.Read(bytes);
+        var again = TelegramReceiveCheckpoint.Read(checkpoint.Write());
+        Assert.AreEqual(new TelegramCommonPosition(103, 14, 63, DateTimeOffset.FromUnixTimeSeconds(1700000000).UtcDateTime), again.Common);
+        Assert.AreEqual(337, again.Channels[9001]);
+        Assert.AreEqual(737, again.Channels[9002]);
+        Assert.IsTrue(again.CommonHole);
+        Assert.IsFalse(again.SecondaryHole);
+        Assert.IsTrue(again.ChannelHoles.SetEquals([9002]));
+        Assert.ThrowsExactly<InvalidDataException>(() => TelegramReceiveCheckpoint.Read([6]));
+    }
+
+    [TestMethod]
+    public void HistoryKeepsAnUpperBoundAndRejectsARepeatedPage()
+    {
+        var history = new TelegramHistory(Mapper);
+        var requested = new TelegramHistoryRequest(Channel, Before: 0, UpperBound: 0);
+        var first = history.Map(requested, new Messages_ChannelMessages
+        {
+            messages = [MakeMessage("Newest", 12, new PeerChannel { channel_id = Channel.Id }),
+                MakeMessage("Older", 8, new PeerChannel { channel_id = Channel.Id })],
+        });
+        Assert.AreEqual(12, first.UpperBound);
+        Assert.AreEqual(8, first.NextBefore);
+        Assert.IsTrue(first.Inputs.All(input => input is MessageObservation { Transition: null }));
+
+        var next = new TelegramHistoryRequest(Channel, first.NextBefore, first.UpperBound);
+        Assert.ThrowsExactly<InvalidDataException>(() => history.Map(next, new Messages_ChannelMessages
+        {
+            messages = [MakeMessage("Repeated", 8, new PeerChannel { channel_id = Channel.Id })],
+        }));
+        var finished = history.Map(next, new Messages_ChannelMessages { messages = [] });
+        Assert.AreEqual(0, finished.NextBefore);
+        Assert.AreEqual(first.UpperBound, finished.UpperBound);
+    }
+
+    private static Message MakeMessage(string body, int id, Peer peer) => new() { id = id, peer_id = peer, message = body, date = Start };
+}

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using TeleVault.Worker.Storage;
 
@@ -13,6 +14,7 @@ internal sealed class MainWindow : Form
     private readonly WindowsArchiveProfile _archive;
     private readonly Label _status = new() { AutoSize = true };
     private readonly Button _toggle = new() { AutoSize = true };
+    private readonly Button _openBrowser = new() { Text = "Open browser", AutoSize = true };
     private readonly Button _changeFolder = new() { Text = "Change folder…", AutoSize = true };
     private readonly TextBox _folder = new() { AccessibleName = "Active archive folder", ReadOnly = true, Dock = DockStyle.Top };
     private readonly Icon _appIcon;
@@ -23,6 +25,7 @@ internal sealed class MainWindow : Form
     private Task? _copy;
     private bool _running;
     private bool _changing;
+    private bool _openingBrowser;
     private bool _closeReady;
     private bool _revealing;
     private string? _selectedDirectory;
@@ -55,7 +58,10 @@ internal sealed class MainWindow : Form
         folders.Controls.Add(_changeFolder, 0, 2);
         settings.Controls.Add(folders);
         layout.Controls.Add(_status, 0, 0);
-        layout.Controls.Add(_toggle, 0, 1);
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        actions.Controls.Add(_toggle);
+        actions.Controls.Add(_openBrowser);
+        layout.Controls.Add(actions, 0, 1);
         layout.Controls.Add(settings, 0, 2);
         Controls.Add(layout);
 
@@ -65,11 +71,13 @@ internal sealed class MainWindow : Form
         _tray.MouseClick += RevealFromTray;
         _tray.MouseDoubleClick += RevealFromTray;
         _toggle.Click += async (_, _) => await ToggleAsync();
+        _openBrowser.Click += async (_, _) => await OpenBrowserAsync();
         _changeFolder.Click += (_, _) => ChooseFolder();
         Shown += async (_, _) =>
         {
             _tray.Visible = true;
-            await SetRunningAsync(true);
+            if (await SetRunningAsync(true))
+                await OpenBrowserAsync();
         };
         UpdateControls("Archive worker stopped");
     }
@@ -95,6 +103,38 @@ internal sealed class MainWindow : Form
         finally
         {
             _revealing = false;
+        }
+    }
+
+    internal async Task ActivateFromLaunchAsync()
+    {
+        Reveal();
+        await OpenBrowserAsync();
+    }
+
+    private async Task OpenBrowserAsync()
+    {
+        if (!_running || _changing || _openingBrowser || _move is not null || EndSessionCommitted)
+            return;
+
+        _openingBrowser = true;
+        _openBrowser.Enabled = false;
+        try
+        {
+            await Task.Run(() => _service.OpenBrowserAsync(_sessionEnding.Token));
+        }
+        catch (OperationCanceledException) when (EndSessionCommitted)
+        {
+        }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException or IOException)
+        {
+            if (_running && !_changing && _move is null)
+                _status.Text = "Archive worker running. The browser could not open.";
+        }
+        finally
+        {
+            _openingBrowser = false;
+            UpdateControls(_status.Text);
         }
     }
 
@@ -314,6 +354,7 @@ internal sealed class MainWindow : Form
         _status.Text = status;
         _toggle.Text = _running ? "Stop" : "Start";
         _toggle.Enabled = !_changing && _move is null;
+        _openBrowser.Enabled = _running && !_changing && !_openingBrowser && _move is null;
         _changeFolder.Enabled = !_changing && _move is null && _selectedDirectory is not null;
     }
 

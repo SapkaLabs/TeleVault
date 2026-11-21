@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using TeleVault.Worker;
 using TeleVault.Worker.Storage;
 
@@ -12,7 +13,11 @@ internal sealed class DesktopService : IAsyncDisposable
     internal DesktopService(WindowsArchiveProfile archive, string? initialDirectory)
     {
         _initialDirectory = initialDirectory;
-        _worker = new ArchiveWorkerHost(services => archive.RegisterArchive(services, _initialDirectory));
+        _worker = new ArchiveWorkerHost(services =>
+        {
+            archive.RegisterArchive(services, _initialDirectory);
+            archive.RegisterBrowser(services, Path.Combine(AppContext.BaseDirectory, "reader"));
+        });
     }
 
     internal async Task StartAsync(CancellationToken cancellationToken)
@@ -22,6 +27,14 @@ internal sealed class DesktopService : IAsyncDisposable
     }
 
     internal Task StopAsync() => _worker.StopAsync();
+
+    internal async Task OpenBrowserAsync(CancellationToken cancellationToken)
+    {
+        if (await _worker.MintBrowserLaunchAsync(cancellationToken).ConfigureAwait(false) is not { } launch)
+            return;
+        cancellationToken.ThrowIfCancellationRequested();
+        using var process = Process.Start(new ProcessStartInfo(launch.AbsoluteUri) { UseShellExecute = true });
+    }
 
     public ValueTask DisposeAsync() => _worker.DisposeAsync();
 }

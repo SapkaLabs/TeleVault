@@ -12,7 +12,7 @@ internal interface ICaptureArchive
 internal sealed record LiveCaptureAuthority(
     AccountArchive Scope, long Generation, long PolicyRevision, long ControlRevision);
 
-internal sealed record LiveResume(long Receipt, ImmutableArray<byte> Position, ImmutableArray<byte> ProtectedPeers);
+internal sealed record LiveResume(long Receipt, ImmutableArray<byte> Position, ImmutableArray<byte> ProtectedPeers, bool Receiving = false);
 
 internal sealed record EligibleCheckpoint(ImmutableArray<byte> Position, ImmutableArray<byte> ProtectedPeers);
 

@@ -13,12 +13,15 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
     private readonly FileStream _writerLock;
     private readonly Mutex? _identityLease;
 
-    private SqliteArchiveMetadata(SqliteConnection writer, FileStream writerLock, Mutex? identityLease)
+    private SqliteArchiveMetadata(SqliteConnection writer, FileStream writerLock, Mutex? identityLease, ArchiveIdentity identity)
     {
         _writer = writer;
         _writerLock = writerLock;
         _identityLease = identityLease;
+        Identity = identity;
     }
+
+    internal ArchiveIdentity Identity { get; }
 
     internal static SqliteArchiveMetadata Open(string directory, ArchiveIdentity identity, bool create)
     {
@@ -96,7 +99,7 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
             if (version < LatestSchema)
                 Migrate(writer, identity, version);
 
-            return new SqliteArchiveMetadata(writer, writerLock, identityLease);
+            return new SqliteArchiveMetadata(writer, writerLock, identityLease, identity);
         }
         catch
         {

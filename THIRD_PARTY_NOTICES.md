@@ -45,3 +45,8 @@ Windows capture uses sha2 0.11.1, MIT or Apache-2.0, for stable observation fing
 ## Windows executable folder
 
 The [package recipe](docs/implementation/windows-package.md) creates an artifact manifest from Cargo's compiled dependency units and the npm inputs that contributed to the browser bundle. It copies the corresponding notices, including the Rust standard library license inventory and the bundled SQLite source notice. The Windows build uses the MSVC C runtime statically and records the exact toolset in the manifest. [SQLite public-domain dedication](https://sqlite.org/copyright.html) · [Microsoft Visual C++ runtime terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/)
+
+## .NET Telegram authorization
+
+- WTelegramClient 4.4.11 calls Telegram through its public typed methods and supplies the client session serialization callback. The package pins source revision `3bc41d719e2d95c5432bab8cb1d8b75080cc1de6`. [Upstream MIT license](https://github.com/wiz0u/WTelegramClient/blob/3bc41d719e2d95c5432bab8cb1d8b75080cc1de6/LICENSE.txt) · [Packaged copy](scripts/windows/package/dotnet-licenses/WTelegramClient-LICENSE.txt)
+- System.Security.Cryptography.ProtectedData 11.0.0 protects the session bytes under the Windows user account. The framework-dependent package uses the implementation in the installed Windows Desktop shared framework. [Upstream MIT license](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/LICENSE.TXT)
