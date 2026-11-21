@@ -10,6 +10,8 @@ using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Storage;
 
+public enum ArchiveMovePhase { Preparing, Copying, Verifying, Switching }
+
 /// <summary>The desktop-owned archive selection and offline operations for one Windows profile.</summary>
 [SupportedOSPlatform("windows")]
 public sealed class WindowsArchiveProfile
@@ -65,7 +67,32 @@ public sealed class WindowsArchiveProfile
     }
 
     public void CopyArchive(string destination, bool select)
+        => CopyArchive(destination, select, progress: null, CancellationToken.None);
+
+    public string? SelectedDirectory
     {
+        get
+        {
+            try
+            {
+                using var profile = WindowsArchivePaths.PinPrivate(_root, create: false);
+                return ReadSelection(Locator)?.Directory;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return null;
+            }
+        }
+    }
+
+    public void MoveArchive(string destination, IProgress<ArchiveMovePhase> progress, CancellationToken cancellationToken)
+        => CopyArchive(destination, select: true, progress, cancellationToken);
+
+    private void CopyArchive(string destination, bool select, IProgress<ArchiveMovePhase>? progress,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        progress?.Report(ArchiveMovePhase.Preparing);
         using var profile = Acquire();
         EnsureNoRestore();
         Selection selected = ReadSelection(Locator) ?? throw new InvalidOperationException("No archive has been selected.");
@@ -73,9 +100,13 @@ public sealed class WindowsArchiveProfile
         if (SamePath(selected.Directory, target))
             throw new IOException("Choose a different archive folder.");
 
-        ArchiveRecoveryCopy.Create(selected.Directory, target, selected.Identity);
+        ArchiveRecoveryCopy.Create(selected.Directory, target, selected.Identity, cancellationToken, progress);
         if (select)
+        {
+            progress?.Report(ArchiveMovePhase.Switching);
+            cancellationToken.ThrowIfCancellationRequested();
             WriteSelection(Locator, new Selection(target, selected.Identity), replace: true);
+        }
     }
 
     public void RestoreArchive(string sourceDirectory, string destination)

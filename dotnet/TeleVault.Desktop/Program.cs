@@ -1,4 +1,4 @@
-using TeleVault.Worker;
+using System.ComponentModel;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Desktop;
@@ -18,7 +18,7 @@ internal static class Program
             return 2;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
-                                      InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+                                      InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or Win32Exception)
         {
             Console.Error.WriteLine("The archive operation failed. Check the selected location and make sure TeleVault is stopped.");
             return 1;
@@ -36,6 +36,17 @@ internal static class Program
         }
 
         var archive = new WindowsArchiveProfile(profileDirectory);
+        bool offline = args is ["--copy-archive" or "--move-archive", _] or ["--restore-archive", _, _];
+        string? folder = offline ? null : args switch
+        {
+            [] => null,
+            ["--archive-folder", string initialFolder] => initialFolder,
+            _ => throw new ArgumentException("Use --archive-folder, --copy-archive, --move-archive, or --restore-archive."),
+        };
+        using var instance = DesktopInstance.Open(profileDirectory, activateExisting: !offline);
+        if (instance is null)
+            return 0;
+
         if (args is ["--copy-archive", string copy])
         {
             archive.CopyArchive(copy, select: false);
@@ -52,28 +63,20 @@ internal static class Program
             return 0;
         }
 
-        string? folder = args switch
-        {
-            [] => null,
-            ["--archive-folder", string initialFolder] => initialFolder,
-            _ => throw new ArgumentException("Use --archive-folder, --copy-archive, --move-archive, or --restore-archive."),
-        };
-
         ApplicationConfiguration.Initialize();
-        var worker = new ArchiveWorkerHost(services =>
-        {
-            archive.RegisterArchive(services, folder);
-            archive.RegisterBrowser(services, Path.Combine(AppContext.BaseDirectory, "reader"));
-        });
+        var service = new DesktopService(archive, folder);
+        using var window = new MainWindow(service, archive);
         try
         {
-            using var window = new MainWindow(worker);
+            _ = window.Handle;
+            instance.Listen(() => window.BeginInvoke(() => _ = window.ActivateFromLaunchAsync()));
             Application.Run(window);
             return 0;
         }
         finally
         {
-            worker.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            if (!window.EndSessionCommitted)
+                service.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
 }
