@@ -21,4 +21,4 @@ The first sampling column is the bench's independent measurement of all log file
 
 The independent file check found 21 emitted JSON events with the correct severity distribution from TRACE through FATAL. Expired fixture records disappeared at startup and after 6,963 ms idle. The unrelated sentinel survived. An exclusive open reported five health errors, and a native NTFS lock on an active log reported two. The write after lock release succeeded. The six prior log files were byte-identical after restart, including the prior active log under its new archive name.
 
-The event stamped `2026-11-20T21:19:29.0440268Z` was in the prior-period archive. The event stamped `2026-11-20T21:20:00.1069632Z` was in the active file. The actual UTC-midnight check is still pending. [Probe and local results](nlog-bridge.md)
+The event stamped `2026-11-20T21:19:29.0440268Z` was in the prior-period archive. The event stamped `2026-11-20T21:20:00.1069632Z` was in the active file. The subsequent host UTC-midnight check passed using the same candidate. [UTC-day rollover and independent timing](TeleVault-76-a95fc58-UTC-midnight.md) [Probe and local results](nlog-bridge.md)
