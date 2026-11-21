@@ -1,6 +1,6 @@
 # TeleVault #80 Windows archive recovery qualification
 
-The replacement candidate `7de4f3f3d516f05adb61125a8d882bc62fd5cde3` passed the ordinary-session Windows requalification. See the [updated bench report](7de4f3f/TeleVault-80-7de4f3f-summary.md), [writer refusal](7de4f3f/TeleVault-80-7de4f3f-identity-B-while-A-refusal.png), and [startup after release](7de4f3f/TeleVault-80-7de4f3f-identity-B-recovery.png). Native full-disk and detached-volume checks remain pending.
+The replacement candidate `7de4f3f3d516f05adb61125a8d882bc62fd5cde3` passed the ordinary-session Windows requalification. See the [updated bench report](7de4f3f/TeleVault-80-7de4f3f-summary.md), [writer refusal](7de4f3f/TeleVault-80-7de4f3f-identity-B-while-A-refusal.png), and [startup after release](7de4f3f/TeleVault-80-7de4f3f-identity-B-recovery.png). The replacement build also passed [native full-disk and detached-volume recovery checks](native-verification.md).
 
 ## Previous candidate
 

@@ -1,0 +1,26 @@
+{
+  "Vm": "operon-test-bench",
+  "Guest": "OPERON-BENCH",
+  "Controller": "SCSI 0:1",
+  "InitialVhdxSha256": "0cbf3afa15b6c854a4b4f5405fdbb69407044edda0be5912fe086e7030e34a0e",
+  "AttachUtc": "2026-11-21T08:49:52.0633908Z",
+  "DetachUtc": "2026-11-21T09:03:28.4198818Z",
+  "DetachedVhdxSha256": "6ab9a039490e47168d471278cda4d7c40c55bd990a50f52472543f5abd6f0821",
+  "BootDiskPreserved": true,
+  "MountedBenchEvidence": {
+    "TeleVault-80-7de4f3f-hyperv-attached-checkpoint.md": "8bd239f1878166ea728ecd1e67cf76308b91877430ef860416c34880d1ebc366",
+    "TeleVault-80-7de4f3f-hyperv-attached-worker-running.png": "889717fa314cd13a3e9721fa658bd93b05654013ad23c8fe2337a911cf1412bc"
+  },
+  "ReattachUtc": "2026-11-21T09:10:12.8602891Z",
+  "ReattachedVhdxSha256": "6ab9a039490e47168d471278cda4d7c40c55bd990a50f52472543f5abd6f0821",
+  "DetachedBenchEvidence": {
+    "TeleVault-80-7de4f3f-hyperv-detached-report.md": "6eb1efd778afc4a37730b20a2411c37aa4392ed7de5c46fb7af318cf75b3d1ff",
+    "TeleVault-80-7de4f3f-hyperv-detached-refusal.png": "234daddffad6bd5817e0f645e54afa08c1157f47242d0ca7316b5e972336b5ec"
+  },
+  "FinalDetachUtc": "2026-11-21T09:16:24.9840674Z",
+  "FinalVhdxSha256": "d6b3f3453aab628cf65a31b8e127891bda544265b3fa41135b665f9774fcd751",
+  "RecoveredBenchEvidence": {
+    "TeleVault-80-7de4f3f-hyperv-recovered-report.md": "496fb7e6994d510d202291dc84dcc0e1d3d090af1dc3014c605cfd8ba73bed72",
+    "TeleVault-80-7de4f3f-hyperv-recovered-worker-running.png": "5d8be75a540001e1989a0bdf43373061f416b3962c509e616d5e077d399af7b7"
+  }
+}
