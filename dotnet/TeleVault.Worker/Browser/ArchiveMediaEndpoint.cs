@@ -71,7 +71,15 @@ internal sealed class ArchiveMediaEndpoint(SqliteArchiveMetadata archive, IBinar
                 if (context.Response.HasStarted || cancellationToken.IsCancellationRequested)
                     context.Abort();
                 else
+                {
+                    context.Response.ContentLength = null;
+                    context.Response.ContentType = null;
+                    context.Response.Headers.Remove(HeaderNames.ContentDisposition);
+                    context.Response.Headers.Remove(HeaderNames.ETag);
+                    context.Response.Headers.Remove(HeaderNames.ContentRange);
+                    context.Response.Headers.Remove(HeaderNames.AcceptRanges);
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                }
             }
             catch (Exception error) when (context.Response.HasStarted &&
                 error is IOException or TimeoutException or BrowserAccessExpiredException)
