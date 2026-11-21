@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Desktop;
@@ -6,6 +7,7 @@ internal sealed class MainWindow : Form
 {
     private const int QueryEndSession = 0x0011;
     private const int EndSession = 0x0016;
+    private const int ShowRestore = 9;
     private static readonly TimeSpan EndSessionBudget = TimeSpan.FromSeconds(4);
     private readonly DesktopService _service;
     private readonly WindowsArchiveProfile _archive;
@@ -22,6 +24,7 @@ internal sealed class MainWindow : Form
     private bool _running;
     private bool _changing;
     private bool _closeReady;
+    private bool _revealing;
     private string? _selectedDirectory;
 
     internal bool EndSessionCommitted { get; private set; }
@@ -80,18 +83,34 @@ internal sealed class MainWindow : Form
             return;
         }
 
-        if (WindowState == FormWindowState.Minimized)
-            WindowState = FormWindowState.Normal;
-        Show();
-        Activate();
+        _revealing = true;
+        try
+        {
+            Show();
+            if (IsIconic(Handle) || WindowState == FormWindowState.Minimized)
+                ShowWindow(Handle, ShowRestore);
+            Activate();
+        }
+        finally
+        {
+            _revealing = false;
+        }
     }
 
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
-        if (WindowState == FormWindowState.Minimized && _move is null)
+        if (WindowState == FormWindowState.Minimized && _move is null && !_revealing)
             Hide();
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(nint window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(nint window, int command);
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
