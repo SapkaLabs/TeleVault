@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Storage;
 
@@ -30,6 +31,8 @@ public sealed class WindowsArchiveProfile
     public void RegisterArchive(IServiceCollection services, string? initialDirectory = null)
     {
         services.AddSingleton(_ => Open(initialDirectory));
+        services.AddSingleton(provider => new WindowsTelegramRegistration(
+            _root, provider.GetRequiredService<MountedArchive>().Metadata));
         services.AddHostedService<MountGuard>();
     }
 
@@ -295,6 +298,7 @@ public sealed class WindowsArchiveProfile
 
     internal sealed class MountedArchive(IDisposable profile, MountedStorage storage) : IDisposable
     {
+        internal SqliteArchiveMetadata Metadata => storage.Metadata;
         internal ICaptureArchive Capture => storage.Metadata;
         internal IArchiveOriginals Originals => storage.Metadata;
         internal IBinaryStore BinaryStore => storage.BinaryStore;

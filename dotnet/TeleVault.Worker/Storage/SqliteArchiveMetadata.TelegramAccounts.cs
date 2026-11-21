@@ -5,6 +5,13 @@ namespace TeleVault.Worker.Storage;
 
 internal sealed partial class SqliteArchiveMetadata
 {
+    internal Guid? ReadTelegramRegistration(long workspace)
+    {
+        using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
+        using var snapshot = reader.BeginTransaction(deferred: true);
+        return ReadRegistration(snapshot, workspace);
+    }
+
     internal (Guid? Registration, IReadOnlyList<TelegramAccountSnapshot> Accounts) ReadTelegramSetup(long workspace)
     {
         using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
@@ -95,18 +102,15 @@ internal sealed partial class SqliteArchiveMetadata
 
     internal bool IsTelegramSessionCurrent(TelegramSessionOwner owner)
     {
+        if (Identity != owner.Archive)
+            return false;
+
         using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
         using var snapshot = reader.BeginTransaction(deferred: true);
         var account = ReadTelegramAuthorization(snapshot, owner.Account);
-        if (account is null || account.Registration != owner.RegistrationRevision || account.Generation != owner.Generation ||
-            account.Phase is TelegramAccountPhase.Disconnected || ReadRegistration(snapshot, owner.Account.WorkspaceId) != owner.RegistrationRevision)
-            return false;
-
-        using var command = reader.CreateCommand();
-        command.Transaction = snapshot;
-        command.Parameters.AddWithValue("$archive", owner.Archive.Value);
-        command.CommandText = "SELECT EXISTS (SELECT 1 FROM store_identity WHERE id = $archive)";
-        return (long?)command.ExecuteScalar() == 1;
+        return account is not null && account.Registration == owner.RegistrationRevision && account.Generation == owner.Generation &&
+            account.Phase is not TelegramAccountPhase.Disconnected &&
+            ReadRegistration(snapshot, owner.Account.WorkspaceId) == owner.RegistrationRevision;
     }
 
     internal TelegramAccountSnapshot? TrySaveTelegramAuthorization(

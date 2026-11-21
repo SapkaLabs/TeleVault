@@ -14,22 +14,18 @@ internal sealed record TelegramSessionOwner(
 internal sealed class WindowsTelegramSession
 {
     private const int HeaderLength = 4 + 32 + 16 + 3 * sizeof(long);
-    private readonly string _profile;
     private readonly TelegramSessionOwner _owner;
     private readonly Func<TelegramSessionOwner, bool> _isCurrent;
-    private readonly byte[] _header;
-    private readonly string _name;
+    private readonly WindowsProtectedTelegramFile _file;
     private readonly object _gate = new();
     private Exception? _saveFailure;
 
     internal WindowsTelegramSession(string profile, TelegramSessionOwner owner,
         Func<TelegramSessionOwner, bool> isCurrent)
     {
-        _profile = profile;
         _owner = owner;
         _isCurrent = isCurrent;
-        _header = CreateHeader(owner);
-        _name = Convert.ToHexStringLower(SHA256.HashData(_header)) + ".session";
+        _file = new WindowsProtectedTelegramFile(profile, "telegram-sessions", ".session", CreateHeader(owner));
     }
 
     internal byte[]? Load()
@@ -37,35 +33,7 @@ internal sealed class WindowsTelegramSession
         lock (_gate)
         {
             RequireCurrentOwner();
-            using var profile = WindowsArchivePaths.PinPrivate(_profile, create: false);
-            string directory = Path.Combine(_profile, "telegram-sessions");
-            try
-            {
-                using var storage = WindowsArchivePaths.PinPrivate(directory, create: false);
-                using var file = WindowsMediaFiles.OpenFile(Path.Combine(directory, _name),
-                    FileAccess.Read, FileShare.Read, FileMode.Open);
-                var encrypted = new byte[checked((int)file.Length)];
-                file.ReadExactly(encrypted);
-                byte[] payload = ProtectedData.Unprotect(encrypted, _header, DataProtectionScope.CurrentUser);
-                try
-                {
-                    if (payload.Length <= HeaderLength || !payload.AsSpan(0, HeaderLength).SequenceEqual(_header))
-                        throw new InvalidDataException("The Telegram session belongs to a different authorization.");
-                    return payload[HeaderLength..];
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(payload);
-                }
-            }
-            catch (FileNotFoundException)
-            {
-                return null;
-            }
-            catch (DirectoryNotFoundException)
-            {
-                return null;
-            }
+            return _file.Read();
         }
     }
 
@@ -78,41 +46,7 @@ internal sealed class WindowsTelegramSession
             try
             {
                 RequireCurrentOwner();
-                if (session.Length == 0)
-                    throw new InvalidDataException("The Telegram client supplied an empty session.");
-                byte[] payload = new byte[checked(HeaderLength + session.Length)];
-                byte[] encrypted;
-                try
-                {
-                    _header.CopyTo(payload, 0);
-                    session.CopyTo(payload, HeaderLength);
-                    encrypted = ProtectedData.Protect(payload, _header, DataProtectionScope.CurrentUser);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(payload);
-                }
-
-                using var profile = WindowsArchivePaths.PinPrivate(_profile, create: false);
-                string directory = Path.Combine(_profile, "telegram-sessions");
-                using var storage = WindowsArchivePaths.PinPrivate(directory, create: true);
-                string temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.pending");
-                var file = WindowsMediaFiles.OpenFile(temporary, FileAccess.ReadWrite, FileShare.None, FileMode.CreateNew);
-                try
-                {
-                    using (file)
-                    {
-                        file.Write(encrypted);
-                        file.Flush(flushToDisk: true);
-                    }
-                    RequireCurrentOwner();
-                    if (!WindowsMediaFiles.TryPublish(temporary, Path.Combine(directory, _name), replace: true))
-                        throw new IOException("The protected Telegram session could not be published.");
-                }
-                finally
-                {
-                    File.Delete(temporary);
-                }
+                _file.Write(session, replace: true, RequireCurrentOwner);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or CryptographicException)
             {
