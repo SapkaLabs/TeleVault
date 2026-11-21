@@ -4,7 +4,9 @@ using TeleVault.Worker.Telegram;
 namespace TeleVault.Worker.Storage;
 
 internal sealed record ArchiveMediaTransfer(MediaPublication Claim, LiveCaptureAuthority Authority, MediaRecoveryPhase Phase,
-    MediaManifest Prefix, TelegramOriginalRequest Source);
+    MediaTransferProgress Prefix, long Checked, MediaChunk? VerificationChunk, TelegramOriginalRequest Source);
+
+internal sealed record MediaTransferProgress(MediaObjectKey Key, long Length, ImmutableArray<byte> Digest);
 
 /// <summary>Moves one authorized original through staging or verified publication.</summary>
 internal sealed class ArchiveMediaDownloader(SqliteArchiveMetadata archive, IBinaryStore store)
@@ -14,20 +16,22 @@ internal sealed class ArchiveMediaDownloader(SqliteArchiveMetadata archive, IBin
         if (archive.TryClaimMediaTransfer(authority, store.AvailableBytes) is not { } transfer)
             return false;
 
+        using var finished = new CancellationTokenSource();
+        var renewal = archive.RenewBulkClaimUntilAsync(authority, transfer.Claim.JobId, transfer.Claim.AttemptId, finished.Token);
         try
         {
-            if (transfer.Phase is MediaRecoveryPhase.Publish or MediaRecoveryPhase.VerifyPublished)
+            if (transfer.Phase == MediaRecoveryPhase.Publish)
             {
-                store.Publish(transfer.Prefix);
-                archive.TryAttachPublishedOriginal(transfer.Claim, transfer.Prefix);
+                store.MoveVerifiedStage(transfer.Prefix.Key, transfer.Prefix.Length);
+                archive.TryCommitMediaVerification(transfer);
                 return true;
             }
 
-            if (transfer.Phase == MediaRecoveryPhase.VerifyStage)
+            if (transfer.Phase is MediaRecoveryPhase.VerifyStage or MediaRecoveryPhase.VerifyPublished)
             {
-                if (transfer.Prefix.Length > 0)
-                    store.VerifyRecovery(transfer.Prefix, transfer.Phase);
-                archive.TryPrepareMediaPublication(transfer);
+                store.VerifyTransferChunk(transfer.Prefix.Key, transfer.Prefix.Length, transfer.VerificationChunk,
+                    published: transfer.Phase == MediaRecoveryPhase.VerifyPublished);
+                archive.TryCommitMediaVerification(transfer);
                 return true;
             }
 
@@ -46,11 +50,16 @@ internal sealed class ArchiveMediaDownloader(SqliteArchiveMetadata archive, IBin
         }
         catch (TelegramCaptureUnavailableException delay) when (!delay.FloodWait)
         {
-            archive.DeferMediaTransfer(transfer, null, delay.RetryAt);
+            archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Offline, delay.RetryAt);
         }
         catch (TelegramCaptureUnavailableException delay)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Telegram, delay.RetryAt);
+            throw;
+        }
+        catch (TelegramSourceAuthorizationLostException)
+        {
+            archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Authorization);
             throw;
         }
         catch (IOException error) when ((uint)error.HResult is 0x80070070 or 0x80070027)
@@ -72,6 +81,11 @@ internal sealed class ArchiveMediaDownloader(SqliteArchiveMetadata archive, IBin
         catch (IOException)
         {
             archive.DeferMediaTransfer(transfer, null);
+        }
+        finally
+        {
+            await finished.CancelAsync();
+            await renewal;
         }
         return true;
     }

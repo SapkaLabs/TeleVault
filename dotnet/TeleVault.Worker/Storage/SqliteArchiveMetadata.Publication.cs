@@ -1,10 +1,15 @@
+using System.Collections.Immutable;
 using Microsoft.Data.Sqlite;
 
 namespace TeleVault.Worker.Storage;
 
 internal sealed partial class SqliteArchiveMetadata
 {
-    public bool TryAttachPublishedOriginal(MediaPublication claim, MediaManifest manifest)
+    public bool TryAttachPublishedOriginal(MediaPublication claim, MediaManifest manifest) =>
+        TryAttachPublishedOriginal(claim, manifest.Key, manifest.Length, manifest.Digest, expectedChecked: null);
+
+    private bool TryAttachPublishedOriginal(MediaPublication claim, MediaObjectKey key, long length,
+        ImmutableArray<byte> digest, long? expectedChecked)
     {
         lock (_writes)
         {
@@ -20,9 +25,12 @@ internal sealed partial class SqliteArchiveMetadata
             command.Parameters.AddWithValue("$generation", claim.Generation);
             command.Parameters.AddWithValue("$policy", claim.PolicyRevision);
             command.Parameters.AddWithValue("$control", claim.ControlRevision);
-            command.Parameters.AddWithValue("$key", manifest.Key.Value);
-            command.Parameters.AddWithValue("$length", manifest.Length);
-            command.Parameters.AddWithValue("$digest", manifest.Digest.ToArray());
+            command.Parameters.AddWithValue("$key", key.Value);
+            command.Parameters.AddWithValue("$length", length);
+            command.Parameters.AddWithValue("$digest", digest.ToArray());
+            command.Parameters.AddWithValue("$live", HasLiveBulkClaim(claim.Scope, claim.AttemptId));
+            command.Parameters.AddWithValue("$bulk_epoch", _bulkEpoch);
+            command.Parameters.AddWithValue("$checked", (object?)expectedChecked ?? DBNull.Value);
 
             command.CommandText = """
                 SELECT original.phase
@@ -41,7 +49,9 @@ internal sealed partial class SqliteArchiveMetadata
                         (original.phase = 5 AND job.status = 7 AND attempt.result = 1)
                         OR (
                             original.phase IN (3, 4) AND job.status = 2 AND job.current_attempt = attempt.id
-                            AND job.episode = attempt.episode AND attempt.result IS NULL AND attempt.expires_at > unixepoch()
+                            AND job.episode = attempt.episode AND attempt.result IS NULL
+                            AND (CASE WHEN $checked IS NULL THEN $epoch <> $bulk_epoch AND attempt.expires_at > unixepoch()
+                                ELSE $epoch = $bulk_epoch AND $live AND original.phase = 4 AND original.checked = $checked END)
                             AND EXISTS (
                                 SELECT 1 FROM work_account AS control
                                 JOIN chats AS chat ON chat.workspace_id = control.workspace_id AND chat.account_id = control.account_id

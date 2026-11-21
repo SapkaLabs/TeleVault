@@ -203,7 +203,7 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
 
     private async Task RunCaptureAsync(CancellationToken stopping)
     {
-        using var cadence = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        using var cadence = new PeriodicTimer(TimeSpan.FromSeconds(1));
         try
         {
             while (await cadence.WaitForNextTickAsync(stopping))
@@ -277,6 +277,8 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
     {
         if (archive.TryClaimTelegramHistory(authority) is not { } work)
             return false;
+        using var finished = new CancellationTokenSource();
+        var renewal = archive.RenewBulkClaimUntilAsync(authority, work.Job, work.Attempt, finished.Token);
 
         try
         {
@@ -288,15 +290,22 @@ internal sealed class TelegramAccounts(SqliteArchiveMetadata archive,
         {
             if (delay.FloodWait)
                 runtime.LiveRetryAt = delay.RetryAt;
-            archive.RetryTelegramHistory(work, delay.RetryAt);
+            archive.RetryTelegramHistory(work, delay.RetryAt,
+                delay.FloodWait ? ArchiveJobCondition.Telegram : ArchiveJobCondition.Offline);
         }
         catch (TelegramSourceAuthorizationLostException)
         {
+            archive.RetryTelegramHistory(work, DateTimeOffset.UtcNow, ArchiveJobCondition.Authorization);
             throw;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or SqliteException or CryptographicException)
         {
             archive.RetryTelegramHistory(work, DateTimeOffset.UtcNow);
+        }
+        finally
+        {
+            await finished.CancelAsync();
+            await renewal;
         }
         return true;
     }

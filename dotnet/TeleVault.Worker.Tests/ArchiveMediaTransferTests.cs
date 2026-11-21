@@ -36,15 +36,19 @@ public sealed class ArchiveMediaTransferTests
         Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
         Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
         Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
+        Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
         var publishing = archive.TryClaimMediaTransfer(fixture.Authority, store.AvailableBytes)!;
         Assert.AreEqual(MediaRecoveryPhase.Publish, publishing.Phase);
         Assert.AreEqual(abandoned.Prefix.Key, publishing.Prefix.Key);
-        store.Publish(publishing.Prefix);
+        store.MoveVerifiedStage(publishing.Prefix.Key, publishing.Prefix.Length);
         fixture.Pause(true);
-        Assert.IsFalse(archive.TryAttachPublishedOriginal(publishing.Claim, publishing.Prefix));
+        Assert.IsFalse(archive.TryCommitMediaVerification(publishing));
         Assert.IsNull(archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision));
 
         fixture.Pause(false);
+        Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
+        Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
+        Assert.IsNull(archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision));
         Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
         var available = archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision)!;
         Assert.AreEqual(abandoned.Prefix.Key, available.Key);
