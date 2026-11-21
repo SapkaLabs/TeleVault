@@ -62,7 +62,8 @@ internal sealed class MainWindow : Form
         _trayMenu.Items.Add("Open TeleVault", null, (_, _) => Reveal());
         _trayMenu.Items.Add("Exit TeleVault", null, async (_, _) => await ExitAsync());
         _tray = new NotifyIcon { Icon = _appIcon, Text = "TeleVault", ContextMenuStrip = _trayMenu };
-        _tray.MouseClick += (_, args) => { if (args.Button == MouseButtons.Left) Reveal(); };
+        _tray.MouseClick += RevealFromTray;
+        _tray.MouseDoubleClick += RevealFromTray;
         _toggle.Click += async (_, _) => await ToggleAsync();
         _changeFolder.Click += (_, _) => ChooseFolder();
         Shown += async (_, _) =>
@@ -95,6 +96,12 @@ internal sealed class MainWindow : Form
         {
             _revealing = false;
         }
+    }
+
+    private void RevealFromTray(object? sender, MouseEventArgs args)
+    {
+        if (args.Button == MouseButtons.Left)
+            BeginInvoke(Reveal);
     }
 
     protected override void OnResize(EventArgs e)
