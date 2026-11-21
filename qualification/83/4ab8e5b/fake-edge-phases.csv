@@ -1,0 +1,11 @@
+Phase,Outcome,Assertion from passing bundled composite test
+Authorization,Pass,New authorized tab removed launch fragment and an uncredentialed archive GET was rejected
+Registration,Pass,Synthetic registration saved and two named accounts appeared
+Invalid and expired code,Pass,Distinct rejected and expired code messages appeared
+SMS resend,Pass,Prompt switched to SMS and accepted a synthetic response into 2FA
+Independent login and resumed 2FA,Pass,Second account connected while first waited; new authorized tab resumed first challenge and rejected then accepted synthetic passwords
+Discovery and policy,Pass,Overlapping Sketchbook results remained distinct; pagination exposed another result; the selection applied in each account scope
+Live and backfill,Pass,Fixture A displayed both the live message and earlier fixture message without the B message
+Download,Pass,Save original emitted an Edge download with the expected filename and PNG signature
+Account isolation,Pass,Fixture B showed its own captured message without the A message
+Lock and restart,Pass,Lock showed the locked shell; fixture restart minted a distinct origin and both synthetic connections remained visible
