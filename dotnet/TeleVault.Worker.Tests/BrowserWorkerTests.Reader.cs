@@ -114,6 +114,13 @@ public sealed partial class BrowserWorkerTests
         Assert.AreEqual(HttpStatusCode.PartialContent, head.StatusCode);
         Assert.AreEqual(2L, head.Content.Headers.ContentLength);
         Assert.IsEmpty(await head.Content.ReadAsByteArrayAsync());
+        using var selection = await Send(HttpMethod.Put, $"/api/v1/accounts/{cedar.Scope.AccountId}/chats/{cedarChat}/selection",
+            bearer, new { selected = false, expected_revision = 1 });
+        Assert.AreEqual(2L, (await ReadJsonAsync(selection)).GetProperty("desired").GetInt64());
+        using var afterSelection = await Send(HttpMethod.Get, "/api/v1/archive", bearer);
+        var selections = (await ReadJsonAsync(afterSelection)).GetProperty("chats").EnumerateArray();
+        Assert.IsFalse(selections.Single(item => item.GetProperty("account").GetInt64() == cedar.Scope.AccountId).GetProperty("selected").GetBoolean());
+        Assert.IsTrue(selections.Single(item => item.GetProperty("account").GetInt64() == pine.Scope.AccountId).GetProperty("selected").GetBoolean());
         using var revoke = await Send(HttpMethod.Delete, "/api/v1/access", bearer);
         Assert.AreEqual(HttpStatusCode.NoContent, revoke.StatusCode);
         using var revoked = await Send(HttpMethod.Get, originalPath, bearer);

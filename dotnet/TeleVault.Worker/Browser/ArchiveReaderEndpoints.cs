@@ -17,15 +17,6 @@ internal static class ArchiveReaderEndpoints
             Read(access, request, workspace => archive.ReadReaderSnapshot(workspace, (account, chat))))
             .WithName("SnapshotConversation").WithSummary("Read an authorized conversation and replay cursor");
 
-        conversation.MapPut("/selection", async (HttpRequest request, long account, long chat, CancellationToken cancellation) =>
-        {
-            var grant = access.Authorize(BrowserAccessEndpoints.Bearer(request));
-            var input = await BrowserAccessEndpoints.ReadBodyAsync<ReaderSelection>(request, cancellation);
-            var scope = new AccountArchive(grant.Workspace, account);
-            return grant.Admit(() => archive.TrySetTelegramSelection(scope, input.ExpectedRevision, [new TelegramSelectionEdit(chat, input.Selected)]))
-                is null ? (IResult)TypedResults.Conflict() : TypedResults.NoContent();
-        }).WithName("SetArchivedChatSelection").WithSummary("Change a chat's capture selection at the expected revision");
-
         var reader = app.MapGroup("/api/v1/reader");
         reader.MapGet("/accounts", (HttpRequest request) =>
             Read(access, request, archive.ReadReaderAccounts))
@@ -104,6 +95,5 @@ internal static class ArchiveReaderEndpoints
         return grant.Admit(() => TypedResults.Ok(value));
     }
 
-    private sealed record ReaderSelection(bool Selected, long ExpectedRevision);
     private sealed record ReaderStorage(string Folder, long? FreeBytes, bool LowSpace, string Version);
 }
