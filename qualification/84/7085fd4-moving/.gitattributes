@@ -1,0 +1,4 @@
+*.md -text
+*.txt -text
+*.csv -text
+*.json -text

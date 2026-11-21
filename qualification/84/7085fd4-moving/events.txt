@@ -1,0 +1,21 @@
+﻿2026-11-21T12:22:56.0505798Z SETUP local fixed NTFS; free before test 83 GiB; synthetic data 480 MiB plus metadata.
+2026-11-21T12:22:56.2069400Z PREFLIGHT moving-bootstrap | OPERON-BENCH Windows 11 Professional 25H2 build 26200.9974 x64; session 1 WTSActive unlocked WinSta0\Default, unelevated | NTFS | SDK 11.0.100 win-x64 | ZIP b12fb489418466a83514b95beb03a430c398c5beed4b260d799cf18bc4e04d3a | DLL 1.0.0+7085fd4357689be8698b35925652d86dd29c78d5
+2026-11-21T12:22:56.2440456Z LAUNCHED moving-bootstrap PID 10116
+2026-11-21T12:22:56.9350175Z EXIT moving-bootstrap PID 10116 code 0
+2026-11-21T12:22:57.0057345Z BASELINE synthetic source IDs 84000101,84000102 | payload SHA-256 a7e16e3ce07e6cc4065904d87d921109161764b996eaaa7ce9f7b6176e0ac0cb | integrity_check=ok | foreign_key_check=0
+2026-11-21T12:22:59.8670270Z BEFORE MOVE | locator=source | locator sha256 0ccb0fb687ee918fbec84c9080b5908495eaf2bbd986a73d640bd0944d6dd227 | staging=False | published=False | receipt=False
+2026-11-21T12:22:59.9139797Z PREFLIGHT moving-RM target | OPERON-BENCH Windows 11 Professional 25H2 build 26200.9974 x64; session 1 WTSActive unlocked WinSta0\Default, unelevated | NTFS | SDK 11.0.100 win-x64 | ZIP b12fb489418466a83514b95beb03a430c398c5beed4b260d799cf18bc4e04d3a | DLL 1.0.0+7085fd4357689be8698b35925652d86dd29c78d5
+2026-11-21T12:22:59.9139797Z LAUNCHED moving-RM target PID 3784
+2026-11-21T12:23:01.4220515Z CONFIRMATION source matched=True; destination matched=True; static controls=2; path lines=2; synthetic path lines=2.
+2026-11-21T12:23:02.0834610Z GATE accepted=True; owned modal=True; copying label=True; staged bytes=40894464; partial=True.
+2026-11-21T12:23:02.0894761Z RM exact singleton=True; flags=0; shutdown=0; wait=0; exit=0; RM end=0.
+2026-11-21T12:23:02.0955051Z AFTER PROCESS EXIT | locator=source | locator sha256 0ccb0fb687ee918fbec84c9080b5908495eaf2bbd986a73d640bd0944d6dd227 | staging=True | published=False | receipt=True
+2026-11-21T12:23:02.1033021Z POST EXIT no source WAL/SHM; profile and writer lock files can be opened exclusively if present.
+2026-11-21T12:23:02.5539128Z POST EXIT source manifest matched byte-for-byte; cutover and locator checks passed.
+2026-11-21T12:23:02.6186398Z PREFLIGHT moving-clean recovery launch | OPERON-BENCH Windows 11 Professional 25H2 build 26200.9974 x64; session 1 WTSActive unlocked WinSta0\Default, unelevated | NTFS | SDK 11.0.100 win-x64 | ZIP b12fb489418466a83514b95beb03a430c398c5beed4b260d799cf18bc4e04d3a | DLL 1.0.0+7085fd4357689be8698b35925652d86dd29c78d5
+2026-11-21T12:23:02.6246551Z LAUNCHED moving-clean recovery launch PID 3264
+2026-11-21T12:23:02.9370103Z CLEAN RELAUNCH | locator=source | locator sha256 0ccb0fb687ee918fbec84c9080b5908495eaf2bbd986a73d640bd0944d6dd227 | staging=True | published=False | receipt=True
+2026-11-21T12:23:02.9684031Z RECOVERY running worker on source; source IDs 84000101,84000102; payload SHA-256 a7e16e3ce07e6cc4065904d87d921109161764b996eaaa7ce9f7b6176e0ac0cb; integrity_check=ok; foreign_key_check=0.
+2026-11-21T12:23:03.4364563Z EXIT moving-clean recovery launch PID 3264 code 0
+2026-11-21T12:23:03.4364563Z AFTER FINAL TRAY EXIT | locator=source | locator sha256 0ccb0fb687ee918fbec84c9080b5908495eaf2bbd986a73d640bd0944d6dd227 | staging=True | published=False | receipt=True
+2026-11-21T12:23:03.4500335Z OUTCOME PASS; evidence run 001a3cb9.
