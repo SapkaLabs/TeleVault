@@ -1,5 +1,7 @@
 # T3 Code goal for the TeleVault Windows 11 MVP
 
+Historical Windows MVP implementation brief. Its former reference compatibility and release sequence are superseded by the [overhaul clarification](../specs/baseline.md#overhaul-clarification-2026-11-21) and [final qualification](staged-delivery.md#final-overhaul-qualification).
+
 Create and pursue one persistent goal in `SapkaLabs/TeleVault`: **deliver the framework-dependent C#/.NET 11 Windows desktop MVP, qualify it for one-account Telegram collection, and publish the tested artifact and owner runbook.** Carry implementation through the 12 tickets below. Use their acceptance criteria, native GitHub blockers and merged work to track progress across sessions.
 
 ## Start from the right revision

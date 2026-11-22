@@ -1,24 +1,40 @@
 # Product baseline
 
-Updated for the owner-approved .NET 11 rewrite. The product requirements below apply to the new implementation. Earlier dated decisions document how the reference build reached parity.
+Use this document for product scope and requirement provenance. The [target architecture](architecture.md) describes the planned implementation. The [MVP requirement inventory](mvp-requirement-coverage.md) records the MVP code paths and remaining evidence.
+
+## Overhaul clarification (2026-11-21)
+
+Origin **U**. The owner directed the following changes.
+
+- TeleVault's .NET implementation defines its database schema and file layout. This supersedes the earlier Windows status paragraphs that required Rust parity and an archive cutover for release. The [old release specification](https://github.com/SapkaLabs/TeleVault/blob/4d52b754072e29ccdaa759b868950f50eee047cf/docs/specs/baseline.md#windows-implementation-status) is historical. Verified moves and recovery of supported TeleVault archives still apply. [ADR 0004](../adr/0004-independent-dotnet-archive.md)
+- EF Core is the persistence API. Hosts share archive operations. SQLite ships, and PostgreSQL is designed as a second provider for later delivery. [ADR 0005](../adr/0005-ef-core-archive-operations.md)
+- A cross-platform .NET desktop host replaces the Windows-only toolkit. Avalonia is the candidate. The browser reader and native lifecycle responsibilities continue. [ADR 0006](../adr/0006-cross-platform-desktop-host.md)
+- The foundation supports several application users and multiple Telegram accounts in each workspace. Every application operation uses a principal resolved by Access. This supersedes the single-user foundation while preserving the local desktop launch flow. [ADR 0007](../adr/0007-workspace-access-foundation.md)
+- The redesign provides a place for R01–R22. The overhaul implements the application-user foundation and designs the other deferred capabilities for later implementation. Review the design for security and performance. [ADR 0008](../adr/0008-overhaul-scope-and-final-qualification.md)
+
+This leaves the existing provenance of R01–R22 and the proposed status of derived acceptance scenarios in place. The owner directed that open Windows MVP work, including both live Telegram qualifications, be exercised on the final overhaul candidate. [Final qualification](../planning/staged-delivery.md#final-overhaul-qualification)
+
+## Qualification and ownership decisions (2026-11-22)
+
+Origin **U**. Qualify the finished MVP desktop on Windows. List Linux and other desktop validation and the long-running diagnostics tests, including UTC date rollover, under post-MVP work. Use bounded synthetic diagnostics checks before live collection. [Platform and qualification decision](../adr/0009-windows-only-mvp-desktop-qualification.md)
+
+Use Owner, Operator and Reader workspace roles with explicit Telegram account grants; a Telegram identity has one active workspace binding. Local launch stays the local access path. Later remote sign-in uses an administrator-configured OpenID Connect provider, and MCP uses separate revocable client grants. Start with a fresh archive. Remove the first-party Rust source tree in a later overhaul part. [Access decision](../adr/0010-application-users-and-client-grants.md) · [Archive initialization](../adr/0011-fresh-overhaul-archive.md) · [Source decision](../adr/0012-retire-first-party-rust-source.md)
 
 ## Windows implementation status
 
-The Windows Rust build through [f108a00](https://github.com/SapkaLabs/TeleVault/tree/f108a002af943f5d6628ce8cdd85c2483a0ba91b) is the behavioral reference. It implements browser login and discovery, independent account controls, live capture and backfill, history, retained originals, SQLite/FTS5 search, replay, packaged reader and interrupted-work recovery. It also implements the singleton control window, tray and browser reopen, confirmed service Stop/Start, blocking archive moves, icon and OS end-session drain. [Desktop changes](https://github.com/SapkaLabs/TeleVault/compare/cec3c4c...f108a00) · [Capture](https://github.com/SapkaLabs/TeleVault/pull/49) · [Recovery](https://github.com/SapkaLabs/TeleVault/pull/55)
-
-The .NET MVP must reproduce these behaviors on Windows 11, with the existing web reader/admin interface, plus qualified diagnostic logging before the first one-account live collection. The new development deliverable depends on installed .NET 11. Headless service delivery, PostgreSQL, remote media stores, post-capture compression and two-account live qualification follow the desktop MVP. [Architecture](architecture.md) · [Diagnostics](windows-diagnostic-logging.md) · [Release walkthrough](../planning/staged-delivery.md)
-
-For cutover, preserve the existing archive, media revisions and bytes, account/chat selections, pause states and last committed checkpoints. The owner accepts a fresh Telegram sign-in when protected Rust authorization cannot be reused. Keep the retained archive readable and source work paused until the same Telegram identity is verified. Preserve the original archive during conversion, validate a disposable copy and document rollback. No access to an actual owner archive or live credentials is needed to implement or qualify the synthetic cutover.
+The Windows .NET 11 MVP contains the executable and browser reader, independent Telegram account controls, selected-chat capture, retained history and originals, SQLite/FTS5 search, replay, interrupted-work recovery, native archive moves and diagnostics. The implementation inventory links the code and identifies outstanding qualification. Scope and sequencing for the new release follow the clarification above.
 
 ## Origin and scope
 
 The user used Telegram-Archive and found that a viewer without straightforward browser-driven Telegram login, chat discovery, and backup policy management was insufficient. An optional control-panel addon was considered first. The subsequent explicit request superseded that approach with a new Rust-first project.
 
-The user accepted the architectural direction and requested a repository, upstream feature/logic research, broader project research, baseline specifications, and a Wayfinder prompt. This preparation does not authorize production migration or starting the application build.
+The user accepted the architectural direction and requested a repository, upstream feature/logic research, broader project research, baseline specifications, and a Wayfinder prompt. The original preparation request authorized specification work. The separate external Telegram-Archive installation remains outside TeleVault's work.
 
 The original archive preference was messages plus **all media for selected chats**. Chat selection and Telegram login were deliberately deferred. No actual account, chat list, or credentials belong in this specification. Earlier Proxmox provisioning and clustering discussions are deployment context, not features of this product.
 
 ## MVP sequencing clarification (2026-11-12)
+
+Historical MVP scope and sequencing. The [overhaul clarification](#overhaul-clarification-2026-11-21) supersedes the release order for #40, #41, #73 and #86 and the single-user foundation.
 
 The user prioritizes a usable MVP as soon as possible: Windows-only testing and launch through an executable, retaining the browser interface. Other platforms and Docker/server delivery stay in the product plan rather than blocking the Windows MVP. The proposed larger workload envelope belongs in later planning; it is not an MVP acceptance target or an established capacity guarantee.
 
@@ -42,7 +58,7 @@ Dependencies and bundled helper binaries retain their own terms and notices; sel
 
 ## Local access and account controls (2026-11-12)
 
-The user delegated the simplest local access approach that preserves security and approved the account-control meanings in [Choose workspace access, Telegram ownership and MCP permissions](https://github.com/SapkaLabs/TeleVault/issues/7). The selected direction uses a legitimate executable launch to authorize a browser session, with a loopback-only backend and one local owner/workspace. It adds no separate TeleVault password; it retains authentication and browser-origin/CSRF controls. Exact transport, timeout and protected-storage mechanisms remain technical security decisions rather than proven safeguards.
+The user delegated the simplest local access approach that preserves security and approved the account-control meanings in [Choose workspace access, Telegram ownership and MCP permissions](https://github.com/SapkaLabs/TeleVault/issues/7). The Windows MVP used a legitimate executable launch to authorize the local owner in one workspace on a loopback-only backend. The overhaul retains this launch path and resolves the owner through the shared Access module. It adds no separate TeleVault password; it retains authentication and browser-origin/CSRF controls. Exact transport, timeout and protected-storage mechanisms remain technical security decisions rather than proven safeguards.
 
 A capture pause retains Telegram authorization and archive state. Account disconnection stops capture and revokes TeleVault's Telegram session, retaining the archive; unconfirmed revocation remains visibly pending/failed. Archive deletion is a separate confirmed action. Each Telegram account is controlled independently. See the [local access specification](local-access.md) for the selected behavior, trust boundary and proposed verification evidence.
 
@@ -62,9 +78,9 @@ Concrete browser credential transport and protected local handoff now have a sel
 
 The user agreed to SQLite for archive/configuration/work records, FTS5 for text search and managed local media files in [Choose native and server metadata, search and blob implementations](https://github.com/SapkaLabs/TeleVault/issues/11). Default to a private Windows-profile archive folder and allow another suitable local folder/drive during setup; archive data remains separate from the executable. Network/shared and cloud-synced database folders are unsupported for the MVP.
 
-The [local storage specification](windows-mvp-storage.md) records the derived ownership, publication, pressure and recovery rules. Missing/full storage must fail visibly without resetting the archive or automatically deleting retained media. A documented offline copy/verify/cutover procedure supports a larger drive. The Windows evidence is recorded above. PostgreSQL and separately deployable remote media storage are required later targets. The remote product and conformance matrix remain open.
+The [local storage specification](windows-mvp-storage.md) records the derived ownership, publication, pressure and recovery rules. Missing/full storage must fail visibly without resetting the archive or automatically deleting retained media. A documented offline copy/verify/cutover procedure supports a larger drive. Qualification is tracked in the [staged delivery plan](../planning/staged-delivery.md#final-overhaul-qualification). PostgreSQL and separately deployable remote media storage are required later targets. The remote product and conformance matrix remain open.
 
-On 2026-11-20 the owner required **native desktop Settings** to configure the database location. The GUI must let the owner select a folder and move the archive without a console. Confirmation starts a blocking desktop progress dialog. The whole service must stop before copying and stay offline through verification and cutover. The CLI remains supported. The Rust reference implements the native move and retains the CLI. [Required folder change workflow](windows-mvp-storage.md#change-the-folder-in-native-desktop-settings)
+On 2026-11-20 the owner required **native desktop Settings** to configure the database location. The GUI must let the owner select a folder and move the archive without a console. Confirmation starts a blocking desktop progress dialog. The whole service must stop before copying and stay offline through verification and cutover. The CLI remains supported. [Required folder change workflow](windows-mvp-storage.md#change-the-folder-in-native-desktop-settings)
 
 ## Captured history clarification (2026-11-12)
 
@@ -104,8 +120,8 @@ Archive identity clarification (2026-11-17): the user accepted separate account 
 
 | ID | Origin | Requirement | Completion evidence |
 |---|---|---|---|
-| R01 | U, amended | Implement the worker and desktop host in C# on .NET 11. Keep the current web reader/admin interface. Development uses installed .NET 11. | Build and launch framework-dependent output on Windows 11 and exercise the parity walkthrough. |
-| R02 | U, amended 2026-11-20 | Run locally with a browser reader and one native desktop control window for service, browser and tray actions. | Document and test installation, browser setup, restart and uninstall on supported systems. Exercise desktop controls and OS shutdown in A15. |
+| R01 | U, amended | Implement the worker and desktop host in C# on .NET 11. Keep the current web reader/admin interface. Development uses installed .NET 11. | Build and launch framework-dependent output and exercise the target Windows acceptance walkthrough. |
+| R02 | U, amended 2026-11-20 and sequenced 2026-11-22 | Run locally with a browser reader and one native desktop control window for service, browser and tray actions. | Document and test installation, browser setup, restart and uninstall on supported systems. Exercise desktop controls and OS shutdown in A15. |
 | R03 | U | Support a headless archive worker as an OS service, controlled through the same web admin interface. Allow Docker deployment with independent database and media services. | After MVP, run without a desktop session and verify service lifecycle, authorization and independent persistence. |
 | R04 | U | Support independently configured metadata and binary storage. Use SQLite plus managed files locally and PostgreSQL plus durable remote media storage for larger installations. | Exercise the shared archive contracts against real supported providers at their delivery stage. |
 | R05 | U | Multi-tenant operation. | Two workspaces cannot access each other's content, credentials, events, jobs, search, or blobs through any supported interface. |
@@ -125,7 +141,7 @@ Archive identity clarification (2026-11-17): the user accepted separate account 
 | R19 | D | Protect credentials and sessions; provide auditability and recoverable key management. | Secrets are encrypted and redacted; role changes and administrative actions audited; recovery is exercised. |
 | R20 | E; U history clarification (2026-11-12) | Preserve full captured text/media change history, including deletion observations, as explicitly clarified above. Meaningful metadata and processing provenance remain evidence-informed additions. | Distinct observed revisions and source deletions survive re-ingestion without overwriting prior observations/media; duplicate delivery does not create fake history; availability states remain explicit. |
 | R21 | E | Provide export/import and archive verification appropriate to long-term ownership. | A defined portable export/import path and metadata/blob verification exercise are specified before claiming archival completeness. |
-| R22 | U | Provide detailed diagnostics before the first live collection, with selectable severity, launch/version correlation, and library-managed rotation and expiry. | Exercise native GUI and CLI level changes, seven-day and 2 GB oldest-first retention, and TRACE privacy on a synthetic Windows archive. [Diagnostic logging specification](windows-diagnostic-logging.md) |
+| R22 | U | Provide detailed diagnostics before the first live collection, with selectable severity, launch/version correlation, and library-managed rotation and expiry. | Exercise native GUI and CLI level changes, scaled checks of age and 2 GB oldest-first retention, and TRACE privacy on a synthetic Windows archive. Run long-duration retention and real UTC rollover post-MVP. [Diagnostic logging specification](windows-diagnostic-logging.md) |
 
 ## User journeys
 
@@ -157,7 +173,7 @@ These scenarios specify observable behavior, not a required internal framework. 
 - **A14 (R19/R21):** recover a disposable archive from metadata, blobs, and separately protected keys; verify representative messages and media. Replication alone is not counted as backup.
 - **A15 (R02/R15/R17/R19)** — Run the [desktop lifecycle checks](desktop-lifecycle.md#proposed-windows-acceptance-checks) against the packaged executable, including a native Settings folder move and a real OS end-session event during active work.
 
-- **A16 (R22)** — Verify six thresholds and live GUI/CLI controls, private correlated records, age and aggregate size independently across launches, bounded shutdown and TRACE privacy before the one-account live run. [Diagnostic checks](windows-diagnostic-logging.md)
+- **A16 (R22)** — Verify six thresholds and live GUI/CLI controls, private correlated records, bounded synthetic age/size behavior across launches, bounded shutdown and TRACE privacy before the one-account live run. Defer the long-running tests to post-MVP. [Diagnostic checks](windows-diagnostic-logging.md)
 
 ## Policy semantics to decide explicitly
 
@@ -184,4 +200,4 @@ The initial product is a browser archive and reader with a native lifecycle cont
 
 The .NET Windows design preserves protected Telegram authorization, scoped SQLite/FTS5 and local media, selected-chat capture and retained observations. Headless hosting, PostgreSQL and durable remote blobs are later delivery commitments. Remote provider selection, service access, compression profiles and restore targets remain later decisions. [Wayfinder decision map](https://github.com/SapkaLabs/TeleVault/issues/1)
 
-See [architecture](architecture.md) for candidate answers and decision questions. The earlier two-port addon idea is historical context, not a requirement for this replacement to expose two ports or retain the old app.
+See [architecture](architecture.md) for the target design and the remaining product decisions. The earlier two-port addon idea is historical context, not a requirement for this replacement to expose two ports or retain the old app.

@@ -1,0 +1,3 @@
+# Resolve application access through workspace membership
+
+Accepted on 2026-11-21. The overhaul establishes application users and workspace memberships while preserving several independently connected Telegram accounts per workspace. All application operations use a principal resolved by Access with the effective workspace, Telegram accounts and operations. The local launch grant produces this principal today. A later sign-in method must produce the same kind of principal. This supersedes the single-user product foundation. It preserves the existing local launch behavior and assigns later identity and MCP delivery to [#19](https://github.com/SapkaLabs/TeleVault/issues/19).

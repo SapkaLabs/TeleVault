@@ -4,11 +4,11 @@ Status: access policy resolved on 2026-11-12 in [Choose workspace access, Telegr
 
 ## Identity and access boundary
 
-The MVP has one local application-user principal, acting as owner of one workspace, with multiple independently connected Telegram accounts. Trust the launching Windows profile; do not introduce another TeleVault password or an external identity provider for this local workflow.
+The local launch flow issues a principal for the local application user's authorized workspace and Telegram accounts. The Windows MVP used one owner and one workspace. The overhaul applies the [shared Access module](module-interfaces.md#access) to this flow. The local workflow trusts the launching OS profile and uses no separate TeleVault password.
 
 The owner can administer and view that workspace's accounts and archive. Preserve explicit workspace and account ownership in metadata, sessions, jobs, blobs, queries and browser events. Resolve the principal and allowed workspace on the server; a supplied workspace ID or possession of a blob identifier is not authorization. Use shared application authorization for supported commands and reads, including media and event delivery.
 
-The initial UI has no account sharing, workspace transfer or multi-user administration. Later workspace memberships and MCP grants remain separate decisions; they must use the same authorization seam.
+The foundation resolves local users from workspace memberships and applicable grants. The Windows MVP UI remains the historical one-owner example. A future remote sign-in or MCP client must use the same application operations and its own approved admission method.
 
 ## Launch and browser-session lifecycle
 
@@ -23,13 +23,13 @@ The new **Open browser** button uses the same one-use owner bootstrap as executa
 - When an instance is already running, reopening the UI must use an owner-authorized local handoff. Do not add an unauthenticated HTTP endpoint that hands out a fresh owner token.
 - Failure to establish an authorized browser session must fail closed; no password-free mode may disable authorization as a fallback.
 
-The selected protocol direction and its remaining release gates follow below. Cookie/SameSite behavior must not be assumed to isolate different loopback ports or local services. A successful automatic launch alone is not security evidence.
+The historical Windows protocol and the target release gates follow below. Cookie/SameSite behavior must not be assumed to isolate different loopback ports or local services. A successful automatic launch alone is not security evidence.
 
 ## Accepted browser behavior and selected protocol direction (2026-11-17)
 
 The human explicitly accepted reopening TeleVault's executable after refreshing/closing the tab or reaching a 12-hour browser-access limit, while capture and Telegram authorization continue in the backend. Reopening contacts the existing instance; it does not start a second archive owner or require Telegram login again merely because browser access expired. After authorization, resume the existing server-side login/configuration/work state. Do not restart a Telegram login attempt on browser refresh.
 
-The following are the derived protocol choices supported by the [immutable prototype report](https://github.com/SapkaLabs/TeleVault/blob/aab8f9af131e6edc1c6f55bd6a9ad38d101a6c2c/docs/prototypes/windows-browser-auth/README.md), subject to the release gates below. The human's verdict accepts the behavior and outstanding checks; it is not a claim that they specified or tested each API or numerical implementation default.
+The following record the historical Windows MVP mechanisms supported by the [immutable prototype report](https://github.com/SapkaLabs/TeleVault/blob/aab8f9af131e6edc1c6f55bd6a9ad38d101a6c2c/docs/prototypes/windows-browser-auth/README.md), subject to the release gates below. The human's verdict accepts the behavior and outstanding checks; it is not a claim that they specified or tested each API or numerical implementation default.
 
 - Exclusively own both `127.0.0.1` and `::1` listeners on the same port before opening a browser or minting a bootstrap. Use a fresh CSPRNG 128-bit `tv-<random>.localhost` hostname per backend process and exact Host/Origin validation. A previously registered service worker at a reused origin must not control the new instance. Fail closed if required listeners cannot be owned; an IPv6-disabled fallback is not established.
 - Reopen through a local-only named pipe with an explicit protected current-user DACL, first/sole-instance ownership, remote-client rejection and client identity/elevation checks. Keep its handle across requests. The client validates the server owner and grants Identification-level impersonation only. This trusts the Windows owner, not an independently authenticated executable identity.
@@ -41,13 +41,17 @@ The following are the derived protocol choices supported by the [immutable proto
 
 Cookie-only sessions were rejected because cookies do not isolate ports. Native EventSource does not provide the required arbitrary header interface. Whole-file Blob downloads do not provide the general large-media/range contract, and URL media capabilities introduce separate exposure/lifetime concerns. Persistent browser credentials or worker-wide grants would change the accepted lifecycle/isolation trade-off. These alternatives remain reasons to reopen the decision if the chosen bridge fails its supported-browser gates, not silent fallbacks.
 
+## Target launch credential transport
+
+The launched URL carries only the owned local origin and a nonsecret navigation identifier. Keep all credential and archive content out of URLs, including fragments. The one-use exchange remains instance-bound, bounded, replay-resistant and required before protected access. Part 2 preserves the existing launch behavior during restructuring. Part 4 qualifies a URL-free proof path and the preserved browser lifecycle. Preserve the accepted local launch experience during qualification. If a prototype needs a user-visible confirmation, evaluate it as a candidate change to the launch interaction. An instance-bound challenge sent in an exact-origin POST by the intended tab and approved in the trusted native window is one candidate. Bind approval to the challenged tab's proof of possession, consume it once, and fail closed if expired, cancelled or ambiguous. Visiting the loopback address or knowing the navigation ID conveys no authority. Require independent synthetic confirmation and replay/usurpation checks before accepting a mechanism.
+
 ## Browser protocol release gates
 
-The November prototype exercised Windows Chromium, owner-only IPC and synthetic data. Its limits are recorded below. The subsequent Windows qualification records the six gates against the packaged application and Rust/Edge fixtures. Changes to desktop launch, Stop and browser reopen must preserve these behaviors. [Windows qualification results by gate](https://github.com/SapkaLabs/TeleVault/pull/53)
+The historical November prototype and Windows qualification exercised owner-only IPC and synthetic data on particular Windows candidates. Repeat all six gates on the final Windows package. Run applicable platform equivalents when another OS enters post-MVP qualification. Keep the accepted launch, reopen, Stop, restore and expiry behavior. [Windows qualification results by gate](https://github.com/SapkaLabs/TeleVault/pull/53)
 
 1. Actual executable/default-browser launch/reopen on the supported Windows/browser versions and profiles; localhost/proxy/address-family behavior, occupied-port handling and IPv6-disabled failure behavior.
-2. Browser history/session restoration, copied/expired/replayed launch links, OS/browser URL exposure, old-origin cleanup and forced worker termination. Controller replacement was exercised; forced termination and restoration were not.
-3. True second-user, alternate-elevation and remote-pipe cases. Restricted-token denial and actual DACL inspection are narrower completed evidence.
+2. Browser history/session restoration, copied launch links, expired/replayed proofs, no credential or content in launched URLs, old-origin cleanup and forced worker termination. A copied URL or another tab alone cannot mint a grant.
+3. True second-user, alternate-elevation and remote-pipe cases on Windows. A later OS must document and run the analogous owner/session and local-endpoint cases. Restricted-token denial and actual DACL inspection are narrower completed evidence.
 4. Blocked TCP writes, byte/count/connection ceilings, disconnect/header-write failures and response-admission races. Backlog resync was exercised; network saturation and the full resource envelope were not.
 5. Persisted SQLite snapshot/high-water/replay and archive epoch across an actual restart, including authentication loss, foreign/future/expired cursors and resnapshot backoff. The prototype's event store was in memory.
 6. The full authorized media/download allowlist, all required Range behavior, UI lock/reopen recovery, and production HTTP input/deadline/rate limits plus bounded bootstrap/grant storage. Replay and buffer limits follow the [jobs/events contract](windows-mvp-jobs-events.md).
