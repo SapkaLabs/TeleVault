@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using TeleVault.Platform;
 
 namespace TeleVault.Desktop;
 
@@ -7,7 +8,7 @@ internal sealed class AvaloniaTrayIcon : ITrayIcon
 {
     private readonly TrayIcon? _icon;
 
-    internal AvaloniaTrayIcon(bool available, Application app, WindowIcon icon, Action open, Func<Task> exit)
+    internal AvaloniaTrayIcon(bool available, Avalonia.Application app, WindowIcon icon, Action open, Func<Task> exit)
     {
         if (!available)
             return;

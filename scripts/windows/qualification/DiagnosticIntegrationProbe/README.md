@@ -1,6 +1,6 @@
 # Integrated diagnostic qualification
 
-Build the probe from the same commit with the same configuration as the Windows candidate. It references the production desktop and worker assemblies. Before starting, compare their SHA-256 digests with the two DLLs from the app ZIP, verify their ProductVersion and record the app ZIP and probe ZIP SHA-256 values. Run on Windows 11 x64 with the .NET 11 desktop and ASP.NET shared frameworks. Use separate fresh local NTFS directories for each scenario.
+Build the probe from the same commit with the same configuration as the Windows candidate. It references the production desktop and worker assemblies. Before starting, compare their SHA-256 digests with the two DLLs from the app ZIP, verify their ProductVersion and record the app ZIP and probe ZIP SHA-256 values. Run on Windows 11 x64 with the .NET 11 base and ASP.NET Core shared frameworks. Use separate fresh local NTFS directories for each scenario.
 
 The probe never starts the desktop window, opens a browser or contacts Telegram. The capture test supplies an in-memory Telegram client and writes a disposable SQLite archive. The production test requires at least 5 GB free and writes six million structured records through the real writer.
 

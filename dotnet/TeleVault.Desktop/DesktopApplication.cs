@@ -14,7 +14,7 @@ namespace TeleVault.Desktop;
 
 [SupportedOSPlatform("windows")]
 internal sealed class DesktopApplication(DesktopService service, DesktopLifecycle lifecycle, DiagnosticLog diagnostics,
-    Action<MainWindow> listen) : Application
+    Action<MainWindow> listen) : Avalonia.Application
 {
     private static readonly TimeSpan EndSessionBudget = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan DiagnosticDrainBudget = TimeSpan.FromSeconds(1);

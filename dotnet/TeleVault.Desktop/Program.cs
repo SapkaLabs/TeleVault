@@ -75,7 +75,7 @@ internal static class Program
         if (instance is null)
             return control ? ReportLevel(residentLevel) : 0;
 
-        var preferences = new DiagnosticPreferences(DiagnosticPreferences.DefaultRoot);
+        var preferences = new DiagnosticPreferences(DiagnosticPreferences.DefaultRoot, new WindowsArchiveFiles());
         if (control)
         {
             if (threshold is { } level)
