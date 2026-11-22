@@ -42,16 +42,20 @@ public sealed class WindowsArchiveProfile
     public void RegisterArchive(IServiceCollection services, string? initialDirectory = null)
     {
         services.AddSingleton(_ => Open(initialDirectory));
-        services.AddSingleton(provider => new WindowsTelegramRegistration(
-            _root, provider.GetRequiredService<MountedArchive>().Metadata, _protector, _files));
+        services.AddSingleton(provider =>
+        {
+            var metadata = provider.GetRequiredService<MountedArchive>().Metadata;
+            return new ProtectedTelegramRegistration(_root, metadata.Identity, metadata.ReadTelegramRegistration,
+                metadata.TrySaveTelegramRegistration, _protector, _files);
+        });
         services.AddHostedService<MountGuard>();
         services.AddSingleton(provider =>
         {
             var mounted = provider.GetRequiredService<MountedArchive>();
             var metadata = mounted.Metadata;
             var diagnostics = provider.GetService<WorkerDiagnostics>();
-            var registrations = provider.GetRequiredService<WindowsTelegramRegistration>();
-            WindowsTelegramSession SessionFor(TelegramSessionOwner owner) => new(_root, owner, metadata.IsTelegramSessionCurrent, _protector, _files);
+            var registrations = provider.GetRequiredService<ProtectedTelegramRegistration>();
+            ProtectedTelegramSession SessionFor(TelegramSessionOwner owner) => new(_root, owner, metadata.IsTelegramSessionCurrent, _protector, _files);
             return new TelegramAccounts(metadata,
                 (owner, requireExistingSession) =>
                 {
@@ -71,7 +75,7 @@ public sealed class WindowsArchiveProfile
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();
-            var api = new TelegramBrowserApi(archive.Metadata, provider.GetRequiredService<WindowsTelegramRegistration>(),
+            var api = new TelegramBrowserApi(archive.Metadata, provider.GetRequiredService<ProtectedTelegramRegistration>(),
                 provider.GetRequiredService<TelegramAccounts>());
             return new BrowserWorker(assetDirectory, (app, access) =>
             {

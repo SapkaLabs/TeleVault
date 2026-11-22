@@ -5,6 +5,15 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="TeleVault.Data" />
+    <InternalsVisibleTo Include="TeleVault.Data.Sqlite" />
+    <InternalsVisibleTo Include="TeleVault.Telegram" />
+    <InternalsVisibleTo Include="TeleVault.Application" />
+    <InternalsVisibleTo Include="TeleVault.Web" />
     <InternalsVisibleTo Include="TeleVault.Worker" />
+    <InternalsVisibleTo Include="TeleVault" />
+    <InternalsVisibleTo Include="TeleVault.Worker.Tests" />
+    <InternalsVisibleTo Include="TeleVault.ReaderBrowserFixture" />
+    <InternalsVisibleTo Include="TeleVault.DiagnosticIntegrationProbe" />
   </ItemGroup>
 </Project>

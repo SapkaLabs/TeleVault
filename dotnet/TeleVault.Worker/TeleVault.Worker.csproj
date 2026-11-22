@@ -10,11 +10,12 @@
     <InternalsVisibleTo Include="TeleVault.DiagnosticIntegrationProbe" />
     <InternalsVisibleTo Include="TeleVault.Worker.Tests" />
     <InternalsVisibleTo Include="TeleVault.ReaderBrowserFixture" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <ProjectReference Include="../TeleVault.Contracts/TeleVault.Contracts.csproj" />
     <ProjectReference Include="../TeleVault.Platform/TeleVault.Platform.csproj" />
-    <PackageReference Include="WTelegramClient" Version="4.4.11" />
-    <EmbeddedResource Include="../../src/archive/schema.sql;../../src/archive/authorization.sql;../../src/archive/events.sql;../../src/archive/work.sql;../../src/archive/policy.sql;../../src/archive/capture.sql;../../src/archive/media.sql;../../src/archive/reader.sql"
-                      LogicalName="TeleVault.ArchiveSchema.%(Filename)%(Extension)" />
+    <ProjectReference Include="../TeleVault.Data/TeleVault.Data.csproj" />
+    <ProjectReference Include="../TeleVault.Data.Sqlite/TeleVault.Data.Sqlite.csproj" />
+    <ProjectReference Include="../TeleVault.Telegram/TeleVault.Telegram.csproj" />
+    <ProjectReference Include="../TeleVault.Application/TeleVault.Application.csproj" />
+    <ProjectReference Include="../TeleVault.Web/TeleVault.Web.csproj" />
   </ItemGroup>
 </Project>

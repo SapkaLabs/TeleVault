@@ -1,0 +1,59 @@
+using System.Collections.Immutable;
+using TeleVault.Worker.Telegram;
+
+namespace TeleVault.Worker.Storage;
+
+internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDisposable
+{
+    ArchiveIdentity Identity { get; }
+    string ReaderFolder { get; }
+
+    void RecoverBulkWork(AccountArchive scope);
+    void SuspendBulkWork(AccountArchive scope);
+    Task RenewBulkClaimUntilAsync(LiveCaptureAuthority authority, long job, long attempt, CancellationToken completed);
+    (string Connection, bool KnownGap)? ReadTelegramCaptureHealth(AccountArchive scope);
+    bool TryApplyTelegramPolicy(LiveCaptureAuthority authority);
+    void MarkTelegramCaptureInterrupted(LiveCaptureAuthority authority);
+    void ScheduleTelegramReconciliation(LiveCaptureAuthority authority);
+    bool IsMediaStoreInitialized();
+    void MarkMediaStoreInitialized();
+    SqliteRuntime ReadRuntime();
+    ArchiveMediaTransfer? TryClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes);
+    RetryArchiveJob RecheckMediaStorage(long workspace, long job, long freeBytes);
+    bool TryCommitMediaChunk(ArchiveMediaTransfer transfer, MediaChunk? chunk, bool complete, ImmutableArray<byte> reference,
+        OriginalPreviewType? preview = null);
+    bool TryCommitMediaVerification(ArchiveMediaTransfer transfer);
+    void DeferMediaTransfer(ArchiveMediaTransfer transfer, ArchiveJobCondition? condition, DateTimeOffset? retryAt = null);
+    IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace);
+    ReaderSnapshot ReadReaderSnapshot(long workspace, (long Account, long Chat)? conversation = null);
+    ReaderRoster ReadReaderRoster(AccountArchive scope, ReaderRosterCursor? after);
+    ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query);
+    ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after);
+    ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation);
+    ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after);
+    ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision);
+    MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
+    ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query);
+    ReaderPreferences ReadReaderPreferences(long workspace);
+    ReaderPreferences SaveReaderPreferences(long workspace, ReaderPreferenceChange change);
+    ArchiveReplay ReadArchiveReplay(long workspace, ArchiveCursor after);
+    void MaintainBrowserReplay(long workspace);
+    Guid? ReadTelegramRegistration(long workspace);
+    IReadOnlyList<long> ReadTelegramWorkspaces();
+    TelegramAccountSnapshot? ReadTelegramAccount(AccountArchive scope);
+    (Guid? Registration, IReadOnlyList<TelegramAccountSnapshot> Accounts) ReadTelegramSetup(long workspace);
+    TelegramAccountSnapshot CreateTelegramAccount(long workspace, string name);
+    bool IsTelegramSessionCurrent(TelegramSessionOwner owner);
+    TelegramAccountSnapshot? TrySaveTelegramAuthorization(
+        TelegramAccountSnapshot expected, TelegramAccountAuthorization proposed);
+    TelegramHistoryClaim? TryClaimTelegramHistory(LiveCaptureAuthority authority);
+    bool TryCommitTelegramHistory(TelegramHistoryClaim claim, TelegramHistoryPage page);
+    void RetryTelegramHistory(TelegramHistoryClaim claim, DateTimeOffset retryAt, ArchiveJobCondition? condition = null);
+    TelegramCatalogPage ReadTelegramCatalog(AccountArchive scope, long after, string search);
+    TelegramPolicyRevisions? TrySetTelegramSelection(AccountArchive scope, long expected, IReadOnlyList<TelegramSelectionEdit> edits);
+    TelegramLivePlan? ReadTelegramLivePlan(AccountArchive scope);
+    bool TryPublishTelegramDiscovery(LiveCaptureAuthority authority, IReadOnlyList<DiscoveredTelegramChat> chats);
+    IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long? account, long after);
+    ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long? account, long after);
+    RetryArchiveJob RetryJob(long workspace, long job);
+}
