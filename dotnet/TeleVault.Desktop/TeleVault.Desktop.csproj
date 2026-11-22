@@ -16,6 +16,7 @@
     <AssemblyMetadata Include="TeleVaultChannel" Value="stable" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../TeleVault.Platform.Windows/TeleVault.Platform.Windows.csproj" />
     <ProjectReference Include="../TeleVault.Worker/TeleVault.Worker.csproj" />
     <InternalsVisibleTo Include="TeleVault.DiagnosticIntegrationProbe" />
     <Content Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

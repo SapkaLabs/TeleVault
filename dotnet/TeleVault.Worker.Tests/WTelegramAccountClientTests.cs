@@ -1,3 +1,4 @@
+using TeleVault.Platform.Windows;
 using System.Runtime.Versioning;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Worker.Storage;
@@ -79,7 +80,7 @@ public sealed class WTelegramAccountClientTests
             var owner = new TelegramSessionOwner(new ArchiveIdentity("0123456789abcdef0123456789abcdef"),
                 new AccountArchive(1, 11), Guid.NewGuid(), 1);
             bool current = true;
-            var session = new WindowsTelegramSession(profile, owner, binding => current && binding == owner);
+            var session = new WindowsTelegramSession(profile, owner, binding => current && binding == owner, new DpapiSecretProtector());
             var registration = new TelegramApplicationRegistration(1, "0123456789abcdef0123456789abcdef");
             Assert.ThrowsExactly<FileNotFoundException>(() => new WTelegramAccountClient(registration, session, requireExistingSession: true));
             await using var adapter = new WTelegramAccountClient(registration, session, requireExistingSession: false);

@@ -1,3 +1,4 @@
+using TeleVault.Platform;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Runtime.Versioning;
@@ -24,6 +25,7 @@ internal sealed class WindowsTelegramSession
 {
     private const int HeaderLength = 4 + 32 + 16 + 3 * sizeof(long);
     private readonly TelegramSessionOwner _owner;
+    private readonly ISecretProtector _protector;
     private readonly Func<TelegramSessionOwner, bool> _isCurrent;
     private readonly WindowsProtectedTelegramFile _file;
     private readonly WindowsProtectedTelegramFile _challenge;
@@ -31,12 +33,13 @@ internal sealed class WindowsTelegramSession
     private Exception? _saveFailure;
 
     internal WindowsTelegramSession(string profile, TelegramSessionOwner owner,
-        Func<TelegramSessionOwner, bool> isCurrent)
+        Func<TelegramSessionOwner, bool> isCurrent, ISecretProtector protector)
     {
         _owner = owner;
         _isCurrent = isCurrent;
-        _file = new WindowsProtectedTelegramFile(profile, "telegram-sessions", ".session", CreateHeader(owner, "TVS1"u8));
-        _challenge = new WindowsProtectedTelegramFile(profile, "telegram-sessions", ".challenge", CreateHeader(owner, "TVC1"u8));
+        _protector = protector;
+        _file = new WindowsProtectedTelegramFile(profile, "telegram-sessions", ".session", CreateHeader(owner, "TVS1"u8), protector);
+        _challenge = new WindowsProtectedTelegramFile(profile, "telegram-sessions", ".challenge", CreateHeader(owner, "TVC1"u8), protector);
     }
 
     internal byte[]? Load()
@@ -116,7 +119,7 @@ internal sealed class WindowsTelegramSession
     {
         try
         {
-            return ImmutableArray.Create(ProtectedData.Protect(value, CaptureEntropy(purpose), DataProtectionScope.CurrentUser));
+            return ImmutableArray.Create(_protector.Protect(value, CaptureEntropy(purpose)));
         }
         finally
         {
@@ -125,7 +128,7 @@ internal sealed class WindowsTelegramSession
     }
 
     internal byte[] ReadCaptureRecord(TelegramCaptureSecret purpose, ImmutableArray<byte> value) =>
-        ProtectedData.Unprotect(value.ToArray(), CaptureEntropy(purpose), DataProtectionScope.CurrentUser);
+        _protector.Unprotect(value.ToArray(), CaptureEntropy(purpose));
 
     private byte[] CaptureEntropy(TelegramCaptureSecret purpose)
     {

@@ -1,3 +1,4 @@
+using TeleVault.Platform;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
@@ -24,9 +25,11 @@ public sealed class WindowsArchiveProfile
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
     private readonly string _root;
+    private readonly ISecretProtector _protector;
 
-    public WindowsArchiveProfile(string root)
+    public WindowsArchiveProfile(string root, ISecretProtector protector)
     {
+        _protector = protector;
         _root = WindowsArchivePaths.LocalFolder(root);
         WindowsArchivePaths.ValidateArchiveFolder(_root);
     }
@@ -35,7 +38,7 @@ public sealed class WindowsArchiveProfile
     {
         services.AddSingleton(_ => Open(initialDirectory));
         services.AddSingleton(provider => new WindowsTelegramRegistration(
-            _root, provider.GetRequiredService<MountedArchive>().Metadata));
+            _root, provider.GetRequiredService<MountedArchive>().Metadata, _protector));
         services.AddHostedService<MountGuard>();
         services.AddSingleton(provider =>
         {
@@ -43,7 +46,7 @@ public sealed class WindowsArchiveProfile
             var metadata = mounted.Metadata;
             var diagnostics = provider.GetService<WorkerDiagnostics>();
             var registrations = provider.GetRequiredService<WindowsTelegramRegistration>();
-            WindowsTelegramSession SessionFor(TelegramSessionOwner owner) => new(_root, owner, metadata.IsTelegramSessionCurrent);
+            WindowsTelegramSession SessionFor(TelegramSessionOwner owner) => new(_root, owner, metadata.IsTelegramSessionCurrent, _protector);
             return new TelegramAccounts(metadata,
                 (owner, requireExistingSession) =>
                 {

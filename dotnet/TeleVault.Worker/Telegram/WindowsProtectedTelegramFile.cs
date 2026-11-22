@@ -1,3 +1,4 @@
+using TeleVault.Platform;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using TeleVault.Worker.Storage;
@@ -5,7 +6,8 @@ using TeleVault.Worker.Storage;
 namespace TeleVault.Worker.Telegram;
 
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsProtectedTelegramFile(string profile, string directory, string suffix, byte[] header)
+internal sealed class WindowsProtectedTelegramFile(string profile, string directory, string suffix, byte[] header,
+    ISecretProtector protector)
 {
     private readonly string _directory = Path.Combine(profile, directory);
     private readonly string _name = Convert.ToHexStringLower(SHA256.HashData(header)) + suffix;
@@ -20,7 +22,7 @@ internal sealed class WindowsProtectedTelegramFile(string profile, string direct
                 FileAccess.Read, FileShare.Read, FileMode.Open);
             var encrypted = new byte[checked((int)file.Length)];
             file.ReadExactly(encrypted);
-            byte[] payload = ProtectedData.Unprotect(encrypted, header, DataProtectionScope.CurrentUser);
+            byte[] payload = protector.Unprotect(encrypted, header);
             try
             {
                 if (payload.Length <= header.Length || !payload.AsSpan(0, header.Length).SequenceEqual(header))
@@ -49,7 +51,7 @@ internal sealed class WindowsProtectedTelegramFile(string profile, string direct
         {
             header.CopyTo(payload, 0);
             content.CopyTo(payload.AsSpan(header.Length));
-            encrypted = ProtectedData.Protect(payload, header, DataProtectionScope.CurrentUser);
+            encrypted = protector.Protect(payload, header);
         }
         finally
         {

@@ -1,3 +1,4 @@
+using TeleVault.Platform.Windows;
 using System.Collections.Immutable;
 using System.Runtime.Versioning;
 using Microsoft.Data.Sqlite;
@@ -241,7 +242,7 @@ public sealed class ArchiveMediaTransferTests
 
         internal Fixture()
         {
-            _profile = new WindowsArchiveProfile(Path.Combine(_root.FullName, "profile"));
+            _profile = new WindowsArchiveProfile(Path.Combine(_root.FullName, "profile"), new DpapiSecretProtector());
             _archiveLocation = Path.Combine(_root.FullName, "archive");
             Archive = _profile.Open(_archiveLocation);
             var metadata = Archive.Metadata;

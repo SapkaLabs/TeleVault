@@ -1,3 +1,4 @@
+using TeleVault.Platform.Windows;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using TeleVault.Diagnostics;
@@ -97,7 +98,7 @@ internal static class Program
 
     private static int RunOwned(string[] args, string profileDirectory, string? folder, DesktopInstance instance, DiagnosticLog diagnostics)
     {
-        var archive = new WindowsArchiveProfile(profileDirectory);
+        var archive = new WindowsArchiveProfile(profileDirectory, new DpapiSecretProtector());
         if (args is ["--copy-archive", string copy])
         {
             Guid operation = Guid.NewGuid();
@@ -131,7 +132,7 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        var service = new DesktopService(archive, folder, diagnostics);
+        var service = new DesktopService(archive, folder, diagnostics, new WindowsBrowserLauncher());
         using var window = new MainWindow(service, archive, diagnostics);
         try
         {

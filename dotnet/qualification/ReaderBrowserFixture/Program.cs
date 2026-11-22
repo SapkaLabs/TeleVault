@@ -1,3 +1,4 @@
+using TeleVault.Platform.Windows;
 using System.Collections.Immutable;
 using System.Runtime.Versioning;
 using System.Text.Json;
@@ -23,7 +24,7 @@ internal static class Program
         var root = Directory.CreateTempSubdirectory("TeleVault-reader-browser-");
         try
         {
-            var profile = new WindowsArchiveProfile(Path.Combine(root.FullName, "profile"));
+            var profile = new WindowsArchiveProfile(Path.Combine(root.FullName, "profile"), new DpapiSecretProtector());
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);

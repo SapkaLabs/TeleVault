@@ -1,3 +1,4 @@
+using TeleVault.Platform.Windows;
 using System.Runtime.Versioning;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Worker.Storage;
@@ -17,7 +18,7 @@ public sealed class WindowsTelegramRegistrationTests
 
         using var fixture = new Fixture();
         using var archive = fixture.Open();
-        var store = new WindowsTelegramRegistration(fixture.Profile, archive);
+        var store = new WindowsTelegramRegistration(fixture.Profile, archive, new DpapiSecretProtector());
         var initial = new TelegramApplicationRegistration(1, "0123456789abcdef0123456789abcdef");
         var replacement = new TelegramApplicationRegistration(2, "fedcba9876543210fedcba9876543210");
         Guid revision = store.TrySave(1, null, initial) ?? throw new AssertFailedException("First save failed.");
@@ -56,7 +57,7 @@ public sealed class WindowsTelegramRegistrationTests
         using var fixture = new Fixture();
         using var archive = fixture.Open();
         Directory.CreateDirectory(fixture.Registrations);
-        var store = new WindowsTelegramRegistration(fixture.Profile, archive);
+        var store = new WindowsTelegramRegistration(fixture.Profile, archive, new DpapiSecretProtector());
         var registration = new TelegramApplicationRegistration(1, "0123456789abcdef0123456789abcdef");
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => store.TrySave(1, null, registration));
         Assert.IsNull(archive.ReadTelegramRegistration(1));

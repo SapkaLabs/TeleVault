@@ -1,5 +1,8 @@
 <Solution>
   <Folder Name="/dotnet/">
+    <Project Path="dotnet/TeleVault.Contracts/TeleVault.Contracts.csproj" />
+    <Project Path="dotnet/TeleVault.Platform/TeleVault.Platform.csproj" />
+    <Project Path="dotnet/TeleVault.Platform.Windows/TeleVault.Platform.Windows.csproj" />
     <Project Path="dotnet/TeleVault.Desktop/TeleVault.Desktop.csproj" />
     <Project Path="dotnet/TeleVault.Worker/TeleVault.Worker.csproj" />
     <Project Path="dotnet/TeleVault.Worker.Tests/TeleVault.Worker.Tests.csproj" />

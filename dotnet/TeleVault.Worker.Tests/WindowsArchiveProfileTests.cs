@@ -1,3 +1,4 @@
+using TeleVault.Platform.Windows;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Worker.Storage;
 
@@ -16,7 +17,7 @@ public sealed class WindowsArchiveProfileTests
         using var scratch = new Scratch();
         string home = Path.Combine(scratch.Root.FullName, "profile");
         string original = Path.Combine(home, "archive");
-        var profile = new WindowsArchiveProfile(home);
+        var profile = new WindowsArchiveProfile(home, new DpapiSecretProtector());
         await using var worker = new ArchiveWorkerHost(services => profile.RegisterArchive(services));
 
         await worker.StartAsync();
@@ -45,7 +46,7 @@ public sealed class WindowsArchiveProfileTests
         string original = Path.Combine(scratch.Root.FullName, "archive");
         string backup = Path.Combine(scratch.Root.FullName, "backup");
         string moved = Path.Combine(scratch.Root.FullName, "moved");
-        var profile = new WindowsArchiveProfile(home);
+        var profile = new WindowsArchiveProfile(home, new DpapiSecretProtector());
         await using (var worker = new ArchiveWorkerHost(services => profile.RegisterArchive(services, original)))
         {
             await worker.StartAsync();
@@ -82,10 +83,10 @@ public sealed class WindowsArchiveProfileTests
         string home = Path.Combine(scratch.Root.FullName, "profile");
         string original = Path.Combine(scratch.Root.FullName, "original");
         string moved = Path.Combine(scratch.Root.FullName, "restored");
-        var profile = new WindowsArchiveProfile(home);
+        var profile = new WindowsArchiveProfile(home, new DpapiSecretProtector());
         using (profile.Open(original)) { }
 
-        var recoveryProfile = new WindowsArchiveProfile(Path.Combine(scratch.Root.FullName, "recovery-profile"));
+        var recoveryProfile = new WindowsArchiveProfile(Path.Combine(scratch.Root.FullName, "recovery-profile"), new DpapiSecretProtector());
         recoveryProfile.RestoreArchive(original, moved);
         Assert.AreEqual(File.ReadAllText(Path.Combine(original, "store.id")), File.ReadAllText(Path.Combine(moved, "store.id")));
         using var recovered = recoveryProfile.Open();
@@ -102,7 +103,7 @@ public sealed class WindowsArchiveProfileTests
         string home = Path.Combine(scratch.Root.FullName, "profile");
         string original = Path.Combine(scratch.Root.FullName, "original");
         string recovered = Path.Combine(scratch.Root.FullName, "recovered");
-        var profile = new WindowsArchiveProfile(home);
+        var profile = new WindowsArchiveProfile(home, new DpapiSecretProtector());
         using (profile.Open(original)) { }
         profile.CopyArchive(recovered, select: false);
 

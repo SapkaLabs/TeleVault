@@ -1,3 +1,4 @@
+using TeleVault.Platform.Windows;
 using System.Collections.Immutable;
 using System.Net;
 using System.Text.Json;
@@ -14,7 +15,7 @@ public sealed partial class BrowserWorkerTests
     public async Task ReaderWireContractKeepsOverlappingAccountHistorySearchAndOriginalsScoped()
     {
         using var scratch = new ReaderTestDirectory();
-        var profile = new WindowsArchiveProfile(Path.Combine(scratch.Path, "profile"));
+        var profile = new WindowsArchiveProfile(Path.Combine(scratch.Path, "profile"), new DpapiSecretProtector());
         WindowsArchiveProfile.MountedArchive? mounted = null;
         await using var host = new ArchiveWorkerHost(services =>
         {
