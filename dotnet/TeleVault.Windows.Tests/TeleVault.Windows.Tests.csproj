@@ -6,6 +6,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../TeleVault.Worker.Tests/PrincipalFixture.cs" Link="PrincipalFixture.cs" />
     <ProjectReference Include="../TeleVault.Platform.Windows/TeleVault.Platform.Windows.csproj" />
     <ProjectReference Include="../TeleVault.Worker/TeleVault.Worker.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />

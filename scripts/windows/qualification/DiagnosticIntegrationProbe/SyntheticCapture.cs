@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using TeleVault.Worker;
+using TeleVault.Worker.Browser;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
 
@@ -29,12 +30,14 @@ internal static class SyntheticCapture
         if (!archive.TrySaveTelegramRegistration(1, null, Guid.NewGuid()))
             throw new InvalidOperationException("Could not prepare synthetic capture registration.");
 
+        var access = new OwnerBrowserAccess(account.Scope.WorkspaceId, TimeProvider.System);
+        var principal = access.ResolvePrincipal(access.Exchange(access.MintLaunchPath().Split('#')[1]));
         var client = new FailingOnceClient();
         var owner = new TelegramAccounts(archive, (_, _) => client, diagnostics: diagnostics);
         try
         {
-            await owner.BeginAsync(account.Scope, Phone);
-            await owner.DiscoverAsync(account.Scope, restart: true);
+            await owner.BeginAsync(principal, account.Scope, Phone);
+            await owner.DiscoverAsync(principal, account.Scope, restart: true);
             var chat = archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
             archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
             await owner.StartAsync(CancellationToken.None);

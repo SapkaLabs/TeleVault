@@ -1,3 +1,4 @@
+using TeleVault.Application;
 using System.Runtime.Versioning;
 using TeleVault.Platform.Windows;
 using System.Collections.Immutable;
@@ -123,14 +124,16 @@ public sealed class LocalMediaStoreTests
         var scope = new AccountArchive(10, 20);
         var revision = new MediaRevisionId(1);
         using var output = new MemoryStream();
-        Assert.IsFalse(await originals.CopyRangeAsync(scope, revision, 2, 3, output, CancellationToken.None));
+        Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(10), scope, revision, 2, 3, output, CancellationToken.None));
         var claim = new MediaPublication(scope, revision, JobId: 1, AttemptId: 1, ProcessEpoch: "test-epoch",
             Generation: 2, PolicyRevision: 3, ControlRevision: 4);
-        Assert.IsFalse(originals.Publish(claim with { ControlRevision = 3 }, manifest));
-        Assert.IsFalse(await originals.CopyRangeAsync(scope, revision, 2, 3, output, CancellationToken.None));
+        var runtime = AccessAdmission.ResolveRuntime(new LiveCaptureAuthority(scope, 2, 3, 4));
+        var staleRuntime = AccessAdmission.ResolveRuntime(new LiveCaptureAuthority(scope, 2, 3, 3));
+        Assert.IsFalse(originals.Publish(staleRuntime, claim with { ControlRevision = 3 }, manifest));
+        Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(10), scope, revision, 2, 3, output, CancellationToken.None));
 
-        Assert.IsTrue(originals.Publish(claim, manifest));
-        Assert.IsTrue(originals.Publish(claim, manifest));
+        Assert.IsTrue(originals.Publish(runtime, claim, manifest));
+        Assert.IsTrue(originals.Publish(runtime, claim, manifest));
         seed.CommandText = "SELECT count(*) FROM browser_notifications";
         Assert.AreEqual(1L, seed.ExecuteScalar());
         seed.CommandText = "SELECT status FROM archive_jobs WHERE id = 1";
@@ -138,10 +141,10 @@ public sealed class LocalMediaStoreTests
         seed.CommandText = "SELECT result FROM work_attempt WHERE id = 1";
         Assert.AreEqual(1L, seed.ExecuteScalar());
 
-        Assert.IsFalse(await originals.CopyRangeAsync(new AccountArchive(11, 20), revision, 2, 3, output, CancellationToken.None));
-        Assert.IsFalse(await originals.CopyRangeAsync(new AccountArchive(10, 21), revision, 2, 3, output, CancellationToken.None));
+        Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(10), new AccountArchive(11, 20), revision, 2, 3, output, CancellationToken.None));
+        Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(10), new AccountArchive(10, 21), revision, 2, 3, output, CancellationToken.None));
         Assert.AreEqual(0, output.Length);
-        Assert.IsTrue(await originals.CopyRangeAsync(scope, revision, 2, 3, output, CancellationToken.None));
+        Assert.IsTrue(await originals.CopyRangeAsync(PrincipalFixture.Local(10), scope, revision, 2, 3, output, CancellationToken.None));
         CollectionAssert.AreEqual("igi"u8.ToArray(), output.ToArray());
     }
 

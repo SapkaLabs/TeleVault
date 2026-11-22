@@ -40,10 +40,10 @@ public sealed class RustArchiveCutoverTests
 
             var originals = new ArchiveOriginals(reopened, LocalMediaStore.Open(destination, identity, create: false, new WindowsArchiveFiles()));
             using var stream = new MemoryStream();
-            Assert.IsTrue(await originals.CopyRangeAsync(
+            Assert.IsTrue(await originals.CopyRangeAsync(PrincipalFixture.Local(1),
                 scope, new MediaRevisionId(1), 0, 52, stream, CancellationToken.None));
             CollectionAssert.AreEqual("synthetic original for offline storage qualification"u8.ToArray(), stream.ToArray());
-            Assert.IsFalse(await originals.CopyRangeAsync(
+            Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(1),
                 new AccountArchive(1, 2), new MediaRevisionId(1), 0, 1, Stream.Null, CancellationToken.None));
 
             reopened.RequireFreshAuthorization();

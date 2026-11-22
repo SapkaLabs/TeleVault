@@ -69,10 +69,10 @@ public sealed class ArchiveMediaTransferTests
         string published = fixture.OriginalPath(available.Key);
         File.Move(published, published + ".missing");
         var originals = new ArchiveOriginals(archive, store);
-        Assert.IsFalse(await originals.CopyRangeAsync(new AccountArchive(1, 999), publishing.Claim.Revision,
+        Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(1), new AccountArchive(1, 999), publishing.Claim.Revision,
             0, available.Length, Stream.Null, CancellationToken.None));
         Assert.AreEqual(ArchiveJobStatus.Complete, archive.ReadArchiveJobs(1, null, 0).Single(item => item.Id == job.Id).Status);
-        await Assert.ThrowsExactlyAsync<FileNotFoundException>(() => originals.CopyRangeAsync(publishing.Claim.Scope,
+        await Assert.ThrowsExactlyAsync<FileNotFoundException>(() => originals.CopyRangeAsync(PrincipalFixture.Local(1), publishing.Claim.Scope,
             publishing.Claim.Revision, 0, available.Length, Stream.Null, CancellationToken.None));
         Assert.IsNull(archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision));
         var damaged = archive.ReadArchiveJobs(1, null, 0).Single(item => item.Id == job.Id);
