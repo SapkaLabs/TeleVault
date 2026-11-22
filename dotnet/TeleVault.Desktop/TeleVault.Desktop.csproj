@@ -24,11 +24,6 @@
     <Content Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../scripts/windows/package/dotnet-licenses/*.txt" Link="licenses/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(ReaderRoot)/index.html;$(ReaderRoot)/app.css;$(ReaderRoot)/start.js;$(ReaderRoot)/media-worker.js;$(ReaderRoot)/dist/app.js"
-             Link="reader/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(ReaderRoot)/node_modules/react/LICENSE" Link="licenses/react.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(ReaderRoot)/node_modules/react-dom/LICENSE" Link="licenses/react-dom.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(ReaderRoot)/node_modules/zod/LICENSE" Link="licenses/zod.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="CheckReaderBundle" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="!Exists('$(ReaderRoot)/dist/app.js')"
