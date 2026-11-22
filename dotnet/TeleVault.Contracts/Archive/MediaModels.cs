@@ -51,7 +51,7 @@ internal sealed class MediaManifest
             throw new ArgumentException("Expected a chunk list.", nameof(chunks));
 
         long end = 0;
-        // Preserve the rolling SHA-256 manifest used by existing Rust archives.
+        // Check each chunk and extend the manifest's rolling SHA-256 digest.
         Span<byte> chain = stackalloc byte[80];
         chain[..32].Clear();
         foreach (var chunk in chunks)

@@ -39,49 +39,33 @@ internal abstract record TelegramAccountPhase
     internal sealed record Revoking(TelegramAccountProblem? Problem = null) : TelegramAccountPhase;
 }
 
-/// <summary>The durable record format also reads the state written by the Rust executable.</summary>
+/// <summary>Encodes the structured login phase for storage and browser delivery.</summary>
 internal static class TelegramAuthorizationJson
 {
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        AllowOutOfOrderMetadataProperties = true,
         Converters =
         {
             new JsonStringEnumConverter<TelegramLoginProblem>(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false),
             new JsonStringEnumConverter<TelegramCodeDelivery>(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false),
-            new CompactGuid(),
             new UnixSeconds(),
         },
     };
 
-    internal static string Write(TelegramAccountAuthorization authorization) => JsonSerializer.Serialize(authorization, Options);
-
     internal static JsonElement WritePhase(TelegramAccountPhase phase) => JsonSerializer.SerializeToElement(phase, Options);
 
-    internal static TelegramAccountAuthorization Read(string encoded)
+    internal static TelegramAccountPhase ReadPhase(string encoded)
     {
         try
         {
-            var record = JsonSerializer.Deserialize<TelegramAccountAuthorization>(encoded, Options);
-            return record is { Phase: not null, Generation: >= 0, Revision: >= 0 }
-                ? record
-                : throw new InvalidDataException("The archive contains an invalid Telegram authorization record.");
+            return JsonSerializer.Deserialize<TelegramAccountPhase>(encoded, Options)
+                ?? throw new InvalidDataException("The archive contains an invalid Telegram authorization phase.");
         }
         catch (JsonException error)
         {
-            throw new InvalidDataException("The archive contains an invalid Telegram authorization record.", error);
+            throw new InvalidDataException("The archive contains an invalid Telegram authorization phase.", error);
         }
-    }
-
-    private sealed class CompactGuid : JsonConverter<Guid>
-    {
-        public override Guid Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            reader.TokenType == JsonTokenType.String && Guid.TryParseExact(reader.GetString(), "N", out Guid value)
-                ? value : throw new JsonException("Expected a compact authorization identifier.");
-
-        public override void Write(Utf8JsonWriter writer, Guid value, JsonSerializerOptions options) =>
-            writer.WriteStringValue(value.ToString("N"));
     }
 
     private sealed class UnixSeconds : JsonConverter<DateTimeOffset>

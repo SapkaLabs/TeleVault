@@ -6,6 +6,7 @@
     <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.0" />
     <ProjectReference Include="../TeleVault.Contracts/TeleVault.Contracts.csproj" />
     <InternalsVisibleTo Include="TeleVault.Data.Sqlite" />
     <InternalsVisibleTo Include="TeleVault.Application" />

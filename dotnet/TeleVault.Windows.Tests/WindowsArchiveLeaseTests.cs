@@ -18,9 +18,9 @@ public sealed class WindowsArchiveLeaseTests
         {
             var identity = new ArchiveIdentity("0123456789abcdef0123456789abcdef");
             var lease = new WindowsArchiveWriterLease();
-            using var archive = SqliteArchiveMetadata.Open(directory.FullName, identity, create: true, lease);
+            using var archive = SqliteArchiveDatabase.Open(directory.FullName, identity, create: true, lease);
             Assert.ThrowsExactly<IOException>(() =>
-                SqliteArchiveMetadata.Open(directory.FullName, identity, create: false, lease));
+                SqliteArchiveDatabase.Open(directory.FullName, identity, create: false, lease));
         }
         finally
         {

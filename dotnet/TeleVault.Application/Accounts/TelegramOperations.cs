@@ -29,7 +29,8 @@ internal sealed class TelegramOperations(IArchiveMetadata archive, ProtectedTele
 {
     internal TelegramSetupResponse Setup(Principal grant, long workspace)
     {
-        var setup = AccessAdmission.InWorkspace(grant, workspace, () => archive.ReadTelegramSetup(workspace));
+        var setup = AccessAdmission.InWorkspace(grant, workspace,
+            () => archive.ReadTelegramSetup(workspace, grant.ApplicationUser), WorkspaceRole.Operator);
         bool available = false;
         try
         {
@@ -41,14 +42,15 @@ internal sealed class TelegramOperations(IArchiveMetadata archive, ProtectedTele
         }
 
         var results = setup.Accounts.Select(account => ConvertAccount(account, includeCapture: true)).ToArray();
-        return AccessAdmission.InWorkspace(grant, workspace, () => new TelegramSetupResponse(available, setup.Registration.HasValue && !available, results));
+        return AccessAdmission.InWorkspace(grant, workspace, () => new TelegramSetupResponse(available,
+            setup.Registration.HasValue && !available, results), WorkspaceRole.Operator);
     }
 
     internal void Register(Principal grant, long workspace, int apiId, string apiHash)
     {
         var configuration = new TelegramApplicationRegistration(apiId, apiHash);
-        var expected = AccessAdmission.InWorkspace(grant, workspace, () => archive.ReadTelegramRegistration(workspace));
-        if (AccessAdmission.InWorkspace(grant, workspace, () => registrations.TrySave(workspace, expected, configuration)) is null)
+        var expected = AccessAdmission.InWorkspace(grant, workspace, () => archive.ReadTelegramRegistration(workspace), WorkspaceRole.Owner);
+        if (AccessAdmission.InWorkspace(grant, workspace, () => registrations.TrySave(workspace, expected, configuration), WorkspaceRole.Owner) is null)
             throw new TelegramAccountConflictException();
     }
 
@@ -56,7 +58,7 @@ internal sealed class TelegramOperations(IArchiveMetadata archive, ProtectedTele
     {
         if (string.IsNullOrEmpty(name) || name != name.Trim() || Encoding.UTF8.GetByteCount(name) > 96 || name.Any(char.IsControl))
             throw new ArgumentException("Enter a valid Telegram account name.", nameof(name));
-        return AccessAdmission.InWorkspace(grant, workspace, () => ConvertAccount(archive.CreateTelegramAccount(workspace, name)));
+        return AccessAdmission.InWorkspace(grant, workspace, () => ConvertAccount(archive.CreateTelegramAccount(workspace, name)), WorkspaceRole.Owner);
     }
 
     internal TelegramAccountResponse Begin(Principal grant, AccountArchive scope, string phone) =>

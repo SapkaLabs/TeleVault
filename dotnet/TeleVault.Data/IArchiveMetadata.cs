@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using TeleVault.Contracts;
 using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Storage;
@@ -7,6 +8,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
 {
     ArchiveIdentity Identity { get; }
     string ReaderFolder { get; }
+    WorkspaceAccess? ReadWorkspaceAccess(long workspace, long applicationUser);
 
     void RecoverBulkWork(AccountArchive scope);
     void SuspendBulkWork(AccountArchive scope);
@@ -35,6 +37,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision);
     MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
     ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query);
+    void RebuildProjections(AccountArchive scope);
     ReaderPreferences ReadReaderPreferences(long workspace);
     ReaderPreferences SaveReaderPreferences(long workspace, ReaderPreferenceChange change);
     ArchiveCursor ReadArchiveCursor(long workspace);
@@ -44,7 +47,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     bool TrySaveTelegramRegistration(long workspace, Guid? expected, Guid revision);
     IReadOnlyList<long> ReadTelegramWorkspaces();
     TelegramAccountSnapshot? ReadTelegramAccount(AccountArchive scope);
-    (Guid? Registration, IReadOnlyList<TelegramAccountSnapshot> Accounts) ReadTelegramSetup(long workspace);
+    (Guid? Registration, IReadOnlyList<TelegramAccountSnapshot> Accounts) ReadTelegramSetup(long workspace, long? applicationUser = null);
     TelegramAccountSnapshot CreateTelegramAccount(long workspace, string name);
     bool IsTelegramSessionCurrent(TelegramSessionOwner owner);
     TelegramAccountSnapshot? TrySaveTelegramAuthorization(

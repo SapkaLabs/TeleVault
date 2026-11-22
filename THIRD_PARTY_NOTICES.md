@@ -28,21 +28,21 @@ Original TeleVault code and documentation use the root [MIT license](LICENSE), e
 - [actions/checkout v6.0.2, MIT](https://github.com/actions/checkout/blob/de0fac2e4500dabe0009e67214ff5f5447ce83dd/LICENSE) checks out the read-only fixture job. Neither action is part of the Windows executable folder.
 - [actions/setup-node v6.3.0, MIT](https://github.com/actions/setup-node/blob/53b83947a5a98c8d113130e565377fae1a50d02f/LICENSE) selects the Node build toolchain for the Windows fixture job.
 
-## W1 executable and embedded reader
+## Historical Rust W1 executable and embedded reader
 
-[Cargo.lock](Cargo.lock) records exact crate versions and registry checksums. Use `cargo tree --locked --target x86_64-pc-windows-msvc --edges normal,build` to reproduce the Windows dependency and build graph. The direct runtime dependencies are Axum 0.8.9, futures-util 0.3.34, getrandom 0.4.3, hex 0.4.3, rusqlite 0.43.0, serde 1.0.229, socket2 0.6.5, thiserror 2.0.21, Tokio 1.54.1 and windows-sys 0.61.2. The bundled SQLite source is supplied by libsqlite3-sys 0.40.0. Rust crate and SQLite licensing remain as distributed with their published sources.
+[Cargo.lock at the Rust reference](https://github.com/SapkaLabs/TeleVault/blob/f108a002af943f5d6628ce8cdd85c2483a0ba91b/Cargo.lock) records exact crate versions and registry checksums. Use `cargo tree --locked --target x86_64-pc-windows-msvc --edges normal,build` in that checkout to reproduce the Windows dependency and build graph. The direct runtime dependencies are Axum 0.8.9, futures-util 0.3.34, getrandom 0.4.3, hex 0.4.3, rusqlite 0.43.0, serde 1.0.229, socket2 0.6.5, thiserror 2.0.21, Tokio 1.54.1 and windows-sys 0.61.2. The bundled SQLite source is supplied by libsqlite3-sys 0.40.0. Rust crate and SQLite licensing remain as distributed with their published sources.
 
 [web/package-lock.json](web/package-lock.json) records the checked npm provenance. The embedded reader uses React 19.3.1, React DOM 19.3.1, Scheduler 0.28.0 and Zod 4.6.7, each MIT. TypeScript, esbuild and Playwright are build or test tools. The release qualification records the exact distributed artifact and includes its resolved dependency notices.
 
-## W2 Telegram and protected account setup
+## Historical Rust W2 Telegram and protected account setup
 
 [Grammers revision e61cf8585e1e9969ab81eda9fb4725a1500e2d86](https://codeberg.org/Lonami/grammers/src/commit/e61cf8585e1e9969ab81eda9fb4725a1500e2d86) supplies its 0.12.0 client, sender, session, TL and crypto crates and the 2.0.0 TL parser. These upstream crates are available under [MIT](https://codeberg.org/Lonami/grammers/src/commit/e61cf8585e1e9969ab81eda9fb4725a1500e2d86/LICENSE-MIT) or [Apache-2.0](https://codeberg.org/Lonami/grammers/src/commit/e61cf8585e1e9969ab81eda9fb4725a1500e2d86/LICENSE-APACHE). TeleVault uses the public session interface with serialization and its own DPAPI protection. Grammers' optional SQLite session is excluded from the resolved graph.
 
-The other direct additions are num-bigint 0.5.1, serde_json 1.0.154 and zeroize 1.9.2, each MIT or Apache-2.0. Windows DPAPI is called through the existing windows-sys dependency. [Cargo.lock](Cargo.lock) pins the exact dependency graph and Git source revision. No upstream Telegram-Archive code or tests were adapted.
+The other direct additions are num-bigint 0.5.1, serde_json 1.0.154 and zeroize 1.9.2, each MIT or Apache-2.0. Windows DPAPI is called through the existing windows-sys dependency. [Cargo.lock at the Rust reference](https://github.com/SapkaLabs/TeleVault/blob/f108a002af943f5d6628ce8cdd85c2483a0ba91b/Cargo.lock) pins the exact dependency graph and Git source revision.
 
 Windows capture uses sha2 0.11.1, MIT or Apache-2.0, for stable observation fingerprints. This version was already present in the locked Grammers dependency graph.
 
-## Windows executable folder
+## Historical Rust Windows executable folder
 
 The [package recipe](docs/implementation/windows-package.md) creates an artifact manifest from Cargo's compiled dependency units and the npm inputs that contributed to the browser bundle. It copies the corresponding notices, including the Rust standard library license inventory and the bundled SQLite source notice. The Windows build uses the MSVC C runtime statically and records the exact toolset in the manifest. [SQLite public-domain dedication](https://sqlite.org/copyright.html) · [Microsoft Visual C++ runtime terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/)
 
@@ -50,6 +50,10 @@ The [package recipe](docs/implementation/windows-package.md) creates an artifact
 
 - WTelegramClient 4.4.11 calls Telegram through its public typed methods and supplies the client session serialization callback. The package pins source revision `3bc41d719e2d95c5432bab8cb1d8b75080cc1de6`. [Upstream MIT license](https://github.com/wiz0u/WTelegramClient/blob/3bc41d719e2d95c5432bab8cb1d8b75080cc1de6/LICENSE.txt) · [Packaged copy](scripts/windows/package/dotnet-licenses/WTelegramClient-LICENSE.txt)
 - System.Security.Cryptography.ProtectedData 11.0.0 protects the session bytes under the Windows user account. The framework-dependent package uses the implementation in the installed Windows Desktop shared framework. [Upstream MIT license](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/LICENSE.TXT)
+
+## .NET archive storage
+
+Entity Framework Core 11.0.0 and its relational extensions implement shared archive operations. The SQLite provider uses EF Core SQLite and Microsoft.Data.Sqlite 11.0.0. The EF Core design package is a build dependency for migration authoring. All use the same MIT notice included in the Windows package. [EF Core source license](https://github.com/dotnet/efcore/blob/v11.0.0/LICENSE.txt) · [Packaged copy](scripts/windows/package/dotnet-licenses/Microsoft.Data.Sqlite-LICENSE.txt)
 
 ## .NET diagnostic file writer
 

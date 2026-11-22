@@ -1,0 +1,96 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using TeleVault.Data;
+
+namespace TeleVault.Worker.Storage;
+
+internal sealed partial class SqliteArchiveDatabase
+{
+    private const int MessagePageSize = 30;
+    private const int ChatPageSize = 20;
+
+    public ReaderSearchResult Search(ArchiveDbContext db, AccountArchive scope, ReaderSearchQuery query, string[] terms)
+    {
+        string[] quoted = terms.Select(term => "\"" + term.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"").ToArray();
+        var messages = SearchMessages(db, scope, query, string.Join(" AND ", quoted));
+        var chats = SearchChats(db, scope, query, string.Join(" AND ", quoted.Select(term => term + "*")));
+        return new(scope.AccountId, chats.Hits, messages.Hits, messages.Count, chats.Count, chats.Next, messages.Next);
+    }
+
+    public void RebuildSearch(ArchiveDbContext db)
+    {
+        db.Database.ExecuteSqlRaw("INSERT INTO SearchDocumentIndex(SearchDocumentIndex) VALUES ('rebuild')");
+        db.Database.ExecuteSqlRaw("INSERT INTO PeerNameIndex(PeerNameIndex) VALUES ('rebuild')");
+    }
+
+    private static (IReadOnlyList<ReaderSearchHit> Hits, long Count, long? Next) SearchMessages(ArchiveDbContext db,
+        AccountArchive scope, ReaderSearchQuery query, string term)
+    {
+        const string matches = """
+            FROM SearchDocumentIndex
+            JOIN SearchDocument AS document ON document.Id = SearchDocumentIndex.rowid
+            JOIN Peer AS peer ON peer.WorkspaceId = document.WorkspaceId AND peer.AccountId = document.AccountId AND peer.Id = document.PeerId
+            WHERE SearchDocumentIndex MATCH $term AND document.WorkspaceId = $workspace AND document.AccountId = $account
+                AND ($peer IS NULL OR document.PeerId = $peer)
+            """;
+        using var command = SearchCommand(db, scope, query.Chat, term);
+        command.CommandText = $"SELECT COUNT(*) {matches}";
+        long count = (long)command.ExecuteScalar()!;
+        command.Parameters.AddWithValue("$after", (object?)query.After ?? DBNull.Value);
+        command.Parameters.AddWithValue("$limit", MessagePageSize + 1);
+        command.CommandText = $"""
+            SELECT document.Id, document.PeerId, document.SourceId, document.ObservationId, peer.Name,
+                snippet(SearchDocumentIndex, 0, '', '', ' … ', 16), document.SentAt, document.Deleted
+            {matches}
+                AND ($after IS NULL OR document.Id < $after)
+            ORDER BY document.Id DESC LIMIT $limit
+            """;
+        var rows = new List<ReaderSearchHit>(MessagePageSize + 1);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            rows.Add(new(reader.GetInt64(0), new(reader.GetInt64(1), reader.GetInt64(2)), reader.GetInt64(3),
+                reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetInt64(6), reader.GetBoolean(7)));
+        return (rows.Take(MessagePageSize).ToArray(), count, rows.Count > MessagePageSize ? rows[MessagePageSize - 1].Key : null);
+    }
+
+    private static (IReadOnlyList<ReaderChatHit> Hits, long Count, long? Next) SearchChats(ArchiveDbContext db,
+        AccountArchive scope, ReaderSearchQuery query, string term)
+    {
+        const string matches = """
+            FROM PeerNameIndex JOIN Peer AS peer ON peer.SearchId = PeerNameIndex.rowid
+            WHERE PeerNameIndex MATCH $term AND peer.WorkspaceId = $workspace AND peer.AccountId = $account
+                AND ($peer IS NULL OR peer.Id = $peer)
+                AND (peer.Selected OR EXISTS (SELECT 1 FROM SearchDocument AS document
+                    WHERE document.WorkspaceId = peer.WorkspaceId AND document.AccountId = peer.AccountId AND document.PeerId = peer.Id))
+            """;
+        using var command = SearchCommand(db, scope, query.Chat, term);
+        command.CommandText = $"SELECT COUNT(*) {matches}";
+        long count = (long)command.ExecuteScalar()!;
+        if (query.After.HasValue)
+            return ([], count, null);
+        command.Parameters.AddWithValue("$after", (object?)query.ChatAfter ?? DBNull.Value);
+        command.Parameters.AddWithValue("$limit", ChatPageSize + 1);
+        command.CommandText = $"""
+            SELECT peer.Id, peer.Name {matches}
+                AND ($after IS NULL OR peer.Id > $after)
+            ORDER BY peer.Id LIMIT $limit
+            """;
+        var rows = new List<ReaderChatHit>(ChatPageSize + 1);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            rows.Add(new(reader.GetInt64(0), reader.GetString(1)));
+        return (rows.Take(ChatPageSize).ToArray(), count, rows.Count > ChatPageSize ? rows[ChatPageSize - 1].Id : null);
+    }
+
+    private static SqliteCommand SearchCommand(ArchiveDbContext db, AccountArchive scope, long? peer, string term)
+    {
+        var command = ((SqliteConnection)db.Database.GetDbConnection()).CreateCommand();
+        command.Transaction = (SqliteTransaction)db.Database.CurrentTransaction!.GetDbTransaction();
+        command.Parameters.AddWithValue("$workspace", scope.WorkspaceId);
+        command.Parameters.AddWithValue("$account", scope.AccountId);
+        command.Parameters.AddWithValue("$peer", (object?)peer ?? DBNull.Value);
+        command.Parameters.AddWithValue("$term", term);
+        return command;
+    }
+}

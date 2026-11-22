@@ -12,7 +12,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Contains("--log-level", StringComparer.Ordinal))
+        if (args.Contains("--log-level", StringComparer.Ordinal) || args.Contains("--rebuild-projections", StringComparer.Ordinal))
             WindowsDesktopMessages.AttachParentConsole();
         try
         {
@@ -36,7 +36,7 @@ internal static class Program
     private static int Run(string[] args)
     {
         string profileDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TeleVault.NET");
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TeleVault.NET.Archive1");
         if (args is ["--profile", string profile, ..])
         {
             profileDirectory = profile;
@@ -54,12 +54,12 @@ internal static class Program
             threshold = parsed;
         }
 
-        bool offline = args is ["--copy-archive" or "--move-archive", _] or ["--restore-archive", _, _];
+        bool offline = args is ["--copy-archive" or "--move-archive", _] or ["--restore-archive" or "--rebuild-projections", _, _];
         string? folder = offline || control ? null : args switch
         {
             [] => null,
             ["--archive-folder", string initialFolder] => initialFolder,
-            _ => throw new ArgumentException("Use --archive-folder, --copy-archive, --move-archive, --restore-archive, or --log-level."),
+            _ => throw new ArgumentException("Use --archive-folder, --copy-archive, --move-archive, --restore-archive, --rebuild-projections, or --log-level."),
         };
         ResidentRequest? command = offline ? null : new ResidentRequest(
             threshold.HasValue ? ResidentCommand.SetLevel : control ? ResidentCommand.ReadLevel : ResidentCommand.Activate,
@@ -93,6 +93,18 @@ internal static class Program
     private static int RunOwned(string[] args, string profileDirectory, string? folder, ILocalInstance instance, DiagnosticLog diagnostics)
     {
         var archive = new WindowsArchiveProfile(profileDirectory, new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+        if (args is ["--rebuild-projections", string workspace, string account])
+        {
+            if (!long.TryParse(workspace, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out long workspaceId) ||
+                !long.TryParse(account, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out long accountId))
+                throw new ArgumentException("Use --rebuild-projections with a workspace and Telegram account ID.");
+
+            archive.RebuildArchiveProjections(workspaceId, accountId);
+            Console.WriteLine("Rebuilt the archive conversation and search projections.");
+            return 0;
+        }
         if (args is ["--copy-archive", string copy])
         {
             Guid operation = Guid.NewGuid();

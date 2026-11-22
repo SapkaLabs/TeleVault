@@ -1,0 +1,393 @@
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using TeleVault.Worker.Storage;
+
+namespace TeleVault.Data;
+
+internal sealed partial class ArchiveOperations
+{
+    private const int TimelineSize = 48;
+    private const int HistorySize = 32;
+    private const int SharedMediaSize = 24;
+
+    public IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace) => _database.Read(db =>
+        VisibleAccounts(db, WorkspaceKey(workspace)).OrderBy(row => row.SortName).ThenBy(row => row.AccountId)
+            .Select(row => new { row.AccountId, row.Name }).AsEnumerable()
+            .Select(row => new ReaderAccount(row.AccountId.Value, row.Name)).ToArray());
+
+    private static IQueryable<TelegramAccount> VisibleAccounts(ArchiveDbContext db, WorkspaceId workspace)
+    {
+        var grants = LocalGrants(db, workspace);
+        return db.InWorkspace<TelegramAccount>(workspace).Where(account => grants.Any(row => row.AccountId == account.AccountId));
+    }
+
+    private static IQueryable<TelegramAccountGrant> LocalGrants(ArchiveDbContext db, WorkspaceId workspace) =>
+        db.InWorkspace<TelegramAccountGrant>(workspace).Where(row => row.UserId == ArchiveDbContext.LocalUser);
+
+    public ReaderSnapshot ReadReaderSnapshot(long workspace, (long Account, long Chat)? conversation = null) =>
+        _database.Read(db =>
+        {
+            var key = WorkspaceKey(workspace);
+            var accounts = VisibleAccounts(db, key);
+            var current = db.InWorkspace<CurrentConversation>(key);
+            var peers = db.InWorkspace<Peer>(key).Where(peer => peer.Selected ||
+                current.Any(row => row.AccountId == peer.AccountId && row.PeerId == peer.Id));
+            var roster = (from peer in peers
+                          join account in accounts on peer.AccountId equals account.AccountId
+                          orderby peer.SortName, peer.AccountId, peer.Id
+                          select new { peer, account.Name, account.Policy.Desired, account.Policy.Applied })
+                .Take(200).AsEnumerable().Select(row => ChatSummary(row.peer, row.Name, row.Desired, row.Applied)).ToArray();
+            var cursor = Cursor(db, key);
+            if (conversation is not { } selected)
+                return new ReaderSnapshot(roster, [], null, cursor);
+            var scope = new AccountArchive(workspace, selected.Account);
+            RequireChat(db, scope, selected.Chat);
+            var route = ReadRoute(db, scope, selected.Chat);
+            var rows = Conversation(db, route).OrderByDescending(row => row.PeerId != route.First)
+                .ThenByDescending(row => row.SourceId).Take(100)
+                .Select(row => new { row.PeerId, row.ObservationId, row.Observation.Body, row.Observation.Deleted })
+                .AsEnumerable().Select(row => new ReaderSnapshotMessage(-row.ObservationId.Value,
+                    row.Deleted ? "Deleted in Telegram" : row.Body ?? "", route.Other.HasValue ? row.PeerId.Value : null))
+                .Reverse().ToArray();
+            return new ReaderSnapshot(roster, rows, route.Migration, cursor);
+        });
+
+    public ReaderRoster ReadReaderRoster(AccountArchive scope, ReaderRosterCursor? after)
+    {
+        if (after is { Time: < 0 } or { Chat: <= 0 })
+            throw new ArgumentException("Invalid roster cursor.");
+        return _database.Read(db =>
+        {
+            var account = RequireReaderAccount(db, scope);
+            var policy = Policy(db, scope);
+            var current = db.InAccount<CurrentConversation>(scope);
+            var visible = db.InAccount<Peer>(scope).Where(peer => peer.Selected || current.Any(row => row.PeerId == peer.Id))
+                .Select(peer => new
+                {
+                    Peer = peer,
+                    Preview = current.Where(row => row.PeerId == peer.Id).OrderByDescending(row => row.SourceId)
+                        .Select(row => row.Observation.Deleted ? "Deleted in Telegram" : row.Observation.Body).FirstOrDefault(),
+                    Time = current.Where(row => row.PeerId == peer.Id).Select(row => row.SentAt).Max()
+                });
+            if (after is { } boundary)
+            {
+                var peerId = new PeerId(boundary.Chat);
+                visible = visible.Where(row => (row.Time ?? 0) < boundary.Time ||
+                    (row.Time ?? 0) == boundary.Time && row.Peer.Id < peerId);
+            }
+            var rows = visible.OrderByDescending(row => row.Time ?? 0).ThenByDescending(row => row.Peer.Id)
+                .Take(101).AsEnumerable().Select(row => new ReaderRosterChat(scope.AccountId, account.Name,
+                    row.Peer.Id.Value, row.Peer.Name, row.Peer.Selected, policy.Desired.Value, policy.Applied.Value,
+                    (ReaderPeerKind)row.Peer.Kind, row.Preview is { Length: > 140 } text ? text[..140] : row.Preview, row.Time)).ToList();
+            var tail = rows.Count > 100 ? rows[99] : null;
+            return new ReaderRoster(rows.Take(100).ToArray(), tail is null ? null : new(tail.SourceTime ?? 0, tail.Chat));
+        });
+    }
+
+    public ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query)
+    {
+        if ((query.Page == ReaderTimelinePage.Latest) != (query.Anchor is null))
+            throw new ArgumentException("Invalid conversation page.");
+        return _database.Read(db =>
+        {
+            var summary = RequireChat(db, scope, chat);
+            var route = ReadRoute(db, scope, chat);
+            var boundary = query.Anchor is { } anchor ? route.Key(anchor) : null;
+            var conversation = Conversation(db, route);
+            var rows = query.Page switch
+            {
+                ReaderTimelinePage.Latest or ReaderTimelinePage.Before => TimelineRows(db, route, conversation, boundary, older: true, TimelineSize),
+                ReaderTimelinePage.After => TimelineRows(db, route, conversation, boundary, older: false, TimelineSize),
+                ReaderTimelinePage.Around => Around(db, route, conversation, boundary!),
+                _ => throw new ArgumentException("Invalid conversation page."),
+            };
+            var newest = conversation.OrderByDescending(row => row.PeerId != route.First).ThenByDescending(row => row.SourceId)
+                .Select(row => new { row.PeerId, row.SourceId }).Take(1).AsEnumerable()
+                .Select(row => new ReaderAnchor(row.PeerId.Value, row.SourceId.Value)).FirstOrDefault();
+            bool older = rows.Count > 0 && Bound(conversation, route, route.Key(rows[0].Anchor), older: true).Any();
+            var media = ReaderMediaFor(db, scope, rows.Select(row => new ObservationId(row.Observation)).ToArray());
+            return new ReaderTimeline(scope.AccountId, chat, summary, rows.Select(row => row with
+            { Media = media.GetValueOrDefault(new(row.Observation), []) }).ToArray(),
+                older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration);
+        });
+    }
+
+    private static List<ReaderMessage> Around(ArchiveDbContext db, ConversationRoute route, IQueryable<CurrentConversation> conversation,
+        TimelineKey key)
+    {
+        var exact = TimelineRows(db, route, conversation.Where(row => row.PeerId == key.Chat && row.SourceId == key.Message), null, false, 1)
+            .SingleOrDefault() ?? throw MissingTarget();
+        var rows = TimelineRows(db, route, conversation, key, true, TimelineSize / 2);
+        rows.Add(exact);
+        rows.AddRange(TimelineRows(db, route, conversation, key, false, TimelineSize / 2 - 1));
+        return rows;
+    }
+
+    private static List<ReaderMessage> TimelineRows(ArchiveDbContext db, ConversationRoute route,
+        IQueryable<CurrentConversation> conversation, TimelineKey? boundary, bool older, int limit)
+    {
+        if (boundary is not null)
+            conversation = Bound(conversation, route, boundary, older);
+        var ordered = older
+            ? conversation.OrderByDescending(row => row.PeerId != route.First).ThenByDescending(row => row.SourceId)
+            : conversation.OrderBy(row => row.PeerId != route.First).ThenBy(row => row.SourceId);
+        var versions = db.InAccount<MessageObservationRow>(route.Scope);
+        var results = ordered.Take(limit).Select(row => new
+        {
+            row.PeerId, row.SourceId, row.ObservationId, row.SentAt, row.Observation.Body, row.Observation.EditedAt,
+            row.Observation.Batch.ObservedAt, row.Observation.SenderDisplay, row.Observation.Outgoing, row.Observation.ReplyTo,
+            row.Observation.Deleted, Versions = versions.Count(version => version.MessageId == row.MessageId),
+            PriorSender = row.Observation.Deleted
+                ? versions.Where(v => v.MessageId == row.MessageId && v.Id < row.ObservationId &&
+                    !v.Deleted && v.Disposition == ObservationDisposition.Current).OrderByDescending(v => v.Id)
+                    .Select(v => v.SenderDisplay).FirstOrDefault()
+                : null,
+            PriorOutgoing = row.Observation.Deleted
+                ? versions.Where(v => v.MessageId == row.MessageId && v.Id < row.ObservationId &&
+                    !v.Deleted && v.Disposition == ObservationDisposition.Current).OrderByDescending(v => v.Id)
+                    .Select(v => v.Outgoing).FirstOrDefault()
+                : null,
+        }).AsEnumerable().Select(row => new ReaderMessage(new(row.PeerId.Value, row.SourceId.Value), row.ObservationId.Value,
+            row.Body, row.SentAt, row.EditedAt, row.ObservedAt, row.SenderDisplay ?? row.PriorSender,
+            row.Outgoing ?? row.PriorOutgoing, row.ReplyTo?.Value, row.Deleted, row.Versions, [])).ToList();
+        if (older)
+            results.Reverse();
+        return results;
+    }
+
+    private static IQueryable<CurrentConversation> Bound(IQueryable<CurrentConversation> rows, ConversationRoute route, TimelineKey key,
+        bool older)
+    {
+        bool first = key.Chat == route.First;
+        return older
+            ? rows.Where(row => row.PeerId == key.Chat && row.SourceId < key.Message || !first && row.PeerId == route.First)
+            : rows.Where(row => row.PeerId == key.Chat && row.SourceId > key.Message || first && row.PeerId != route.First);
+    }
+
+    public ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after) =>
+        History(scope, anchor, after, false, null);
+
+    public ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation) =>
+        History(scope, anchor, null, true, observation);
+
+    private ReaderHistory History(AccountArchive scope, ReaderAnchor anchor, long? after, bool retained, long? observation)
+    {
+        if (anchor.Message <= 0 || after is <= 0 || observation is <= 0)
+            throw new ArgumentException("Invalid message history position.");
+        return _database.Read(db =>
+        {
+            RequireChat(db, scope, anchor.Chat);
+            var chat = new PeerId(anchor.Chat);
+            var source = new SourceMessageId(anchor.Message);
+            if (retained && observation is null)
+            {
+                var history = db.InAccount<MessageObservationRow>(scope);
+                observation = db.InAccount<SearchDocument>(scope).Where(row => row.PeerId == chat &&
+                    row.SourceId == source && row.Deleted && history.Any(saved => saved.Id == row.ObservationId && !saved.Deleted))
+                    .Select(row => (ObservationId?)row.ObservationId)
+                    .SingleOrDefault()?.Value;
+                if (observation is null)
+                    return new ReaderHistory(scope.AccountId, anchor, [], null);
+            }
+
+            var start = new ObservationId(after ?? 0);
+            var requested = new ObservationId(observation ?? 0);
+            var query = db.InAccount<MessageObservationRow>(scope).Where(row => row.Message.PeerId == chat &&
+                row.Message.SourceId == source && row.Id > start);
+            if (observation.HasValue)
+                query = query.Where(row => row.Id == requested && !row.Deleted && row.Disposition == ObservationDisposition.Current);
+
+            var rows = query.OrderBy(row => row.Id).Take(HistorySize + 1)
+                .Select(row => new { row.Id, row.Body, row.SentAt, row.EditedAt, row.Batch.ObservedAt, row.SenderDisplay,
+                    row.Batch.Origin, row.Disposition, row.Deleted }).ToList();
+            if (rows.Count == 0 && after is null)
+                throw MissingTarget();
+            var media = ReaderMediaFor(db, scope, rows.Take(HistorySize).Select(row => row.Id).ToArray());
+            return new ReaderHistory(scope.AccountId, anchor, rows.Take(HistorySize).Select(row => new ReaderRevision(
+                row.Id.Value, row.Body, row.SentAt, row.EditedAt, row.ObservedAt, row.SenderDisplay, row.Origin,
+                row.Disposition switch
+                {
+                    ObservationDisposition.Historical => ReaderResolution.Historical,
+                    ObservationDisposition.Unresolved => ReaderResolution.Unresolved,
+                    _ => ReaderResolution.Confirmed,
+                }, row.Deleted, media.GetValueOrDefault(row.Id, []))).ToArray(),
+                rows.Count > HistorySize ? rows[HistorySize - 1].Id.Value : null);
+        });
+    }
+
+    public ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after)
+    {
+        if (after is <= 0)
+            throw new ArgumentException("Invalid shared media cursor.");
+        return _database.Read(db =>
+        {
+            RequireChat(db, scope, chat);
+            var route = ReadRoute(db, scope, chat);
+            var media = db.InAccount<MediaRevision>(scope);
+            var query = Conversation(db, route).Where(row => media.Any(item => item.ObservationId == row.ObservationId));
+            if (after is { } boundary)
+            {
+                var key = new ObservationId(boundary);
+                query = query.Where(row => row.ObservationId < key);
+            }
+            var rows = query.OrderByDescending(row => row.ObservationId).Take(SharedMediaSize + 1)
+                .Select(row => new { row.PeerId, row.SourceId, row.ObservationId }).ToList();
+            var attachments = ReaderMediaFor(db, scope, rows.Take(SharedMediaSize).Select(row => row.ObservationId).ToArray());
+            return new ReaderSharedMedia(rows.Take(SharedMediaSize).Select(row => new ReaderMediaGroup(
+                new(row.PeerId.Value, row.SourceId.Value), row.ObservationId.Value,
+                attachments.GetValueOrDefault(row.ObservationId, []))).ToArray(),
+                rows.Count > SharedMediaSize ? rows[SharedMediaSize - 1].ObservationId.Value : null);
+        });
+    }
+
+    private static Dictionary<ObservationId, IReadOnlyList<ReaderMedia>> ReaderMediaFor(ArchiveDbContext db, AccountArchive scope,
+        ObservationId[] observations)
+    {
+        if (observations.Length == 0)
+            return [];
+        var jobs = db.InAccount<ArchiveJob>(scope).Where(job => job.Kind == ArchiveJobKind.Media);
+        var peers = db.InAccount<Peer>(scope);
+        var owners = db.InAccount<AccountControl>(scope);
+        var rows = from media in db.InAccount<MediaRevision>(scope)
+                   where observations.Contains(media.ObservationId) && media.Position < 256
+                   join peer in peers on media.Observation.Message.PeerId equals peer.Id
+                   join control in owners on media.AccountId equals control.AccountId
+                   join job in jobs on (MediaRevisionId?)media.Id equals job.MediaId into matches
+                   from job in matches.DefaultIfEmpty()
+                   orderby media.ObservationId, media.Position
+                   select new
+                   {
+                       media.Id, media.ObservationId, media.Position, media.FileName,
+                       HasLocator = media.ProtectedLocator != null,
+                       Damaged = media.Acquisition != null && media.Acquisition!.Damaged,
+                       Phase = media.Acquisition == null ? null : (MediaRecoveryPhase?)media.Acquisition!.Phase,
+                       Preview = media.Acquisition == null ? null : media.Acquisition!.Preview,
+                       Status = job == null ? null : (ArchiveJobStatus?)job.Status,
+                       peer.Selected, control.Paused, control.SourceEnabled,
+                   };
+        return rows.AsEnumerable().GroupBy(row => row.ObservationId).ToDictionary(group => group.Key,
+            group => (IReadOnlyList<ReaderMedia>)group.Select(row => new ReaderMedia(row.Id.Value, row.FileName,
+                row.Preview?.Mime(), MediaAvailability(row.Status, row.Damaged, row.Phase, row.HasLocator,
+                    row.Selected, row.Paused, row.SourceEnabled))).ToArray());
+    }
+
+    private static ReaderMediaAvailability MediaAvailability(ArchiveJobStatus? status, bool damaged, MediaRecoveryPhase? phase,
+        bool locator, bool selected, bool paused, bool enabled)
+    {
+        if (damaged || status == ArchiveJobStatus.NeedsAttention)
+            return ReaderMediaAvailability.Repair;
+        if (phase == MediaRecoveryPhase.Available)
+            return ReaderMediaAvailability.Available;
+        if (!locator || status is ArchiveJobStatus.SourceUnavailable or ArchiveJobStatus.Cancelled)
+            return ReaderMediaAvailability.Unavailable;
+        if (paused || !selected)
+            return ReaderMediaAvailability.Paused;
+        if (!enabled || status is ArchiveJobStatus.RetryScheduled or ArchiveJobStatus.Waiting)
+            return ReaderMediaAvailability.Waiting;
+        return status == ArchiveJobStatus.Running ? ReaderMediaAvailability.Downloading : ReaderMediaAvailability.Pending;
+    }
+
+    public ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query)
+    {
+        string[] words = query.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length is 0 or > 16 || Encoding.UTF8.GetByteCount(query.Text.Trim()) > 256 ||
+            query.Chat is <= 0 || query.After is <= 0 || query.ChatAfter is <= 0 ||
+            query.After.HasValue && query.ChatAfter.HasValue)
+            throw new ArgumentException("Invalid archive search.");
+        var terms = words.Where(word => word.EnumerateRunes().Any(rune => Rune.IsLetter(rune) || Rune.IsNumber(rune))).ToArray();
+        return _database.Read(db =>
+        {
+            if (query.Chat is { } chat)
+                RequireChat(db, scope, chat);
+            else
+                RequireReaderAccount(db, scope);
+            return terms.Length == 0
+                ? new ReaderSearchResult(scope.AccountId, [], [], 0, 0, null, null)
+                : _database.Search(db, scope, query, terms);
+        });
+    }
+
+    public ReaderPreferences ReadReaderPreferences(long workspace) => _database.Read(db =>
+        Preferences(Settings(db, WorkspaceKey(workspace))));
+
+    public ReaderPreferences SaveReaderPreferences(long workspace, ReaderPreferenceChange change) => _database.Write(db =>
+    {
+        var key = WorkspaceKey(workspace);
+        var settings = Settings(db, key) ?? db.Add(new ReaderSettings { WorkspaceId = key, UserId = ArchiveDbContext.LocalUser }).Entity;
+        switch (change)
+        {
+            case ReaderPreferenceChange.Location location:
+                var scope = new AccountArchive(workspace, location.Account);
+                if (location.Chat is { } chat)
+                    RequireChat(db, scope, chat);
+                else
+                    RequireReaderAccount(db, scope);
+                settings.AccountId = new(location.Account);
+                settings.PeerId = location.Chat is { } selected ? new(selected) : null;
+                break;
+            case ReaderPreferenceChange.SetTheme theme:
+                if (theme.ExpectedRevision < 0 || !Enum.IsDefined(theme.Theme))
+                    throw new ArgumentException("Invalid reader theme.");
+                if (settings.Revision != theme.ExpectedRevision)
+                    throw new ReaderPreferenceConflictException();
+                settings.Theme = theme.Theme;
+                settings.Revision = checked(settings.Revision + 1);
+                break;
+            default:
+                throw new ArgumentException("Unknown reader preference.");
+        }
+        return Preferences(settings);
+    });
+
+    private static ReaderSettings? Settings(ArchiveDbContext db, WorkspaceId workspace) =>
+        db.InWorkspace<ReaderSettings>(workspace).SingleOrDefault(row => row.UserId == ArchiveDbContext.LocalUser);
+
+    private static ReaderPreferences Preferences(ReaderSettings? settings) =>
+        new(settings?.AccountId?.Value, settings?.PeerId?.Value, false, settings?.Theme ?? ReaderTheme.System, settings?.Revision ?? 0);
+
+    private static TelegramAccount RequireReaderAccount(ArchiveDbContext db, AccountArchive scope) =>
+        db.InAccount<TelegramAccount>(scope).SingleOrDefault() ?? throw MissingTarget();
+
+    private static ReaderChat RequireChat(ArchiveDbContext db, AccountArchive scope, long chat)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chat);
+        var id = new PeerId(chat);
+        var row = (from peer in db.InAccount<Peer>(scope)
+                   join account in db.InAccount<TelegramAccount>(scope) on peer.AccountId equals account.AccountId
+                   where peer.Id == id
+                   select new { peer, account.Name, account.Policy.Desired, account.Policy.Applied }).SingleOrDefault();
+        return row is null ? throw MissingTarget() : ChatSummary(row.peer, row.Name, row.Desired, row.Applied);
+    }
+
+    private static ReaderChat ChatSummary(Peer peer, string accountName, PolicyRevision desired, PolicyRevision applied) =>
+        new(peer.AccountId.Value, accountName, peer.Id.Value, peer.Name, peer.Selected, desired.Value, applied.Value,
+            (ReaderPeerKind)peer.Kind);
+
+    private static ConversationRoute ReadRoute(ArchiveDbContext db, AccountArchive scope, long chat)
+    {
+        var id = new PeerId(chat);
+        var row = db.InAccount<ChatMigration>(scope).Where(row => row.PredecessorId == id || row.SuccessorId == id)
+            .Include(row => row.Predecessor).Include(row => row.Successor)
+            .OrderBy(row => row.SuccessorId == null).ThenBy(row => row.ObservedAt).FirstOrDefault();
+        var migration = row is null ? null : new ReaderMigration(row.PredecessorId.Value, row.Predecessor.Name,
+            row.SuccessorId?.Value, row.Successor?.Name, row.State);
+        long? other = migration?.RelatedChat(chat);
+        return new(scope, id, other is { } linked ? new PeerId(linked) : null,
+            other.HasValue ? row!.PredecessorId : id, migration);
+    }
+
+    private static IQueryable<CurrentConversation> Conversation(ArchiveDbContext db, ConversationRoute route) =>
+        db.InAccount<CurrentConversation>(route.Scope).Where(row => row.PeerId == route.Chat || row.PeerId == route.Other);
+
+    private sealed record TimelineKey(PeerId Chat, SourceMessageId Message);
+    private sealed record ConversationRoute(AccountArchive Scope, PeerId Chat, PeerId? Other, PeerId First, ReaderMigration? Migration)
+    {
+        internal TimelineKey Key(ReaderAnchor anchor)
+        {
+            var id = new PeerId(anchor.Chat);
+            if (anchor.Message <= 0 || id != Chat && id != Other)
+                throw MissingTarget();
+            return new(id, new(anchor.Message));
+        }
+    }
+}

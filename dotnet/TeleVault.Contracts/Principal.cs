@@ -1,4 +1,5 @@
 using TeleVault.Worker.Storage;
+using System.Collections.Immutable;
 
 namespace TeleVault.Contracts;
 
@@ -25,14 +26,22 @@ public sealed class Principal
     /// <summary>Holds current access through a bounded admission. External I/O runs outside the permit.</summary>
     public T Admit<T>(Func<T> operation) => _admission.Admit(operation);
 
+    internal T Admit<T>(Func<T> operation, long? account, WorkspaceRole role) =>
+        _admission.Admit(operation, account, role);
+
     public PrincipalStreamLease OpenStream() => _admission.OpenStream();
 }
 
 internal interface IPrincipalAdmission
 {
     T Admit<T>(Func<T> operation);
+    T Admit<T>(Func<T> operation, long? account, WorkspaceRole role) => Admit(operation);
     PrincipalStreamLease OpenStream();
 }
+
+internal enum WorkspaceRole { Owner = 1, Operator = 2, Reader = 3 }
+
+internal sealed record WorkspaceAccess(WorkspaceRole Role, long Revision, ImmutableHashSet<long> Accounts);
 
 public sealed class PrincipalStreamLease : IDisposable
 {

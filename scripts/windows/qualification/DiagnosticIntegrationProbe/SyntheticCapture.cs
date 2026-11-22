@@ -25,7 +25,7 @@ internal static class SyntheticCapture
     {
         string path = Path.Combine(root, "archive");
         Directory.CreateDirectory(path);
-        using var archive = SqliteArchiveMetadata.Open(path, new ArchiveIdentity(ArchiveIdentityValue), create: true);
+        using var archive = SqliteArchiveDatabase.Open(path, new ArchiveIdentity(ArchiveIdentityValue), create: true);
         var account = archive.CreateTelegramAccount(1, AccountName);
         if (!archive.TrySaveTelegramRegistration(1, null, Guid.NewGuid()))
             throw new InvalidOperationException("Could not prepare synthetic capture registration.");

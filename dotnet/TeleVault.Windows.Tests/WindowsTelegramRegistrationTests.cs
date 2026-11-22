@@ -82,8 +82,8 @@ public sealed class WindowsTelegramRegistrationTests
         internal string Profile { get; }
         internal string Registrations => Path.Combine(Profile, "telegram-registration");
 
-        internal SqliteArchiveMetadata Open() =>
-            SqliteArchiveMetadata.Open(_archive, new ArchiveIdentity("0123456789abcdef0123456789abcdef"), create: true);
+        internal IArchiveMetadata Open() =>
+            SqliteArchiveDatabase.Open(_archive, new ArchiveIdentity("0123456789abcdef0123456789abcdef"), create: true);
 
         public void Dispose() => _root.Delete(recursive: true);
     }

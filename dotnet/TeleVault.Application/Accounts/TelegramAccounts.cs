@@ -38,7 +38,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
     private int _nextBulkAccount;
 
     internal Task<TelegramAccountSnapshot> BeginAsync(Principal principal, AccountArchive scope, string phone) =>
-        AccessAdmission.InAccount(principal, scope, () => BeginAsync(scope, phone));
+        AccessAdmission.InAccount(principal, scope, () => BeginAsync(scope, phone), WorkspaceRole.Operator);
 
     private Task<TelegramAccountSnapshot> BeginAsync(AccountArchive scope, string phone)
     {
@@ -65,7 +65,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
     }
 
     internal Task<TelegramAccountSnapshot> AdvanceAsync(Principal principal, AccountArchive scope, Guid attempt, TelegramLoginAction action) =>
-        AccessAdmission.InAccount(principal, scope, () => AdvanceAsync(scope, attempt, action));
+        AccessAdmission.InAccount(principal, scope, () => AdvanceAsync(scope, attempt, action), WorkspaceRole.Operator);
 
     private Task<TelegramAccountSnapshot> AdvanceAsync(AccountArchive scope, Guid attempt, TelegramLoginAction action)
     {
@@ -106,7 +106,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
     }
 
     internal Task<TelegramAccountSnapshot> ControlAsync(Principal principal, AccountArchive scope, TelegramAccountControl control) =>
-        AccessAdmission.InAccount(principal, scope, () => ControlAsync(scope, control));
+        AccessAdmission.InAccount(principal, scope, () => ControlAsync(scope, control), WorkspaceRole.Operator);
 
     private Task<TelegramAccountSnapshot> ControlAsync(AccountArchive scope, TelegramAccountControl control)
     {
@@ -140,7 +140,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
     }
 
     internal Task<bool> DiscoverAsync(Principal principal, AccountArchive scope, bool restart) =>
-        AccessAdmission.InAccount(principal, scope, () => DiscoverAsync(scope, restart, principal));
+        AccessAdmission.InAccount(principal, scope, () => DiscoverAsync(scope, restart, principal), WorkspaceRole.Operator);
 
     private Task<bool> DiscoverAsync(AccountArchive scope, bool restart, Principal principal)
     {
@@ -161,7 +161,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
                 {
                     try
                     {
-                        return AccessAdmission.InAccount(principal, scope, () => archive.TryPublishTelegramDiscovery(authority, chats));
+                        return AccessAdmission.InAccount(principal, scope, () => archive.TryPublishTelegramDiscovery(authority, chats), WorkspaceRole.Operator);
                     }
                     catch (Browser.BrowserAccessExpiredException)
                     {

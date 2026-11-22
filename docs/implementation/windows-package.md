@@ -1,5 +1,7 @@
 # Build and verify the Windows executable folder
 
+This page records the historical Rust package. Run its commands in the [pinned Rust reference checkout](https://github.com/SapkaLabs/TeleVault/tree/f108a002af943f5d6628ce8cdd85c2483a0ba91b). The current package uses the [.NET development build](dotnet11-development-build.md).
+
 TeleVault ships as an x64 Windows ZIP. It contains the executable, its launch instructions, the exact source and dependency manifest, and the included licenses. The browser reader and SQLite are embedded in the executable. The MSVC C runtime is statically linked and the package checks the Windows system DLL imports before writing the ZIP.
 
 ## Run TeleVault

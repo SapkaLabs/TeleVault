@@ -7,10 +7,12 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using TeleVault.Contracts;
 
 namespace TeleVault.Worker.Browser;
 
-internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerBrowserAccess> mapArchiveEndpoints) : IHostedService
+internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerBrowserAccess> mapArchiveEndpoints,
+    Func<long, long, WorkspaceAccess?> resolveMembership) : IHostedService
 {
     private Run? _running;
 
@@ -20,7 +22,7 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var loopback = new OwnerLoopback();
-        var access = new OwnerBrowserAccess(workspace: 1, TimeProvider.System);
+        var access = new OwnerBrowserAccess(workspace: 1, TimeProvider.System, resolveMembership);
         WebApplication? app = null;
         try
         {

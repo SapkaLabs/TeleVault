@@ -174,13 +174,13 @@ public sealed class TelegramAccountsTests
             var secondChat = fixture.Archive.ReadTelegramCatalog(second.Scope, 0, "").Chats.Single();
             Assert.AreEqual(firstChat, secondChat);
             Assert.IsFalse(firstChat.Selected);
-            Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM capture_live"));
+            Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM SourceCheckpoint"));
 
             var select = new TelegramSelectionEdit(firstChat.Id, true);
             Assert.AreEqual(new TelegramPolicyRevisions(1, 0), fixture.Archive.TrySetTelegramSelection(first.Scope, 0, [select]));
             Assert.IsNull(fixture.Archive.TrySetTelegramSelection(first.Scope, 0, [select with { Selected = false }]));
-            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE account_id = 1 AND kind = 4"));
-            Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE account_id = 2"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM ArchiveJob WHERE AccountId = 1 AND kind = 4"));
+            Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM ArchiveJob WHERE AccountId = 2"));
 
             var page = owner.DiscoverAsync(PrincipalFixture.Local(first.Scope.WorkspaceId), first.Scope, restart: false);
             await pageStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -192,8 +192,8 @@ public sealed class TelegramAccountsTests
             Assert.AreEqual(new TelegramPolicyRevisions(3, 0), fixture.Archive.TrySetTelegramSelection(first.Scope, 2, [select]));
             Assert.IsTrue(fixture.Archive.ReadTelegramCatalog(first.Scope, 0, "").Chats.Single().Selected);
             Assert.IsFalse(fixture.Archive.ReadTelegramCatalog(second.Scope, 0, "").Chats.Single().Selected);
-            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE account_id = 1 AND kind = 2"));
-            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE account_id = 1 AND kind = 4"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM ArchiveJob WHERE AccountId = 1 AND kind = 2"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM ArchiveJob WHERE AccountId = 1 AND kind = 4"));
         }
         finally
         {
@@ -239,7 +239,7 @@ public sealed class TelegramAccountsTests
             Assert.AreEqual(1, fixture.Archive.ReadLiveResume(account.Scope).Receipt);
             await live.ReceiveAsync(AccessAdmission.ResolveRuntime(active), active, source);
             Assert.AreEqual(1, fixture.Archive.ReadLiveResume(account.Scope).Receipt);
-            Assert.AreEqual(0, fixture.Scalar("SELECT count(*) FROM captured_observation"));
+            Assert.AreEqual(0, fixture.Scalar("SELECT count(*) FROM MessageObservationRow"));
             await owner.ControlAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, TelegramAccountControl.Resume);
 
             active = fixture.Archive.ReadTelegramLivePlan(account.Scope)!.Authority;
@@ -248,7 +248,7 @@ public sealed class TelegramAccountsTests
             Assert.AreEqual(2, resumed.Receipt);
             Assert.AreEqual(received, TelegramReceiveCheckpoint.Read(resumed.Position).Common);
             CollectionAssert.AreEqual(new[] { starting, starting }, requests);
-            Assert.AreEqual(1, fixture.Scalar("SELECT count(*) FROM captured_observation"));
+            Assert.AreEqual(1, fixture.Scalar("SELECT count(*) FROM MessageObservationRow"));
         }
         finally
         {
@@ -300,7 +300,7 @@ public sealed class TelegramAccountsTests
             Assert.AreEqual(31, checkpoint.Channels[channel.Id]);
             Assert.IsTrue(committed.ProtectedPeers.AsSpan().SequenceEqual(location.AsSpan()));
             Assert.AreEqual(3L, committed.Receipt);
-            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM captured_observation WHERE deleted"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM MessageObservationRow WHERE deleted"));
         }
         finally
         {
@@ -346,12 +346,12 @@ public sealed class TelegramAccountsTests
             Assert.AreEqual(pending.Request, retried.Request);
             Assert.AreNotEqual(pending.Attempt, retried.Attempt);
             Assert.IsTrue(fixture.Archive.TryCommitTelegramHistory(retried, new TelegramHistoryPage(retried.Request, 0, 7, [])));
-            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE kind = 4 AND status = 7"));
-            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM capture_batch WHERE origin = 2"));
-            Assert.AreEqual(1L, fixture.Scalar("SELECT receipt FROM capture_live"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM ArchiveJob WHERE kind = 4 AND status = 7"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM CaptureBatch WHERE origin = 2"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT receipt FROM SourceCheckpoint"));
             Assert.AreEqual(1L, fixture.Scalar("""
-                SELECT count(*) FROM current_message AS current JOIN captured_observation AS observation
-                    ON observation.id = current.observation_id WHERE observation.body = 'live'
+                SELECT count(*) FROM CurrentConversation AS current JOIN MessageObservationRow AS observation
+                    ON observation.Id = current.ObservationId WHERE observation.body = 'live'
                 """));
         }
         finally
@@ -386,20 +386,20 @@ public sealed class TelegramAccountsTests
             var source = new SyntheticLiveSource(fresh, _ => Task.FromResult(new TelegramDifferencePage<TelegramCommonPosition>(
                 null, [], false, CaptureCoverage.Interrupted, RecoveryFloor: 350)));
             fixture.Execute("""
-                CREATE TRIGGER stop_gap BEFORE INSERT ON capture_coverage WHEN NEW.reason = 2
+                CREATE TRIGGER stop_gap BEFORE INSERT ON CoverageInterval WHEN NEW.reason = 2
                 BEGIN SELECT RAISE(ABORT, 'synthetic gap write failure'); END;
                 """);
             await Assert.ThrowsExactlyAsync<SqliteException>(() => capture.ReceiveAsync(AccessAdmission.ResolveRuntime(authority), authority, source));
             Assert.AreEqual(previous, TelegramReceiveCheckpoint.Read(fixture.Archive.ReadLiveResume(account.Scope).Position).Common);
-            Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE kind = 2"));
+            Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM ArchiveJob WHERE kind = 2"));
 
             fixture.Execute("DROP TRIGGER stop_gap");
             await capture.ReceiveAsync(AccessAdmission.ResolveRuntime(authority), authority, source);
             var recovered = TelegramReceiveCheckpoint.Read(fixture.Archive.ReadLiveResume(account.Scope).Position);
             Assert.AreEqual(fresh, recovered.Common);
             Assert.IsTrue(recovered.CommonHole);
-            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM capture_coverage WHERE reason = 2"));
-            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE kind = 2"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM CoverageInterval WHERE reason = 2"));
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM ArchiveJob WHERE kind = 2"));
         }
         finally
         {
@@ -456,11 +456,11 @@ public sealed class TelegramAccountsTests
 
         internal Fixture()
         {
-            Archive = SqliteArchiveMetadata.Open(_root.FullName, new ArchiveIdentity("0123456789abcdef0123456789abcdef"), create: true);
+            Archive = SqliteArchiveDatabase.Open(_root.FullName, new ArchiveIdentity("0123456789abcdef0123456789abcdef"), create: true);
             Assert.IsTrue(Archive.TrySaveTelegramRegistration(1, null, Guid.NewGuid()));
         }
 
-        internal SqliteArchiveMetadata Archive { get; }
+        internal IArchiveMetadata Archive { get; }
 
         internal long Scalar(string sql)
             => (long)Command(sql, command => command.ExecuteScalar())!;

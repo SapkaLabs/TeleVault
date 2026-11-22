@@ -1,5 +1,9 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Data.Common;
+using TeleVault.Data;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Tests;
@@ -11,7 +15,7 @@ public sealed class SqliteArchiveMetadataTests
     public void FreshArchiveIsCompatibleWithTheDeclaredRuntime()
     {
         using var temporary = new TemporaryArchive();
-        using var archive = SqliteArchiveMetadata.Open(temporary.Root, temporary.Identity, create: true);
+        using var archive = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: true);
 
         var runtime = archive.ReadRuntime();
         Assert.AreEqual("wal", runtime.JournalMode);
@@ -26,21 +30,22 @@ public sealed class SqliteArchiveMetadataTests
     public void OpensExistingArchiveWithoutResettingCheckpoint()
     {
         using var temporary = new TemporaryArchive();
-        using (SqliteArchiveMetadata.Open(temporary.Root, temporary.Identity, create: true)) { }
+        using (SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: true)) { }
         using (var connection = OpenDatabase(temporary))
         {
             using var seed = connection.CreateCommand();
             seed.CommandText = """
-                INSERT INTO accounts VALUES (1, 11, 'synthetic account');
-                INSERT INTO capture_live (workspace_id, account_id, receipt, position) VALUES (1, 11, 27, X'1122');
+                INSERT INTO TelegramAccount (WorkspaceId, AccountId, Name, SortName) VALUES (1, 11, 'Synthetic account', 'synthetic account');
+                INSERT INTO SourceCheckpoint (WorkspaceId, AccountId, Receipt, Position, ProtectedPeers, Connection, Generation)
+                VALUES (1, 11, 27, X'1122', X'', 2, 1);
                 """;
             seed.ExecuteNonQuery();
         }
 
-        using var archive = SqliteArchiveMetadata.Open(temporary.Root, temporary.Identity, create: false);
+        using var archive = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false);
         using var inspect = OpenDatabase(temporary);
         using var command = inspect.CreateCommand();
-        command.CommandText = "SELECT hex(position) FROM capture_live WHERE workspace_id = 1 AND account_id = 11";
+        command.CommandText = "SELECT hex(Position) FROM SourceCheckpoint WHERE WorkspaceId = 1 AND AccountId = 11";
         Assert.AreEqual("1122", command.ExecuteScalar());
     }
 
@@ -48,7 +53,7 @@ public sealed class SqliteArchiveMetadataTests
     public void RefusesFutureSchemaWithoutChangingDatabase()
     {
         using var temporary = new TemporaryArchive();
-        using (SqliteArchiveMetadata.Open(temporary.Root, temporary.Identity, create: true)) { }
+        using (SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: true)) { }
         using (var connection = OpenDatabase(temporary))
         {
             using var command = connection.CreateCommand();
@@ -58,7 +63,7 @@ public sealed class SqliteArchiveMetadataTests
 
         byte[] before = File.ReadAllBytes(temporary.Database);
         Assert.ThrowsExactly<InvalidDataException>(
-            () => SqliteArchiveMetadata.Open(temporary.Root, temporary.Identity, create: false));
+            () => SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false));
         CollectionAssert.AreEqual(before, File.ReadAllBytes(temporary.Database));
     }
 
@@ -67,7 +72,7 @@ public sealed class SqliteArchiveMetadataTests
     {
         using var temporary = new TemporaryArchive();
         Assert.ThrowsExactly<InvalidDataException>(
-            () => SqliteArchiveMetadata.Open(temporary.Root, temporary.Identity, create: false));
+            () => SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false));
         Assert.IsFalse(File.Exists(temporary.Database));
         Assert.IsFalse(File.Exists(Path.Combine(temporary.Root, "writer.lock")));
     }
@@ -79,9 +84,40 @@ public sealed class SqliteArchiveMetadataTests
         File.WriteAllText(Path.Combine(temporary.Root, "store.id"), temporary.Identity.Value);
 
         Assert.ThrowsExactly<InvalidDataException>(
-            () => SqliteArchiveMetadata.Open(temporary.Root, temporary.Identity, create: false));
-        using var archive = SqliteArchiveMetadata.Open(temporary.Root, temporary.Identity, create: true);
+            () => SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false));
+        using var archive = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: true);
         Assert.IsTrue(archive.ReadRuntime().Fts5);
+    }
+
+    [TestMethod]
+    public void FailedInitialMigrationRollsBackSchemaAndCanRetry()
+    {
+        using var temporary = new TemporaryArchive();
+        using (var connection = OpenDatabase(temporary))
+        {
+            using var db = new ArchiveDbContext(new DbContextOptionsBuilder<ArchiveDbContext>()
+                .UseSqlite(connection, sqlite => sqlite.MigrationsAssembly(typeof(SqliteArchiveDatabase).Assembly.FullName))
+                .AddInterceptors(new InterruptMigration()).Options);
+            Assert.ThrowsExactly<InvalidOperationException>(() => db.Database.Migrate());
+            using var inspect = connection.CreateCommand();
+            inspect.CommandText = "SELECT COUNT(*) FROM sqlite_schema WHERE tbl_name NOT IN ('__EFMigrationsHistory','__EFMigrationsLock')";
+            Assert.AreEqual(0L, inspect.ExecuteScalar());
+        }
+
+        using var archive = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: true);
+        Assert.IsTrue(archive.ReadRuntime().Fts5);
+        Assert.AreEqual(1L, archive.CreateTelegramAccount(1, "Synthetic recovered account").Scope.AccountId);
+    }
+
+    private sealed class InterruptMigration : DbCommandInterceptor
+    {
+        public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData,
+            InterceptionResult<int> result)
+        {
+            if (command.CommandText.Contains("CREATE VIRTUAL TABLE PeerNameIndex", StringComparison.Ordinal))
+                throw new InvalidOperationException("Synthetic migration interruption.");
+            return result;
+        }
     }
 
     private static SqliteConnection OpenDatabase(TemporaryArchive temporary)

@@ -12,14 +12,14 @@ internal sealed class WorkOperations(IArchiveMetadata archive, IBinaryStore stor
         AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadWorkSnapshot(workspace, account, after));
 
     internal RetryArchiveJob Retry(Principal principal, long workspace, long job) =>
-        AccessAdmission.InWorkspace(principal, workspace, () => archive.RetryJob(workspace, job));
+        AccessAdmission.InWorkspace(principal, workspace, () => archive.RetryJob(workspace, job), WorkspaceRole.Operator);
 
     internal RetryArchiveJob RecheckStorage(Principal principal, long workspace, long job)
     {
-        AccessAdmission.InWorkspace(principal, workspace, () => true);
+        AccessAdmission.InWorkspace(principal, workspace, () => true, WorkspaceRole.Operator);
         long free;
         try { free = store.AvailableBytes; }
         catch (IOException) { return RetryArchiveJob.Blocked; }
-        return AccessAdmission.InWorkspace(principal, workspace, () => archive.RecheckMediaStorage(workspace, job, free));
+        return AccessAdmission.InWorkspace(principal, workspace, () => archive.RecheckMediaStorage(workspace, job, free), WorkspaceRole.Operator);
     }
 }

@@ -26,6 +26,6 @@ internal sealed class CapturePolicyOperations(IArchiveMetadata archive)
     }
 
     internal TelegramPolicyRevisions SaveSelection(Principal grant, AccountArchive scope, long expected, IReadOnlyList<TelegramSelectionEdit> edits) =>
-        AccessAdmission.InAccount(grant, scope, () => archive.TrySetTelegramSelection(scope, expected, edits))
+        AccessAdmission.InAccount(grant, scope, () => archive.TrySetTelegramSelection(scope, expected, edits), WorkspaceRole.Operator)
         ?? throw new TelegramAccountConflictException();
 }
