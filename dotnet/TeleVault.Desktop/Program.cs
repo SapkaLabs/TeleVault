@@ -132,7 +132,7 @@ internal static class Program
         {
             _ = window.Handle;
             instance.Listen(command => HandleRequest(command, window, diagnostics));
-            Application.Run(window);
+            System.Windows.Forms.Application.Run(window);
             return window.ControlledFatal ? 1 : 0;
         }
         finally

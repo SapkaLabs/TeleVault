@@ -9,7 +9,6 @@
     <ProjectReference Include="../TeleVault.Contracts/TeleVault.Contracts.csproj" />
     <InternalsVisibleTo Include="TeleVault.Data.Sqlite" />
     <InternalsVisibleTo Include="TeleVault.Application" />
-    <InternalsVisibleTo Include="TeleVault.Web" />
     <InternalsVisibleTo Include="TeleVault.Worker" />
     <InternalsVisibleTo Include="TeleVault.Worker.Tests" />
     <InternalsVisibleTo Include="TeleVault.Windows.Tests" />

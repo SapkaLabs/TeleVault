@@ -1,0 +1,25 @@
+using TeleVault.Contracts;
+using TeleVault.Worker.Storage;
+
+namespace TeleVault.Application;
+
+internal sealed class WorkOperations(IArchiveMetadata archive, IBinaryStore store)
+{
+    internal IReadOnlyList<ArchiveJobView> ReadJobs(Principal principal, long workspace, long? account, long after) =>
+        AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadArchiveJobs(workspace, account, after));
+
+    internal ArchiveWorkSnapshot Snapshot(Principal principal, long workspace, long? account, long after) =>
+        AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadWorkSnapshot(workspace, account, after));
+
+    internal RetryArchiveJob Retry(Principal principal, long workspace, long job) =>
+        AccessAdmission.InWorkspace(principal, workspace, () => archive.RetryJob(workspace, job));
+
+    internal RetryArchiveJob RecheckStorage(Principal principal, long workspace, long job)
+    {
+        AccessAdmission.InWorkspace(principal, workspace, () => true);
+        long free;
+        try { free = store.AvailableBytes; }
+        catch (IOException) { return RetryArchiveJob.Blocked; }
+        return AccessAdmission.InWorkspace(principal, workspace, () => archive.RecheckMediaStorage(workspace, job, free));
+    }
+}

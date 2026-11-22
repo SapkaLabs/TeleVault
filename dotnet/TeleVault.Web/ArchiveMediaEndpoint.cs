@@ -1,3 +1,4 @@
+using TeleVault.Application;
 using TeleVault.Contracts;
 using System.Buffers;
 using System.Globalization;
@@ -10,7 +11,7 @@ using TeleVault.Worker.Storage;
 namespace TeleVault.Worker.Browser;
 
 /// <summary>Serves verified archive bytes through the existing authorized media contract.</summary>
-internal sealed class ArchiveMediaEndpoint(IArchiveMetadata archive, IBinaryStore store, OwnerBrowserAccess access)
+internal sealed class ArchiveMediaEndpoint(OriginalOperations operations, OwnerBrowserAccess access)
 {
     private readonly SemaphoreSlim _streams = new(4);
     private static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(15);
@@ -26,14 +27,14 @@ internal sealed class ArchiveMediaEndpoint(IArchiveMetadata archive, IBinaryStor
         var scope = new AccountArchive(grant.Workspace, account);
         var revision = new MediaRevisionId(media);
         bool preview = WantsPreview(request);
-        var original = archive.ReadReaderOriginal(scope, revision);
-        grant.Admit(() => true);
-        if (original is null)
+        var reference = operations.Locate(grant, scope, revision);
+        if (reference is null)
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
 
+        var original = reference.Original;
         string etag = "\"" + Convert.ToHexStringLower(original.Digest.AsSpan()) + "\"";
         if (!TryReadRange(request.Headers, original.Length, etag, out var selected))
         {
@@ -51,14 +52,14 @@ internal sealed class ArchiveMediaEndpoint(IArchiveMetadata archive, IBinaryStor
             using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, active.Revoked);
             try
             {
-                using var file = OpenOriginal(scope, revision, original);
+                using var file = operations.Open(grant, reference);
                 var range = selected ?? new ByteRange(0, original.Length);
                 if (HttpMethods.IsHead(request.Method) || range.Start == range.End)
                 {
                     grant.Admit(() => SetHeaders(context.Response, original, selected, etag, preview));
                     return;
                 }
-                await StreamAsync(context, grant, scope, revision, original, file, range, selected, etag, preview, stopped.Token);
+                await StreamAsync(context, grant, original, file, range, selected, etag, preview, stopped.Token);
             }
             catch (OriginalIntegrityException)
             {
@@ -94,18 +95,8 @@ internal sealed class ArchiveMediaEndpoint(IArchiveMetadata archive, IBinaryStor
         }
     }
 
-    private IPublishedOriginal OpenOriginal(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original)
-    {
-        try { return store.OpenPublishedOriginal(original.Key, original.Length); }
-        catch (Exception error) when (error is FileNotFoundException or InvalidDataException)
-        {
-            archive.MarkOriginalDamaged(scope, revision);
-            throw new OriginalIntegrityException();
-        }
-    }
-
-    private async Task StreamAsync(HttpContext context, Principal grant, AccountArchive scope, MediaRevisionId revision,
-        ReaderOriginal original, IPublishedOriginal file, ByteRange range, ByteRange? selected, string etag, bool preview,
+    private async Task StreamAsync(HttpContext context, Principal grant,
+        ReaderOriginal original, OriginalOperations.OpenOriginal file, ByteRange range, ByteRange? selected, string etag, bool preview,
         CancellationToken cancellationToken)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaChunk.MaximumLength);
@@ -116,7 +107,7 @@ internal sealed class ArchiveMediaEndpoint(IArchiveMetadata archive, IBinaryStor
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 grant.Admit(() => true);
-                var chunk = ReadBlock(scope, revision, original, file, offset, buffer);
+                var chunk = file.ReadBlock(grant, offset, buffer);
                 int skip = checked((int)(offset - chunk.Offset));
                 int count = (int)Math.Min(range.End - offset, chunk.Length - skip);
                 if (offset == range.Start)
@@ -130,22 +121,6 @@ internal sealed class ArchiveMediaEndpoint(IArchiveMetadata archive, IBinaryStor
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-        }
-    }
-
-    private MediaChunk ReadBlock(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, IPublishedOriginal file,
-        long offset, Span<byte> buffer)
-    {
-        try
-        {
-            var chunk = archive.ReadReaderOriginalChunk(scope, revision, original, offset);
-            file.ReadVerified(chunk, buffer);
-            return chunk;
-        }
-        catch (Exception error) when (error is FileNotFoundException or EndOfStreamException or InvalidDataException)
-        {
-            archive.MarkOriginalDamaged(scope, revision);
-            throw new OriginalIntegrityException();
         }
     }
 
@@ -245,5 +220,4 @@ internal sealed class ArchiveMediaEndpoint(IArchiveMetadata archive, IBinaryStor
         ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out result);
 
     private readonly record struct ByteRange(long Start, long End);
-    private sealed class OriginalIntegrityException : IOException;
 }

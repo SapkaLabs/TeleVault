@@ -1,3 +1,4 @@
+using TeleVault.Application;
 using TeleVault.Platform;
 using System.Security.Cryptography;
 using System.Text;
@@ -77,13 +78,17 @@ public sealed class WindowsArchiveProfile
             var archive = provider.GetRequiredService<MountedArchive>();
             var api = new TelegramBrowserApi(archive.Metadata, provider.GetRequiredService<ProtectedTelegramRegistration>(),
                 provider.GetRequiredService<TelegramAccounts>());
+            string version = typeof(ArchiveWorkerHost).Assembly.GetName().Version!.ToString(3);
+            var reader = new ReaderOperations(archive.Metadata, archive.BinaryStore, version);
+            var work = new WorkOperations(archive.Metadata, archive.BinaryStore);
+            var originals = new OriginalOperations(archive.Metadata, archive.BinaryStore);
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
                 app.MapTelegramBrowser(access, api);
-                app.MapArchiveWork(access, archive.Metadata, archive.BinaryStore);
-                app.MapArchiveReader(access, archive.Metadata, archive.BinaryStore);
-                new ArchiveMediaEndpoint(archive.Metadata, archive.BinaryStore, access).Map(app);
-                new BrowserEventStream(archive.Metadata, access).Map(app);
+                app.MapArchiveWork(access, work);
+                app.MapArchiveReader(access, reader);
+                new ArchiveMediaEndpoint(originals, access).Map(app);
+                new BrowserEventStream(reader, access).Map(app);
             });
         });
         services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());

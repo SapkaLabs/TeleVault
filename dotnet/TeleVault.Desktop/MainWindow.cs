@@ -47,7 +47,7 @@ internal sealed class MainWindow : Form
         _diagnostics = diagnostics;
         _endSession = _desktopMessages;
         _endSession.Ending += OnEndSession;
-        _appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
+        _appIcon = Icon.ExtractAssociatedIcon(System.Windows.Forms.Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
         Text = "TeleVault";
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(520, 348);

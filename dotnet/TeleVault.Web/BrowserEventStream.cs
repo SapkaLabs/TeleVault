@@ -1,3 +1,4 @@
+using TeleVault.Application;
 using TeleVault.Contracts;
 using System.Diagnostics;
 using System.Globalization;
@@ -11,7 +12,7 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Browser;
 
-internal sealed class BrowserEventStream(IArchiveMetadata archive, OwnerBrowserAccess access)
+internal sealed class BrowserEventStream(ReaderOperations operations, OwnerBrowserAccess access)
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(10);
@@ -40,7 +41,7 @@ internal sealed class BrowserEventStream(IArchiveMetadata archive, OwnerBrowserA
         {
             using var stream = grant.OpenStream();
             using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stream.Revoked);
-            var page = grant.Admit(() => archive.ReadArchiveReplay(grant.Workspace, cursor));
+            var page = operations.ReplayAfter(grant, grant.Workspace, cursor);
             if (page is ArchiveReplay.Rejected rejected)
             {
                 context.Response.StatusCode = StatusFor(rejected.Reason);
@@ -82,7 +83,7 @@ internal sealed class BrowserEventStream(IArchiveMetadata archive, OwnerBrowserA
                     }
 
                     var after = cursor;
-                    page = grant.Admit(() => archive.ReadArchiveReplay(grant.Workspace, after));
+                    page = operations.ReplayAfter(grant, grant.Workspace, after);
                 }
             }
             catch (OperationCanceledException) when (stopped.IsCancellationRequested)
