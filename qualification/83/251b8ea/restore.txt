@@ -1,0 +1,1 @@
+2026-11-21T12:27:13.7455766Z PASS packaged candidate restored the synthetic Rust archive to a fresh absent NTFS destination and registered the fresh absent private profile. SQLite, profile locator and 52-byte original verified; original SHA-256 ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e.

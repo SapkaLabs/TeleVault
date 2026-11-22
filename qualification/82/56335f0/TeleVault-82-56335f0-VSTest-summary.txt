@@ -1,0 +1,80 @@
+﻿TeleVault #82 / draft PR #96 - Windows synthetic VSTest summary
+Candidate ProductVersion: 1.0.0+56335f046b043f14426da7dc118ad8c372d37e5a
+Bench: OPERON-BENCH / Microsoft Windows 11 Pro build 26200 x64
+Started UTC: 2026-11-21T11:28:14.6001029+00:00
+Ended UTC: 2026-11-21T11:28:26.6479211+00:00
+SDK: 11.0.100; VSTest: 18.12.0 x64; target: net11.0
+Result: total 68; executed 68; passed 68; failed 0; skipped 0; inconclusive 0.
+Wall duration: 11.984 s; VSTest reported 9 s test duration; exit code 0.
+Packaged Worker SHA-256: 522e288f2eabc92a85f59c6bd5ab2664d8220809d5e7f375b5a2a10d267b2dc5
+Test assembly SHA-256: dfc42f7a8bd9bc3d406b30dbfa3beb279f42f766eabaed1e3b938ef6adc5ffb7
+
+Outcome | case duration | fully qualified test name
+Passed | 00:00:00.2817674 | TeleVault.Worker.Tests.ArchiveMediaTransferTests.InterruptedAttemptAndRetryBudgetSurviveRestart
+Passed | 00:00:00.4614863 | TeleVault.Worker.Tests.ArchiveMediaTransferTests.InterruptedStagingAndPublishedButUnattachedOriginalRecoverByTheSameKey
+Passed | 00:00:03.1825453 | TeleVault.Worker.Tests.ArchiveMediaTransferTests.LiveCaptureCommitsWhileAnOriginalIsWaitingOnItsSource
+Passed | 00:00:00.5607660 | TeleVault.Worker.Tests.ArchiveMediaTransferTests.RefreshedTelegramReferenceMustPreserveTheIntendedFileAndVariant
+Passed | 00:00:00.1477582 | TeleVault.Worker.Tests.ArchiveMediaTransferTests.StoragePressureRequiresTheResumeMarginForOnlyTheScopedJob
+Passed | 00:00:00.1298043 | TeleVault.Worker.Tests.ArchiveRecoveryCopyTests.ArchiveMustBeStoppedAndExistingDestinationMustMatch
+Passed | 00:00:00.1220334 | TeleVault.Worker.Tests.ArchiveRecoveryCopyTests.DetectsWrongIdentityAndNeverPublishesACopy
+Passed | 00:00:00.0810155 | TeleVault.Worker.Tests.ArchiveRecoveryCopyTests.RejectsAnExistingNonprivateStagingDirectoryBeforeWritingArchiveData
+Passed | 00:00:00.1916446 | TeleVault.Worker.Tests.ArchiveRecoveryCopyTests.VerifiedCopyPreservesSourceAndCanResumeAfterAnInterruptedFile
+Passed | 00:00:00.1321494 | TeleVault.Worker.Tests.ArchiveReplayTests.CountAndAgePruningAdvanceTheRetainedFloorWithoutDeletingAccountState
+Passed | 00:00:00.0976692 | TeleVault.Worker.Tests.ArchiveReplayTests.HealthyReopenRetainsEpochAndOnlyReturnsRequestedWorkspaceEvents
+Passed | 00:00:00.0013822 | TeleVault.Worker.Tests.ArchiveWorkerHostTests.FailedDrainDisposesRunAndPreventsRestart
+Passed | 00:00:00.0329511 | TeleVault.Worker.Tests.ArchiveWorkerHostTests.StopDrainsBeforeAllowingAnotherRun
+Passed | 00:00:00.2552705 | TeleVault.Worker.Tests.BrowserWorkerTests.AuthorizedBrowserCommandsContinueTheSameCodeAndPasswordAttempt
+Passed | 00:00:00.1486346 | TeleVault.Worker.Tests.BrowserWorkerTests.EventStreamReplaysCommittedChangesAndClosesAfterGrantRevocation
+Passed | 00:00:00.3274724 | TeleVault.Worker.Tests.BrowserWorkerTests.LoopbackBootstrapAndTelegramSetupUseTheExistingWireContract
+Passed | 00:00:00.1341787 | TeleVault.Worker.Tests.LocalMediaStoreTests.ArchivedOriginalRangeRequiresItsWorkspaceAndAccountAndMustBeAvailable
+Passed | 00:00:00.0003724 | TeleVault.Worker.Tests.LocalMediaStoreTests.ManifestRejectsMissingBytesAndUnsafeKeys
+Passed | 00:00:00.0109483 | TeleVault.Worker.Tests.LocalMediaStoreTests.MissingOrWrongStoreNeverCreatesAnEmptyReplacement
+Passed | 00:00:00.0187517 | TeleVault.Worker.Tests.LocalMediaStoreTests.RefusesCorruptAndConflictingOriginalsWithoutReplacingThem
+Passed | 00:00:00.0300967 | TeleVault.Worker.Tests.LocalMediaStoreTests.ReopenRecoversVerifiedPublicationAndReadsOnlyRequestedBytes
+Passed | 00:00:00.0365641 | TeleVault.Worker.Tests.LocalMediaStoreTests.StageCanResumeAtLastCommittedOffsetAfterUncommittedWrites
+Passed | 00:00:00.0003181 | TeleVault.Worker.Tests.OwnerBrowserAccessTests.EventStreamsShareTheGrantLimitAndAreSignaledOnRevocation
+Passed | 00:00:00.0008997 | TeleVault.Worker.Tests.OwnerBrowserAccessTests.LaunchIsOneUseAndAnExpiredOrPreviouslyIssuedGrantCannotCommit
+Passed | 00:00:00.0010526 | TeleVault.Worker.Tests.OwnerBrowserAccessTests.PendingBootstrapsAndLiveGrantsHaveIndependentCapacityLimits
+Passed | 00:00:00.0004583 | TeleVault.Worker.Tests.OwnerBrowserAccessTests.RevocationAndShutdownInvalidatePreviouslyAuthorizedHandles
+Passed | 00:00:00.1033443 | TeleVault.Worker.Tests.RustArchiveCutoverTests.CopiesRustArchiveWithWalAndReadsItsOriginalFromTheVerifiedDestination
+Passed | 00:00:00.0500933 | TeleVault.Worker.Tests.SqliteArchiveMetadataTests.ExistingArchiveCannotHaveTwoConcurrentWriters
+Passed | 00:00:00.0481889 | TeleVault.Worker.Tests.SqliteArchiveMetadataTests.FreshArchiveIsCompatibleWithTheDeclaredRuntime
+Passed | 00:00:00.0454738 | TeleVault.Worker.Tests.SqliteArchiveMetadataTests.InitialSetupCanRetryAfterWritingTheStoreMarker
+Passed | 00:00:00.0750145 | TeleVault.Worker.Tests.SqliteArchiveMetadataTests.OpensExistingArchiveWithoutResettingCheckpoint
+Passed | 00:00:00.0008958 | TeleVault.Worker.Tests.SqliteArchiveMetadataTests.PreviouslyConfiguredArchiveDoesNotRecreateMissingDatabase
+Passed | 00:00:00.0705368 | TeleVault.Worker.Tests.SqliteArchiveMetadataTests.RefusesFutureSchemaWithoutChangingDatabase
+Passed | 00:00:00.1128205 | TeleVault.Worker.Tests.SqliteCaptureArchiveTests.CommitsEveryOutcomeAndRetainsRepeatedEditsAcrossRestart
+Passed | 00:00:00.1276437 | TeleVault.Worker.Tests.SqliteCaptureArchiveTests.FailureAtPublicationRollsBackTheEntireIntakeAndCanRetry
+Passed | 00:00:00.1189079 | TeleVault.Worker.Tests.SqliteCaptureArchiveTests.RejectsStaleAuthoritiesAndRecordsAGapWithoutReplacingTheRecoveryVector
+Passed | 00:00:00.1168659 | TeleVault.Worker.Tests.SqliteCaptureArchiveTests.RetainsConflictingEvidenceWithoutResurrectingADeletion
+Passed | 00:00:00.0932642 | TeleVault.Worker.Tests.SqliteTelegramAuthorizationTests.AccountEventAndCaptureAuthorityRollBackTogether
+Passed | 00:00:00.0038397 | TeleVault.Worker.Tests.SqliteTelegramAuthorizationTests.ReadsAndWritesRustAuthorizationRecordShape
+Passed | 00:00:00.1171297 | TeleVault.Worker.Tests.SqliteTelegramAuthorizationTests.StaleReplyCannotReactivateOneAccountOrChangeAnother
+Passed | 00:00:00.1008230 | TeleVault.Worker.Tests.TelegramAccountsTests.AReopenedChallengeKeepsItsAttemptAndMountsTheExistingSession
+Passed | 00:00:00.1649813 | TeleVault.Worker.Tests.TelegramAccountsTests.BackfillRestartsAtTheCommittedPageAndPreservesTheLiveProjection
+Passed | 00:00:00.1692257 | TeleVault.Worker.Tests.TelegramAccountsTests.CancelFencesLateAuthorizationAndRetriesRemoteRevocation
+Passed | 00:00:00.2143502 | TeleVault.Worker.Tests.TelegramAccountsTests.ChallengeFailuresCanBeRetriedAndPauseSurvivesVerifiedRestart
+Passed | 00:00:00.1397669 | TeleVault.Worker.Tests.TelegramAccountsTests.ChannelPositionAndPeerCacheRecoverTogetherWithoutReplacingTheCommonPosition
+Passed | 00:00:00.1873093 | TeleVault.Worker.Tests.TelegramAccountsTests.DiscoveryAndReselectionStayScopedAndFenceAnInFlightPage
+Passed | 00:00:00.1443794 | TeleVault.Worker.Tests.TelegramAccountsTests.LiveDifferenceRestartsFromTheCommittedPositionAfterAnInFlightPageIsFenced
+Passed | 00:00:00.1472839 | TeleVault.Worker.Tests.TelegramAccountsTests.TooOldCursorReseedsOnlyWithDurableGapAndReconciliation
+Passed | 00:00:00.0019276 | TeleVault.Worker.Tests.TelegramDifferenceTests.ChannelSnapshotDoesNotAdvanceThePositionAndKnownDeleteStaysScoped
+Passed | 00:00:00.0144952 | TeleVault.Worker.Tests.TelegramDifferenceTests.CommonDifferencePreservesBothTransitionsAtOnePositionAndUnresolvedDeletion
+Passed | 00:00:00.0015425 | TeleVault.Worker.Tests.TelegramDifferenceTests.HistoryKeepsAnUpperBoundAndRejectsARepeatedPage
+Passed | 00:00:00.0040906 | TeleVault.Worker.Tests.TelegramDifferenceTests.ReadsTheRustCursorAndPreservesIndependentPositionsAndHoles
+Passed | 00:00:00.0017146 | TeleVault.Worker.Tests.TelegramDifferenceTests.RenewalOfTheSameDocumentLeavesMessageIdentityStable
+Passed | 00:00:00.1777334 | TeleVault.Worker.Tests.WindowsArchiveProfileTests.InterruptedRestoreKeepsWorkerOfflineUntilVerifiedSelectionIsCommitted
+Passed | 00:00:00.2001872 | TeleVault.Worker.Tests.WindowsArchiveProfileTests.OfflineCopyKeepsSelectionAndMoveSwitchesOnlyToTheVerifiedDirectory
+Passed | 00:00:00.1667018 | TeleVault.Worker.Tests.WindowsArchiveProfileTests.RestoredCopyCanBeSelectedInAFreshProfile
+Passed | 00:00:00.1097292 | TeleVault.Worker.Tests.WindowsArchiveProfileTests.WorkerOpensSavedArchiveAndRefusesToRecreateAMissingOne
+Passed | 00:00:00.0651574 | TeleVault.Worker.Tests.WindowsTelegramRegistrationTests.DoesNotPublishARevisionWhenProtectedStorageRejectsTheWrite
+Passed | 00:00:00.1409659 | TeleVault.Worker.Tests.WindowsTelegramRegistrationTests.ReplacesOnlyARegistrationWithoutDependentAccounts
+Passed | 00:00:00.0024018 | TeleVault.Worker.Tests.WindowsTelegramSessionTests.CaptureRecordsBindToArchiveAccountAndPurposeAcrossReauthorization
+Passed | 00:00:00.0229988 | TeleVault.Worker.Tests.WindowsTelegramSessionTests.DeniedReplacementPreservesThePreviousFileAndLatchesTheFailure
+Passed | 00:00:00.0192430 | TeleVault.Worker.Tests.WindowsTelegramSessionTests.RechecksGenerationImmediatelyBeforePublishing
+Passed | 00:00:00.0333122 | TeleVault.Worker.Tests.WindowsTelegramSessionTests.ReopensActualBytesForOnlyTheBoundOwner
+Passed | 00:00:00.0321063 | TeleVault.Worker.Tests.WindowsTelegramSessionTests.ReopensProtectedChallengeAndRemovesRevokedFiles
+Passed | 00:00:00.0010560 | TeleVault.Worker.Tests.WTelegramAccountClientTests.AdvertisesOnlyTelegramSuppliedResendTiming
+Passed | 00:00:00.0115313 | TeleVault.Worker.Tests.WTelegramAccountClientTests.CommandsRequiringAChallengeFailBeforeConnecting
+Passed | 00:00:00.0006271 | TeleVault.Worker.Tests.WTelegramAccountClientTests.ConvertsKnownRpcFailuresToSafeOutcomes
+Passed | 00:00:00.0009190 | TeleVault.Worker.Tests.WTelegramAccountClientTests.DialogDiscoveryKeepsUsersAndGroupsWithTheSameNumericIdSeparate

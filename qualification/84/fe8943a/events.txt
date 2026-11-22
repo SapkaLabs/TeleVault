@@ -1,0 +1,30 @@
+﻿2026-11-21T11:37:00.8924521Z PREFLIGHT setup isolation | OPERON-BENCH Windows 11 Professional 25H2 26200.9974 x64 | WTS Active unlocked WinSta0\Default session 1, unelevated | SDK 11.0.100 win-x64 DOTNET_ROOT_X64 | ZIP 8caa737ec5ecc05aee1ad85c6a1fe93bb02cf1e9b21adab952451f8556e40a2d | DLL 1.0.0+fe8943a1d8389f443d9bdb074546514beb006647
+2026-11-21T11:37:01.4716966Z PASS isolation; both shell schemes resolve to guarded candidate-only routing; Edge 157.0.4341.60; fresh profiles; no existing tabs used.
+2026-11-21T11:37:01.5313974Z PREFLIGHT original app run | OPERON-BENCH Windows 11 Professional 25H2 26200.9974 x64 | WTS Active unlocked WinSta0\Default session 1, unelevated | SDK 11.0.100 win-x64 DOTNET_ROOT_X64 | ZIP 8caa737ec5ecc05aee1ad85c6a1fe93bb02cf1e9b21adab952451f8556e40a2d | DLL 1.0.0+fe8943a1d8389f443d9bdb074546514beb006647
+2026-11-21T11:37:01.5524857Z LAUNCH original app run PID 4500
+2026-11-21T11:37:02.7286551Z PASS original worker auto-start; origin A listening; owner PID 4500, HWND 328720; verified CoreCLR under DOTNET_ROOT_X64.
+2026-11-21T11:37:03.8558606Z PREFLIGHT native Edge dispatch | OPERON-BENCH Windows 11 Professional 25H2 26200.9974 x64 | WTS Active unlocked WinSta0\Default session 1, unelevated | SDK 11.0.100 win-x64 DOTNET_ROOT_X64 | ZIP 8caa737ec5ecc05aee1ad85c6a1fe93bb02cf1e9b21adab952451f8556e40a2d | DLL 1.0.0+fe8943a1d8389f443d9bdb074546514beb006647
+2026-11-21T11:37:04.8307968Z PASS original native auto-open and redemption; isolated authorized UI; 1 TeleVault tabs.
+2026-11-21T11:37:05.0490776Z PREFLIGHT native Open browser second grant | OPERON-BENCH Windows 11 Professional 25H2 26200.9974 x64 | WTS Active unlocked WinSta0\Default session 1, unelevated | SDK 11.0.100 win-x64 DOTNET_ROOT_X64 | ZIP 8caa737ec5ecc05aee1ad85c6a1fe93bb02cf1e9b21adab952451f8556e40a2d | DLL 1.0.0+fe8943a1d8389f443d9bdb074546514beb006647
+2026-11-21T11:37:06.7298989Z PREFLIGHT native Edge dispatch | OPERON-BENCH Windows 11 Professional 25H2 26200.9974 x64 | WTS Active unlocked WinSta0\Default session 1, unelevated | SDK 11.0.100 win-x64 DOTNET_ROOT_X64 | ZIP 8caa737ec5ecc05aee1ad85c6a1fe93bb02cf1e9b21adab952451f8556e40a2d | DLL 1.0.0+fe8943a1d8389f443d9bdb074546514beb006647
+2026-11-21T11:37:07.1414497Z PASS native Open browser second grant; isolated authorized UI; 2 TeleVault tabs.
+2026-11-21T11:37:07.2969892Z PREFLIGHT same-profile app relaunch | OPERON-BENCH Windows 11 Professional 25H2 26200.9974 x64 | WTS Active unlocked WinSta0\Default session 1, unelevated | SDK 11.0.100 win-x64 DOTNET_ROOT_X64 | ZIP 8caa737ec5ecc05aee1ad85c6a1fe93bb02cf1e9b21adab952451f8556e40a2d | DLL 1.0.0+fe8943a1d8389f443d9bdb074546514beb006647
+2026-11-21T11:37:07.3006862Z LAUNCH same-profile app relaunch PID 9932
+2026-11-21T11:37:07.4751263Z PASS same-profile relaunch; client PID 9932 exited 0, original PID 4500 HWND 328720 restored with origin A.
+2026-11-21T11:37:09.0377572Z PREFLIGHT native Edge dispatch | OPERON-BENCH Windows 11 Professional 25H2 26200.9974 x64 | WTS Active unlocked WinSta0\Default session 1, unelevated | SDK 11.0.100 win-x64 DOTNET_ROOT_X64 | ZIP 8caa737ec5ecc05aee1ad85c6a1fe93bb02cf1e9b21adab952451f8556e40a2d | DLL 1.0.0+fe8943a1d8389f443d9bdb074546514beb006647
+2026-11-21T11:37:09.5469192Z PASS same-profile relaunch third grant; isolated authorized UI; 3 TeleVault tabs.
+2026-11-21T11:37:09.6390545Z PASS Close-to-tray leaves origin A serving HTTP 200 with its required Host header.
+2026-11-21T11:37:09.6410658Z PASS Close-to-tray hides the same HWND without exiting and keeps the same worker listener reachable.
+2026-11-21T11:37:09.6885037Z PASS browser remains authorized with native window in tray; isolated authorized UI; 3 TeleVault tabs.
+2026-11-21T11:37:09.7564737Z PASS existing authorized browser tab remained interactive with the native window hidden; local settings opened without account setup.
+2026-11-21T11:37:12.9560186Z PASS confirmed Stop; worker stopped, no owning TCP listeners, origin A no longer accepts connections, Open browser disabled.
+2026-11-21T11:37:13.0245399Z PASS native Settings panel, active archive field and enabled Change folder control remain reachable while stopped.
+2026-11-21T11:37:13.0650557Z PREFLIGHT manual worker Start | OPERON-BENCH Windows 11 Professional 25H2 26200.9974 x64 | WTS Active unlocked WinSta0\Default session 1, unelevated | SDK 11.0.100 win-x64 DOTNET_ROOT_X64 | ZIP 8caa737ec5ecc05aee1ad85c6a1fe93bb02cf1e9b21adab952451f8556e40a2d | DLL 1.0.0+fe8943a1d8389f443d9bdb074546514beb006647
+2026-11-21T11:37:15.4164688Z PASS Start re-establishes the worker at distinct origin B, leaves A down, and enables Open browser without auto-opening.
+2026-11-21T11:37:15.4640044Z PREFLIGHT post-Start Open browser fourth grant on origin B | OPERON-BENCH Windows 11 Professional 25H2 26200.9974 x64 | WTS Active unlocked WinSta0\Default session 1, unelevated | SDK 11.0.100 win-x64 DOTNET_ROOT_X64 | ZIP 8caa737ec5ecc05aee1ad85c6a1fe93bb02cf1e9b21adab952451f8556e40a2d | DLL 1.0.0+fe8943a1d8389f443d9bdb074546514beb006647
+2026-11-21T11:37:17.1118665Z PREFLIGHT native Edge dispatch | OPERON-BENCH Windows 11 Professional 25H2 26200.9974 x64 | WTS Active unlocked WinSta0\Default session 1, unelevated | SDK 11.0.100 win-x64 DOTNET_ROOT_X64 | ZIP 8caa737ec5ecc05aee1ad85c6a1fe93bb02cf1e9b21adab952451f8556e40a2d | DLL 1.0.0+fe8943a1d8389f443d9bdb074546514beb006647
+2026-11-21T11:37:17.5983532Z PASS post-Start Open browser fourth grant on origin B; isolated authorized UI; 4 TeleVault tabs.
+2026-11-21T11:37:17.6003579Z PASS four native shell dispatches routed only to worker origins A, A, A, B; browser mode qualified.
+2026-11-21T11:37:17.6430003Z CLEANUP temporary shell command removed; both default protocols resolve to original installed Edge command.
+2026-11-21T11:37:18.2696199Z CLEANUP test candidate terminated by exact executable/PID fallback.
+2026-11-21T11:37:18.2777425Z CLEANUP original Edge processes still present: 5 of 5; only test browser windows targeted.

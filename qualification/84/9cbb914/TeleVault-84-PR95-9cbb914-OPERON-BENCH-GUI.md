@@ -1,0 +1,25 @@
+# TeleVault #84 / PR #95 — synthetic GUI follow-up
+
+**PASS: recovered selection reopen and independent native move.** Tested November 21, 2026, on `OPERON-BENCH`, Windows 11 Pro 25H2 x64 build `26200.9974`. Before each app launch, verified the active unlocked local console (session 1, WinSta0\Default, unelevated), separate SDK `11.0.100` win-x64, and candidate hashes and version. All 25 staged package files matched the ZIP entries byte for byte.
+
+- Commit: `9cbb914db24fcf56f5938140140ddc000e6122eb`
+- ZIP SHA-256: `acc8a8ce2a855315ae3cc8c260d45699f47b4a685682ea92fa4bcf78af51ff10`
+- App DLL ProductVersion: `1.0.0+9cbb914db24fcf56f5938140140ddc000e6122eb`
+
+## Case results (UTC)
+
+**Recovered selection — PASS (13:19–13:20).** Copied and byte-verified the prior recovered profile and all 13 archive files against the preserved state. Rebased only the copied locator's directory; kept its version and store identity. Automatic startup selected the recovered destination copy: Stop and Open browser enabled, candidate listener loopback-only, profile/writer/SQLite holds in place, and WAL/SHM present. Accepted the candidate-owned native Stop confirmation. The UI displayed **Archive worker stopped**, Start was enabled and Open browser disabled, the listener disappeared, profile/writer/SQLite holds released, and the sidecars disappeared. Explicit Start reopened that destination with the same running predicates. Normal tray Exit returned code 0. Post-exit SQLite and all recovered archive hashes matched; the protected original profile, archives, evidence and previous report were unchanged.
+
+**Independent native move — PASS (13:21–13:23).** Started from a fresh protected profile and a byte-verified qualified source (eight synthetic media originals, 503,316,480 bytes) with a fresh ordinary target parent. Automatic startup held the source. The native Settings folder picker and move confirmation agreed with the exact synthetic source and target. Confirming the move published the destination, kept the store identity, switched the locator, published a copy receipt, and cleared staging. Before further worker action the exact label was **Archive moved. Press Start to resume.** Start was enabled, Open browser disabled, no candidate listener remained, source and destination writer/SQLite holds and the profile lock were released, and the destination had no WAL/SHM. Immutable SQLite and destination byte checks passed before Start. Explicit Start reopened only the new destination (loopback listener and profile/writer/SQLite holds with WAL/SHM); the old source remained released. Normal tray Exit returned code 0. Offline source and destination checks passed and their data hashes matched the qualified baseline.
+
+**Preservation and limits.** Immutable SQLite checks returned `integrity_check=ok`, zero foreign-key violations, and the same two synthetic chat-source rows on the retained archives and working destinations; logical SHA-256 `a7e16e3ce07e6cc4065904d87d921109161764b996eaaa7ce9f7b6176e0ac0cb`. The original source and destination database SHA-256 remained `ae7afd8d67cd10632a9b89decfc6b20d5365b681ef527336f07fc04ea25263b2`; all 13 files in each protected inventory stayed byte-identical. Original locator SHA-256 remained `78133fee4c260e1517cda87823d945b7da4b0f6b4cdbdcb291269ab2ee2d3ee5`. Used the existing Windows HTTP(S) handler without changing associations or browser settings. The seven initial Edge process identities remained present; top-level Edge window identities were checked at case checkpoints. Authorized synthetic tabs were left as opened. No private tabs were inspected and no unrelated windows were closed; tab-level state was not independently inventoried. No forced cutoff, session action, or change to the preserved recovery evidence was performed. No requested GUI predicate remains unverified; the original recovered profile was intentionally not launched in place.
+
+**Harness corrections.** Initial copies inherited their ACLs, unlike the app-created originals, and the candidate reported that the worker could not start. Fresh profile and archive roots with matching protected owner-only ACLs started successfully. The first Stop harness also blocked on synchronous UIA invocation, and later foreground-only matching missed the owned modal when Edge had focus. The passing recovery sequence continued on the same candidate PID via verified native ownership and controls. The passing move likewise continued on its original PID after the folder editor did not expose a writable UIA pattern, using the verified native field and standard native dialog buttons. No browser route, app code, or original fixture was changed to address these harness issues.
+
+## Bench-inspected synthetic-only crops
+
+| File | SHA-256 |
+| --- | --- |
+| `TeleVault-84-recovered-regular-stop.png` | `b37d7fcd585c796cdfb18c6d299c8b367a2a43cfb090fb014bda441e05c23a65` |
+| `TeleVault-84-moved-stopped.png` | `20d6508f558da9bc74f4af6eae9ba2e1e75168e39841ca790131aed88cc543fc` |
+| `TeleVault-84-moved-explicit-start.png` | `0be202215fa7fc7d237fe3dd221e6f06d6087dbb9dacd193989f54c8de098bb8` |

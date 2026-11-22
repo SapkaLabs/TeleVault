@@ -1,0 +1,130 @@
+﻿{
+    "task":  "SapkaLabs/TeleVault #80 Windows acceptance",
+    "status":  "Final candidate",
+    "host":  "OPERON-BENCH",
+    "os":  "Windows 11 Pro 10.0.26200.9711 x64",
+    "desktop":  "Session 1, Active, WinSta0\\Default, input desktop Default",
+    "preflight_checks":  36,
+    "sdk":  "11.0.100",
+    "test_platform":  "18.12.0 x64",
+    "app_product_version":  "1.0.0+eb115be2d530011f7d28a8b687d145b8d341fc17",
+    "source_commit":  "eb115be2d530011f7d28a8b687d145b8d341fc17",
+    "app_zip_sha256":  "9c3085cf0defba4867b3ba1653550c7e57e2bf750e4cd6e8069c9f482986536c",
+    "qualification_bundle_sha256":  "47bc9b4bf02648e9bf2153a0c1d853ca07a76ebb8e14adead4ec96ff8e2ddf6b",
+    "published_worker_sha256":  "8f663cee4a952e004b70d318401861f0385965473e9ceeb254779ec3bfea1b35",
+    "rust_fixture_commit":  "f108a002af943f5d6628ce8cdd85c2483a0ba91b",
+    "bundled_vstest":  {
+                           "total":  27,
+                           "passed":  27,
+                           "failed":  0,
+                           "skipped":  0
+                       },
+    "bundled_test_product_version":  "1.0.0+343ac1db92a12ca39c5d8ffbc718876617f74c8c",
+    "clean_harness_zip_sha256":  "78f220b3f991c31a43acdfa960559d976cf72acccec22ebf76cf3ebccc7515ef",
+    "clean_harness_product_version":  "1.0.0+eb115be2d530011f7d28a8b687d145b8d341fc17",
+    "clean_test_assembly_sha256":  "e392bbf3fea4e67a139ccce0df445c8397bedf02ff1e2bff58d5e1ca07419e2b",
+    "clean_harness_vstest":  {
+                                 "total":  27,
+                                 "passed":  27,
+                                 "failed":  0,
+                                 "skipped":  0
+                             },
+    "source_database_and_wal_hashes":  [
+                                           {
+                                               "file":  "archive.sqlite3",
+                                               "before_sha256":  "89a2318c76452be80e1d743f163f3dd96623b2b05604aa06985c6b5501238362",
+                                               "after_sha256":  "89a2318c76452be80e1d743f163f3dd96623b2b05604aa06985c6b5501238362"
+                                           },
+                                           {
+                                               "file":  "archive.sqlite3-wal",
+                                               "before_sha256":  "c2ad34f15fec471a2d8df8fb7c4291504a3a3f279a1d1e0f4e77910158c293d0",
+                                               "after_sha256":  "c2ad34f15fec471a2d8df8fb7c4291504a3a3f279a1d1e0f4e77910158c293d0"
+                                           }
+                                       ],
+    "original_hashes":  [
+                            {
+                                "destination":  "restored-archive",
+                                "source_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e",
+                                "destination_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e"
+                            },
+                            {
+                                "destination":  "pending-restore-target",
+                                "source_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e",
+                                "destination_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e"
+                            },
+                            {
+                                "destination":  "acl-restore-target",
+                                "source_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e",
+                                "destination_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e"
+                            },
+                            {
+                                "destination":  "invalid-source-target",
+                                "source_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e",
+                                "destination_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e"
+                            },
+                            {
+                                "destination":  "retained-copy-archive",
+                                "source_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e",
+                                "destination_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e"
+                            },
+                            {
+                                "destination":  "retained-copy-retry-target",
+                                "source_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e",
+                                "destination_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e"
+                            },
+                            {
+                                "destination":  "subst-test-root\\moved-archive",
+                                "source_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e",
+                                "destination_sha256":  "ca1166d39be226792cfe695d8304073628e4f64feeb414a9c40a81cf44afcb0e"
+                            }
+                        ],
+    "fresh":  "Fresh leaf paths with existing parent. Worker ran, selected archive initialized, app closed with exit 0.",
+    "restore":  "Restore command exit 0. Launch by profile alone showed Archive worker running, then closed with exit 0.",
+    "missing_folder":  "Moved only the selected synthetic archive. Startup refused and left locator and archive data unchanged. No fallback appeared. Returning the archive restored operation.",
+    "interrupted_restore":  "Terminated the restore after verified copy publication and before locator commit. Pending marker remained. Startup refused without selecting or creating fallback data. Retry with the same profile, source, and destination committed the selection and started the worker.",
+    "handled_failure":  "Exclusive synthetic source lock caused restore exit 1. Previously selected archive and original were retained and the worker still ran. Releasing only the lock allowed retry, verified selection and worker startup. In a separate unconfigured profile, normal startup after the handled restore failure initialized a new default archive.",
+    "acl":  "Broadened access only on a disposable existing recovery staging directory. Restore exited 1 before writing or selecting data. Removed the injected grant, verified protected owner-only DACL and retried successfully.",
+    "invalid_data":  "Malformed store identity in a separate disposable source returned exit 2, with no copy or locator published. Restoring the original marker and retrying the same restore returned exit 0.",
+    "reuse_control":  "A separate fresh profile received the generic restore failure when pointed at an already completed copy with or without an altered verification marker. Retry against an existing verified copy succeeded in the pending-restore scenario.",
+    "synthetic_drive":  "Moved the archive to Q: mapped with SUBST to a dedicated NTFS test directory, then started successfully. Removed the mapping and observed refusal with unchanged locator and archive. Recreated the same mapping and startup succeeded. Removed the test mapping after verification.",
+    "pending":  "Native full-disk and detached-volume gates remain pending. The unelevated session lacks SeManageVolumePrivilege for attaching a Windows VHD.",
+    "capture":  "Window-only captures were inspected for legibility and privacy.",
+    "screenshots":  [
+                        {
+                            "file":  "TeleVault-80-eb115be-fresh-running.png",
+                            "sha256":  "135957d4024a047a4fbbcb42cdbb8937e53b21bb2eb3e77b0bcd07d9b287ac31"
+                        },
+                        {
+                            "file":  "TeleVault-80-eb115be-restored-running.png",
+                            "sha256":  "135957d4024a047a4fbbcb42cdbb8937e53b21bb2eb3e77b0bcd07d9b287ac31"
+                        },
+                        {
+                            "file":  "TeleVault-80-eb115be-missing-folder-refusal.png",
+                            "sha256":  "ad356bb8e22f061155a29219c29ab90c300c3b28ebc76fc8b76226c373e176eb"
+                        },
+                        {
+                            "file":  "TeleVault-80-eb115be-missing-folder-recovered.png",
+                            "sha256":  "135957d4024a047a4fbbcb42cdbb8937e53b21bb2eb3e77b0bcd07d9b287ac31"
+                        },
+                        {
+                            "file":  "TeleVault-80-eb115be-interrupted-restore-refusal.png",
+                            "sha256":  "ad356bb8e22f061155a29219c29ab90c300c3b28ebc76fc8b76226c373e176eb"
+                        },
+                        {
+                            "file":  "TeleVault-80-eb115be-interrupted-restore-recovered.png",
+                            "sha256":  "135957d4024a047a4fbbcb42cdbb8937e53b21bb2eb3e77b0bcd07d9b287ac31"
+                        },
+                        {
+                            "file":  "TeleVault-80-eb115be-missing-mapped-drive-refusal.png",
+                            "sha256":  "ad356bb8e22f061155a29219c29ab90c300c3b28ebc76fc8b76226c373e176eb"
+                        },
+                        {
+                            "file":  "TeleVault-80-eb115be-missing-mapped-drive-recovered.png",
+                            "sha256":  "135957d4024a047a4fbbcb42cdbb8937e53b21bb2eb3e77b0bcd07d9b287ac31"
+                        }
+                    ],
+    "historical_evidence":  [
+                                "TeleVault-80-9cbabf7-trx-summary.json",
+                                "TeleVault-80-343ac1d-trx-summary.json"
+                            ]
+}

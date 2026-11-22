@@ -1,0 +1,56 @@
+diff --git a/dotnet/TeleVault.Worker.Tests/SqliteCaptureArchiveTests.cs b/dotnet/TeleVault.Worker.Tests/SqliteCaptureArchiveTests.cs
+index 75023b2..95c0084 100644
+--- a/dotnet/TeleVault.Worker.Tests/SqliteCaptureArchiveTests.cs
++++ b/dotnet/TeleVault.Worker.Tests/SqliteCaptureArchiveTests.cs
+@@ -103,0 +104,37 @@ public sealed class SqliteCaptureArchiveTests
++    [TestMethod]
++    public void WalReaderKeepsAConsistentSnapshotDuringAnArchiveCommit()
++    {
++        using var fixture = new ArchiveFixture();
++        using var writer = fixture.Open();
++        using var reader = fixture.OpenReadOnly();
++
++        Assert.AreEqual(CaptureCommit.Committed, writer.CommitLive(fixture.Batch(0, 31, Message(1, "amber"), Message(2, "amber"))));
++        using (var snapshot = reader.BeginTransaction(deferred: true))
++        {
++            AssertSnapshot(reader, snapshot, receipt: 1, amber: 1, cobalt: 0);
++            Assert.AreEqual(CaptureCommit.Committed, writer.CommitLive(fixture.Batch(1, 32, Message(3, "cobalt", downloadable: true))));
++            AssertSnapshot(reader, snapshot, receipt: 1, amber: 1, cobalt: 0);
++            snapshot.Commit();
++        }
++
++        using var fresh = reader.BeginTransaction(deferred: true);
++        AssertSnapshot(reader, fresh, receipt: 2, amber: 0, cobalt: 1);
++        var checkpoint = writer.ReadLiveResume(fixture.Authority.Scope);
++        Assert.AreEqual((byte)32, checkpoint.Position.Single());
++        Console.WriteLine("Pinned WAL read: receipt 1, old FTS row and browser high-water 1. Fresh read: receipt 2, new FTS row, browser high-water 2, durable position 32.");
++    }
++
++    private static void AssertSnapshot(SqliteConnection reader, SqliteTransaction snapshot, long receipt, long amber, long cobalt)
++    {
++        using var query = reader.CreateCommand();
++        query.Transaction = snapshot;
++        query.CommandText = "SELECT receipt FROM capture_live WHERE workspace_id = 1 AND account_id = 11";
++        Assert.AreEqual(receipt, query.ExecuteScalar());
++        query.CommandText = "SELECT high_water FROM browser_streams WHERE workspace_id = 1";
++        Assert.AreEqual(receipt, query.ExecuteScalar());
++        query.CommandText = "SELECT count(*) FROM reader_message_fts WHERE reader_message_fts MATCH 'amber'";
++        Assert.AreEqual(amber, query.ExecuteScalar());
++        query.CommandText = "SELECT count(*) FROM reader_message_fts WHERE reader_message_fts MATCH 'cobalt'";
++        Assert.AreEqual(cobalt, query.ExecuteScalar());
++    }
++
+@@ -147,0 +185,13 @@ public sealed class SqliteCaptureArchiveTests
++        internal SqliteConnection OpenReadOnly()
++        {
++            var connection = new SqliteConnection(new SqliteConnectionStringBuilder
++            {
++                DataSource = _inspect.DataSource,
++                Mode = SqliteOpenMode.ReadOnly,
++                Pooling = false,
++                DefaultTimeout = 2,
++            }.ToString());
++            connection.Open();
++            return connection;
++        }
++

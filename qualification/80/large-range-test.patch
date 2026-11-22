@@ -1,0 +1,48 @@
+diff --git a/dotnet/TeleVault.Worker.Tests/LocalMediaStoreTests.cs b/dotnet/TeleVault.Worker.Tests/LocalMediaStoreTests.cs
+index e2e2ccd..1820db6 100644
+--- a/dotnet/TeleVault.Worker.Tests/LocalMediaStoreTests.cs
++++ b/dotnet/TeleVault.Worker.Tests/LocalMediaStoreTests.cs
+@@ -154,0 +155,43 @@ public sealed class LocalMediaStoreTests
++    [TestMethod]
++    public async Task StreamsAndHashesLargeOriginalWithoutBufferingItInMemory()
++    {
++        using var archive = new MediaArchive();
++        using var expected = System.Security.Cryptography.IncrementalHash.CreateHash(
++            System.Security.Cryptography.HashAlgorithmName.SHA256);
++
++        const int chunkCount = 256;
++        byte[] bytes = new byte[MediaChunk.MaximumLength];
++        long rangeStart = bytes.Length - 3;
++        long rangeLength = (long)bytes.Length * chunkCount - rangeStart - 5;
++        var key = MediaObjectKey.Create();
++        var chunks = ImmutableArray.CreateBuilder<MediaChunk>(chunkCount);
++        for (int index = 0; index < chunkCount; index++)
++        {
++            Array.Fill(bytes, (byte)index);
++            var chunk = MediaChunk.FromBytes((long)index * bytes.Length, bytes);
++            archive.Store.Stage(key, chunk, bytes);
++            chunks.Add(chunk);
++
++            int rangeOffset = index == 0 ? (int)rangeStart : 0;
++            int rangeEnd = index == chunkCount - 1 ? bytes.Length - 5 : bytes.Length;
++            expected.AppendData(bytes.AsSpan(rangeOffset, rangeEnd - rangeOffset));
++        }
++
++        var manifest = new MediaManifest(key, (long)bytes.Length * chunkCount, chunks.MoveToImmutable());
++        archive.Store.Publish(manifest);
++
++        var reopened = LocalMediaStore.Open(archive.Root, archive.Identity, create: false);
++        using var hash = System.Security.Cryptography.SHA256.Create();
++        using var destination = new System.Security.Cryptography.CryptoStream(
++            Stream.Null, hash, System.Security.Cryptography.CryptoStreamMode.Write, leaveOpen: true);
++        long before = GC.GetTotalAllocatedBytes(precise: true);
++        await reopened.CopyPublishedRangeAsync(manifest, rangeStart, rangeLength, destination, CancellationToken.None);
++        await destination.FlushFinalBlockAsync();
++        long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
++
++        CollectionAssert.AreEqual(expected.GetHashAndReset(), hash.Hash);
++        Assert.IsTrue(allocated < 8 * 1024 * 1024, $"Allocated {allocated} B while streaming {rangeLength} B.");
++        Console.WriteLine($"Published {manifest.Length} B, streamed {rangeLength} B, allocated {allocated} managed B, range SHA-256 {Convert.ToHexStringLower(hash.Hash!)}.");
++    }
++
++

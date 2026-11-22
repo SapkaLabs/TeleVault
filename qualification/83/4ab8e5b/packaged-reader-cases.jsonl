@@ -1,0 +1,16 @@
+{"test":"Packaged native launch and redemption","outcome":"PASS","observation":"The unchanged app dispatched installed Edge; the restored shell authorized the tab and stripped launch material."}
+{"test":"Pine timeline, deletion hidden by default","outcome":"PASS","observation":"Only Pine and Cedar were available. Pine showed its own message and deletion marker without retained text or other-account content."}
+{"test":"Explicit retained content reveal and re-hide","outcome":"PASS","observation":"The deleted body stayed hidden until requested, then was shown and hidden again by its control."}
+{"test":"Captured history and keyboard focus return","outcome":"PASS","observation":"Keyboard-opened history showed abc, abc123 and Unknown time; Back to conversation restored focus to its initiating control."}
+{"test":"Save original through service worker","outcome":"PASS","observation":"Edge emitted the download; its service worker requested the media; the 52-byte download matched the Rust reference SHA-256."}
+{"test":"Pine search scoped to this chat","outcome":"PASS","observation":"Pine chat search found its own Pebble, did not show Cedar or Foreign, and opened the hit in context."}
+{"test":"Cedar switch and media isolation","outcome":"PASS","observation":"The overlapping Demo Group identifier showed Cedar only; no Pine deletion, revisions, original, or Foreign message survived the switch."}
+{"test":"Cedar search scoped to this account","outcome":"PASS","observation":"Cedar account search excluded Pine historical text and returned only Cedar for Pebble."}
+{"test":"Cedar result opens in context","outcome":"PASS","observation":"The Cedar search hit opened its own conversation by keyboard, and Back returned to the result list."}
+{"test":"Foreign workspace excluded from Cedar search","outcome":"PASS","observation":"A Cedar account query for Foreign returned no matching messages."}
+{"test":"Settings and appearance","outcome":"PASS","observation":"Settings opened; selecting Dark changed the reader theme, which was then restored to System within the synthetic archive."}
+{"test":"Capture status navigation","outcome":"PASS","observation":"Capture status opened without submitting work or requesting Telegram, then returned to Archive."}
+{"test":"Refresh locks the consumed launch","outcome":"PASS","observation":"Reloading an authorized tab returned to Archive locked; a native Open browser produced a new grant at the same origin."}
+{"test":"Tab close and new native handoff","outcome":"PASS","observation":"Closing the authorized tab removed that page; a fresh native grant was required to obtain another authorized tab."}
+{"test":"Native Stop Start and fresh authorized origin","outcome":"PASS","observation":"Confirmed Stop closed the old worker and disabled launch. Start plus native Open browser authorized the same restored archive at a different origin."}
+{"test":"Browser stayed on synthetic local origins","outcome":"PASS","observation":"No non-loopback HTTP or HTTPS browser requests or tabs were observed in the disposable context."}

@@ -1,0 +1,10 @@
+Suite,Check,Result
+Bundled VSTest,All cases using exact Worker on NTFS,69 passed; zero failed or skipped
+Bundled VSTest,Cross-chunk HTTP range,206 and exact six-byte payload across the committed 512 KiB boundary
+Unchanged fake Edge,Synthetic PNG preview,Decode completed and natural width was 1
+Unchanged fake Edge,Synthetic PNG download,Filename matched and every downloaded byte was included in the expected SHA-256 check
+Unchanged fake Edge,Setup and account lifecycle,Registration and independent login including invalid and expired code SMS resend and resumed 2FA passed
+Unchanged fake Edge,Discovery and capture,Per-account selection plus live and earlier content passed
+Unchanged fake Edge,Lock and restart,Locked view and distinct service origin passed
+Packaged Rust reader,Native handoff and archive lifecycle,16 passed including account isolation search history and Stop/Start
+Packaged Rust reader,Service-worker original download,Observed worker request and 52-byte file matched source SHA-256

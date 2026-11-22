@@ -1,0 +1,29 @@
+﻿PASS - TeleVault #81 / draft PR #94; synthetic-only Windows qualification
+Date: 2026-11-21; timestamps local UTC+02:00.
+OPERON-BENCH / Windows 11 Pro 25H2 build 26200.9974 x64 / disposable C: NTFS scratch.
+Console session 1, same as process session; WinSta0 process station, thread desktop Default, unlocked input desktop Default.
+
+Commit: 4d6a41dddcc5e58064753ac315cf4eae8143aa7d. ProductVersion everywhere: 1.0.0+4d6a41dddcc5e58064753ac315cf4eae8143aa7d (app EXE, app DLL, both Worker DLLs, harness test DLL).
+Both ZIPs, both Worker DLLs and the harness test DLL were SHA-256 verified immediately before vstest and before each app launch.
+OuterZip_SHA256=4db6a346342d5c31cf575c5ea730854c98d6da36639c3c0e63c4bf39cdef9f1a
+AppZip_SHA256=796cbbd88d465b3f0580e5b107d779c65515f99d3925994921036d14b6f2153b
+AppWorker_SHA256=246d45176d1c8ec82e37db0debc852f85e25a9011387c81c2973f8d8bc2e96b0
+HarnessWorker_SHA256=246d45176d1c8ec82e37db0debc852f85e25a9011387c81c2973f8d8bc2e96b0
+HarnessTests_SHA256=e5694a11653962a6bcc0a5b7ac78ffedcf072a13c0691fa799e54d646067bbfd
+Artifact preflight timestamps (test, capture run, Close recheck): 12:44:19.372, 12:46:40.375, 12:48:33.871.
+
+Isolated provisioned .NET SDK 11.0.100 win-x64 with DOTNET_ROOT_X64 set to its install root; absolute TRX ResultsDirectory.
+TELEVAULT_RUST_REFERENCE_ARCHIVE was the full disposable rust-reference\archive path; omitted empty media\staging directory was created.
+Static IL inspection of BrowserWorkerTests: synthetic HTTP test client, IPv4/IPv6 loopback request destinations, injected SyntheticLogin for the code/password continuation; no browser or real Telegram login.
+vstest: 59 passed, 0 failed, 0 skipped, exit 0, elapsed 9.109 s. See separate TRX summary for both browser-test timings.
+
+Packaged TeleVault.exe ran with --profile pointing to a different absent-at-launch disposable profile on each launch. The app created each profile itself.
+Computer-use skill read; plugin was not available, so native Windows UI Automation and Win32 window-only PrintWindow were used.
+Capture run: PID 11392, launched 12:46:40.375; title window found in 1547 ms. Worker auto-started and reported Archive worker running; verified 12:47:35.285.
+Exactly two app-owned TCP listeners on one port: 127.0.0.1:57188 and [::1]:57188. Both reached Established in TCP-only probes with no payload.
+One app-only capture inspected on bench: 376x189 at 12:47:36.298; shows running status and Stop, no credentials or URL fragments. SHA-256: 5d8be75a540001e1989a0bdf43373061f416b3962c509e616d5e077d399af7b7
+Normal Close at 12:47:50.501: process exited in 53 ms; zero listeners. First wrapper did not retain the Windows process handle, so no exit code was obtained on that attempt.
+Close recheck: PID 4164, launched 12:48:33.871; window 314 ms, auto-start observed at 472 ms; 127.0.0.1:57215 and [::1]:57215 the only listeners, both TCP-only probes Established.
+Normal #79 title-bar Close via UIA WindowPattern.Close at 12:48:35.027: exit 0 in 54 ms and zero remaining app listeners.
+
+No Telegram access, real login, owner credentials, browser/other profiles, extensions, default browser, elevated operations, OS shutdown, or GitHub writes. Prior #84 evidence untouched. No qualification blocker.

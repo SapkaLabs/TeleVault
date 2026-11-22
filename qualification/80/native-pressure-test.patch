@@ -1,0 +1,80 @@
+diff --git a/dotnet/TeleVault.Worker.Tests/LocalMediaStoreTests.cs b/dotnet/TeleVault.Worker.Tests/LocalMediaStoreTests.cs
+index e2e2ccd..5196a2c 100644
+--- a/dotnet/TeleVault.Worker.Tests/LocalMediaStoreTests.cs
++++ b/dotnet/TeleVault.Worker.Tests/LocalMediaStoreTests.cs
+@@ -154,0 +155,67 @@ public sealed class LocalMediaStoreTests
++    [TestMethod]
++    public async Task NativeDiskFullKeepsCommittedStagingAndCanRetry()
++    {
++        string? intendedWorkspace = Environment.GetEnvironmentVariable("TELEVAULT_NATIVE_PRESSURE_WORKSPACE");
++        if (string.IsNullOrWhiteSpace(intendedWorkspace) || !OperatingSystem.IsWindows())
++            Assert.Inconclusive("Set TELEVAULT_NATIVE_PRESSURE_WORKSPACE to the attached #80 VHD's synthetic-workspace.");
++
++        Assert.IsTrue(Path.IsPathFullyQualified(intendedWorkspace));
++        string workspace = Path.TrimEndingDirectorySeparator(Path.GetFullPath(intendedWorkspace));
++        string driveRoot = Path.GetPathRoot(workspace)!;
++        Assert.AreEqual(3, driveRoot.Length, "Expected a local drive letter.");
++        Assert.AreEqual(Path.Combine(driveRoot, "synthetic-workspace"), workspace, ignoreCase: true);
++        var drive = new DriveInfo(driveRoot);
++        Assert.AreEqual("NTFS", drive.DriveFormat, ignoreCase: true);
++        Assert.AreEqual("TV80-SYNTH", drive.VolumeLabel);
++        Assert.IsTrue(drive.TotalSize is > 0 and <= 128L * 1024 * 1024, "Expected the disposable 128 MiB image.");
++        Assert.AreEqual("TeleVault #80 disposable Windows storage fixture",
++            File.ReadAllText(Path.Combine(driveRoot, "TELEVAULT_80_FIXTURE.txt")).TrimEnd());
++
++        using var pinnedRoot = WindowsMediaFiles.PinDirectory(driveRoot);
++        using var pinnedWorkspace = WindowsMediaFiles.PinDirectory(workspace);
++        Assert.AreEqual(WindowsMediaFiles.Volume(pinnedRoot), WindowsMediaFiles.Volume(pinnedWorkspace));
++        using var archive = new MediaArchive(workspace);
++        var key = MediaObjectKey.Create();
++        byte[] prefix = "previously committed chunk"u8.ToArray();
++        byte[] remainingBytes = new byte[MediaChunk.MaximumLength];
++        Array.Fill(remainingBytes, (byte)0x72);
++        var first = MediaChunk.FromBytes(0, prefix);
++        var last = MediaChunk.FromBytes(prefix.Length, remainingBytes);
++        var manifest = new MediaManifest(key, prefix.Length + remainingBytes.Length, [first, last]);
++        archive.Store.Stage(key, first, prefix);
++
++        long starting = archive.Store.AvailableBytes;
++        Assert.IsTrue(starting is > (8L * 1024 * 1024) and <= 128L * 1024 * 1024);
++        const long freeDuringFailure = 48 * 1024;
++        using (var fill = new FileStream(Path.Combine(archive.Root, "native-pressure.bin"), FileMode.CreateNew,
++            FileAccess.Write, FileShare.None, bufferSize: 4096, FileOptions.DeleteOnClose))
++        {
++            fill.SetLength(starting - freeDuringFailure);
++            fill.Flush(flushToDisk: true);
++            long actualFree = archive.Store.AvailableBytes;
++            Assert.IsTrue(actualFree < last.Length, $"VHD still has {actualFree} bytes free.");
++
++            IOException error = Assert.ThrowsExactly<IOException>(() => archive.Store.Stage(key, last, remainingBytes));
++            Assert.IsTrue(error.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027),
++                $"Expected a Windows disk-full result, got HRESULT 0x{error.HResult:x8}.");
++            Assert.IsFalse(File.Exists(archive.OriginalPath(key)));
++            using var staged = File.OpenRead(archive.StagePath(key));
++            byte[] observedPrefix = new byte[prefix.Length];
++            staged.ReadExactly(observedPrefix);
++            CollectionAssert.AreEqual(prefix, observedPrefix);
++            Console.WriteLine($"Native NTFS disk full at {actualFree} free bytes; HRESULT 0x{error.HResult:x8}; previous staged bytes preserved.");
++        }
++
++        Assert.IsTrue(archive.Store.AvailableBytes > last.Length);
++        IBinaryStore reopened = LocalMediaStore.Open(archive.Root, archive.Identity, create: false);
++        reopened.Stage(key, last, remainingBytes);
++        reopened.Publish(manifest);
++        reopened.VerifyPublished(manifest);
++
++        using var range = new MemoryStream();
++        await reopened.CopyPublishedRangeAsync(manifest, first.Length - 1, 3, range, CancellationToken.None);
++        CollectionAssert.AreEqual(new byte[] { prefix[^1], remainingBytes[0], remainingBytes[1] }, range.ToArray());
++        Console.WriteLine("After freeing only the test filler, reopen and retry published and verified the original.");
++    }
++
++
+@@ -159 +226 @@ public sealed class LocalMediaStoreTests
+-        internal MediaArchive()
++        internal MediaArchive(string? testWorkspace = null)
+@@ -164 +231,3 @@ public sealed class LocalMediaStoreTests
+-            _directory = Directory.CreateTempSubdirectory("TeleVault-media-");
++            _directory = testWorkspace is null
++                ? Directory.CreateTempSubdirectory("TeleVault-media-")
++                : new DirectoryInfo(testWorkspace).CreateSubdirectory("TeleVault-media-" + Guid.NewGuid().ToString("N"));
