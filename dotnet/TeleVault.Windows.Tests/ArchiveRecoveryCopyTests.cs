@@ -38,17 +38,17 @@ public sealed class ArchiveRecoveryCopyTests
 
         CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(originalDatabase));
         Assert.IsTrue(File.Exists(Path.Combine(fixture.Target, "media", "media.id")));
-        using (var reopened = SqliteArchiveMetadata.Open(fixture.Target, Identity, create: false, new WindowsArchiveWriterLease()))
+        using (var reopened = SqliteArchiveDatabase.Open(fixture.Target, Identity, create: false, new WindowsArchiveWriterLease()))
         {
             Assert.AreEqual(8, reopened.ReadLiveResume(new AccountArchive(1, 11)).Receipt);
             Assert.AreEqual((byte)42, reopened.ReadLiveResume(new AccountArchive(1, 11)).Position.Single());
             Assert.ThrowsExactly<IOException>(() =>
-                SqliteArchiveMetadata.Open(fixture.Source, Identity, create: false, new WindowsArchiveWriterLease()).Dispose());
+                SqliteArchiveDatabase.Open(fixture.Source, Identity, create: false, new WindowsArchiveWriterLease()).Dispose());
             Assert.ThrowsExactly<IOException>(() => Recovery.Create(fixture.Source, fixture.Target, Identity));
             CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(originalDatabase));
         }
 
-        using var source = SqliteArchiveMetadata.Open(fixture.Source, Identity, create: false, new WindowsArchiveWriterLease());
+        using var source = SqliteArchiveDatabase.Open(fixture.Source, Identity, create: false, new WindowsArchiveWriterLease());
         Assert.AreEqual(8, source.ReadLiveResume(new AccountArchive(1, 11)).Receipt);
     }
 
@@ -77,7 +77,7 @@ public sealed class ArchiveRecoveryCopyTests
     public void ArchiveMustBeStoppedAndExistingDestinationMustMatch()
     {
         using var fixture = new RecoveryFixture();
-        using (var active = SqliteArchiveMetadata.Open(fixture.Source, Identity, create: false, new WindowsArchiveWriterLease()))
+        using (var active = SqliteArchiveDatabase.Open(fixture.Source, Identity, create: false, new WindowsArchiveWriterLease()))
         {
             Assert.ThrowsExactly<IOException>(() => Recovery.Create(fixture.Source, fixture.Target, Identity));
             Assert.IsFalse(Directory.Exists(fixture.Target));
@@ -102,7 +102,7 @@ public sealed class ArchiveRecoveryCopyTests
 
             _root = Directory.CreateTempSubdirectory("TeleVault-recovery-");
             Directory.CreateDirectory(Source);
-            using var metadata = SqliteArchiveMetadata.Open(Source, Identity, create: true, new WindowsArchiveWriterLease());
+            using var metadata = SqliteArchiveDatabase.Open(Source, Identity, create: true, new WindowsArchiveWriterLease());
             LocalMediaStore.Open(Source, Identity, create: true, new WindowsArchiveFiles());
             using var fixture = new SqliteConnection(new SqliteConnectionStringBuilder
             {
@@ -112,9 +112,10 @@ public sealed class ArchiveRecoveryCopyTests
             fixture.Open();
             using var seed = fixture.CreateCommand();
             seed.CommandText = """
-                INSERT INTO accounts VALUES (1, 11, 'synthetic account');
-                INSERT INTO media_store_state VALUES (1);
-                INSERT INTO capture_live (workspace_id, account_id, receipt, position) VALUES (1, 11, 8, X'2A');
+                INSERT INTO TelegramAccount (WorkspaceId, AccountId, Name, SortName) VALUES (1, 11, 'Synthetic account', 'synthetic account');
+                UPDATE ArchiveStore SET MediaInitialized = 1;
+                INSERT INTO SourceCheckpoint (WorkspaceId, AccountId, Receipt, Position, ProtectedPeers, Connection, Generation)
+                VALUES (1, 11, 8, X'2A', X'', 2, 1);
                 """;
             seed.ExecuteNonQuery();
         }

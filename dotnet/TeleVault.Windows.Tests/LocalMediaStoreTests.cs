@@ -83,7 +83,7 @@ public sealed class LocalMediaStoreTests
     public async Task ArchivedOriginalRangeRequiresItsWorkspaceAndAccountAndMustBeAvailable()
     {
         using var fixture = new MediaArchive();
-        using var metadata = SqliteArchiveMetadata.Open(fixture.Root, fixture.Identity, create: true);
+        using var metadata = SqliteArchiveDatabase.Open(fixture.Root, fixture.Identity, create: true);
         var bytes = "original"u8.ToArray();
         var chunk = MediaChunk.FromBytes(0, bytes);
         var manifest = new MediaManifest(MediaObjectKey.Create(), bytes.Length, [chunk]);
@@ -94,25 +94,32 @@ public sealed class LocalMediaStoreTests
         database.Open();
         using var seed = database.CreateCommand();
         seed.CommandText = """
-            INSERT INTO workspaces VALUES (10);
-            INSERT INTO accounts (workspace_id, id, name) VALUES (10, 20, 'synthetic');
-            INSERT INTO chats (workspace_id, account_id, id, name, selected) VALUES (10, 20, 30, 'synthetic', 1);
-            INSERT INTO work_account (workspace_id, account_id, generation, policy_revision, source_enabled, paused, control_revision)
+            INSERT INTO Workspace (Id) VALUES (10);
+                INSERT INTO BrowserStream (WorkspaceId, Epoch, HighWater, Floor)
+                VALUES (10, '01112233-4455-6677-8899-AABBCCDDEEFF', 0, 0);
+            INSERT INTO TelegramAccount (WorkspaceId, AccountId, Name, SortName) VALUES (10, 20, 'Synthetic', 'synthetic');
+            INSERT INTO Peer (WorkspaceId, AccountId, Id, SearchId, Kind, SourceId, Name, SortName, Selected)
+            VALUES (10, 20, 30, 30, 3, 123, 'Synthetic chat', 'synthetic chat', 1);
+            INSERT INTO AccountControl (WorkspaceId, AccountId, Generation, PolicyRevision, SourceEnabled, Paused, Revision)
             VALUES (10, 20, 2, 3, 1, 0, 4);
-            INSERT INTO capture_batch (id, workspace_id, account_id, origin, generation, policy_revision, observed_at, delivery)
-            VALUES (1, 10, 20, 2, 1, 1, 1, zeroblob(16));
-            INSERT INTO capture_input (workspace_id, account_id, batch_id, ordinal, outcome) VALUES (10, 20, 1, 0, 1);
-            INSERT INTO captured_observation (id, workspace_id, account_id, chat_id, message_id, batch_id, ordinal,
-                                              disposition, deleted, body, source_identity)
-            VALUES (1, 10, 20, 30, 40, 1, 0, 1, 0, 'synthetic', X'00');
-            INSERT INTO captured_media (id, observation_id, ordinal, kind) VALUES (1, 1, 0, 1);
-            INSERT INTO archive_jobs (id, workspace_id, account_id, kind, target, parameters_version, status, current_attempt)
-            VALUES (1, 10, 20, 3, 'media:1', 1, 2, 1);
-            INSERT INTO work_attempt (id, job_id, process_epoch, generation, policy_revision, episode, expires_at)
-            VALUES (1, 1, 'test-epoch', 2, 3, 1, unixepoch() + 300);
-            INSERT INTO retained_original (media_id, job_id, object_key, phase, received, checked, manifest)
-            VALUES (1, 1, $key, 3, $length, $length, $manifest);
-            INSERT INTO retained_chunk (media_id, offset, len, digest) VALUES (1, 0, $length, $chunk);
+            INSERT INTO CaptureBatch (Id, WorkspaceId, AccountId, Origin, Generation, PolicyRevision, ControlRevision, ObservedAt, Delivery)
+            VALUES (1, 10, 20, 2, 1, 1, 1, 1, '00000000-0000-0000-0000-000000000000');
+            INSERT INTO CaptureInputRow (WorkspaceId, AccountId, BatchId, Ordinal, Outcome) VALUES (10, 20, 1, 0, 1);
+            INSERT INTO Message (WorkspaceId, AccountId, Id, PeerId, SourceId) VALUES (10, 20, 1, 30, 40);
+            INSERT INTO MessageObservationRow (Id, WorkspaceId, AccountId, MessageId, BatchId, Ordinal,
+                                               Disposition, Deleted, Body, SourceIdentity)
+            VALUES (1, 10, 20, 1, 1, 0, 1, 0, 'synthetic', X'00');
+            INSERT INTO MediaRevision (Id, WorkspaceId, AccountId, ObservationId, Position, Kind) VALUES (1, 10, 20, 1, 0, 1);
+            INSERT INTO ArchiveJob (Id, WorkspaceId, AccountId, Kind, Target, PeerId, MediaId, Status, AttemptId,
+                                    Progress, Failures, Episode, EligibleAt)
+            VALUES (1, 10, 20, 3, 'media:1', 30, 1, 2, 1, 0, 0, 1, 0);
+            INSERT INTO JobAttempt (Id, WorkspaceId, AccountId, JobId, Owner, Generation, PolicyRevision,
+                                    ControlRevision, Episode, ExpiresAt)
+            VALUES (1, 10, 20, 1, '00112233-4455-6677-8899-AABBCCDDEEFF', 2, 3, 4, 1, unixepoch() + 300);
+            INSERT INTO Blob (WorkspaceId, AccountId, Id, StorageKey) VALUES (10, 20, 1, $key);
+            INSERT INTO MediaAcquisition (WorkspaceId, AccountId, MediaId, JobId, BlobId, Phase, Received, Checked, Digest, Reserved, Damaged)
+            VALUES (10, 20, 1, 1, 1, 3, $length, $length, $manifest, 0, 0);
+            INSERT INTO VerifiedChunk (WorkspaceId, AccountId, BlobId, Offset, Length, Digest) VALUES (10, 20, 1, 0, $length, $chunk);
             """;
         seed.Parameters.AddWithValue("$key", manifest.Key.Value);
         seed.Parameters.AddWithValue("$length", bytes.Length);
@@ -125,7 +132,7 @@ public sealed class LocalMediaStoreTests
         var revision = new MediaRevisionId(1);
         using var output = new MemoryStream();
         Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(10), scope, revision, 2, 3, output, CancellationToken.None));
-        var claim = new MediaPublication(scope, revision, JobId: 1, AttemptId: 1, ProcessEpoch: "test-epoch",
+        var claim = new MediaPublication(scope, revision, JobId: 1, AttemptId: 1, ProcessEpoch: "00112233445566778899aabbccddeeff",
             Generation: 2, PolicyRevision: 3, ControlRevision: 4);
         var runtime = AccessAdmission.ResolveRuntime(new LiveCaptureAuthority(scope, 2, 3, 4));
         var staleRuntime = AccessAdmission.ResolveRuntime(new LiveCaptureAuthority(scope, 2, 3, 3));
@@ -134,11 +141,11 @@ public sealed class LocalMediaStoreTests
 
         Assert.IsTrue(originals.Publish(runtime, claim, manifest));
         Assert.IsTrue(originals.Publish(runtime, claim, manifest));
-        seed.CommandText = "SELECT count(*) FROM browser_notifications";
+        seed.CommandText = "SELECT count(*) FROM BrowserNotification";
         Assert.AreEqual(1L, seed.ExecuteScalar());
-        seed.CommandText = "SELECT status FROM archive_jobs WHERE id = 1";
+        seed.CommandText = "SELECT status FROM ArchiveJob WHERE id = 1";
         Assert.AreEqual(7L, seed.ExecuteScalar());
-        seed.CommandText = "SELECT result FROM work_attempt WHERE id = 1";
+        seed.CommandText = "SELECT result FROM JobAttempt WHERE id = 1";
         Assert.AreEqual(1L, seed.ExecuteScalar());
 
         Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(10), new AccountArchive(11, 20), revision, 2, 3, output, CancellationToken.None));

@@ -18,16 +18,23 @@ internal static class AccessAdmission
             return operation();
         });
 
-    internal static T InWorkspace<T>(Principal principal, long workspace, Func<T> operation) =>
-        principal.Admit(() =>
-        {
-            if (principal.Workspace != workspace || principal.RuntimeAuthority is not null)
-                throw MissingTarget();
-            return operation();
-        });
+    internal static T InWorkspace<T>(Principal principal, long workspace, Func<T> operation,
+        WorkspaceRole role = WorkspaceRole.Reader) =>
+        Admit(principal, workspace, null, operation, role);
 
-    internal static T InAccount<T>(Principal principal, AccountArchive scope, Func<T> operation) =>
-        InWorkspace(principal, scope.WorkspaceId, operation);
+    internal static T InAccount<T>(Principal principal, AccountArchive scope, Func<T> operation,
+        WorkspaceRole role = WorkspaceRole.Reader) =>
+        Admit(principal, scope.WorkspaceId, scope.AccountId, operation, role);
+
+    private static T Admit<T>(Principal principal, long workspace, long? account, Func<T> operation, WorkspaceRole role)
+    {
+        if (principal.Workspace != workspace || principal.RuntimeAuthority is not null)
+        {
+            // A revoked caller must still receive the same revocation result for any target.
+            return principal.Admit<T>(() => throw MissingTarget());
+        }
+        return principal.Admit(operation, account, role);
+    }
 
     private static KeyNotFoundException MissingTarget() => new("The requested archive target was not found.");
 

@@ -87,7 +87,7 @@ public sealed class WindowsArchiveProfile : IArchiveLocation
                 app.MapArchiveReader(access, reader);
                 new ArchiveMediaEndpoint(originals, access).Map(app);
                 new BrowserEventStream(reader, access).Map(app);
-            });
+            }, archive.Metadata.ReadWorkspaceAccess);
         });
         services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());
     }
@@ -113,6 +113,16 @@ public sealed class WindowsArchiveProfile : IArchiveLocation
 
     public void MoveArchive(string destination, IProgress<ArchiveMovePhase> progress, CancellationToken cancellationToken)
         => CopyArchive(destination, select: true, progress, cancellationToken);
+
+    public void RebuildArchiveProjections(long workspace, long account)
+    {
+        var scope = new AccountArchive(workspace, account);
+        using var profile = Acquire();
+        EnsureNoRestore();
+        var selected = ReadSelection(Locator) ?? throw new InvalidOperationException("No archive has been selected.");
+        using var archive = OpenStorage(selected, create: false);
+        archive.Metadata.RebuildProjections(scope);
+    }
 
     private void CopyArchive(string destination, bool select, IProgress<ArchiveMovePhase>? progress,
         CancellationToken cancellationToken)

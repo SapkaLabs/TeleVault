@@ -128,7 +128,7 @@ public sealed class ApplicationIsolationTests
     private sealed class ArchiveFixture : IDisposable
     {
         private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("TeleVault-operation-isolation-");
-        private readonly SqliteArchiveMetadata _archive;
+        private readonly IArchiveMetadata _archive;
         private readonly WorkOperations _work;
         private readonly OriginalOperations _originals;
         private readonly TelegramOperations _telegram;
@@ -138,12 +138,17 @@ public sealed class ApplicationIsolationTests
 
         internal ArchiveFixture()
         {
-            _archive = SqliteArchiveMetadata.Open(_root.FullName,
+            _archive = SqliteArchiveDatabase.Open(_root.FullName,
                 new ArchiveIdentity("0123456789abcdef0123456789abcdef"), create: true);
             using var connection = new SqliteConnection($"Data Source={Path.Combine(_root.FullName, "archive.sqlite3")};Pooling=False");
             connection.Open();
             using var seed = connection.CreateCommand();
-            seed.CommandText = "INSERT INTO workspaces VALUES (2)";
+            seed.CommandText = """
+                INSERT INTO Workspace (Id) VALUES (2);
+                INSERT INTO BrowserStream (WorkspaceId, Epoch, HighWater, Floor)
+                VALUES (2, '01112233-4455-6677-8899-AABBCCDDEEFF', 0, 0);
+                INSERT INTO WorkspaceMembership (WorkspaceId, UserId, Active, Role, Revision) VALUES (2, 1, 1, 1, 0);
+                """;
             seed.ExecuteNonQuery();
 
             (First, FirstChat) = Seed(WorkspaceA, 101, "A");

@@ -258,7 +258,7 @@ public sealed class ArchiveMediaTransferTests
             }.ToString());
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "UPDATE archive_jobs SET eligible_at = 0 WHERE id = $job";
+            command.CommandText = "UPDATE ArchiveJob SET EligibleAt = 0 WHERE Id = $job";
             command.Parameters.AddWithValue("$job", job);
             command.ExecuteNonQuery();
         }

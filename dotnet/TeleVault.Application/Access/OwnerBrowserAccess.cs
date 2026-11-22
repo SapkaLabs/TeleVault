@@ -7,7 +7,8 @@ internal sealed class BrowserAccessExpiredException() : InvalidOperationExceptio
 internal sealed class BrowserAccessCapacityException() : InvalidOperationException("Too many browser launches or authorized tabs are open.");
 
 /// <summary>Owns one-use launches and tab grants for one worker run.</summary>
-internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
+internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
+    Func<long, long, WorkspaceAccess?>? resolveMembership = null)
 {
     private static readonly TimeSpan BootstrapLifetime = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan GrantLifetime = TimeSpan.FromSeconds(43_200);
@@ -53,8 +54,11 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
             }
             if (_grants.Count >= GrantLimit)
                 throw new BrowserAccessCapacityException();
+            var membership = resolveMembership?.Invoke(workspace, LocalOwner);
+            if (resolveMembership is not null && membership is null)
+                throw new BrowserAccessExpiredException();
             string bearer = NewToken(32);
-            _grants.Add(Digest(bearer)!, new GrantState(now));
+            _grants.Add(Digest(bearer)!, new GrantState(now, membership?.Revision));
             return bearer;
         }
     }
@@ -105,6 +109,21 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
         return grant;
     }
 
+    private void RequireMembership(string digest, GrantState grant, long? account, WorkspaceRole role)
+    {
+        if (resolveMembership is null)
+            return;
+        var current = resolveMembership(workspace, LocalOwner);
+        if (current is null || current.Revision != grant.MembershipRevision)
+        {
+            _grants.Remove(digest);
+            _ = grant.Revoked.CancelAsync();
+            throw new BrowserAccessExpiredException();
+        }
+        if (current.Role > role || account is { } id && !current.Accounts.Contains(id))
+            throw new KeyNotFoundException("The requested archive target was not found.");
+    }
+
     private bool Expired(long issued, TimeSpan lifetime, long now) => clock.GetElapsedTime(issued, now) >= lifetime;
 
     private void RemoveExpired(Dictionary<string, long> entries, TimeSpan lifetime, long now)
@@ -127,11 +146,13 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
 
     private sealed class GrantAdmission(OwnerBrowserAccess owner, string digest) : IPrincipalAdmission
     {
-        public T Admit<T>(Func<T> commit)
+        public T Admit<T>(Func<T> commit) => Admit(commit, null, WorkspaceRole.Reader);
+
+        public T Admit<T>(Func<T> commit, long? account, WorkspaceRole role)
         {
             lock (owner._gate)
             {
-                owner.RequireActive(digest);
+                owner.RequireMembership(digest, owner.RequireActive(digest), account, role);
                 return commit();
             }
         }
@@ -141,6 +162,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
             lock (owner._gate)
             {
                 var active = owner.RequireActive(digest);
+                owner.RequireMembership(digest, active, null, WorkspaceRole.Reader);
                 if (active.Streams >= 4)
                     throw new BrowserAccessCapacityException();
                 active.Streams++;
@@ -153,9 +175,10 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
         }
     }
 
-    private sealed class GrantState(long issued)
+    private sealed class GrantState(long issued, long? membershipRevision)
     {
         internal long Issued { get; } = issued;
+        internal long? MembershipRevision { get; } = membershipRevision;
         internal int Streams { get; set; }
         internal CancellationTokenSource Revoked { get; } = new();
     }

@@ -1,0 +1,403 @@
+using System.Collections.Immutable;
+using Microsoft.EntityFrameworkCore;
+using TeleVault.Worker.Storage;
+
+namespace TeleVault.Data;
+
+internal sealed partial class ArchiveOperations
+{
+    public LiveResume ReadLiveResume(AccountArchive scope) => _database.Read(db =>
+    {
+        var row = db.InAccount<SourceCheckpoint>(scope).SingleOrDefault();
+        return row is null ? new LiveResume(0, [], []) : new(row.Receipt.Value,
+            ImmutableArray.Create(row.Position), ImmutableArray.Create(row.ProtectedPeers),
+            row.Connection == CaptureConnection.Receiving);
+    });
+
+    public (string Connection, bool KnownGap)? ReadTelegramCaptureHealth(AccountArchive scope) =>
+        _database.Read<(string, bool)?>(db =>
+        {
+            var peers = db.InAccount<Peer>(scope);
+            var gaps = db.InAccount<CoverageInterval>(scope);
+            var row = db.InAccount<SourceCheckpoint>(scope).Select(checkpoint => new
+            {
+                checkpoint.Connection,
+                Selected = peers.Any(peer => peer.Selected),
+                Gap = gaps.Any(interval => interval.Reason != CaptureCoverage.Unverified)
+            }).SingleOrDefault();
+            return row is null || !row.Selected ? null : (row.Connection switch
+            {
+                CaptureConnection.Connecting => "connecting",
+                CaptureConnection.Receiving => "receiving",
+                CaptureConnection.Interrupted => "interrupted",
+                _ => throw new InvalidDataException("Invalid Telegram capture connection state."),
+            }, row.Gap);
+        });
+
+    public CaptureCommit CommitLive(LiveCaptureBatch batch)
+    {
+        batch.Validate();
+        var scope = batch.Authority.Scope;
+        return _database.Write(db =>
+        {
+            if (!HasAuthority(db, batch.Authority))
+                return CaptureCommit.Fenced;
+
+            var delivery = new CaptureDeliveryId(batch.Delivery);
+            var receipt = new CaptureReceipt(batch.PreviousReceipt + 1);
+            var previous = db.InAccount<CaptureBatch>(scope).SingleOrDefault(row => row.Delivery == delivery);
+            if (previous is not null)
+                return previous.Receipt == receipt ? CaptureCommit.AlreadyCommitted : CaptureCommit.ConflictingDelivery;
+
+            var resume = db.InAccount<SourceCheckpoint>(scope).SingleOrDefault();
+            if ((resume?.Receipt.Value ?? 0) != batch.PreviousReceipt)
+                return CaptureCommit.Fenced;
+
+            long now = Now;
+            var record = RecordBatch(db, batch.Authority, delivery, receipt, now, ReaderProvenance.Live, batch.Inputs);
+            var coverage = batch.Coverage ?? (record.Ambiguous ? CaptureCoverage.Ambiguous : null);
+            if (coverage is { } reason)
+                RecordCoverage(db, scope, record.Id, reason, now);
+            if (record.Changed || coverage.HasValue || resume?.Connection != CaptureConnection.Receiving)
+                Notify(db, scope, ArchiveResource.Archive);
+
+            resume ??= NewCheckpoint(db, scope);
+            resume.Receipt = receipt;
+            resume.Connection = CaptureConnection.Receiving;
+            resume.Generation = new(batch.Authority.Generation);
+            if (batch.Checkpoint is { } checkpoint)
+            {
+                resume.Position = checkpoint.Position.ToArray();
+                resume.ProtectedPeers = checkpoint.ProtectedPeers.ToArray();
+            }
+
+            return CaptureCommit.Committed;
+        });
+    }
+
+    private static bool HasAuthority(ArchiveDbContext db, LiveCaptureAuthority authority)
+    {
+        var generation = new OwnershipGeneration(authority.Generation);
+        var control = new ControlRevision(authority.ControlRevision);
+        var policy = new PolicyRevision(authority.PolicyRevision);
+        return db.InAccount<AccountControl>(authority.Scope).Any(row => row.Generation == generation &&
+            row.Revision == control && row.PolicyRevision == policy && row.SourceEnabled && !row.Paused);
+    }
+
+    public bool TryApplyTelegramPolicy(LiveCaptureAuthority authority) => _database.Write(db =>
+    {
+        if (!HasAuthority(db, authority))
+            return false;
+        var revision = new PolicyRevision(authority.PolicyRevision);
+        var policy = db.InAccount<CapturePolicy>(authority.Scope).Single();
+        if (policy.Desired == revision && policy.Applied != revision)
+        {
+            policy.Applied = revision;
+            Notify(db, authority.Scope, ArchiveResource.Account);
+        }
+        return true;
+    });
+
+    public void MarkTelegramCaptureInterrupted(LiveCaptureAuthority authority) => Write(db =>
+    {
+        if (!HasAuthority(db, authority))
+            return;
+        var scope = authority.Scope;
+        var current = db.InAccount<SourceCheckpoint>(scope).SingleOrDefault() ?? NewCheckpoint(db, scope);
+        if (current.Connection == CaptureConnection.Interrupted)
+            return;
+        current.Connection = CaptureConnection.Interrupted;
+        current.Generation = new(authority.Generation);
+        RecordCoverage(db, scope, null, CaptureCoverage.Interrupted, Now);
+        Notify(db, scope, ArchiveResource.Archive);
+    });
+
+    public void ScheduleTelegramReconciliation(LiveCaptureAuthority authority) => Write(db =>
+    {
+        if (HasAuthority(db, authority) && EnqueueReconciliation(db, authority.Scope, Now))
+            Notify(db, authority.Scope, ArchiveResource.Work);
+    });
+
+    private static SourceCheckpoint NewCheckpoint(ArchiveDbContext db, AccountArchive scope) => db.Add(
+        new SourceCheckpoint { WorkspaceId = new(scope.WorkspaceId), AccountId = new(scope.AccountId) }).Entity;
+
+    private static (CaptureBatchId Id, bool Changed, bool Ambiguous) RecordBatch(ArchiveDbContext db, LiveCaptureAuthority authority,
+        CaptureDeliveryId delivery, CaptureReceipt? receipt, long now, ReaderProvenance origin, ImmutableArray<CaptureInput> inputs)
+    {
+        var scope = authority.Scope;
+        var batch = db.Add(new CaptureBatch
+        {
+            WorkspaceId = new(scope.WorkspaceId), AccountId = new(scope.AccountId), Id = new(db.AllocateId()),
+            Generation = new(authority.Generation), PolicyRevision = new(authority.PolicyRevision),
+            ControlRevision = new(authority.ControlRevision), Delivery = delivery, Receipt = receipt, Origin = origin, ObservedAt = now,
+        }).Entity;
+        if (inputs.IsEmpty)
+            return (batch.Id, false, false);
+
+        var peerIds = inputs.Select(InputPeer).Where(peer => peer is not null)
+            .Select(peer => new SourcePeerId(peer!.Id)).Distinct().ToArray();
+        var peers = db.InAccount<Peer>(scope).Where(row => row.Selected && peerIds.Contains(row.SourceId))
+            .ToDictionary(row => new TelegramPeer(row.Kind, row.SourceId.Value));
+        var sourceIds = inputs.OfType<MessageObservation>().Select(row => new SourceMessageId(row.MessageId)).Distinct().ToArray();
+        var chatIds = peers.Values.Select(row => row.Id).ToArray();
+        var messages = db.InAccount<Message>(scope).Where(row => chatIds.Contains(row.PeerId) && sourceIds.Contains(row.SourceId))
+            .Include(row => row.Current).ThenInclude(row => row!.Observation)
+            .ToDictionary(row => (row.PeerId, row.SourceId));
+        var observed = new Dictionary<MessageId, List<MessageObservationRow>>();
+        var search = new Dictionary<MessageId, SearchDocument>();
+        bool changed = false, ambiguous = false;
+
+        for (int ordinal = 0; ordinal < inputs.Length; ordinal++)
+        {
+            var input = inputs[ordinal];
+            var peer = InputPeer(input);
+            Peer? chat = peer is not null && peers.TryGetValue(peer, out var matched) ? matched : null;
+            var outcome = input switch
+            {
+                OutsideMessageArchive => InputOutcome.OutsideMessageArchive,
+                UnresolvedCapture when peer is null || chat is not null => InputOutcome.Unresolved,
+                MessageObservation when chat is not null => InputOutcome.Captured,
+                _ => InputOutcome.OutsidePolicy,
+            };
+            int? sourceMessage = input switch
+            {
+                MessageObservation message => message.MessageId,
+                UnresolvedCapture unresolved => unresolved.MessageId,
+                _ => null,
+            };
+            ObservationId? repeated = null;
+            if (chat is not null && input is MessageObservation incoming)
+                (outcome, repeated) = ObserveMessage(chat, incoming, ordinal);
+
+            var keepIdentity = outcome != InputOutcome.OutsidePolicy;
+            db.Add(new CaptureInputRow
+            {
+                WorkspaceId = batch.WorkspaceId, AccountId = batch.AccountId, BatchId = batch.Id, Ordinal = ordinal,
+                Outcome = outcome, PeerKind = keepIdentity ? peer?.Kind : null,
+                SourcePeerId = keepIdentity && peer is not null ? new(peer.Id) : null,
+                SourceMessageId = keepIdentity && sourceMessage.HasValue ? new(sourceMessage.Value) : null,
+                ProtectedEvidence = outcome == InputOutcome.Unresolved && input is UnresolvedCapture unresolvedInput
+                    ? unresolvedInput.ProtectedEvidence.ToArray() : null,
+                RepeatedObservationId = repeated,
+            });
+            changed |= outcome == InputOutcome.Captured;
+            ambiguous |= outcome == InputOutcome.Unresolved;
+        }
+        return (batch.Id, changed, ambiguous);
+
+        (InputOutcome, ObservationId?) ObserveMessage(Peer chat, MessageObservation incoming, int ordinal)
+        {
+            var key = (chat.Id, new SourceMessageId(incoming.MessageId));
+            if (!messages.TryGetValue(key, out var message))
+            {
+                message = db.Add(new Message
+                {
+                    WorkspaceId = batch.WorkspaceId, AccountId = batch.AccountId,
+                    Id = new(db.AllocateId()), PeerId = chat.Id, SourceId = key.Item2,
+                }).Entity;
+                messages[key] = message;
+            }
+
+            if (!observed.TryGetValue(message.Id, out var priorInBatch))
+                observed.Add(message.Id, priorInBatch = []);
+            var transition = incoming.Transition;
+            bool history = origin != ReaderProvenance.Live;
+            var identityBytes = incoming.SourceIdentity.ToArray();
+            var stream = transition is null ? (SourceStreamId?)null : new(transition.ChannelId);
+            ObservationId? repeated = null;
+            if (history || transition is not null)
+            {
+                repeated = priorInBatch.FirstOrDefault(row => row.SourceIdentity.AsSpan().SequenceEqual(identityBytes) &&
+                    (history || row.StreamKind == transition!.Kind && row.StreamId == stream && row.Pts == transition.Pts))?.Id;
+                if (repeated is null && db.Entry(message).State != EntityState.Added)
+                {
+                    var matching = db.InAccount<MessageObservationRow>(scope)
+                        .Where(row => row.MessageId == message.Id && row.SourceIdentity == identityBytes);
+                    if (!history)
+                        matching = matching.Where(row => row.StreamId == stream && row.Pts == transition!.Pts && row.StreamKind == transition.Kind);
+                    repeated = matching.OrderBy(row => row.Id).Select(row => (ObservationId?)row.Id).FirstOrDefault();
+                }
+            }
+            if (repeated is { } prior)
+                return (InputOutcome.Repeated, prior);
+
+            var present = incoming.State as PresentMessage;
+            bool deleted = incoming.State is DeletedMessage;
+            var current = message.Current?.Observation;
+            var disposition = history && current is { Deleted: true }
+                ? ObservationDisposition.Historical : ChooseDisposition(current, transition, deleted);
+            var observation = db.Add(new MessageObservationRow
+            {
+                WorkspaceId = batch.WorkspaceId, AccountId = batch.AccountId, Id = new(db.AllocateId()),
+                MessageId = message.Id, BatchId = batch.Id, Ordinal = ordinal, Disposition = disposition,
+                StreamId = stream, StreamKind = transition?.Kind, Pts = transition?.Pts,
+                SourceIdentity = identityBytes, Deleted = deleted, Body = present?.Body, SentAt = present?.SentAt,
+                EditedAt = present?.EditedAt, SenderKind = present?.Sender?.Kind,
+                SenderId = present?.Sender is { } sender ? new(sender.Id) : null, SenderDisplay = present?.SenderDisplay,
+                Outgoing = present?.Outgoing, ReplyTo = present?.ReplyTo is { } reply ? new(reply) : null,
+            }).Entity;
+            priorInBatch.Add(observation);
+            if (disposition == ObservationDisposition.Current)
+            {
+                if (!search.TryGetValue(message.Id, out var document) && current is not null)
+                    document = db.InAccount<SearchDocument>(scope).SingleOrDefault(row => row.MessageId == message.Id);
+                search[message.Id] = Project(db, message, observation, document);
+            }
+
+            if (present is not null)
+            {
+                for (int position = 0; position < present.Media.Length; position++)
+                {
+                    var media = present.Media[position];
+                    var revision = new MediaRevision
+                    {
+                        WorkspaceId = batch.WorkspaceId, AccountId = batch.AccountId, Id = new(db.AllocateId()),
+                        ObservationId = observation.Id, Position = position, Kind = media.Kind,
+                        SourceId = media.SourceId is { } source ? new(source) : null,
+                        Mime = media.Mime, FileName = media.FileName, Length = media.Length,
+                        ProtectedLocator = Bytes(media.ProtectedLocator), ProtectedMetadata = Bytes(media.ProtectedMetadata),
+                    };
+                    db.Add(revision);
+                    if (revision.ProtectedLocator is not null)
+                        AddJob(db, chat, ArchiveJobKind.Media, FormattableString.Invariant($"media:{revision.Id.Value}"), revision.Id);
+                }
+            }
+
+            return (disposition == ObservationDisposition.Unresolved ? InputOutcome.Unresolved : InputOutcome.Captured, null);
+        }
+    }
+
+    private static TelegramPeer? InputPeer(CaptureInput input) => input switch
+    {
+        MessageObservation message => message.Peer,
+        UnresolvedCapture unresolved => unresolved.Peer,
+        _ => null,
+    };
+
+    private static byte[]? Bytes(ImmutableArray<byte> bytes) => bytes.IsDefaultOrEmpty ? null : bytes.ToArray();
+
+    private static ObservationDisposition ChooseDisposition(MessageObservationRow? current, SourceTransition? incoming, bool deleted)
+    {
+        if (current is null)
+            return ObservationDisposition.Current;
+        if (current.StreamId?.Value == incoming?.ChannelId && current.Pts is { } previous && incoming is not null)
+        {
+            if (incoming.Pts < previous)
+                return ObservationDisposition.Historical;
+            if (incoming.Pts == previous || current.Deleted && !deleted)
+                return ObservationDisposition.Unresolved;
+            return ObservationDisposition.Current;
+        }
+        return current.StreamId is null && incoming is not null && (!current.Deleted || deleted)
+            ? ObservationDisposition.Current : ObservationDisposition.Unresolved;
+    }
+
+    private static SearchDocument Project(ArchiveDbContext db, Message message, MessageObservationRow observation,
+        SearchDocument? document)
+    {
+        var current = message.Current;
+        if (current is null)
+        {
+            current = new CurrentConversation
+            {
+                WorkspaceId = message.WorkspaceId, AccountId = message.AccountId, MessageId = message.Id,
+                PeerId = message.PeerId, SourceId = message.SourceId,
+                ObservationId = observation.Id, Observation = observation, SentAt = observation.SentAt,
+            };
+            db.Add(current);
+            message.Current = current;
+        }
+        else
+        {
+            current.ObservationId = observation.Id;
+            current.Observation = observation;
+            current.SentAt = observation.SentAt ?? (observation.Deleted ? current.SentAt : null);
+        }
+
+        document ??= db.Add(new SearchDocument
+        {
+            Id = new(message.Id.Value), WorkspaceId = message.WorkspaceId, AccountId = message.AccountId,
+            PeerId = message.PeerId, MessageId = message.Id, SourceId = message.SourceId, ObservationId = observation.Id,
+        }).Entity;
+        if (observation.Body is not null || !observation.Deleted)
+        {
+            document.Body = observation.Body ?? "";
+            document.ObservationId = observation.Id;
+        }
+        document.Deleted = observation.Deleted;
+        document.SentAt = current.SentAt;
+        return document;
+    }
+
+    public void RebuildProjections(AccountArchive scope) => Write(db =>
+    {
+        RequireReaderAccount(db, scope);
+        db.InAccount<SearchDocument>(scope).ExecuteDelete();
+        db.InAccount<CurrentConversation>(scope).ExecuteDelete();
+        var resolutions = db.InAccount<ObservationResolution>(scope);
+        var observations = db.InAccount<MessageObservationRow>(scope).Where(row =>
+            (resolutions.Where(resolution => resolution.ObservationId == row.Id).OrderByDescending(resolution => resolution.Id)
+                .Select(resolution => (ObservationDisposition?)resolution.Disposition).FirstOrDefault() ?? row.Disposition)
+            == ObservationDisposition.Current);
+        var after = new ObservationId(0);
+        while (true)
+        {
+            var page = observations.Where(row => row.Id > after).OrderBy(row => row.Id).Take(512).ToList();
+            if (page.Count == 0)
+                break;
+            var ids = page.Select(row => row.MessageId).Distinct().ToArray();
+            var messages = db.InAccount<Message>(scope).Where(row => ids.Contains(row.Id))
+                .Include(row => row.Current).ThenInclude(row => row!.Observation).ToDictionary(row => row.Id);
+            var documents = db.InAccount<SearchDocument>(scope).Where(row => ids.Contains(row.MessageId))
+                .ToDictionary(row => row.MessageId);
+            foreach (var row in page)
+                documents[row.MessageId] = Project(db, messages[row.MessageId], row, documents.GetValueOrDefault(row.MessageId));
+
+            db.SaveChanges();
+            db.ChangeTracker.Clear();
+            after = page[^1].Id;
+        }
+        _database.RebuildSearch(db);
+    });
+
+    private static void RecordCoverage(ArchiveDbContext db, AccountArchive scope, CaptureBatchId? batch, CaptureCoverage reason, long now)
+    {
+        db.Add(new CoverageInterval
+        {
+            WorkspaceId = new(scope.WorkspaceId), AccountId = new(scope.AccountId), Id = new(db.AllocateId()),
+            BatchId = batch, Reason = reason, At = now,
+        });
+        if (reason != CaptureCoverage.Unverified)
+            EnqueueReconciliation(db, scope, now);
+    }
+
+    private static bool EnqueueReconciliation(ArchiveDbContext db, AccountArchive scope, long now)
+    {
+        var jobs = db.InAccount<ArchiveJob>(scope);
+        var peers = db.InAccount<Peer>(scope).Where(peer => peer.Selected &&
+            !jobs.Any(job => job.PeerId == peer.Id && job.Kind == ArchiveJobKind.Reconciliation &&
+                job.Status <= ArchiveJobStatus.NeedsAttention)).ToList();
+        bool changed = false;
+        foreach (var peer in peers)
+            changed |= Enqueue(db, peer, ArchiveJobKind.Reconciliation,
+                FormattableString.Invariant($"chat:{peer.Id.Value}:interval:{now / 300}"));
+        return changed;
+    }
+
+    private static bool Enqueue(ArchiveDbContext db, Peer peer, ArchiveJobKind kind, string target)
+    {
+        if (db.Set<ArchiveJob>().Local.Any(row => row.WorkspaceId == peer.WorkspaceId && row.AccountId == peer.AccountId &&
+            row.Kind == kind && row.Target == target) ||
+            db.InAccount<ArchiveJob>(Scope(peer)).Any(row => row.Kind == kind && row.Target == target))
+            return false;
+        AddJob(db, peer, kind, target, null);
+        return true;
+    }
+
+    private static void AddJob(ArchiveDbContext db, Peer peer, ArchiveJobKind kind, string target, MediaRevisionId? media) =>
+        db.Add(new ArchiveJob
+        {
+            WorkspaceId = peer.WorkspaceId, AccountId = peer.AccountId, Id = new(db.AllocateId()),
+            Kind = kind, Target = target, PeerId = peer.Id, MediaId = media,
+        });
+}

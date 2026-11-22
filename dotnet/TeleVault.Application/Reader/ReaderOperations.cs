@@ -37,7 +37,10 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderPreferences(workspace));
 
     internal ReaderPreferences SavePreferences(Principal principal, long workspace, ReaderPreferenceChange change) =>
-        AccessAdmission.InWorkspace(principal, workspace, () => archive.SaveReaderPreferences(workspace, change));
+        change is ReaderPreferenceChange.Location location
+            ? AccessAdmission.InAccount(principal, new AccountArchive(workspace, location.Account),
+                () => archive.SaveReaderPreferences(workspace, change))
+            : AccessAdmission.InWorkspace(principal, workspace, () => archive.SaveReaderPreferences(workspace, change));
 
     internal ReaderStorage Storage(Principal principal, long workspace)
     {

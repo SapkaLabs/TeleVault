@@ -1,4 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using TeleVault.Contracts;
 using TeleVault.Worker.Browser;
 
 namespace TeleVault.Worker.Tests;
@@ -79,6 +80,23 @@ public sealed class OwnerBrowserAccessTests
         Assert.IsTrue(first.Revoked.IsCancellationRequested);
         Assert.IsTrue(replacement.Revoked.IsCancellationRequested);
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.ResolvePrincipal(token));
+    }
+
+    [TestMethod]
+    public void WorkspaceMembershipFencesRolesAccountsAndPreviouslyAdmittedStreams()
+    {
+        var access = new WorkspaceAccess(WorkspaceRole.Reader, 1, [11]);
+        var owner = new OwnerBrowserAccess(1, new TestClock(), (_, _) => access);
+        var principal = owner.ResolvePrincipal(owner.Exchange(owner.MintLaunchPath().Split('#')[1]));
+        using var stream = principal.OpenStream();
+
+        Assert.IsTrue(principal.Admit(() => true, 11, WorkspaceRole.Reader));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => principal.Admit(() => true, 12, WorkspaceRole.Reader));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => principal.Admit(() => true, 11, WorkspaceRole.Operator));
+
+        access = access with { Revision = 2, Accounts = [] };
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => principal.Admit(() => true, 11, WorkspaceRole.Reader));
+        Assert.IsTrue(stream.Revoked.IsCancellationRequested);
     }
 
     private sealed class TestClock : TimeProvider

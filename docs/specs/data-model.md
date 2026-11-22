@@ -1,10 +1,10 @@
 # Archive data model
 
-Proposed for Part 3 review. The archive starts empty under [ADR 0011](../adr/0011-fresh-overhaul-archive.md). The [architecture](architecture.md#data-and-consistency) and the [glossary](../../GLOSSARY.md) define ownership and terminology. The existing [capture](windows-mvp-archive.md), [work and replay](windows-mvp-jobs-events.md), [storage](windows-mvp-storage.md) and [policy](windows-mvp-policy.md) contracts govern state transitions.
+Approved for Part 3 at design commit `4038861`. The archive starts empty under [ADR 0011](../adr/0011-fresh-overhaul-archive.md). The [architecture](architecture.md#data-and-consistency) and the [glossary](../../GLOSSARY.md) define ownership and terminology. The [capture](windows-mvp-archive.md), [work and replay](windows-mvp-jobs-events.md), [storage](windows-mvp-storage.md) and [policy](windows-mvp-policy.md) contracts govern state transitions.
 
 ## Identity and scope
 
-Use immutable C# value types and register an EF Core value converter for each identifier. `WorkspaceId`, `ApplicationUserId`, `TelegramAccountId`, `TelegramUserId`, `PeerId`, `SourcePeerId`, `MessageId`, `SourceMessageId`, `ObservationId`, `MediaRevisionId`, `BlobId`, `CaptureBatchId`, `CaptureDeliveryId`, `CaptureReceipt`, `ArchiveJobId`, `JobAttemptId`, `BrowserSequence`, `SecurityAuditId`, `PolicyRevision`, `ControlRevision` and `OwnershipGeneration` are distinct even where they share a 64-bit representation. `ArchiveIdentity`, `RegistrationRevision`, `SessionAttemptId` and `JobOwnerId` use opaque string or UUID representations. Reuse existing domain types where they encode the same meaning. Ordered numbers retain their full precision in the database and use strings where the browser contract requires it. A peer's Telegram identity includes both `PeerKind` and `SourcePeerId`. A message's Telegram identity includes its owning peer and `SourceMessageId`.
+Use immutable C# value types and register an EF Core value converter for each identifier. `WorkspaceId`, `ApplicationUserId`, `TelegramAccountId`, `TelegramUserId`, `PeerId`, `SourcePeerId`, `MessageId`, `SourceMessageId`, `SourceMediaId`, `SourceStreamId`, `ObservationId`, `MediaRevisionId`, `BlobId`, `CaptureBatchId`, `CaptureReceipt`, `ArchiveJobId`, `JobAttemptId`, `BrowserSequence`, `SecurityAuditId`, `PolicyRevision`, `ControlRevision` and `OwnershipGeneration` are distinct even where they share a 64-bit representation. `ArchiveIdentity`, `MediaObjectKey`, `CaptureDeliveryId`, `RegistrationRevision`, `SessionAttemptId`, `JobOwnerId` and `BrowserStreamEpoch` use opaque string or UUID representations. Reuse existing domain types where they encode the same meaning. Ordered numbers retain their full precision in the database and use strings where the browser contract requires it. A peer's Telegram identity includes both `PeerKind` and `SourcePeerId`. A message's Telegram identity includes its owning peer and `SourceMessageId`.
 
 `W` denotes the workspace and `A` the connected Telegram account in the key descriptions below. Every account archive row has `(W,A)` in its key or a required `(W,A,…)` foreign key. A reference between account archive rows carries both columns even when an independently allocated ID is unique. Projections and account notifications follow the same rule. User, workspace, membership, workspace registration, workspace notification and installation metadata have their corresponding broader scope.
 
@@ -24,7 +24,7 @@ The account operation interface requires a validated account scope. It construct
 | Telegram account | `(W,A)` | Connection name and stable verified Telegram identity. Active identity is unique across workspaces. Disconnect retains archive provenance. A different identity cannot take over an existing archive. |
 | Telegram session | `(W,A)` | Registration revision, authorization generation, attempt, state and protected session reference. Protected session files remain outside the database. |
 | Account control | `(W,A)` | Ownership generation, control revision, capture pause and source admission. The write transaction checks these values against the worker's authority. |
-| Peer and chat | `(W,A,PeerId)` | Unique `(W,A,PeerKind,SourcePeerId)`. Peer directory metadata and chat selection/availability can change. The observed sender metadata on each observation remains fixed. |
+| Peer and chat | `(W,A,PeerId)` | Unique `(W,A,PeerKind,SourcePeerId)`. The SQLite search projection uses a separate stable row ID, so peer IDs can repeat across accounts. Peer directory metadata and chat selection/availability can change. The observed sender metadata on each observation remains fixed. |
 | Chat migration | `(W,A,predecessor PeerId)` | Scoped successor when known, proof and observation time. Unique scoped successor for a verified one-to-one link. Both histories keep their original keys. |
 | Message | `(W,A,MessageId)` | Required scoped peer and unique `(W,A,PeerId,SourceMessageId)`. Can exist with only a source-deletion observation. |
 | Capture batch and input | `(W,A,CaptureBatchId)` and `(W,A,CaptureBatchId,ordinal)` | Delivery and previous/committed receipt, authority, recorded outcome, origin, protected source evidence, optional resolved message/observation and observation time. The receipt and delivery uniqueness make replay idempotent. Evidence lacking peer identity remains unresolved. |
@@ -46,7 +46,7 @@ The account operation interface requires a validated account scope. It construct
 
 The shared archive operation starts one short unit of work. Batch admission validates generation/control/policy and prior receipt, writes input outcomes, appends observations, updates eligible projections, enqueues required jobs and adds browser notifications before advancing the checkpoint and committing. Media publication validates file results recorded outside the database, then checks attempt/ownership and commits availability, job outcome and notification together. Reader snapshot and replay use one consistent read transaction per bounded response. Filesystem/network work and waits remain outside these transactions.
 
-An explicit scoped rebuild command derives the current conversation from immutable observations and resolutions, then refreshes search documents and the provider index. Rebuild respects the same dispositions as capture, including deletion markers and historical-only or unresolved evidence. Rebuild preserves receipts, job attempts, original references, coverage and the replay cursor. Ordinary capture maintains the same projections in its commit.
+The offline `--rebuild-projections <workspace> <account>` command derives the account's current conversation and search documents in bounded pages in one write transaction. The provider refreshes its term indexes from the resulting projection rows. Rebuild respects the same dispositions as capture, including deletion markers and historical-only or unresolved evidence. Ordinary capture maintains the same projections in its commit.
 
 ## Secondary indexes and constraints
 
@@ -72,6 +72,20 @@ Primary keys and required scoped foreign keys serve identity joins. Add an expli
 | Archive job `(W,A,status,kind,eligible time,ArchiveJobId)` and `(W,ArchiveJobId)` | `TryClaimTelegramHistory` and `TryClaimMediaTransfer` find eligible work. `ReadArchiveJobs` and `ReadWorkSnapshot` page the workspace queue. |
 | One open attempt per scoped job | `TryClaimTelegramHistory` and `TryClaimMediaTransfer` admit one attempt. `RecoverBulkWork` and claims inspect interruptions. |
 | Browser notification `(W,committed time,BrowserSequence)` | `MaintainBrowserReplay` and `ReadArchiveReplay` prune and validate retention. The stream sequence key serves replay order. |
+| Archive job `(status)` | `TryClaimTelegramHistory` and `TryClaimMediaTransfer` check the installation-wide running-job limit. |
+| Blob `(storage key)` unique | `TryClaimMediaTransfer` allocates a unique storage key. `ReadReaderOriginalChunk` validates that key before serving the scoped range. |
+| Peer `(SearchId)` unique | `SearchReader` joins matching FTS5 chat names to scoped peer rows. |
+
+EF also indexes foreign keys whose columns are uncovered by the primary or secondary keys above. The generated migration lists these by physical name. The operations below explain the relationships they protect or traverse.
+
+| Indexed references | Operation |
+| --- | --- |
+| Job by media or peer, acquisition by blob or job | `TryClaimMediaTransfer`, `RecheckMediaStorage`, `ReadArchiveJobs` and `ReadReaderOriginalChunk` resolve a media or peer target and its acquisition. |
+| Input replay by original observation, observation by unique batch/ordinal, coverage by batch | `CommitLive` records the exact previously accepted observation, durable intake and any coverage evidence. |
+| Selection by peer or inherited peer | `TrySetTelegramSelection` records selection provenance and preserves the scoped peer references. |
+| Current conversation by observation, search document by message or observation | `CommitLive` stores projection references. `ReadRetainedObservation` resolves retained content through the search document. |
+| Browser notification by account, reader settings by last account/peer | `ReadArchiveReplay` checks account grants. `SaveReaderPreferences` validates that the saved target belongs to the same scope. |
+| Security audit by actor membership or account | `CreateTelegramAccount`, `TrySaveTelegramAuthorization` and `TrySaveTelegramRegistration` now retain audit evidence. These audit references have no MVP counterpart. |
 
 ## Provider decisions
 
