@@ -12,7 +12,7 @@ Offline copy requires the stopped source writer lock. It hashes the database, ma
 
 1. Build the frozen [Rust Windows reference](https://github.com/SapkaLabs/TeleVault/tree/f108a002af943f5d6628ce8cdd85c2483a0ba91b) using its pinned Rust and Windows toolchain.
 2. Set `TV_WALKTHROUGH_PROFILE` to a fresh path on a local NTFS volume. Run `cargo test --locked --lib windows::tests::seed_recovery_walkthrough -- --ignored --exact`. Keep the synthetic checkpoint WAL beside the resulting database.
-3. Set `TELEVAULT_RUST_REFERENCE_ARCHIVE` to the fixture's `archive` directory and run `dotnet test dotnet/TeleVault.Worker.Tests/TeleVault.Worker.Tests.csproj -c Release` with SDK 11.0.100.
+3. Set `TELEVAULT_RUST_REFERENCE_ARCHIVE` to the fixture's `archive` directory and run `dotnet test dotnet/TeleVault.Windows.Tests/TeleVault.Windows.Tests.csproj -c Release` with SDK 11.0.100.
 
 The local Windows tests compared archive identities, selections, pause state, checkpoints, history, media provenance, work and FTS5 results before and after copying. The restore check also verified that the source database and WAL hashes stayed the same, that the original bytes could be read only through the owning account, and that copied authorization did not permit capture.
 
