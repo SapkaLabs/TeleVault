@@ -9,5 +9,4 @@ public interface ITrayIcon : IDisposable
 public interface IEndSessionNotification
 {
     event Action Ending;
-    void ExitMessageLoop();
 }

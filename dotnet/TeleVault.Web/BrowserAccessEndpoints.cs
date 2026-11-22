@@ -65,16 +65,24 @@ internal static class BrowserAccessEndpoints
             navigation.Length == 32 && navigation.All(char.IsAsciiHexDigit)
                 ? Asset(assets, "index.html", "text/html; charset=utf-8") : TypedResults.NotFound())
             .WithName("OwnerLaunchPage").WithSummary("Open the reader shell for a new launch");
-        app.MapGet("/start.js", (CancellationToken _) => Asset(assets, "start.js", "text/javascript; charset=utf-8"));
         app.MapGet("/app.js", (CancellationToken _) => Asset(assets, "app.js", "text/javascript; charset=utf-8"));
         app.MapGet("/app.css", (CancellationToken _) => Asset(assets, "app.css", "text/css; charset=utf-8"));
         app.MapGet("/media-worker.js", (CancellationToken _) => Asset(assets, "media-worker.js", "text/javascript; charset=utf-8"));
 
-        app.MapPost("/api/v1/access/bootstrap", async (HttpRequest request, CancellationToken cancellation) =>
+        app.MapPost("/api/v1/access/challenge", async (HttpRequest request, CancellationToken cancellation) =>
+        {
+            var input = await ReadBodyAsync<ChallengeRequest>(request, cancellation);
+            return TypedResults.Ok(new ChallengeResponse(access.CreateChallenge(input.Navigation, input.ProofDigest)));
+        }).WithName("ChallengeOwnerLaunch").WithSummary("Create a tab challenge for native desktop approval");
+
+        app.MapPost("/api/v1/access/bootstrap", async Task<Results<Ok<BrowserGrantResponse>, Accepted>> (
+            HttpRequest request, CancellationToken cancellation) =>
         {
             var input = await ReadBodyAsync<BootstrapRequest>(request, cancellation);
-            return TypedResults.Ok(new BrowserGrantResponse(access.Exchange(input.Bootstrap)));
-        }).WithName("ExchangeOwnerLaunch").WithSummary("Exchange a one-use launch for an in-memory tab grant");
+            return access.Exchange(input.Navigation, input.Proof) is { } bearer
+                ? TypedResults.Ok(new BrowserGrantResponse(bearer))
+                : TypedResults.Accepted();
+        }).WithName("ExchangeOwnerLaunch").WithSummary("Exchange the approved tab proof for an in-memory grant");
 
         app.MapDelete("/api/v1/access", (HttpRequest request, CancellationToken _) =>
         {
@@ -116,8 +124,9 @@ internal static class BrowserAccessEndpoints
 
     private static PhysicalFileHttpResult Asset(string root, string name, string type) => TypedResults.PhysicalFile(Path.Combine(root, name), type);
 
-    /// <summary>The one-use token taken from the owner's launch URL.</summary>
-    private sealed record BootstrapRequest(string Bootstrap);
+    private sealed record ChallengeRequest(string Navigation, string ProofDigest);
+    private sealed record ChallengeResponse(string Code);
+    private sealed record BootstrapRequest(string Navigation, string Proof);
 
     /// <summary>The separate in-memory grant returned only to the tab which exchanged the launch.</summary>
     private sealed record BrowserGrantResponse(string Bearer);

@@ -51,7 +51,7 @@ public sealed class ApplicationIsolationTests
     {
         using var fixture = new ArchiveFixture();
         var access = new OwnerBrowserAccess(WorkspaceB, TimeProvider.System);
-        string bearer = access.Exchange(access.MintLaunchPath().Split('#')[1]);
+        string bearer = PrincipalFixture.Authorize(access);
         var principal = access.ResolvePrincipal(bearer);
 
         var foreign = await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => fixture.InvokeAsync(operation, principal, WorkspaceA));
@@ -104,13 +104,14 @@ public sealed class ApplicationIsolationTests
     {
         var first = new OwnerBrowserAccess(WorkspaceA, TimeProvider.System);
         var second = new OwnerBrowserAccess(WorkspaceB, TimeProvider.System);
-        string launch = first.MintLaunchPath().Split('#')[1];
+        var launch = PrincipalFixture.Begin(first);
         const string missing = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        var foreignExchange = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.Exchange(launch));
-        var missingExchange = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.Exchange(missing));
+        var foreignExchange = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.Exchange(launch.Navigation, launch.Proof));
+        var missingExchange = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.Exchange(missing[..32], missing));
         Assert.AreEqual(missingExchange.Message, foreignExchange.Message);
 
-        string token = first.Exchange(launch);
+        Assert.IsTrue(first.TryApprove(launch.Navigation, launch.Code));
+        string token = first.Exchange(launch.Navigation, launch.Proof)!;
         var foreignResolve = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.ResolvePrincipal(token));
         var missingResolve = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.ResolvePrincipal(missing));
         Assert.AreEqual(missingResolve.Message, foreignResolve.Message);

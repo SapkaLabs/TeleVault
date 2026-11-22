@@ -1,4 +1,5 @@
 using TeleVault.Contracts;
+using System.Globalization;
 using System.Security.Cryptography;
 
 namespace TeleVault.Worker.Browser;
@@ -10,41 +11,96 @@ internal sealed class BrowserAccessCapacityException() : InvalidOperationExcepti
 internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
     Func<long, long, WorkspaceAccess?>? resolveMembership = null)
 {
-    private static readonly TimeSpan BootstrapLifetime = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan LaunchLifetime = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan GrantLifetime = TimeSpan.FromSeconds(43_200);
     private const long LocalOwner = 1;
-    private const int BootstrapLimit = 32;
+    private const int LaunchLimit = 32;
+    private const int ChallengesPerLaunch = 8;
     private const int GrantLimit = 64;
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, long> _bootstraps = [];
+    private readonly Dictionary<string, PendingLaunch> _launches = [];
     private readonly Dictionary<string, GrantState> _grants = [];
     private bool _closed;
 
     internal string MintLaunchPath()
     {
-        string bootstrap = NewToken(32);
         string navigation = NewToken(16);
         lock (_gate)
         {
             RequireOpen();
             long now = clock.GetTimestamp();
-            RemoveExpired(_bootstraps, BootstrapLifetime, now);
-            if (_bootstraps.Count >= BootstrapLimit)
+            foreach (string expired in _launches.Where(entry => Expired(entry.Value.Issued, LaunchLifetime, now))
+                         .Select(entry => entry.Key).ToArray())
+                _launches.Remove(expired);
+            if (_launches.Count >= LaunchLimit)
                 throw new BrowserAccessCapacityException();
-            _bootstraps.Add(Digest(bootstrap)!, now);
+            _launches.Add(navigation, new PendingLaunch(now));
         }
-        return $"/open/{navigation}#{bootstrap}";
+        return $"/open/{navigation}";
     }
 
-    internal string Exchange(string bootstrap)
+    internal string CreateChallenge(string navigation, string proofDigest)
     {
-        string digest = Digest(bootstrap) ?? throw new BrowserAccessExpiredException();
+        if (!IsHex(proofDigest, 64))
+            throw new BrowserAccessExpiredException();
         lock (_gate)
         {
-            RequireOpen();
-            long now = clock.GetTimestamp();
-            if (!_bootstraps.Remove(digest, out long issued) || Expired(issued, BootstrapLifetime, now))
+            var launch = RequireLaunch(navigation);
+            if (launch.ApprovedProof is not null)
                 throw new BrowserAccessExpiredException();
+            string digest = proofDigest.ToLowerInvariant();
+            if (launch.Challenges.TryGetValue(digest, out string? existing))
+                return existing;
+            if (launch.Challenges.Count >= ChallengesPerLaunch)
+                throw new BrowserAccessCapacityException();
+            string code;
+            do
+            {
+                code = RandomNumberGenerator.GetInt32(100_000_000).ToString("D8", CultureInfo.InvariantCulture);
+            } while (launch.Challenges.ContainsValue(code));
+            launch.Challenges.Add(digest, code);
+            return code;
+        }
+    }
+
+    internal bool TryApprove(string navigation, string code)
+    {
+        if (code.Length != 8 || !code.All(char.IsAsciiDigit))
+            return false;
+        lock (_gate)
+        {
+            if (!TryFindLaunch(navigation, out var launch) || launch.ApprovedProof is not null)
+                return false;
+            foreach (var (proof, expected) in launch.Challenges)
+            {
+                if (!string.Equals(expected, code, StringComparison.Ordinal))
+                    continue;
+                launch.ApprovedProof = proof;
+                launch.Challenges.Clear();
+                return true;
+            }
+            return false;
+        }
+    }
+
+    internal void CancelLaunch(string navigation)
+    {
+        lock (_gate)
+            _launches.Remove(navigation);
+    }
+
+    internal string? Exchange(string navigation, string proof)
+    {
+        string digest = Digest(proof) ?? throw new BrowserAccessExpiredException();
+        lock (_gate)
+        {
+            var launch = RequireLaunch(navigation);
+            if (launch.ApprovedProof is null && launch.Challenges.ContainsKey(digest))
+                return null;
+            if (!string.Equals(launch.ApprovedProof, digest, StringComparison.Ordinal))
+                throw new BrowserAccessExpiredException();
+            _launches.Remove(navigation);
+            long now = clock.GetTimestamp();
 
             foreach (string key in _grants.Where(entry => Expired(entry.Value.Issued, GrantLifetime, now)).Select(entry => entry.Key).ToArray())
             {
@@ -87,7 +143,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
         lock (_gate)
         {
             _closed = true;
-            _bootstraps.Clear();
+            _launches.Clear();
             active = _grants.Values.ToArray();
             _grants.Clear();
         }
@@ -126,22 +182,35 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
 
     private bool Expired(long issued, TimeSpan lifetime, long now) => clock.GetElapsedTime(issued, now) >= lifetime;
 
-    private void RemoveExpired(Dictionary<string, long> entries, TimeSpan lifetime, long now)
+    private PendingLaunch RequireLaunch(string navigation) => TryFindLaunch(navigation, out var launch)
+        ? launch : throw new BrowserAccessExpiredException();
+
+    private bool TryFindLaunch(string navigation,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out PendingLaunch? launch)
     {
-        foreach (string key in entries.Where(entry => Expired(entry.Value, lifetime, now)).Select(entry => entry.Key).ToArray())
-            entries.Remove(key);
+        launch = null;
+        return !_closed && IsHex(navigation, 32) && _launches.TryGetValue(navigation, out launch) &&
+            !Expired(launch.Issued, LaunchLifetime, clock.GetTimestamp());
     }
 
     private static string NewToken(int length) => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(length));
+    private static bool IsHex(string value, int length) => value.Length == length && value.All(char.IsAsciiHexDigit);
 
     private static string? Digest(string token)
     {
-        if (token.Length != 64 || !token.All(char.IsAsciiHexDigit))
+        if (!IsHex(token, 64))
             return null;
         Span<byte> secret = stackalloc byte[32];
         Convert.FromHexString(token, secret, out _, out _);
         try { return Convert.ToHexStringLower(SHA256.HashData(secret)); }
         finally { CryptographicOperations.ZeroMemory(secret); }
+    }
+
+    private sealed class PendingLaunch(long issued)
+    {
+        internal long Issued { get; } = issued;
+        internal Dictionary<string, string> Challenges { get; } = [];
+        internal string? ApprovedProof { get; set; }
     }
 
     private sealed class GrantAdmission(OwnerBrowserAccess owner, string digest) : IPrincipalAdmission

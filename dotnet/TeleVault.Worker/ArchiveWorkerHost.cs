@@ -92,6 +92,32 @@ public sealed class ArchiveWorkerHost(Action<IServiceCollection>? registerModule
         }
     }
 
+    internal async Task<bool> TryApproveBrowserLaunchAsync(Uri launch, string code, CancellationToken cancellationToken = default)
+    {
+        await _transition.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return _runningHost?.Services.GetService<BrowserWorker>()?.TryApproveLaunch(launch, code) == true;
+        }
+        finally
+        {
+            _transition.Release();
+        }
+    }
+
+    internal async Task CancelBrowserLaunchAsync(Uri launch)
+    {
+        await _transition.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _runningHost?.Services.GetService<BrowserWorker>()?.CancelLaunch(launch);
+        }
+        finally
+        {
+            _transition.Release();
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _transition.WaitAsync().ConfigureAwait(false);

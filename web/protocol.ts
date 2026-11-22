@@ -72,14 +72,31 @@ function conversationPath(scope: ChatScope) {
   return `/api/v1/accounts/${scope.account}/chats/${scope.chat}`;
 }
 
-export async function authorize(bootstrap: string) {
-  if (!bootstrap) throw new HttpError(401);
-  const response = await request("/api/v1/access/bootstrap", {
+const challenge = z.object({ code: z.string().check(z.regex(/^[0-9]{8}$/)) });
+const authorizedTab = z.object({ bearer });
+const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+
+export async function authorize(path: string, showCode: (code: string) => void, signal: AbortSignal) {
+  const navigation = /^\/open\/([a-f0-9]{32})$/.exec(path)?.[1];
+  if (!navigation) throw new HttpError(401);
+  const random = crypto.getRandomValues(new Uint8Array(32));
+  const proof = hex(random);
+  const proof_digest = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", random)));
+  random.fill(0);
+  const post = (endpoint: string, body: object) => request(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ bootstrap }),
+    body: JSON.stringify(body),
+    signal,
   });
-  return z.object({ bearer }).parse(await response.json()).bearer;
+  const registration = await post("/api/v1/access/challenge", { navigation, proof_digest });
+  showCode(challenge.parse(await registration.json()).code);
+  while (!signal.aborted) {
+    await new Promise<void>(resolve => setTimeout(resolve, 700));
+    const response = await post("/api/v1/access/bootstrap", { navigation, proof });
+    if (response.status !== 202) return authorizedTab.parse(await response.json()).bearer;
+  }
+  throw signal.reason;
 }
 
 export async function loadSnapshot(grant: BrowserGrant, scope: ChatScope | null, signal: AbortSignal) {
