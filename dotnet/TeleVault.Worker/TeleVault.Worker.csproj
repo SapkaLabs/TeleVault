@@ -3,12 +3,14 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <InternalsVisibleTo Include="TeleVault" />
     <InternalsVisibleTo Include="TeleVault.DiagnosticIntegrationProbe" />
     <InternalsVisibleTo Include="TeleVault.Worker.Tests" />
+    <InternalsVisibleTo Include="TeleVault.Windows.Tests" />
     <InternalsVisibleTo Include="TeleVault.ReaderBrowserFixture" />
     <ProjectReference Include="../TeleVault.Contracts/TeleVault.Contracts.csproj" />
     <ProjectReference Include="../TeleVault.Platform/TeleVault.Platform.csproj" />

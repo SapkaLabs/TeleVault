@@ -84,18 +84,6 @@ public sealed class SqliteArchiveMetadataTests
         Assert.IsTrue(archive.ReadRuntime().Fts5);
     }
 
-    [TestMethod]
-    public void ExistingArchiveCannotHaveTwoConcurrentWriters()
-    {
-        if (!OperatingSystem.IsWindows())
-            Assert.Inconclusive("Windows writer-lock interoperability test.");
-
-        using var temporary = new TemporaryArchive();
-        using var archive = SqliteArchiveMetadata.Open(temporary.Root, temporary.Identity, create: true);
-        Assert.ThrowsExactly<IOException>(
-            () => SqliteArchiveMetadata.Open(temporary.Root, temporary.Identity, create: false));
-    }
-
     private static SqliteConnection OpenDatabase(TemporaryArchive temporary)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder

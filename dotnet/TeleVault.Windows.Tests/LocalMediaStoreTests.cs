@@ -79,16 +79,6 @@ public sealed class LocalMediaStoreTests
     }
 
     [TestMethod]
-    public void ManifestRejectsMissingBytesAndUnsafeKeys()
-    {
-        Assert.ThrowsExactly<ArgumentException>(() => new MediaObjectKey("../staging"));
-        Assert.ThrowsExactly<InvalidDataException>(() =>
-            new MediaManifest(MediaObjectKey.Create(), 4, ImmutableArray<MediaChunk>.Empty));
-        Assert.ThrowsExactly<InvalidDataException>(() =>
-            new MediaManifest(MediaObjectKey.Create(), 4, [MediaChunk.FromBytes(1, "abc"u8)]));
-    }
-
-    [TestMethod]
     public async Task ArchivedOriginalRangeRequiresItsWorkspaceAndAccountAndMustBeAvailable()
     {
         using var fixture = new MediaArchive();

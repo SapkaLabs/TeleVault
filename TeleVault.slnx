@@ -11,5 +11,6 @@
     <Project Path="dotnet/TeleVault.Desktop/TeleVault.Desktop.csproj" />
     <Project Path="dotnet/TeleVault.Worker/TeleVault.Worker.csproj" />
     <Project Path="dotnet/TeleVault.Worker.Tests/TeleVault.Worker.Tests.csproj" />
+    <Project Path="dotnet/TeleVault.Windows.Tests/TeleVault.Windows.Tests.csproj" />
   </Folder>
 </Solution>
