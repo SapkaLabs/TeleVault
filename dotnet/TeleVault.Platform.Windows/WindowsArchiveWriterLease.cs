@@ -1,12 +1,13 @@
-namespace TeleVault.Worker.Storage;
+using System.Runtime.Versioning;
+using TeleVault.Worker.Storage;
 
-internal static class WindowsArchiveWriterLease
+namespace TeleVault.Platform.Windows;
+
+[SupportedOSPlatform("windows")]
+public sealed class WindowsArchiveWriterLease : IArchiveWriterLease
 {
-    internal static Mutex? Acquire(ArchiveIdentity identity)
+    public IDisposable Acquire(ArchiveIdentity identity)
     {
-        if (!OperatingSystem.IsWindows())
-            return null;
-
         // The named object's lifetime is the lease. Closing its handle needs no owning thread.
         var lease = new Mutex(initiallyOwned: false, $@"Global\TeleVault.ArchiveWriter.{identity.Value}", out bool created);
         if (created)

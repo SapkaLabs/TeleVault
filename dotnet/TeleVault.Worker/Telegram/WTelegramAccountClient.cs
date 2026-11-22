@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Net.Sockets;
-using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using TL;
 using WTelegram;
@@ -9,7 +8,6 @@ using static TeleVault.Worker.Telegram.TelegramLoginReply;
 namespace TeleVault.Worker.Telegram;
 
 /// <summary>The qualified client for one authorization generation. Its owner serializes login commands.</summary>
-[SupportedOSPlatform("windows")]
 internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, ITelegramLiveSource, ITelegramHistorySource, ITelegramOriginalSource
 {
     private readonly Client _client;

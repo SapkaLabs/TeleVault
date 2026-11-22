@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+using TeleVault.Platform.Windows;
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Worker.Storage;
@@ -5,8 +7,10 @@ using TeleVault.Worker.Storage;
 namespace TeleVault.Worker.Tests;
 
 [TestClass]
+[SupportedOSPlatform("windows")]
 public sealed class ArchiveRecoveryCopyTests
 {
+    private static ArchiveRecoveryCopy Recovery => new(new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
     private static readonly ArchiveIdentity Identity = new("0123456789abcdef0123456789abcdef");
 
     [TestMethod]
@@ -15,29 +19,29 @@ public sealed class ArchiveRecoveryCopyTests
         using var fixture = new RecoveryFixture();
         string originalDatabase = Path.Combine(fixture.Source, "archive.sqlite3");
         byte[] originalBytes = File.ReadAllBytes(originalDatabase);
-        Assert.AreEqual(fixture.Target, ArchiveRecoveryCopy.Create(fixture.Source, fixture.Target, Identity));
-        Assert.AreEqual(fixture.Target, ArchiveRecoveryCopy.Create(fixture.Source, fixture.Target, Identity));
+        Assert.AreEqual(fixture.Target, Recovery.Create(fixture.Source, fixture.Target, Identity));
+        Assert.AreEqual(fixture.Target, Recovery.Create(fixture.Source, fixture.Target, Identity));
 
         string staging = fixture.Target + ".copying-" + Identity.Value;
         Directory.Move(fixture.Target, staging);
         string partialSource = Path.Combine(staging, "archive.sqlite3");
         File.Delete(partialSource);
         File.WriteAllText(partialSource + ".part", "synthetic partial copy");
-        Assert.AreEqual(fixture.Target, ArchiveRecoveryCopy.Create(fixture.Source, fixture.Target, Identity));
+        Assert.AreEqual(fixture.Target, Recovery.Create(fixture.Source, fixture.Target, Identity));
 
         CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(originalDatabase));
         Assert.IsTrue(File.Exists(Path.Combine(fixture.Target, "media", "media.id")));
-        using (var reopened = SqliteArchiveMetadata.Open(fixture.Target, Identity, create: false))
+        using (var reopened = SqliteArchiveMetadata.Open(fixture.Target, Identity, create: false, new WindowsArchiveWriterLease()))
         {
             Assert.AreEqual(8, reopened.ReadLiveResume(new AccountArchive(1, 11)).Receipt);
             Assert.AreEqual((byte)42, reopened.ReadLiveResume(new AccountArchive(1, 11)).Position.Single());
             Assert.ThrowsExactly<IOException>(() =>
-                SqliteArchiveMetadata.Open(fixture.Source, Identity, create: false).Dispose());
-            Assert.ThrowsExactly<IOException>(() => ArchiveRecoveryCopy.Create(fixture.Source, fixture.Target, Identity));
+                SqliteArchiveMetadata.Open(fixture.Source, Identity, create: false, new WindowsArchiveWriterLease()).Dispose());
+            Assert.ThrowsExactly<IOException>(() => Recovery.Create(fixture.Source, fixture.Target, Identity));
             CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(originalDatabase));
         }
 
-        using var source = SqliteArchiveMetadata.Open(fixture.Source, Identity, create: false);
+        using var source = SqliteArchiveMetadata.Open(fixture.Source, Identity, create: false, new WindowsArchiveWriterLease());
         Assert.AreEqual(8, source.ReadLiveResume(new AccountArchive(1, 11)).Receipt);
     }
 
@@ -46,7 +50,7 @@ public sealed class ArchiveRecoveryCopyTests
     {
         using var fixture = new RecoveryFixture();
         var wrong = new ArchiveIdentity("ffffffffffffffffffffffffffffffff");
-        Assert.ThrowsExactly<InvalidDataException>(() => ArchiveRecoveryCopy.Create(fixture.Source, fixture.Target, wrong));
+        Assert.ThrowsExactly<InvalidDataException>(() => Recovery.Create(fixture.Source, fixture.Target, wrong));
         Assert.IsFalse(Directory.Exists(fixture.Target));
     }
 
@@ -57,7 +61,7 @@ public sealed class ArchiveRecoveryCopyTests
         string staging = fixture.Target + ".copying-" + Identity.Value;
         Directory.CreateDirectory(staging);
 
-        Assert.ThrowsExactly<UnauthorizedAccessException>(() => ArchiveRecoveryCopy.Create(fixture.Source, fixture.Target, Identity));
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => Recovery.Create(fixture.Source, fixture.Target, Identity));
         Assert.IsEmpty(Directory.GetFileSystemEntries(staging));
         Assert.IsFalse(Directory.Exists(fixture.Target));
     }
@@ -66,17 +70,17 @@ public sealed class ArchiveRecoveryCopyTests
     public void ArchiveMustBeStoppedAndExistingDestinationMustMatch()
     {
         using var fixture = new RecoveryFixture();
-        using (var active = SqliteArchiveMetadata.Open(fixture.Source, Identity, create: false))
+        using (var active = SqliteArchiveMetadata.Open(fixture.Source, Identity, create: false, new WindowsArchiveWriterLease()))
         {
-            Assert.ThrowsExactly<IOException>(() => ArchiveRecoveryCopy.Create(fixture.Source, fixture.Target, Identity));
+            Assert.ThrowsExactly<IOException>(() => Recovery.Create(fixture.Source, fixture.Target, Identity));
             Assert.IsFalse(Directory.Exists(fixture.Target));
         }
 
-        ArchiveRecoveryCopy.Create(fixture.Source, fixture.Target, Identity);
+        Recovery.Create(fixture.Source, fixture.Target, Identity);
         string destinationDatabase = Path.Combine(fixture.Target, "archive.sqlite3");
         File.AppendAllText(destinationDatabase, "synthetic change");
         long changedLength = new FileInfo(destinationDatabase).Length;
-        Assert.ThrowsExactly<InvalidDataException>(() => ArchiveRecoveryCopy.Create(fixture.Source, fixture.Target, Identity));
+        Assert.ThrowsExactly<InvalidDataException>(() => Recovery.Create(fixture.Source, fixture.Target, Identity));
         Assert.AreEqual(changedLength, new FileInfo(destinationDatabase).Length);
     }
 
@@ -91,8 +95,8 @@ public sealed class ArchiveRecoveryCopyTests
 
             _root = Directory.CreateTempSubdirectory("TeleVault-recovery-");
             Directory.CreateDirectory(Source);
-            using var metadata = SqliteArchiveMetadata.Open(Source, Identity, create: true);
-            LocalMediaStore.Open(Source, Identity, create: true);
+            using var metadata = SqliteArchiveMetadata.Open(Source, Identity, create: true, new WindowsArchiveWriterLease());
+            LocalMediaStore.Open(Source, Identity, create: true, new WindowsArchiveFiles());
             using var fixture = new SqliteConnection(new SqliteConnectionStringBuilder
             {
                 DataSource = Path.Combine(Source, "archive.sqlite3"),

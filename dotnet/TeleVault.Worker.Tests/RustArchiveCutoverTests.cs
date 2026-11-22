@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+using TeleVault.Platform.Windows;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -6,6 +8,7 @@ using TeleVault.Worker.Storage;
 namespace TeleVault.Worker.Tests;
 
 [TestClass]
+[SupportedOSPlatform("windows")]
 public sealed class RustArchiveCutoverTests
 {
     [TestMethod]
@@ -22,7 +25,7 @@ public sealed class RustArchiveCutoverTests
         Assert.IsTrue(File.Exists(tracked[2]), "Use the uncheckpointed Rust fixture so this test exercises WAL preservation.");
         byte[][] before = tracked.Select(HashFile).ToArray();
 
-        string destination = ArchiveRecoveryCopy.Create(source!, root.PathToCopy, identity);
+        string destination = new ArchiveRecoveryCopy(new WindowsArchiveFiles(), new WindowsArchiveWriterLease()).Create(source!, root.PathToCopy, identity);
         string[] facts = ReadArchiveFacts(source!);
         CollectionAssert.AreEqual(facts, ReadArchiveFacts(destination));
         Assert.AreEqual("6,1,1", facts[3]);
@@ -35,7 +38,7 @@ public sealed class RustArchiveCutoverTests
             CollectionAssert.AreEqual(new byte[] { 6 }, checkpoint.Position.ToArray());
             Assert.IsTrue(reopened.ReadRuntime().Fts5);
 
-            var originals = new ArchiveOriginals(reopened, LocalMediaStore.Open(destination, identity, create: false));
+            var originals = new ArchiveOriginals(reopened, LocalMediaStore.Open(destination, identity, create: false, new WindowsArchiveFiles()));
             using var stream = new MemoryStream();
             Assert.IsTrue(await originals.CopyRangeAsync(
                 scope, new MediaRevisionId(1), 0, 52, stream, CancellationToken.None));

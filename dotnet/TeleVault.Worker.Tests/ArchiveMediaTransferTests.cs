@@ -242,7 +242,7 @@ public sealed class ArchiveMediaTransferTests
 
         internal Fixture()
         {
-            _profile = new WindowsArchiveProfile(Path.Combine(_root.FullName, "profile"), new DpapiSecretProtector());
+            _profile = new WindowsArchiveProfile(Path.Combine(_root.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
             _archiveLocation = Path.Combine(_root.FullName, "archive");
             Archive = _profile.Open(_archiveLocation);
             var metadata = Archive.Metadata;

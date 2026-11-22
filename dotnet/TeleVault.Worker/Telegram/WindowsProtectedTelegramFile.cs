@@ -1,24 +1,21 @@
 using TeleVault.Platform;
-using System.Runtime.Versioning;
 using System.Security.Cryptography;
-using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Telegram;
 
-[SupportedOSPlatform("windows")]
 internal sealed class WindowsProtectedTelegramFile(string profile, string directory, string suffix, byte[] header,
-    ISecretProtector protector)
+    ISecretProtector protector, IArchiveFiles files)
 {
     private readonly string _directory = Path.Combine(profile, directory);
     private readonly string _name = Convert.ToHexStringLower(SHA256.HashData(header)) + suffix;
 
     internal byte[]? Read()
     {
-        using var profilePath = WindowsArchivePaths.PinPrivate(profile, create: false);
+        using var profilePath = files.PinPrivate(profile, create: false);
         try
         {
-            using var storage = WindowsArchivePaths.PinPrivate(_directory, create: false);
-            using var file = WindowsMediaFiles.OpenFile(Path.Combine(_directory, _name),
+            using var storage = files.PinPrivate(_directory, create: false);
+            using var file = files.OpenFile(Path.Combine(_directory, _name),
                 FileAccess.Read, FileShare.Read, FileMode.Open);
             var encrypted = new byte[checked((int)file.Length)];
             file.ReadExactly(encrypted);
@@ -58,10 +55,10 @@ internal sealed class WindowsProtectedTelegramFile(string profile, string direct
             CryptographicOperations.ZeroMemory(payload);
         }
 
-        using var profilePath = WindowsArchivePaths.PinPrivate(profile, create: false);
-        using var storage = WindowsArchivePaths.PinPrivate(_directory, create: true);
+        using var profilePath = files.PinPrivate(profile, create: false);
+        using var storage = files.PinPrivate(_directory, create: true);
         string temporary = Path.Combine(_directory, $".{Guid.NewGuid():N}.pending");
-        var file = WindowsMediaFiles.OpenFile(temporary, FileAccess.ReadWrite, FileShare.None, FileMode.CreateNew);
+        var file = files.OpenFile(temporary, FileAccess.ReadWrite, FileShare.None, FileMode.CreateNew);
         try
         {
             using (file)
@@ -70,7 +67,7 @@ internal sealed class WindowsProtectedTelegramFile(string profile, string direct
                 file.Flush(flushToDisk: true);
             }
             beforePublish?.Invoke();
-            if (!WindowsMediaFiles.TryPublish(temporary, Path.Combine(_directory, _name), replace))
+            if (!files.TryPublish(temporary, Path.Combine(_directory, _name), replace))
                 throw new IOException("The protected Telegram file could not be published.");
         }
         finally
@@ -81,10 +78,10 @@ internal sealed class WindowsProtectedTelegramFile(string profile, string direct
 
     internal void Delete()
     {
-        using var profilePath = WindowsArchivePaths.PinPrivate(profile, create: false);
+        using var profilePath = files.PinPrivate(profile, create: false);
         try
         {
-            using var storage = WindowsArchivePaths.PinPrivate(_directory, create: false);
+            using var storage = files.PinPrivate(_directory, create: false);
             File.Delete(Path.Combine(_directory, _name));
         }
         catch (DirectoryNotFoundException)

@@ -1,7 +1,6 @@
 using TeleVault.Platform;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -20,7 +19,6 @@ internal sealed record TelegramChallenge(TelegramChallengeKind Kind, string Phon
 }
 
 /// <summary>Persists the client's actual session bytes under one Windows profile and account generation.</summary>
-[SupportedOSPlatform("windows")]
 internal sealed class WindowsTelegramSession
 {
     private const int HeaderLength = 4 + 32 + 16 + 3 * sizeof(long);
@@ -33,13 +31,13 @@ internal sealed class WindowsTelegramSession
     private Exception? _saveFailure;
 
     internal WindowsTelegramSession(string profile, TelegramSessionOwner owner,
-        Func<TelegramSessionOwner, bool> isCurrent, ISecretProtector protector)
+        Func<TelegramSessionOwner, bool> isCurrent, ISecretProtector protector, IArchiveFiles files)
     {
         _owner = owner;
         _isCurrent = isCurrent;
         _protector = protector;
-        _file = new WindowsProtectedTelegramFile(profile, "telegram-sessions", ".session", CreateHeader(owner, "TVS1"u8), protector);
-        _challenge = new WindowsProtectedTelegramFile(profile, "telegram-sessions", ".challenge", CreateHeader(owner, "TVC1"u8), protector);
+        _file = new WindowsProtectedTelegramFile(profile, "telegram-sessions", ".session", CreateHeader(owner, "TVS1"u8), protector, files);
+        _challenge = new WindowsProtectedTelegramFile(profile, "telegram-sessions", ".challenge", CreateHeader(owner, "TVC1"u8), protector, files);
     }
 
     internal byte[]? Load()

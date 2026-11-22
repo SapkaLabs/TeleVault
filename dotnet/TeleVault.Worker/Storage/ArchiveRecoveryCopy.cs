@@ -1,51 +1,48 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.Win32.SafeHandles;
+using TeleVault.Platform;
 
 namespace TeleVault.Worker.Storage;
 
-internal static class ArchiveRecoveryCopy
+internal sealed class ArchiveRecoveryCopy(IArchiveFiles files, IArchiveWriterLease lease)
 {
     private const string Receipt = "dotnet-recovery-copy.sha256";
 
     /// <summary>Copies a stopped archive. The caller can select the returned directory after it has verified.</summary>
-    internal static string Create(string sourceDirectory, string destinationDirectory, ArchiveIdentity identity,
+    internal string Create(string sourceDirectory, string destinationDirectory, ArchiveIdentity identity,
         CancellationToken cancellationToken = default, IProgress<ArchiveMovePhase>? progress = null)
     {
-        if (!OperatingSystem.IsWindows())
-            throw new PlatformNotSupportedException("Local archive recovery requires Windows file semantics.");
-
-        string source = LocalNtfsPath(sourceDirectory);
-        string destination = LocalNtfsPath(destinationDirectory);
-        if (Contains(source, destination) || Contains(destination, source))
+        string source = files.LocalPath(sourceDirectory, ArchivePathUse.Recovery);
+        string destination = files.LocalPath(destinationDirectory, ArchivePathUse.Recovery);
+        if (files.Contains(source, destination) || files.Contains(destination, source))
             throw new IOException("Recovery requires a separate destination.");
 
         string staging = destination + ".copying-" + identity.Value;
-        if (Contains(source, staging) || Contains(staging, source))
+        if (files.Contains(source, staging) || files.Contains(staging, source))
             throw new IOException("The temporary destination overlaps the source archive.");
 
-        using var identityLease = WindowsArchiveWriterLease.Acquire(identity);
-        using var sourcePins = new PinnedPath(source);
-        using var destinationParent = new PinnedPath(Path.GetDirectoryName(destination)!);
-        using var sourceLock = WindowsMediaFiles.OpenFile(
+        using var identityLease = lease.Acquire(identity);
+        using var sourcePins = files.PinParentsAndDirectory(source);
+        using var destinationParent = files.PinParentsAndDirectory(Path.GetDirectoryName(destination)!);
+        using var sourceLock = files.OpenFile(
             Path.Combine(source, "writer.lock"), FileAccess.ReadWrite, FileShare.ReadWrite, FileMode.Open);
-        sourceLock.Lock(0, 1);
+        files.Lock(sourceLock);
 
-        var files = Inventory(source, cancellationToken);
-        string receipt = Fingerprint(files, identity);
+        var inventory = Inventory(source, cancellationToken);
+        string receipt = Fingerprint(inventory, identity);
 
         if (Directory.Exists(destination))
         {
             progress?.Report(ArchiveMovePhase.Verifying);
-            using var existing = WindowsArchivePaths.PinPrivate(destination, create: false);
+            using var existing = files.PinPrivate(destination, create: false);
             using var existingLock = LockDestination(destination, FileMode.Open);
-            VerifyDestination(destination, files, identity, receipt, cancellationToken);
+            VerifyDestination(destination, inventory, identity, receipt, cancellationToken);
             return destination;
         }
 
         bool created = !Directory.Exists(staging);
-        using (var stagingPins = WindowsArchivePaths.PinPrivate(staging, create: true))
+        using (var stagingPins = files.PinPrivate(staging, create: true))
         {
             string receiptPath = Path.Combine(staging, Receipt);
             if (created || !File.Exists(receiptPath) &&
@@ -54,41 +51,40 @@ internal static class ArchiveRecoveryCopy
 
             ConfirmReceipt(receiptPath, receipt);
             using var stagingLock = LockDestination(staging, FileMode.OpenOrCreate);
-            if (files.Any(file => file.Name == Path.Combine("media", "media.id")))
+            if (inventory.Any(file => file.Name == Path.Combine("media", "media.id")))
             {
                 string media = Path.Combine(staging, "media");
                 Directory.CreateDirectory(media);
-                using var pinnedMedia = WindowsMediaFiles.PinDirectory(media);
+                using var pinnedMedia = files.PinDirectory(media);
                 Directory.CreateDirectory(Path.Combine(media, "staging"));
                 Directory.CreateDirectory(Path.Combine(media, "originals"));
             }
             progress?.Report(ArchiveMovePhase.Copying);
-            foreach (RecoveryFile file in files)
+            foreach (RecoveryFile file in inventory)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 CopyFile(source, staging, file, cancellationToken);
             }
 
             progress?.Report(ArchiveMovePhase.Verifying);
-            VerifyDestination(staging, files, identity, receipt, cancellationToken);
+            VerifyDestination(staging, inventory, identity, receipt, cancellationToken);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         // Publishing the directory is the final operation. The active archive locator is owned by the host.
-        if (!WindowsMediaFiles.TryPublish(staging, destination))
+        if (!files.TryPublish(staging, destination))
             throw new IOException("The destination appeared during recovery. Its contents were preserved.");
 
         return destination;
     }
 
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static FileStream LockDestination(string directory, FileMode mode)
+    private FileStream LockDestination(string directory, FileMode mode)
     {
-        var file = WindowsMediaFiles.OpenFile(
+        var file = files.OpenFile(
             Path.Combine(directory, "writer.lock"), FileAccess.ReadWrite, FileShare.ReadWrite, mode);
         try
         {
-            file.Lock(0, 1);
+            files.Lock(file);
             return file;
         }
         catch
@@ -98,40 +94,21 @@ internal static class ArchiveRecoveryCopy
         }
     }
 
-    private static string LocalNtfsPath(string path)
+    private ImmutableArray<RecoveryFile> Inventory(string source, CancellationToken cancellationToken)
     {
-        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        string drive = Path.GetPathRoot(full)!;
-        if (drive.Length != 3 || full.Equals(drive, StringComparison.OrdinalIgnoreCase))
-            throw new IOException("Choose a folder on a local NTFS drive.");
-
-        var volume = new DriveInfo(drive);
-        if (volume.DriveType is not (DriveType.Fixed or DriveType.Removable) ||
-            !volume.DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase))
-            throw new IOException("Choose a folder on a local NTFS drive.");
-
-        return full;
-    }
-
-    private static bool Contains(string root, string path) =>
-        path.Equals(root, StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-
-    private static ImmutableArray<RecoveryFile> Inventory(string source, CancellationToken cancellationToken)
-    {
-        var files = ImmutableArray.CreateBuilder<RecoveryFile>();
+        var inventory = ImmutableArray.CreateBuilder<RecoveryFile>();
         Add("store.id");
         Add("archive.sqlite3");
         Add("archive.sqlite3-wal", optional: true);
         string media = Path.Combine(source, "media");
         if (Directory.Exists(media))
         {
-            using var mediaPin = WindowsMediaFiles.PinDirectory(media);
+            using var mediaPin = files.PinDirectory(media);
             Add(Path.Combine("media", "media.id"));
             foreach (string category in new[] { "staging", "originals" })
             {
                 string relative = Path.Combine("media", category);
-                using var categoryPin = WindowsMediaFiles.PinDirectory(Path.Combine(source, relative));
+                using var categoryPin = files.PinDirectory(Path.Combine(source, relative));
                 foreach (string entry in Directory.EnumerateFiles(Path.Combine(source, relative)).Order(StringComparer.Ordinal))
                 {
                     var key = new MediaObjectKey(Path.GetFileName(entry));
@@ -139,15 +116,15 @@ internal static class ArchiveRecoveryCopy
                 }
             }
         }
-        return files.ToImmutable();
+        return inventory.ToImmutable();
 
         void Add(string name, bool optional = false)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                using var file = WindowsMediaFiles.OpenFile(Path.Combine(source, name), FileAccess.Read, FileShare.Read, FileMode.Open);
-                files.Add(new RecoveryFile(name, file.Length, Convert.ToHexStringLower(SHA256.HashData(file))));
+                using var file = files.OpenFile(Path.Combine(source, name), FileAccess.Read, FileShare.Read, FileMode.Open);
+                inventory.Add(new RecoveryFile(name, file.Length, Convert.ToHexStringLower(SHA256.HashData(file))));
             }
             catch (FileNotFoundException) when (optional) { }
         }
@@ -163,31 +140,31 @@ internal static class ArchiveRecoveryCopy
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
-    private static void CopyFile(string source, string destination, RecoveryFile file, CancellationToken cancellationToken)
+    private void CopyFile(string source, string destination, RecoveryFile file, CancellationToken cancellationToken)
     {
         string output = Path.Combine(destination, file.Name);
-        using var outputPins = new PinnedPath(Path.GetDirectoryName(output)!);
+        using var outputPins = files.PinParentsAndDirectory(Path.GetDirectoryName(output)!);
         if (File.Exists(output))
         {
             VerifyFile(output, file);
             return;
         }
 
-        using var inputPins = new PinnedPath(Path.GetDirectoryName(Path.Combine(source, file.Name))!);
+        using var inputPins = files.PinParentsAndDirectory(Path.GetDirectoryName(Path.Combine(source, file.Name))!);
         string partial = output + ".part";
-        using (var input = WindowsMediaFiles.OpenFile(Path.Combine(source, file.Name), FileAccess.Read, FileShare.Read, FileMode.Open))
-        using (var copy = WindowsMediaFiles.OpenFile(partial, FileAccess.ReadWrite, FileShare.None, FileMode.OpenOrCreate))
+        using (var input = files.OpenFile(Path.Combine(source, file.Name), FileAccess.Read, FileShare.Read, FileMode.Open))
+        using (var copy = files.OpenFile(partial, FileAccess.ReadWrite, FileShare.None, FileMode.OpenOrCreate))
         {
             copy.SetLength(0);
             input.CopyToAsync(copy, cancellationToken).GetAwaiter().GetResult();
             copy.Flush(flushToDisk: true);
         }
         VerifyFile(partial, file);
-        if (!WindowsMediaFiles.TryPublish(partial, output))
+        if (!files.TryPublish(partial, output))
             VerifyFile(output, file);
     }
 
-    private static void VerifyDestination(string destination, ImmutableArray<RecoveryFile> expected, ArchiveIdentity identity,
+    private void VerifyDestination(string destination, ImmutableArray<RecoveryFile> expected, ArchiveIdentity identity,
         string receipt, CancellationToken cancellationToken)
     {
         ConfirmReceipt(Path.Combine(destination, Receipt), receipt);
@@ -195,65 +172,37 @@ internal static class ArchiveRecoveryCopy
             throw new InvalidDataException("The recovery files no longer match the stopped source archive.");
 
         SqliteArchiveMetadata.VerifyOfflineSnapshot(destination, identity,
-            () => LocalMediaStore.Open(destination, identity, create: false));
+            () => LocalMediaStore.Open(destination, identity, create: false, files));
     }
 
-    private static void VerifyFile(string path, RecoveryFile expected)
+    private void VerifyFile(string path, RecoveryFile expected)
     {
-        using var file = WindowsMediaFiles.OpenFile(path, FileAccess.Read, FileShare.Read, FileMode.Open);
+        using var file = files.OpenFile(path, FileAccess.Read, FileShare.Read, FileMode.Open);
         if (file.Length != expected.Length ||
             Convert.ToHexStringLower(SHA256.HashData(file)) != expected.Digest)
             throw new InvalidDataException("Copied bytes do not match the source archive.");
     }
 
-    private static void WriteReceipt(string path, string receipt)
+    private void WriteReceipt(string path, string receipt)
     {
         string partial = path + ".part";
-        using (var file = WindowsMediaFiles.OpenFile(partial, FileAccess.ReadWrite, FileShare.None, FileMode.OpenOrCreate))
+        using (var file = files.OpenFile(partial, FileAccess.ReadWrite, FileShare.None, FileMode.OpenOrCreate))
         {
             file.SetLength(0);
             file.Write(Encoding.ASCII.GetBytes(receipt));
             file.Flush(flushToDisk: true);
         }
-        if (!WindowsMediaFiles.TryPublish(partial, path))
+        if (!files.TryPublish(partial, path))
             throw new IOException("The recovery receipt could not be published.");
     }
 
-    private static void ConfirmReceipt(string path, string receipt)
+    private void ConfirmReceipt(string path, string receipt)
     {
-        using var file = WindowsMediaFiles.OpenFile(path, FileAccess.Read, FileShare.Read, FileMode.Open);
+        using var file = files.OpenFile(path, FileAccess.Read, FileShare.Read, FileMode.Open);
         Span<byte> bytes = stackalloc byte[65];
         if (file.ReadAtLeast(bytes, bytes.Length, false) != 64 || Encoding.ASCII.GetString(bytes[..64]) != receipt)
             throw new InvalidDataException("The destination was prepared for a different archive snapshot.");
     }
 
     private sealed record RecoveryFile(string Name, long Length, string Digest);
-
-    private sealed class PinnedPath : IDisposable
-    {
-        private readonly Stack<SafeFileHandle> _handles = new();
-
-        internal PinnedPath(string path)
-        {
-            var directories = new Stack<string>();
-            for (DirectoryInfo? parent = new(path); parent is not null; parent = parent.Parent)
-                directories.Push(parent.FullName);
-            try
-            {
-                while (directories.TryPop(out string? directory))
-                    _handles.Push(WindowsMediaFiles.PinDirectory(directory));
-            }
-            catch
-            {
-                Dispose();
-                throw;
-            }
-        }
-
-        public void Dispose()
-        {
-            while (_handles.TryPop(out var handle))
-                handle.Dispose();
-        }
-    }
 }

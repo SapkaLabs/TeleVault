@@ -1,6 +1,5 @@
 using TeleVault.Platform;
 using System.Buffers.Binary;
-using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using TeleVault.Worker.Storage;
@@ -8,9 +7,8 @@ using TeleVault.Worker.Storage;
 namespace TeleVault.Worker.Telegram;
 
 /// <summary>Owns the registration secret and publishes only its revision to the archive.</summary>
-[SupportedOSPlatform("windows")]
 internal sealed class WindowsTelegramRegistration(string profile, SqliteArchiveMetadata archive,
-    ISecretProtector protector)
+    ISecretProtector protector, IArchiveFiles files)
 {
     private const int CredentialLength = sizeof(int) + 32;
 
@@ -73,7 +71,7 @@ internal sealed class WindowsTelegramRegistration(string profile, SqliteArchiveM
         Encoding.ASCII.GetBytes(archive.Identity.Value, header.AsSpan(4, 32));
         revision.TryWriteBytes(header.AsSpan(36, 16));
         BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(52), workspace);
-        return new WindowsProtectedTelegramFile(profile, "telegram-registration", ".registration", header, protector);
+        return new WindowsProtectedTelegramFile(profile, "telegram-registration", ".registration", header, protector, files);
     }
 
     private static void DeleteUnreferenced(WindowsProtectedTelegramFile file)

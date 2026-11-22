@@ -1,4 +1,3 @@
-using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -25,7 +24,6 @@ internal sealed record TelegramCatalogResponse(TelegramPolicyRevisions Revisions
 internal sealed record TelegramChatResponse(long Account, string AccountName, long Chat, string Name, bool Selected,
     long DesiredRevision, long AppliedRevision, string? PeerKind);
 
-[SupportedOSPlatform("windows")]
 internal sealed class TelegramBrowserApi(SqliteArchiveMetadata archive, WindowsTelegramRegistration registrations, TelegramAccounts accounts)
 {
     internal TelegramSetupResponse Setup(OwnerBrowserAccess.Grant grant)

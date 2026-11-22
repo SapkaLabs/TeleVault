@@ -15,7 +15,7 @@ public sealed partial class BrowserWorkerTests
     public async Task ReaderWireContractKeepsOverlappingAccountHistorySearchAndOriginalsScoped()
     {
         using var scratch = new ReaderTestDirectory();
-        var profile = new WindowsArchiveProfile(Path.Combine(scratch.Path, "profile"), new DpapiSecretProtector());
+        var profile = new WindowsArchiveProfile(Path.Combine(scratch.Path, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
         WindowsArchiveProfile.MountedArchive? mounted = null;
         await using var host = new ArchiveWorkerHost(services =>
         {

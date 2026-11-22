@@ -1,3 +1,4 @@
+using TeleVault.Platform;
 using System.Reflection;
 using Microsoft.Data.Sqlite;
 
@@ -11,9 +12,9 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
     private readonly object _writes = new();
     private readonly SqliteConnection _writer;
     private readonly FileStream _writerLock;
-    private readonly Mutex? _identityLease;
+    private readonly IDisposable? _identityLease;
 
-    private SqliteArchiveMetadata(SqliteConnection writer, FileStream writerLock, Mutex? identityLease, ArchiveIdentity identity)
+    private SqliteArchiveMetadata(SqliteConnection writer, FileStream writerLock, IDisposable? identityLease, ArchiveIdentity identity)
     {
         _writer = writer;
         _writerLock = writerLock;
@@ -23,7 +24,8 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
 
     internal ArchiveIdentity Identity { get; }
 
-    internal static SqliteArchiveMetadata Open(string directory, ArchiveIdentity identity, bool create)
+    internal static SqliteArchiveMetadata Open(string directory, ArchiveIdentity identity, bool create,
+        IArchiveWriterLease? lease = null)
     {
         if (OperatingSystem.IsMacOS())
             throw new PlatformNotSupportedException("The local SQLite adapter needs an archive writer lock.");
@@ -39,7 +41,7 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
         bool markerExists = ValidateRegularFile(marker);
         ValidateLocation(identity, create, databaseExists, markerExists, marker);
 
-        var identityLease = WindowsArchiveWriterLease.Acquire(identity);
+        var identityLease = lease?.Acquire(identity);
         FileStream? writerLock = null;
         try
         {
@@ -87,7 +89,7 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
     }
 
     private static SqliteArchiveMetadata OpenUnderLock(
-        string database, string marker, ArchiveIdentity identity, bool create, FileStream writerLock, Mutex? identityLease)
+        string database, string marker, ArchiveIdentity identity, bool create, FileStream writerLock, IDisposable? identityLease)
     {
         ValidateSidecars(database);
         bool databaseExists = ValidateRegularFile(database);
@@ -293,7 +295,7 @@ internal sealed partial class SqliteArchiveMetadata : ICaptureArchive, IArchiveO
         }
     }
 
-    private static void ReleaseLocks(FileStream? writerLock, Mutex? identityLease)
+    private static void ReleaseLocks(FileStream? writerLock, IDisposable? identityLease)
     {
         try
         {

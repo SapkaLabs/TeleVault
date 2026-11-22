@@ -1,5 +1,4 @@
 using TeleVault.Platform;
-using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -14,7 +13,6 @@ namespace TeleVault.Worker.Storage;
 public enum ArchiveMovePhase { Preparing, Copying, Verifying, Switching }
 
 /// <summary>The desktop-owned archive selection and offline operations for one Windows profile.</summary>
-[SupportedOSPlatform("windows")]
 public sealed class WindowsArchiveProfile
 {
     private const string Locator = "archive.locator";
@@ -26,19 +24,26 @@ public sealed class WindowsArchiveProfile
     };
     private readonly string _root;
     private readonly ISecretProtector _protector;
+    private readonly IArchiveFiles _files;
+    private readonly IArchiveWriterLease _writerLease;
+    private readonly ArchiveRecoveryCopy _recovery;
 
-    public WindowsArchiveProfile(string root, ISecretProtector protector)
+    public WindowsArchiveProfile(string root, ISecretProtector protector, IArchiveFiles files,
+        IArchiveWriterLease writerLease)
     {
         _protector = protector;
-        _root = WindowsArchivePaths.LocalFolder(root);
-        WindowsArchivePaths.ValidateArchiveFolder(_root);
+        _files = files;
+        _writerLease = writerLease;
+        _recovery = new ArchiveRecoveryCopy(files, writerLease);
+        _root = _files.LocalPath(root, ArchivePathUse.PrivateLocation);
+        _files.ValidateArchiveFolder(_root);
     }
 
     public void RegisterArchive(IServiceCollection services, string? initialDirectory = null)
     {
         services.AddSingleton(_ => Open(initialDirectory));
         services.AddSingleton(provider => new WindowsTelegramRegistration(
-            _root, provider.GetRequiredService<MountedArchive>().Metadata, _protector));
+            _root, provider.GetRequiredService<MountedArchive>().Metadata, _protector, _files));
         services.AddHostedService<MountGuard>();
         services.AddSingleton(provider =>
         {
@@ -46,7 +51,7 @@ public sealed class WindowsArchiveProfile
             var metadata = mounted.Metadata;
             var diagnostics = provider.GetService<WorkerDiagnostics>();
             var registrations = provider.GetRequiredService<WindowsTelegramRegistration>();
-            WindowsTelegramSession SessionFor(TelegramSessionOwner owner) => new(_root, owner, metadata.IsTelegramSessionCurrent, _protector);
+            WindowsTelegramSession SessionFor(TelegramSessionOwner owner) => new(_root, owner, metadata.IsTelegramSessionCurrent, _protector, _files);
             return new TelegramAccounts(metadata,
                 (owner, requireExistingSession) =>
                 {
@@ -89,7 +94,7 @@ public sealed class WindowsArchiveProfile
         {
             try
             {
-                using var profile = WindowsArchivePaths.PinPrivate(_root, create: false);
+                using var profile = _files.PinPrivate(_root, create: false);
                 return ReadSelection(Locator)?.Directory;
             }
             catch (DirectoryNotFoundException)
@@ -111,10 +116,10 @@ public sealed class WindowsArchiveProfile
         EnsureNoRestore();
         Selection selected = ReadSelection(Locator) ?? throw new InvalidOperationException("No archive has been selected.");
         string target = ValidateExternalArchive(destination);
-        if (SamePath(selected.Directory, target))
+        if (_files.SamePath(selected.Directory, target))
             throw new IOException("Choose a different archive folder.");
 
-        ArchiveRecoveryCopy.Create(selected.Directory, target, selected.Identity, cancellationToken, progress);
+        _recovery.Create(selected.Directory, target, selected.Identity, cancellationToken, progress);
         if (select)
         {
             progress?.Report(ArchiveMovePhase.Switching);
@@ -126,7 +131,7 @@ public sealed class WindowsArchiveProfile
     public void RestoreArchive(string sourceDirectory, string destination)
     {
         using var profile = Acquire();
-        string source = WindowsArchivePaths.LocalFolder(sourceDirectory);
+        string source = _files.LocalPath(sourceDirectory, ArchivePathUse.PrivateLocation);
         string target = ValidateExternalArchive(destination);
         var identity = ReadIdentity(source);
         Selection? selected = ReadSelection(Locator);
@@ -138,7 +143,7 @@ public sealed class WindowsArchiveProfile
         if (pending is not null && pending != restore)
             throw new InvalidOperationException("Resume the pending restore with the same source and destination.");
 
-        if (selected is not null && SamePath(selected.Directory, target))
+        if (selected is not null && _files.SamePath(selected.Directory, target))
         {
             if (pending is null)
                 throw new IOException("Choose a separate destination for recovery.");
@@ -149,7 +154,7 @@ public sealed class WindowsArchiveProfile
 
         if (pending is null)
         {
-            ArchiveRecoveryCopy.Create(source, target, identity);
+            _recovery.Create(source, target, identity);
             WriteDocument(PendingRestore, restore, replace: false);
         }
 
@@ -170,7 +175,7 @@ public sealed class WindowsArchiveProfile
             if (pending is not null)
             {
                 if (selected is null || selected.Identity.Value != pending.Identity ||
-                    !SamePath(selected.Directory, pending.Destination))
+                    !_files.SamePath(selected.Directory, pending.Destination))
                     throw new InvalidOperationException("Resume the pending archive restore before continuing.");
 
                 // Selection was committed before the interruption. The verified destination is authoritative.
@@ -179,7 +184,7 @@ public sealed class WindowsArchiveProfile
 
             if (selected is not null)
             {
-                if (initialDirectory is not null && !SamePath(selected.Directory, WindowsArchivePaths.LocalFolder(initialDirectory)))
+                if (initialDirectory is not null && !_files.SamePath(selected.Directory, _files.LocalPath(initialDirectory, ArchivePathUse.PrivateLocation)))
                     throw new InvalidOperationException("An archive folder is already selected.");
 
                 return new MountedArchive(profile, OpenStorage(selected, create: false));
@@ -198,7 +203,7 @@ public sealed class WindowsArchiveProfile
                 WriteSelection(Bootstrap, bootstrap, replace: false);
             }
             else if (initialDirectory is not null &&
-                     !SamePath(bootstrap.Directory, WindowsArchivePaths.LocalFolder(initialDirectory)))
+                     !_files.SamePath(bootstrap.Directory, _files.LocalPath(initialDirectory, ArchivePathUse.PrivateLocation)))
             {
                 throw new InvalidOperationException("Resume initial setup with the same archive folder.");
             }
@@ -223,17 +228,17 @@ public sealed class WindowsArchiveProfile
         }
     }
 
-    private static MountedStorage OpenStorage(Selection selection, bool create)
+    private MountedStorage OpenStorage(Selection selection, bool create)
     {
-        WindowsArchivePaths.ValidateArchiveFolder(selection.Directory);
-        var pins = WindowsArchivePaths.PinPrivate(selection.Directory, create);
+        _files.ValidateArchiveFolder(selection.Directory);
+        var pins = _files.PinPrivate(selection.Directory, create);
         try
         {
-            var metadata = SqliteArchiveMetadata.Open(selection.Directory, selection.Identity, create);
+            var metadata = SqliteArchiveMetadata.Open(selection.Directory, selection.Identity, create, _writerLease);
             try
             {
                 bool initializeMedia = !metadata.IsMediaStoreInitialized();
-                var media = LocalMediaStore.Open(selection.Directory, selection.Identity, create: initializeMedia);
+                var media = LocalMediaStore.Open(selection.Directory, selection.Identity, create: initializeMedia, _files);
                 if (initializeMedia)
                     metadata.MarkMediaStoreInitialized();
                 return new MountedStorage(pins, metadata, media);
@@ -253,14 +258,14 @@ public sealed class WindowsArchiveProfile
 
     private ProfileLock Acquire()
     {
-        var pins = WindowsArchivePaths.PinPrivate(_root, create: true);
+        var pins = _files.PinPrivate(_root, create: true);
         try
         {
-            var file = WindowsMediaFiles.OpenFile(Path.Combine(_root, "profile.lock"),
+            var file = _files.OpenFile(Path.Combine(_root, "profile.lock"),
                 FileAccess.ReadWrite, FileShare.ReadWrite, FileMode.OpenOrCreate);
             try
             {
-                file.Lock(0, 1);
+                _files.Lock(file);
                 return new ProfileLock(pins, file);
             }
             catch
@@ -278,9 +283,9 @@ public sealed class WindowsArchiveProfile
 
     private string ValidateExternalArchive(string directory)
     {
-        string full = WindowsArchivePaths.LocalFolder(directory);
-        WindowsArchivePaths.ValidateArchiveFolder(full);
-        if (WindowsArchivePaths.Contains(_root, full) || WindowsArchivePaths.Contains(full, _root))
+        string full = _files.LocalPath(directory, ArchivePathUse.PrivateLocation);
+        _files.ValidateArchiveFolder(full);
+        if (_files.Contains(_root, full) || _files.Contains(full, _root))
             throw new IOException("Choose an archive folder separate from the application profile.");
         return full;
     }
@@ -293,7 +298,7 @@ public sealed class WindowsArchiveProfile
         if (document.Version != 1)
             throw new InvalidDataException("The archive locator version is unsupported.");
 
-        return new Selection(WindowsArchivePaths.LocalFolder(document.Directory), new ArchiveIdentity(document.Identity));
+        return new Selection(_files.LocalPath(document.Directory, ArchivePathUse.PrivateLocation), new ArchiveIdentity(document.Identity));
     }
 
     private void WriteSelection(string file, Selection selection, bool replace) =>
@@ -303,7 +308,7 @@ public sealed class WindowsArchiveProfile
     {
         try
         {
-            using var file = WindowsMediaFiles.OpenFile(Path.Combine(_root, name), FileAccess.Read, FileShare.Read, FileMode.Open);
+            using var file = _files.OpenFile(Path.Combine(_root, name), FileAccess.Read, FileShare.Read, FileMode.Open);
             if (file.Length is 0 or > 32 * 1024)
                 throw new InvalidDataException("The archive selection file has an invalid length.");
             return JsonSerializer.Deserialize<T>(file, JsonOptions)
@@ -325,12 +330,12 @@ public sealed class WindowsArchiveProfile
         string temporary = Path.Combine(_root, ".selection-" + Guid.NewGuid().ToString("N"));
         try
         {
-            using (var file = WindowsMediaFiles.OpenFile(temporary, FileAccess.ReadWrite, FileShare.None, FileMode.CreateNew))
+            using (var file = _files.OpenFile(temporary, FileAccess.ReadWrite, FileShare.None, FileMode.CreateNew))
             {
                 JsonSerializer.Serialize(file, value, JsonOptions);
                 file.Flush(flushToDisk: true);
             }
-            if (!WindowsMediaFiles.TryPublish(temporary, destination, replace))
+            if (!_files.TryPublish(temporary, destination, replace))
                 throw new IOException("The archive selection changed before it could be saved.");
         }
         finally
@@ -339,10 +344,10 @@ public sealed class WindowsArchiveProfile
         }
     }
 
-    private static ArchiveIdentity ReadIdentity(string source)
+    private ArchiveIdentity ReadIdentity(string source)
     {
-        using var pins = new WindowsArchivePaths.PinnedPath(source);
-        using var file = WindowsMediaFiles.OpenFile(Path.Combine(source, "store.id"),
+        using var pins = _files.PinParentsAndDirectory(source);
+        using var file = _files.OpenFile(Path.Combine(source, "store.id"),
             FileAccess.Read, FileShare.Read, FileMode.Open);
         Span<byte> bytes = stackalloc byte[33];
         if (file.ReadAtLeast(bytes, bytes.Length, false) != 32)
@@ -355,8 +360,6 @@ public sealed class WindowsArchiveProfile
         if (ReadDocument<RestoreDocument>(PendingRestore) is not null)
             throw new InvalidOperationException("Resume the pending archive restore before continuing.");
     }
-
-    private static bool SamePath(string left, string right) => left.Equals(right, StringComparison.OrdinalIgnoreCase);
 
     private sealed record Selection(string Directory, ArchiveIdentity Identity);
 

@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace TeleVault.Worker.Storage;
+namespace TeleVault.Platform.Windows;
 
 internal static class WindowsMediaFiles
 {

@@ -3,7 +3,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 
-namespace TeleVault.Worker.Storage;
+namespace TeleVault.Platform.Windows;
 
 [SupportedOSPlatform("windows")]
 internal static class WindowsArchivePaths

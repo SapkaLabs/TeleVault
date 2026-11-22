@@ -24,7 +24,7 @@ public sealed partial class BrowserWorkerTests
         try
         {
             string assets = Directory.CreateDirectory(Path.Combine(scratch.FullName, "reader")).FullName;
-            var profile = new WindowsArchiveProfile(Path.Combine(scratch.FullName, "profile"), new DpapiSecretProtector());
+            var profile = new WindowsArchiveProfile(Path.Combine(scratch.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);
@@ -94,7 +94,7 @@ public sealed partial class BrowserWorkerTests
         var root = Directory.CreateTempSubdirectory("TeleVault-browser-login-");
         try
         {
-            var profile = new WindowsArchiveProfile(Path.Combine(root.FullName, "profile"), new DpapiSecretProtector());
+            var profile = new WindowsArchiveProfile(Path.Combine(root.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);
@@ -161,7 +161,7 @@ public sealed partial class BrowserWorkerTests
         try
         {
             SqliteArchiveMetadata? metadata = null;
-            var profile = new WindowsArchiveProfile(Path.Combine(scratch.FullName, "profile"), new DpapiSecretProtector());
+            var profile = new WindowsArchiveProfile(Path.Combine(scratch.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);

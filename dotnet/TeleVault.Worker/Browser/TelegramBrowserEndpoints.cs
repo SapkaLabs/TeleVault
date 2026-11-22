@@ -1,4 +1,3 @@
-using System.Runtime.Versioning;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -8,7 +7,6 @@ using static TeleVault.Worker.Browser.BrowserAccessEndpoints;
 
 namespace TeleVault.Worker.Browser;
 
-[SupportedOSPlatform("windows")]
 internal static class TelegramBrowserEndpoints
 {
     internal static void MapTelegramBrowser(this WebApplication app, OwnerBrowserAccess access, TelegramBrowserApi api)

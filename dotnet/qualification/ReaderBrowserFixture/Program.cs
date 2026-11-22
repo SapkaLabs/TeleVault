@@ -24,7 +24,7 @@ internal static class Program
         var root = Directory.CreateTempSubdirectory("TeleVault-reader-browser-");
         try
         {
-            var profile = new WindowsArchiveProfile(Path.Combine(root.FullName, "profile"), new DpapiSecretProtector());
+            var profile = new WindowsArchiveProfile(Path.Combine(root.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);

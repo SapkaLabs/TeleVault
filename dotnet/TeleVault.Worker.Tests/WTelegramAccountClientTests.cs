@@ -76,11 +76,11 @@ public sealed class WTelegramAccountClientTests
         try
         {
             string profile = Path.Combine(root.FullName, "profile");
-            using (WindowsArchivePaths.PinPrivate(profile, create: true)) { }
+            using (new WindowsArchiveFiles().PinPrivate(profile, create: true)) { }
             var owner = new TelegramSessionOwner(new ArchiveIdentity("0123456789abcdef0123456789abcdef"),
                 new AccountArchive(1, 11), Guid.NewGuid(), 1);
             bool current = true;
-            var session = new WindowsTelegramSession(profile, owner, binding => current && binding == owner, new DpapiSecretProtector());
+            var session = new WindowsTelegramSession(profile, owner, binding => current && binding == owner, new DpapiSecretProtector(), new WindowsArchiveFiles());
             var registration = new TelegramApplicationRegistration(1, "0123456789abcdef0123456789abcdef");
             Assert.ThrowsExactly<FileNotFoundException>(() => new WTelegramAccountClient(registration, session, requireExistingSession: true));
             await using var adapter = new WTelegramAccountClient(registration, session, requireExistingSession: false);

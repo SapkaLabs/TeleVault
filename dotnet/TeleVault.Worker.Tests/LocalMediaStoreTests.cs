@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+using TeleVault.Platform.Windows;
 using System.Collections.Immutable;
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -6,6 +8,7 @@ using TeleVault.Worker.Storage;
 namespace TeleVault.Worker.Tests;
 
 [TestClass]
+[SupportedOSPlatform("windows")]
 public sealed class LocalMediaStoreTests
 {
     [TestMethod]
@@ -22,7 +25,7 @@ public sealed class LocalMediaStoreTests
             archive.Store.CopyPublishedRangeAsync(manifest, 3, 5, Stream.Null, CancellationToken.None));
 
         archive.Store.Publish(manifest);
-        IBinaryStore reopened = LocalMediaStore.Open(archive.Root, archive.Identity, create: false);
+        IBinaryStore reopened = LocalMediaStore.Open(archive.Root, archive.Identity, create: false, new WindowsArchiveFiles());
         reopened.Publish(manifest);
         using var range = new MemoryStream();
         await reopened.CopyPublishedRangeAsync(manifest, 3, 5, range, CancellationToken.None);
@@ -163,7 +166,7 @@ public sealed class LocalMediaStoreTests
 
             _directory = Directory.CreateTempSubdirectory("TeleVault-media-");
             File.WriteAllText(Path.Combine(Root, "store.id"), Identity.Value);
-            Store = LocalMediaStore.Open(Root, Identity, create: true);
+            Store = LocalMediaStore.Open(Root, Identity, create: true, new WindowsArchiveFiles());
         }
 
         internal ArchiveIdentity Identity { get; } = new("0123456789abcdef0123456789abcdef");

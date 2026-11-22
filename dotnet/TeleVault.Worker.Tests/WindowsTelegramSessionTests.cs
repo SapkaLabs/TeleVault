@@ -64,7 +64,7 @@ public sealed class WindowsTelegramSessionTests
         var original = profile.Open(ProfileOwner);
         original.Save([1]);
         int checks = 0;
-        var revoked = new WindowsTelegramSession(profile.Path, ProfileOwner, _ => ++checks == 1, new DpapiSecretProtector());
+        var revoked = new WindowsTelegramSession(profile.Path, ProfileOwner, _ => ++checks == 1, new DpapiSecretProtector(), new WindowsArchiveFiles());
         Assert.ThrowsExactly<IOException>(() => revoked.Save([2]));
         Assert.ThrowsExactly<IOException>(revoked.ThrowIfSaveFailed);
         CollectionAssert.AreEqual(new byte[] { 1 }, original.Load());
@@ -124,12 +124,12 @@ public sealed class WindowsTelegramSessionTests
         internal PrivateProfile()
         {
             Path = System.IO.Path.Combine(_root.FullName, "profile");
-            using var profile = WindowsArchivePaths.PinPrivate(Path, create: true);
+            using var profile = new WindowsArchiveFiles().PinPrivate(Path, create: true);
         }
 
         internal string Path { get; }
         internal string Sessions => System.IO.Path.Combine(Path, "telegram-sessions");
-        internal WindowsTelegramSession Open(TelegramSessionOwner owner) => new(Path, owner, binding => binding == owner, new DpapiSecretProtector());
+        internal WindowsTelegramSession Open(TelegramSessionOwner owner) => new(Path, owner, binding => binding == owner, new DpapiSecretProtector(), new WindowsArchiveFiles());
         public void Dispose() => _root.Delete(recursive: true);
     }
 }

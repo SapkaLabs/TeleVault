@@ -98,7 +98,7 @@ internal static class Program
 
     private static int RunOwned(string[] args, string profileDirectory, string? folder, DesktopInstance instance, DiagnosticLog diagnostics)
     {
-        var archive = new WindowsArchiveProfile(profileDirectory, new DpapiSecretProtector());
+        var archive = new WindowsArchiveProfile(profileDirectory, new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
         if (args is ["--copy-archive", string copy])
         {
             Guid operation = Guid.NewGuid();
