@@ -81,7 +81,7 @@ internal static class BrowserAccessEndpoints
             var input = await ReadBodyAsync<BootstrapRequest>(request, cancellation);
             return access.Exchange(input.Navigation, input.Proof) is { } bearer
                 ? TypedResults.Ok(new BrowserGrantResponse(bearer))
-                : TypedResults.Accepted();
+                : TypedResults.Accepted((string?)null);
         }).WithName("ExchangeOwnerLaunch").WithSummary("Exchange the approved tab proof for an in-memory grant");
 
         app.MapDelete("/api/v1/access", (HttpRequest request, CancellationToken _) =>
