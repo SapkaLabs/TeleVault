@@ -25,6 +25,8 @@ Allow one resident TeleVault desktop and archive worker per Windows user, regard
 
 Once a confirmed Stop or OS shutdown begins, stop accepting new browser requests, source intake and job claims. Finish or roll back admitted archive transactions, persist eligible checkpoints and resumable work, flush and close databases and media handles, and release listeners and archive locks. An incomplete original must stay visibly incomplete on recovery. Stopping preserves retained history and Telegram authorization. A subsequent service start establishes fresh browser access.
 
+On Windows, acknowledge the preliminary session-end query immediately. Keep the window, dialog and service state until Windows confirms that the session is ending. The committed notification starts the bounded drain without requiring a dialog response.
+
 Show Stopping until cleanup finishes. If startup or shutdown fails, surface the failure in the control window. If the OS ends the process before cleanup finishes, the next launch must recover from the last durable commit. [Archive and checkpoint contract](windows-mvp-archive.md) · [Work recovery](windows-mvp-jobs-events.md)
 
 ## Proposed Windows acceptance checks

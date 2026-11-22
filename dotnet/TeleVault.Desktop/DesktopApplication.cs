@@ -1,7 +1,6 @@
 using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Platform;
 using Avalonia.Platform;
 using Avalonia.Themes.Fluent;
@@ -19,20 +18,32 @@ internal sealed class DesktopApplication(DesktopService service, DesktopLifecycl
     private static readonly TimeSpan EndSessionBudget = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan DiagnosticDrainBudget = TimeSpan.FromSeconds(1);
     private readonly WindowsDesktopMessages _messages = new();
+    private MainWindow? _mainWindow;
     internal bool EndSessionCommitted { get; private set; }
+
+    internal void Run()
+    {
+        // The classic lifetime closes windows during WM_QUERYENDSESSION. Windows can still cancel
+        // that query, so let the native handlers wait for a committed WM_ENDSESSION instead.
+        AppBuilder.Configure(() => this).UsePlatformDetect().SetupWithoutStarting();
+        MainWindow window = _mainWindow ?? throw new InvalidOperationException("The desktop window was not initialized.");
+        using var exit = new CancellationTokenSource();
+        window.Closed += (_, _) => exit.Cancel();
+        window.Show();
+        Dispatcher.UIThread.MainLoop(exit.Token);
+        Dispatcher.UIThread.InvokeShutdown();
+    }
 
     public override void Initialize() => Styles.Add(new FluentTheme());
 
     public override void OnFrameworkInitializationCompleted()
     {
-        var desktop = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
-        desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
         using var iconBytes = AssetLoader.Open(new Uri("avares://TeleVault/televault.ico"));
         var icon = new WindowIcon(iconBytes);
         var window = new MainWindow(service, lifecycle, diagnostics, icon,
             (open, exit) => new AvaloniaTrayIcon(true, this, icon, open, exit), WatchEndSession);
-        desktop.MainWindow = window;
-        _messages.Ending += () => EndSession(desktop);
+        _mainWindow = window;
+        _messages.Ending += () => EndSession(window);
         listen(window);
         base.OnFrameworkInitializationCompleted();
     }
@@ -44,7 +55,7 @@ internal sealed class DesktopApplication(DesktopService service, DesktopLifecycl
             return result;
         });
 
-    private void EndSession(IClassicDesktopStyleApplicationLifetime desktop)
+    private void EndSession(MainWindow window)
     {
         if (EndSessionCommitted)
             return;
@@ -67,7 +78,7 @@ internal sealed class DesktopApplication(DesktopService service, DesktopLifecycl
             Record(DiagnosticLevel.Error, DiagnosticEvent.ShutdownFailed);
         }
         diagnostics.Finish(DiagnosticDrainBudget);
-        Dispatcher.UIThread.Post(() => desktop.Shutdown());
+        Dispatcher.UIThread.Post(window.Close);
     }
 
     private void Record(DiagnosticLevel level, DiagnosticEvent step, DiagnosticOutcome? outcome = null) =>

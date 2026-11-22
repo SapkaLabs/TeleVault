@@ -2,7 +2,6 @@ using TeleVault.Platform;
 using TeleVault.Platform.Windows;
 using System.ComponentModel;
 using System.Runtime.Versioning;
-using Avalonia;
 using Avalonia.Threading;
 using TeleVault.Diagnostics;
 using TeleVault.Worker;
@@ -146,18 +145,16 @@ internal static class Program
 
         var service = new DesktopService(archive, folder, diagnostics, new WindowsBrowserLauncher());
         var lifecycle = new DesktopLifecycle(service, archive, diagnostics);
-        DesktopApplication? app = null;
+        var app = new DesktopApplication(service, lifecycle, diagnostics,
+            window => instance.Listen(command => HandleRequest(command, window, diagnostics)));
         try
         {
-            int exitCode = AppBuilder.Configure(() => app = new DesktopApplication(service, lifecycle, diagnostics,
-                    window => instance.Listen(command => HandleRequest(command, window, diagnostics))))
-                .UsePlatformDetect()
-                .StartWithClassicDesktopLifetime([]);
-            return lifecycle.ControlledFatal ? 1 : exitCode;
+            app.Run();
+            return lifecycle.ControlledFatal ? 1 : 0;
         }
         finally
         {
-            if (app?.EndSessionCommitted != true)
+            if (!app.EndSessionCommitted)
             {
                 try { lifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
                 finally { diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Desktop, DiagnosticEvent.LaunchExited)); }
