@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.ComponentModel;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
@@ -6,40 +7,20 @@ using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 using TeleVault.Worker;
 
-namespace TeleVault.Desktop;
+namespace TeleVault.Platform.Windows;
 
-internal enum ResidentCommand : byte { Activate = 1, ReadLevel = 4, SetLevel = 5 }
-
-internal readonly record struct ResidentRequest(ResidentCommand Command, Guid Launch, Guid Request,
-    DiagnosticLevel Level = DiagnosticLevel.Trace)
+[SupportedOSPlatform("windows")]
+public sealed class WindowsInstanceHandoff : ILocalInstanceHandoff
 {
-    internal const int WireSize = 34;
-
-    internal byte[] Encode()
-    {
-        var bytes = new byte[WireSize];
-        bytes[0] = (byte)Command;
-        bytes[1] = (byte)Level;
-        Launch.TryWriteBytes(bytes.AsSpan(2, 16));
-        Request.TryWriteBytes(bytes.AsSpan(18, 16));
-        return bytes;
-    }
-
-    internal static ResidentRequest Decode(byte[] bytes)
-    {
-        var command = (ResidentCommand)bytes[0];
-        var level = (DiagnosticLevel)bytes[1];
-        var launch = new Guid(bytes.AsSpan(2, 16));
-        var request = new Guid(bytes.AsSpan(18, 16));
-        if (!Enum.IsDefined(command) || !Enum.IsDefined(level) || launch == Guid.Empty || request == Guid.Empty)
-            throw new InvalidDataException("Invalid desktop request.");
-        return new(command, launch, request, level);
-    }
+    public ILocalInstance? Open(ResidentRequest? request, out DiagnosticLevel? level) =>
+        DesktopInstance.Open(request, out level);
 }
 
 /// <summary>The first process holds the local activation pipe until the desktop exits.</summary>
-internal sealed class DesktopInstance : IDisposable
+[SupportedOSPlatform("windows")]
+internal sealed class DesktopInstance : ILocalInstance
 {
+    private const int WireSize = 34;
     private const byte Accepted = 2;
     private const byte Received = 3;
     private const uint PipeAccessDuplex = 0x00000003;
@@ -87,7 +68,28 @@ internal sealed class DesktopInstance : IDisposable
         }
     }
 
-    internal void Listen(Func<ResidentRequest, DiagnosticLevel?> handle) => _listener = Task.Run(() => ListenAsync(handle));
+    public void Listen(Func<ResidentRequest, DiagnosticLevel?> handle) => _listener = Task.Run(() => ListenAsync(handle));
+
+    private static byte[] Encode(ResidentRequest request)
+    {
+        var bytes = new byte[WireSize];
+        bytes[0] = (byte)request.Command;
+        bytes[1] = (byte)request.Level;
+        request.Launch.TryWriteBytes(bytes.AsSpan(2, 16));
+        request.Request.TryWriteBytes(bytes.AsSpan(18, 16));
+        return bytes;
+    }
+
+    private static ResidentRequest Decode(byte[] bytes)
+    {
+        var command = (ResidentCommand)bytes[0];
+        var level = (DiagnosticLevel)bytes[1];
+        var launch = new Guid(bytes.AsSpan(2, 16));
+        var request = new Guid(bytes.AsSpan(18, 16));
+        if (!Enum.IsDefined(command) || !Enum.IsDefined(level) || launch == Guid.Empty || request == Guid.Empty)
+            throw new InvalidDataException("Invalid desktop request.");
+        return new(command, launch, request, level);
+    }
 
     private async Task ListenAsync(Func<ResidentRequest, DiagnosticLevel?> handle)
     {
@@ -100,11 +102,11 @@ internal sealed class DesktopInstance : IDisposable
             {
                 using var request = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
                 request.CancelAfter(TimeSpan.FromSeconds(2));
-                var command = new byte[ResidentRequest.WireSize];
+                var command = new byte[WireSize];
                 await _pipe.ReadExactlyAsync(command, request.Token);
                 if (ReadClientOwner() == _owner)
                 {
-                    var decoded = ResidentRequest.Decode(command);
+                    var decoded = Decode(command);
                     DiagnosticLevel? level = handle(decoded);
                     await _pipe.WriteAsync(new byte[] { Accepted, level is { } value ? (byte)value : byte.MaxValue }, request.Token);
                     await _pipe.ReadExactlyAsync(command.AsMemory(0, 1), request.Token);
@@ -158,7 +160,7 @@ internal sealed class DesktopInstance : IDisposable
 
             if (request.Command == ResidentCommand.Activate)
                 AllowSetForegroundWindow(serverId);
-            await client.WriteAsync(request.Encode(), timeout.Token);
+            await client.WriteAsync(Encode(request), timeout.Token);
             var reply = new byte[2];
             await client.ReadExactlyAsync(reply, timeout.Token);
             if (reply[0] != Accepted)

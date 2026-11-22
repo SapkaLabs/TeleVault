@@ -1,5 +1,6 @@
 using System.ComponentModel;
-using System.Runtime.InteropServices;
+using TeleVault.Platform;
+using TeleVault.Platform.Windows;
 using TeleVault.Diagnostics;
 using TeleVault.Worker;
 using TeleVault.Worker.Storage;
@@ -8,9 +9,6 @@ namespace TeleVault.Desktop;
 
 internal sealed class MainWindow : Form
 {
-    private const int QueryEndSession = 0x0011;
-    private const int EndSession = 0x0016;
-    private const int ShowRestore = 9;
     private static readonly TimeSpan EndSessionBudget = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan DiagnosticDrainBudget = TimeSpan.FromSeconds(1);
     private readonly DesktopService _service;
@@ -25,8 +23,9 @@ internal sealed class MainWindow : Form
     private readonly Button _changeFolder = new() { Text = "Change folder…", AutoSize = true };
     private readonly TextBox _folder = new() { AccessibleName = "Active archive folder", ReadOnly = true, Dock = DockStyle.Top };
     private readonly Icon _appIcon;
-    private readonly NotifyIcon _tray;
-    private readonly ContextMenuStrip _trayMenu = new();
+    private readonly ITrayIcon _tray;
+    private readonly WindowsDesktopMessages _desktopMessages = new();
+    private readonly IEndSessionNotification _endSession;
     private readonly CancellationTokenSource _sessionEnding = new();
     private MoveProgressWindow? _move;
     private Task? _copy;
@@ -46,6 +45,8 @@ internal sealed class MainWindow : Form
         _service = service;
         _archive = archive;
         _diagnostics = diagnostics;
+        _endSession = _desktopMessages;
+        _endSession.Ending += OnEndSession;
         _appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
         Text = "TeleVault";
         StartPosition = FormStartPosition.CenterScreen;
@@ -86,17 +87,13 @@ internal sealed class MainWindow : Form
         layout.Controls.Add(settings, 0, 2);
         Controls.Add(layout);
 
-        _trayMenu.Items.Add("Open TeleVault", null, (_, _) => Reveal());
-        _trayMenu.Items.Add("Exit TeleVault", null, async (_, _) => await ExitAsync());
-        _tray = new NotifyIcon { Icon = _appIcon, Text = "TeleVault", ContextMenuStrip = _trayMenu };
-        _tray.MouseClick += RevealFromTray;
-        _tray.MouseDoubleClick += RevealFromTray;
+        _tray = new WinFormsTrayIcon(_appIcon, Reveal, () => BeginInvoke(Reveal), ExitAsync);
         _toggle.Click += async (_, _) => await ToggleAsync();
         _openBrowser.Click += async (_, _) => await OpenBrowserAsync();
         _changeFolder.Click += (_, _) => ChooseFolder();
         Shown += async (_, _) =>
         {
-            _tray.Visible = true;
+            _tray.Visible = _tray.IsSupported;
             if (await SetRunningAsync(true))
                 await OpenBrowserAsync();
         };
@@ -117,8 +114,7 @@ internal sealed class MainWindow : Form
         try
         {
             Show();
-            if (IsIconic(Handle) || WindowState == FormWindowState.Minimized)
-                ShowWindow(Handle, ShowRestore);
+            WindowsDesktopMessages.RestoreWindow(Handle, WindowState == FormWindowState.Minimized);
             Activate();
         }
         finally
@@ -159,29 +155,12 @@ internal sealed class MainWindow : Form
         }
     }
 
-    private void RevealFromTray(object? sender, MouseEventArgs args)
-    {
-        if (args.Button == MouseButtons.Left)
-            BeginInvoke(Reveal);
-    }
-
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
         if (WindowState == FormWindowState.Minimized && _move is null && !_revealing)
             Hide();
     }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsIconic(nint window);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ShowWindow(nint window, int command);
-
-    [DllImport("user32.dll")]
-    private static extern void PostQuitMessage(int exitCode);
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
@@ -195,46 +174,43 @@ internal sealed class MainWindow : Form
 
     protected override void WndProc(ref Message message)
     {
-        if (message.Msg == QueryEndSession)
-        {
-            message.Result = 1;
+        if (_desktopMessages.Handle(message.Msg, message.WParam, out nint result))
+            message.Result = result;
+        else
+            base.WndProc(ref message);
+    }
+
+    private void OnEndSession()
+    {
+        if (EndSessionCommitted)
             return;
-        }
-        if (message.Msg == EndSession)
+
+        EndSessionCommitted = true;
+        _tray.Visible = false;
+        _diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Desktop, DiagnosticEvent.EndSessionStarted));
+        Task copy = _copy ?? Task.CompletedTask;
+        Task drain = Task.Run(async () =>
         {
-            if (message.WParam != 0 && !EndSessionCommitted)
-            {
-                EndSessionCommitted = true;
-                _tray.Visible = false;
-                _diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Desktop, DiagnosticEvent.EndSessionStarted));
-                Task copy = _copy ?? Task.CompletedTask;
-                Task drain = Task.Run(async () =>
-                {
-                    await _sessionEnding.CancelAsync().ConfigureAwait(false);
-                    await Task.WhenAll(copy, _service.DisposeAsync().AsTask()).ConfigureAwait(false);
-                });
-                try
-                {
-                    bool drained = drain.Wait(EndSessionBudget - DiagnosticDrainBudget);
-                    _diagnostics.Write(new(drained ? DiagnosticLevel.Info : DiagnosticLevel.Warn, DiagnosticComponent.Desktop,
-                        drained ? DiagnosticEvent.EndSessionDrained : DiagnosticEvent.EndSessionTimedOut));
-                }
-                catch (AggregateException error) when (error.Flatten().InnerExceptions.All(fault => fault is OperationCanceledException))
-                {
-                    _diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Desktop, DiagnosticEvent.EndSessionDrained,
-                        Outcome: DiagnosticOutcome.Canceled));
-                }
-                catch (AggregateException)
-                {
-                    _diagnostics.Write(new(DiagnosticLevel.Error, DiagnosticComponent.Desktop, DiagnosticEvent.ShutdownFailed));
-                }
-                _diagnostics.Finish(DiagnosticDrainBudget);
-                PostQuitMessage(0);
-            }
-            message.Result = 0;
-            return;
+            await _sessionEnding.CancelAsync().ConfigureAwait(false);
+            await Task.WhenAll(copy, _service.DisposeAsync().AsTask()).ConfigureAwait(false);
+        });
+        try
+        {
+            bool drained = drain.Wait(EndSessionBudget - DiagnosticDrainBudget);
+            _diagnostics.Write(new(drained ? DiagnosticLevel.Info : DiagnosticLevel.Warn, DiagnosticComponent.Desktop,
+                drained ? DiagnosticEvent.EndSessionDrained : DiagnosticEvent.EndSessionTimedOut));
         }
-        base.WndProc(ref message);
+        catch (AggregateException error) when (error.Flatten().InnerExceptions.All(fault => fault is OperationCanceledException))
+        {
+            _diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Desktop, DiagnosticEvent.EndSessionDrained,
+                Outcome: DiagnosticOutcome.Canceled));
+        }
+        catch (AggregateException)
+        {
+            _diagnostics.Write(new(DiagnosticLevel.Error, DiagnosticComponent.Desktop, DiagnosticEvent.ShutdownFailed));
+        }
+        _diagnostics.Finish(DiagnosticDrainBudget);
+        _endSession.ExitMessageLoop();
     }
 
     protected override void Dispose(bool disposing)
@@ -242,7 +218,7 @@ internal sealed class MainWindow : Form
         if (disposing)
         {
             _tray.Dispose();
-            _trayMenu.Dispose();
+            _endSession.Ending -= OnEndSession;
             _appIcon.Dispose();
             _diagnosticRefresh.Dispose();
             if (!EndSessionCommitted)

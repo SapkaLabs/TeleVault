@@ -1,8 +1,6 @@
 namespace TeleVault.Worker;
 
 // The worker can report reviewed events and counts. Free-form strings and exceptions cannot cross this seam.
-internal enum DiagnosticLevel : byte { Trace, Debug, Info, Warn, Error, Fatal }
-
 internal enum DiagnosticComponent { Desktop, Handoff, Browser, Worker, Telegram, Capture, ArchiveWork, Media, Storage, Diagnostics }
 
 internal enum DiagnosticEvent
