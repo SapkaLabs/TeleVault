@@ -1,3 +1,5 @@
+using TeleVault.Application;
+using TeleVault.Contracts;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
@@ -10,9 +12,11 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
 {
     private readonly ConcurrentDictionary<AccountArchive, DiagnosticTransfer> _operations = new();
 
-    internal async Task<bool> DownloadAsync(LiveCaptureAuthority authority, ITelegramOriginalSource source)
+    internal async Task<bool> DownloadAsync(Principal principal, LiveCaptureAuthority authority, ITelegramOriginalSource source)
     {
-        if (archive.TryClaimMediaTransfer(authority, store.AvailableBytes) is not { } transfer)
+        AccessAdmission.InRuntime(principal, authority, () => true);
+        long free = store.AvailableBytes;
+        if (AccessAdmission.InRuntime(principal, authority, () => archive.TryClaimMediaTransfer(authority, free)) is not { } transfer)
             return false;
         long job = transfer.Claim.JobId;
         var operation = _operations.AddOrUpdate(authority.Scope, _ => new(job, Guid.NewGuid(), 1),
@@ -27,7 +31,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             if (transfer.Phase == MediaRecoveryPhase.Publish)
             {
                 store.MoveVerifiedStage(transfer.Prefix.Key, transfer.Prefix.Length);
-                if (archive.TryCommitMediaVerification(transfer))
+                if (AccessAdmission.InRuntime(principal, authority, () => archive.TryCommitMediaVerification(transfer)))
                     Record(DiagnosticLevel.Debug, DiagnosticEvent.OriginalProgress, DiagnosticOutcome.Complete);
                 return true;
             }
@@ -36,7 +40,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             {
                 store.VerifyTransferChunk(transfer.Prefix.Key, transfer.Prefix.Length, transfer.VerificationChunk,
                     published: transfer.Phase == MediaRecoveryPhase.VerifyPublished);
-                if (archive.TryCommitMediaVerification(transfer))
+                if (AccessAdmission.InRuntime(principal, authority, () => archive.TryCommitMediaVerification(transfer)))
                 {
                     bool available = transfer.Phase == MediaRecoveryPhase.VerifyPublished &&
                         transfer.Checked + (transfer.VerificationChunk?.Length ?? 0) == transfer.Prefix.Length;
@@ -56,7 +60,8 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
                 store.Stage(transfer.Prefix.Key, chunk, bytes.Bytes);
             }
             var preview = transfer.Prefix.Length == 0 ? OriginalPreviewTypes.FromPrefix(bytes.Bytes) : null;
-            if (archive.TryCommitMediaChunk(transfer, chunk, bytes.Complete, bytes.ProtectedReference, preview))
+            if (AccessAdmission.InRuntime(principal, authority,
+                () => archive.TryCommitMediaChunk(transfer, chunk, bytes.Complete, bytes.ProtectedReference, preview)))
                 Record(DiagnosticLevel.Trace, DiagnosticEvent.OriginalProgress, DiagnosticOutcome.Complete, chunk?.Length);
         }
         catch (TelegramOriginalUnavailableException)

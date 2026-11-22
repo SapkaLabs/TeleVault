@@ -76,7 +76,7 @@ public sealed class WindowsArchiveProfile
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();
-            var api = new TelegramBrowserApi(archive.Metadata, provider.GetRequiredService<ProtectedTelegramRegistration>(),
+            var api = new TelegramOperations(archive.Metadata, provider.GetRequiredService<ProtectedTelegramRegistration>(),
                 provider.GetRequiredService<TelegramAccounts>());
             string version = typeof(ArchiveWorkerHost).Assembly.GetName().Version!.ToString(3);
             var reader = new ReaderOperations(archive.Metadata, archive.BinaryStore, version);
@@ -84,7 +84,7 @@ public sealed class WindowsArchiveProfile
             var originals = new OriginalOperations(archive.Metadata, archive.BinaryStore);
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
-                app.MapTelegramBrowser(access, api);
+                app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata));
                 app.MapArchiveWork(access, work);
                 app.MapArchiveReader(access, reader);
                 new ArchiveMediaEndpoint(originals, access).Map(app);

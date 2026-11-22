@@ -1,3 +1,5 @@
+using TeleVault.Application;
+using TeleVault.Contracts;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Data.Common;
@@ -35,7 +37,10 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
     private bool _stopping;
     private int _nextBulkAccount;
 
-    internal Task<TelegramAccountSnapshot> BeginAsync(AccountArchive scope, string phone)
+    internal Task<TelegramAccountSnapshot> BeginAsync(Principal principal, AccountArchive scope, string phone) =>
+        AccessAdmission.InAccount(principal, scope, () => BeginAsync(scope, phone));
+
+    private Task<TelegramAccountSnapshot> BeginAsync(AccountArchive scope, string phone)
     {
         if (phone.Length is < 8 or > 16 || phone[0] != '+' || phone[1] == '0' || phone.AsSpan(1).ContainsAnyExceptInRange('0', '9'))
             throw new ArgumentException("Enter a phone number in international format.", nameof(phone));
@@ -59,7 +64,10 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
         }
     }
 
-    internal Task<TelegramAccountSnapshot> AdvanceAsync(AccountArchive scope, Guid attempt, TelegramLoginAction action)
+    internal Task<TelegramAccountSnapshot> AdvanceAsync(Principal principal, AccountArchive scope, Guid attempt, TelegramLoginAction action) =>
+        AccessAdmission.InAccount(principal, scope, () => AdvanceAsync(scope, attempt, action));
+
+    private Task<TelegramAccountSnapshot> AdvanceAsync(AccountArchive scope, Guid attempt, TelegramLoginAction action)
     {
         lock (_state)
         {
@@ -97,7 +105,10 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
         }
     }
 
-    internal Task<TelegramAccountSnapshot> ControlAsync(AccountArchive scope, TelegramAccountControl control)
+    internal Task<TelegramAccountSnapshot> ControlAsync(Principal principal, AccountArchive scope, TelegramAccountControl control) =>
+        AccessAdmission.InAccount(principal, scope, () => ControlAsync(scope, control));
+
+    private Task<TelegramAccountSnapshot> ControlAsync(AccountArchive scope, TelegramAccountControl control)
     {
         lock (_state)
         {
@@ -128,7 +139,10 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
         }
     }
 
-    internal Task<bool> DiscoverAsync(AccountArchive scope, bool restart, Func<Func<bool>, bool>? admit = null)
+    internal Task<bool> DiscoverAsync(Principal principal, AccountArchive scope, bool restart) =>
+        AccessAdmission.InAccount(principal, scope, () => DiscoverAsync(scope, restart, principal));
+
+    private Task<bool> DiscoverAsync(AccountArchive scope, bool restart, Principal principal)
     {
         lock (_state)
         {
@@ -143,9 +157,17 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
             return Schedule(runtime, async () =>
             {
                 var client = MountClient(runtime, account) ?? throw new TelegramDiscoveryUnavailableException();
-                return await client.DiscoverAsync(restart, chats => admit is null
-                    ? archive.TryPublishTelegramDiscovery(authority, chats)
-                    : admit(() => archive.TryPublishTelegramDiscovery(authority, chats)));
+                return await client.DiscoverAsync(restart, chats =>
+                {
+                    try
+                    {
+                        return AccessAdmission.InAccount(principal, scope, () => archive.TryPublishTelegramDiscovery(authority, chats));
+                    }
+                    catch (Browser.BrowserAccessExpiredException)
+                    {
+                        return false;
+                    }
+                });
             });
         }
     }
@@ -256,6 +278,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
     {
         if (runtime.LiveOperation == Guid.Empty)
             runtime.LiveOperation = Guid.NewGuid();
+        var principal = AccessAdmission.ResolveRuntime(plan.Authority);
         Guid operation = runtime.LiveOperation;
         long started = Stopwatch.GetTimestamp();
         try
@@ -263,10 +286,10 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
             int stream = runtime.NextLiveStream % (plan.Channels.Count + 1);
             runtime.NextLiveStream = stream + 1;
             if (stream != 0)
-                await _capture.ReceiveChannelAsync(plan.Authority, source,
+                await _capture.ReceiveChannelAsync(principal, plan.Authority, source,
                     new TelegramPeer(TelegramPeerKind.Channel, plan.Channels[stream - 1]), operation);
             else if (plan.HasSelection)
-                await _capture.ReceiveAsync(plan.Authority, source, operation);
+                await _capture.ReceiveAsync(principal, plan.Authority, source, operation);
             if (plan.PolicyPending)
                 archive.TryApplyTelegramPolicy(plan.Authority);
             if (plan.HasSelection && runtime.NextReconciliationAt <= DateTimeOffset.UtcNow)
@@ -314,21 +337,22 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
 
     private async Task RunBulkTurnAsync(LiveCaptureAuthority authority, ITelegramAccountClient client, AccountRuntime runtime)
     {
+        var principal = AccessAdmission.ResolveRuntime(authority);
         try
         {
             bool historyTurn = runtime.ForegroundTurns == 4;
             var history = client as ITelegramHistorySource;
-            if (historyTurn && history is not null && await ReceiveHistoryAsync(authority, history, runtime))
+            if (historyTurn && history is not null && await ReceiveHistoryAsync(principal, authority, history, runtime))
             {
                 runtime.ForegroundTurns = 0;
                 return;
             }
-            if (media is not null && client is ITelegramOriginalSource originals && await media.DownloadAsync(authority, originals))
+            if (media is not null && client is ITelegramOriginalSource originals && await media.DownloadAsync(principal, authority, originals))
             {
                 runtime.ForegroundTurns = Math.Min(runtime.ForegroundTurns + 1, 4);
                 return;
             }
-            if (!historyTurn && history is not null && await ReceiveHistoryAsync(authority, history, runtime))
+            if (!historyTurn && history is not null && await ReceiveHistoryAsync(principal, authority, history, runtime))
                 runtime.ForegroundTurns = 0;
         }
         catch (TelegramSourceAuthorizationLostException)
@@ -354,9 +378,9 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
                 runtime.LiveRetryAt = retryAt;
     }
 
-    private async Task<bool> ReceiveHistoryAsync(LiveCaptureAuthority authority, ITelegramHistorySource source, AccountRuntime runtime)
+    private async Task<bool> ReceiveHistoryAsync(Principal principal, LiveCaptureAuthority authority, ITelegramHistorySource source, AccountRuntime runtime)
     {
-        if (archive.TryClaimTelegramHistory(authority) is not { } work)
+        if (AccessAdmission.InRuntime(principal, authority, () => archive.TryClaimTelegramHistory(authority)) is not { } work)
             return false;
         if (runtime.DiagnosticHistoryJob != work.Job || runtime.HistoryOperation == Guid.Empty)
         {
@@ -374,7 +398,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
         {
             var resume = archive.ReadLiveResume(authority.Scope);
             var page = await source.ReadHistoryAsync(work.Request, resume.ProtectedPeers);
-            if (archive.TryCommitTelegramHistory(work, page))
+            if (AccessAdmission.InRuntime(principal, authority, () => archive.TryCommitTelegramHistory(work, page)))
             {
                 Record(DiagnosticLevel.Debug, page.NextBefore == 0 ? DiagnosticEvent.WorkCompleted : DiagnosticEvent.WorkCheckpointed,
                     DiagnosticOutcome.Complete, page.Inputs.Length);

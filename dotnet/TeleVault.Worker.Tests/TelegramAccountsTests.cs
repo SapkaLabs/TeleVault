@@ -1,3 +1,4 @@
+using TeleVault.Application;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Data.Sqlite;
 using System.Collections.Immutable;
@@ -28,14 +29,14 @@ public sealed class TelegramAccountsTests
             ? client : new SyntheticClient(new Authorized(200)));
         try
         {
-            await owner.BeginAsync(second.Scope, "+15550100002");
-            var waiting = await owner.BeginAsync(first.Scope, "+15550100001");
+            await owner.BeginAsync(PrincipalFixture.Local(second.Scope.WorkspaceId), second.Scope, "+15550100002");
+            var waiting = await owner.BeginAsync(PrincipalFixture.Local(first.Scope.WorkspaceId), first.Scope, "+15550100001");
             Guid attempt = waiting.Authorization.Attempt!.Value;
-            var signIn = owner.AdvanceAsync(first.Scope, attempt, new TelegramLoginAction.Code("12345"));
+            var signIn = owner.AdvanceAsync(PrincipalFixture.Local(first.Scope.WorkspaceId), first.Scope, attempt, new TelegramLoginAction.Code("12345"));
             await submitted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            var cancel = owner.AdvanceAsync(first.Scope, attempt, new TelegramLoginAction.Cancel());
+            var cancel = owner.AdvanceAsync(PrincipalFixture.Local(first.Scope.WorkspaceId), first.Scope, attempt, new TelegramLoginAction.Cancel());
             Assert.IsInstanceOfType<TelegramAccountPhase.Revoking>(fixture.Archive.ReadTelegramAccount(first.Scope)?.Authorization.Phase);
-            Assert.ThrowsExactly<KeyNotFoundException>(() => owner.AdvanceAsync(first.Scope, attempt, new TelegramLoginAction.Cancel()));
+            Assert.ThrowsExactly<KeyNotFoundException>(() => owner.AdvanceAsync(PrincipalFixture.Local(first.Scope.WorkspaceId), first.Scope, attempt, new TelegramLoginAction.Cancel()));
 
             late.SetResult(new Authorized(100));
             Assert.IsInstanceOfType<TelegramAccountPhase.Revoking>((await signIn).Authorization.Phase);
@@ -44,7 +45,7 @@ public sealed class TelegramAccountsTests
             Assert.IsNull(fixture.Archive.ReadTelegramAccount(first.Scope)?.Authorization.TelegramUser);
             Assert.AreEqual(200L, fixture.Archive.ReadTelegramAccount(second.Scope)?.Authorization.TelegramUser);
 
-            var disconnected = await owner.ControlAsync(first.Scope, TelegramAccountControl.RetryRevocation);
+            var disconnected = await owner.ControlAsync(PrincipalFixture.Local(first.Scope.WorkspaceId), first.Scope, TelegramAccountControl.RetryRevocation);
             Assert.IsInstanceOfType<TelegramAccountPhase.Disconnected>(disconnected.Authorization.Phase);
             Assert.HasCount(2, client.RevocationRequests);
             CollectionAssert.AreEquivalent(new[] { false, false }, client.RevocationRequests);
@@ -76,18 +77,18 @@ public sealed class TelegramAccountsTests
         });
         try
         {
-            var waiting = await owner.BeginAsync(account.Scope, "+15550100001");
+            var waiting = await owner.BeginAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, "+15550100001");
             Guid attempt = waiting.Authorization.Attempt!.Value;
-            Assert.ThrowsExactly<ArgumentException>(() => owner.AdvanceAsync(account.Scope, attempt, new TelegramLoginAction.Code("no")));
-            var failed = await owner.AdvanceAsync(account.Scope, attempt, new TelegramLoginAction.Code("12345"));
+            Assert.ThrowsExactly<ArgumentException>(() => owner.AdvanceAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, attempt, new TelegramLoginAction.Code("no")));
+            var failed = await owner.AdvanceAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, attempt, new TelegramLoginAction.Code("12345"));
             Assert.AreEqual(TelegramLoginProblem.InvalidCode, ((TelegramAccountPhase.Code)failed.Authorization.Phase).Problem?.Kind);
-            await owner.AdvanceAsync(account.Scope, attempt, new TelegramLoginAction.Resend());
-            var password = await owner.AdvanceAsync(account.Scope, attempt, new TelegramLoginAction.Code("12345"));
+            await owner.AdvanceAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, attempt, new TelegramLoginAction.Resend());
+            var password = await owner.AdvanceAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, attempt, new TelegramLoginAction.Code("12345"));
             Assert.IsInstanceOfType<TelegramAccountPhase.Password>(password.Authorization.Phase);
-            var wrong = await owner.AdvanceAsync(account.Scope, attempt, new TelegramLoginAction.Password("synthetic wrong"));
+            var wrong = await owner.AdvanceAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, attempt, new TelegramLoginAction.Password("synthetic wrong"));
             Assert.AreEqual(TelegramLoginProblem.WrongPassword, ((TelegramAccountPhase.Password)wrong.Authorization.Phase).Problem?.Kind);
-            await owner.AdvanceAsync(account.Scope, attempt, new TelegramLoginAction.Password("synthetic correct"));
-            await owner.ControlAsync(account.Scope, TelegramAccountControl.Pause);
+            await owner.AdvanceAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, attempt, new TelegramLoginAction.Password("synthetic correct"));
+            await owner.ControlAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, TelegramAccountControl.Pause);
         }
         finally
         {
@@ -115,7 +116,7 @@ public sealed class TelegramAccountsTests
         var account = fixture.Archive.CreateTelegramAccount(1, "Synthetic account");
         var first = new TelegramAccounts(fixture.Archive, (_, _) => new SyntheticClient(new Code(
             new TelegramCodePrompt(TelegramCodeDelivery.Telegram, 6, null, null))));
-        var waiting = await first.BeginAsync(account.Scope, "+15550100001");
+        var waiting = await first.BeginAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, "+15550100001");
         await first.StopAsync(CancellationToken.None);
 
         var second = new TelegramAccounts(fixture.Archive, (binding, existing) =>
@@ -128,7 +129,7 @@ public sealed class TelegramAccountsTests
         {
             await second.StartAsync(CancellationToken.None);
             Assert.AreEqual(waiting, fixture.Archive.ReadTelegramAccount(account.Scope));
-            var signedIn = await second.AdvanceAsync(account.Scope, waiting.Authorization.Attempt!.Value,
+            var signedIn = await second.AdvanceAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, waiting.Authorization.Attempt!.Value,
                 new TelegramLoginAction.Code("123456"));
             Assert.AreEqual(new TelegramAccountPhase.Connected(false), signedIn.Authorization.Phase);
             Assert.AreEqual(101L, signedIn.Authorization.TelegramUser);
@@ -165,10 +166,10 @@ public sealed class TelegramAccountsTests
         });
         try
         {
-            await owner.BeginAsync(first.Scope, "+15550100001");
-            await owner.BeginAsync(second.Scope, "+15550100002");
-            Assert.IsFalse(await owner.DiscoverAsync(first.Scope, restart: true));
-            Assert.IsFalse(await owner.DiscoverAsync(second.Scope, restart: true));
+            await owner.BeginAsync(PrincipalFixture.Local(first.Scope.WorkspaceId), first.Scope, "+15550100001");
+            await owner.BeginAsync(PrincipalFixture.Local(second.Scope.WorkspaceId), second.Scope, "+15550100002");
+            Assert.IsFalse(await owner.DiscoverAsync(PrincipalFixture.Local(first.Scope.WorkspaceId), first.Scope, restart: true));
+            Assert.IsFalse(await owner.DiscoverAsync(PrincipalFixture.Local(second.Scope.WorkspaceId), second.Scope, restart: true));
             var firstChat = fixture.Archive.ReadTelegramCatalog(first.Scope, 0, "DISCUSSION").Chats.Single();
             var secondChat = fixture.Archive.ReadTelegramCatalog(second.Scope, 0, "").Chats.Single();
             Assert.AreEqual(firstChat, secondChat);
@@ -181,12 +182,12 @@ public sealed class TelegramAccountsTests
             Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE account_id = 1 AND kind = 4"));
             Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE account_id = 2"));
 
-            var page = owner.DiscoverAsync(first.Scope, restart: false);
+            var page = owner.DiscoverAsync(PrincipalFixture.Local(first.Scope.WorkspaceId), first.Scope, restart: false);
             await pageStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await owner.ControlAsync(first.Scope, TelegramAccountControl.Pause);
+            await owner.ControlAsync(PrincipalFixture.Local(first.Scope.WorkspaceId), first.Scope, TelegramAccountControl.Pause);
             completePage.SetResult();
             await Assert.ThrowsExactlyAsync<TelegramAccountConflictException>(async () => await page);
-            await owner.ControlAsync(first.Scope, TelegramAccountControl.Resume);
+            await owner.ControlAsync(PrincipalFixture.Local(first.Scope.WorkspaceId), first.Scope, TelegramAccountControl.Resume);
             fixture.Archive.TrySetTelegramSelection(first.Scope, 1, [select with { Selected = false }]);
             Assert.AreEqual(new TelegramPolicyRevisions(3, 0), fixture.Archive.TrySetTelegramSelection(first.Scope, 2, [select]));
             Assert.IsTrue(fixture.Archive.ReadTelegramCatalog(first.Scope, 0, "").Chats.Single().Selected);
@@ -214,8 +215,8 @@ public sealed class TelegramAccountsTests
         var owner = new TelegramAccounts(fixture.Archive, (_, _) => client);
         try
         {
-            await owner.BeginAsync(account.Scope, "+15550100001");
-            await owner.DiscoverAsync(account.Scope, restart: true);
+            await owner.BeginAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, "+15550100001");
+            await owner.DiscoverAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, restart: true);
             var chat = fixture.Archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
             fixture.Archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
             var active = fixture.Archive.ReadTelegramLivePlan(account.Scope)!.Authority;
@@ -230,19 +231,19 @@ public sealed class TelegramAccountsTests
             {
                 requests.Add(position);
                 if (requests.Count == 1)
-                    await owner.ControlAsync(account.Scope, TelegramAccountControl.Pause);
+                    await owner.ControlAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, TelegramAccountControl.Pause);
                 return reply;
             });
 
-            await live.ReceiveAsync(active, source);
+            await live.ReceiveAsync(AccessAdmission.ResolveRuntime(active), active, source);
             Assert.AreEqual(1, fixture.Archive.ReadLiveResume(account.Scope).Receipt);
-            await live.ReceiveAsync(active, source);
+            await live.ReceiveAsync(AccessAdmission.ResolveRuntime(active), active, source);
             Assert.AreEqual(1, fixture.Archive.ReadLiveResume(account.Scope).Receipt);
             Assert.AreEqual(0, fixture.Scalar("SELECT count(*) FROM captured_observation"));
-            await owner.ControlAsync(account.Scope, TelegramAccountControl.Resume);
+            await owner.ControlAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, TelegramAccountControl.Resume);
 
             active = fixture.Archive.ReadTelegramLivePlan(account.Scope)!.Authority;
-            await live.ReceiveAsync(active, source);
+            await live.ReceiveAsync(AccessAdmission.ResolveRuntime(active), active, source);
             var resumed = fixture.Archive.ReadLiveResume(account.Scope);
             Assert.AreEqual(2, resumed.Receipt);
             Assert.AreEqual(received, TelegramReceiveCheckpoint.Read(resumed.Position).Common);
@@ -269,8 +270,8 @@ public sealed class TelegramAccountsTests
         var owner = new TelegramAccounts(fixture.Archive, (_, _) => client);
         try
         {
-            await owner.BeginAsync(account.Scope, "+15550100001");
-            await owner.DiscoverAsync(account.Scope, restart: true);
+            await owner.BeginAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, "+15550100001");
+            await owner.DiscoverAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, restart: true);
             var chat = fixture.Archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
             fixture.Archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
             var plan = fixture.Archive.ReadTelegramLivePlan(account.Scope)!;
@@ -278,7 +279,7 @@ public sealed class TelegramAccountsTests
             var capture = new TelegramLiveCapture(fixture.Archive);
             var common = new TelegramCommonPosition(7, 0, 1, DateTime.UnixEpoch.AddDays(1));
             var bootstrap = new SyntheticLiveSource(common, _ => throw new AssertFailedException("No common difference expected"));
-            await capture.ReceiveAsync(plan.Authority, bootstrap);
+            await capture.ReceiveAsync(AccessAdmission.ResolveRuntime(plan.Authority), plan.Authority, bootstrap);
             var channelSource = new SyntheticLiveSource(common, _ => throw new AssertFailedException("No common difference expected"))
             {
                 Channel = (actual, previous, protectedPeers) =>
@@ -291,8 +292,8 @@ public sealed class TelegramAccountsTests
                             [new MessageObservation(channel, 9, new SourceTransition(channel.Id, 31), [1], new DeletedMessage())], false), location);
                 },
             };
-            await capture.ReceiveChannelAsync(plan.Authority, channelSource, channel);
-            await capture.ReceiveChannelAsync(plan.Authority, channelSource, channel);
+            await capture.ReceiveChannelAsync(AccessAdmission.ResolveRuntime(plan.Authority), plan.Authority, channelSource, channel);
+            await capture.ReceiveChannelAsync(AccessAdmission.ResolveRuntime(plan.Authority), plan.Authority, channelSource, channel);
             var committed = fixture.Archive.ReadLiveResume(account.Scope);
             var checkpoint = TelegramReceiveCheckpoint.Read(committed.Position);
             Assert.AreEqual(common, checkpoint.Common);
@@ -320,8 +321,8 @@ public sealed class TelegramAccountsTests
         var owner = new TelegramAccounts(fixture.Archive, (_, _) => client);
         try
         {
-            await owner.BeginAsync(account.Scope, "+15550100001");
-            await owner.DiscoverAsync(account.Scope, restart: true);
+            await owner.BeginAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, "+15550100001");
+            await owner.DiscoverAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, restart: true);
             var chat = fixture.Archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
             fixture.Archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
             var active = fixture.Archive.ReadTelegramLivePlan(account.Scope)!.Authority;
@@ -337,9 +338,9 @@ public sealed class TelegramAccountsTests
 
             var pending = fixture.Archive.TryClaimTelegramHistory(active)!;
             Assert.AreEqual(new TelegramHistoryRequest(peer, 7, 7), pending.Request);
-            await owner.ControlAsync(account.Scope, TelegramAccountControl.Pause);
+            await owner.ControlAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, TelegramAccountControl.Pause);
             Assert.IsFalse(fixture.Archive.TryCommitTelegramHistory(pending, new TelegramHistoryPage(pending.Request, 0, 7, [])));
-            await owner.ControlAsync(account.Scope, TelegramAccountControl.Resume);
+            await owner.ControlAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, TelegramAccountControl.Resume);
             active = fixture.Archive.ReadTelegramLivePlan(account.Scope)!.Authority;
             var retried = fixture.Archive.TryClaimTelegramHistory(active)!;
             Assert.AreEqual(pending.Request, retried.Request);
@@ -372,15 +373,15 @@ public sealed class TelegramAccountsTests
         var owner = new TelegramAccounts(fixture.Archive, (_, _) => client);
         try
         {
-            await owner.BeginAsync(account.Scope, "+15550100001");
-            await owner.DiscoverAsync(account.Scope, restart: true);
+            await owner.BeginAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, "+15550100001");
+            await owner.DiscoverAsync(PrincipalFixture.Local(account.Scope.WorkspaceId), account.Scope, restart: true);
             var chat = fixture.Archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
             fixture.Archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
             var authority = fixture.Archive.ReadTelegramLivePlan(account.Scope)!.Authority;
             var capture = new TelegramLiveCapture(fixture.Archive);
             var previous = new TelegramCommonPosition(100, 0, 1, DateTime.UnixEpoch.AddDays(1));
             var fresh = previous with { Pts = 400, Date = previous.Date.AddSeconds(10) };
-            await capture.ReceiveAsync(authority, new SyntheticLiveSource(previous, _ => throw new AssertFailedException("Expected bootstrap")));
+            await capture.ReceiveAsync(AccessAdmission.ResolveRuntime(authority), authority, new SyntheticLiveSource(previous, _ => throw new AssertFailedException("Expected bootstrap")));
 
             var source = new SyntheticLiveSource(fresh, _ => Task.FromResult(new TelegramDifferencePage<TelegramCommonPosition>(
                 null, [], false, CaptureCoverage.Interrupted, RecoveryFloor: 350)));
@@ -388,12 +389,12 @@ public sealed class TelegramAccountsTests
                 CREATE TRIGGER stop_gap BEFORE INSERT ON capture_coverage WHEN NEW.reason = 2
                 BEGIN SELECT RAISE(ABORT, 'synthetic gap write failure'); END;
                 """);
-            await Assert.ThrowsExactlyAsync<SqliteException>(() => capture.ReceiveAsync(authority, source));
+            await Assert.ThrowsExactlyAsync<SqliteException>(() => capture.ReceiveAsync(AccessAdmission.ResolveRuntime(authority), authority, source));
             Assert.AreEqual(previous, TelegramReceiveCheckpoint.Read(fixture.Archive.ReadLiveResume(account.Scope).Position).Common);
             Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM archive_jobs WHERE kind = 2"));
 
             fixture.Execute("DROP TRIGGER stop_gap");
-            await capture.ReceiveAsync(authority, source);
+            await capture.ReceiveAsync(AccessAdmission.ResolveRuntime(authority), authority, source);
             var recovered = TelegramReceiveCheckpoint.Read(fixture.Archive.ReadLiveResume(account.Scope).Position);
             Assert.AreEqual(fresh, recovered.Common);
             Assert.IsTrue(recovered.CommonHole);

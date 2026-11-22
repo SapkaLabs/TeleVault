@@ -1,3 +1,4 @@
+using TeleVault.Application;
 using TeleVault.Platform.Windows;
 using System.Collections.Immutable;
 using System.Net;
@@ -46,7 +47,7 @@ public sealed partial class BrowserWorkerTests
         var downloader = new ArchiveMediaDownloader(archive, mounted.BinaryStore);
         var mediaSource = new ReaderOriginalSource(png);
         for (int step = 0; step < 7; step++)
-            Assert.IsTrue(await downloader.DownloadAsync(cedar, mediaSource));
+            Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(cedar), cedar, mediaSource));
         long media = archive.ReadArchiveJobs(1, cedar.Scope.AccountId, 0).Single(row => row.Kind == ArchiveJobKind.Media).Original!.Id;
 
         Uri launch = (await host.MintBrowserLaunchAsync())!;

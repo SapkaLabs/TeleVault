@@ -1,3 +1,5 @@
+using TeleVault.Application;
+using TeleVault.Contracts;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using TeleVault.Worker.Storage;
@@ -6,16 +8,16 @@ namespace TeleVault.Worker.Telegram;
 
 internal sealed class TelegramLiveCapture(ICaptureArchive archive, WorkerDiagnostics? diagnostics = null)
 {
-    internal async Task ReceiveAsync(LiveCaptureAuthority authority, ITelegramLiveSource source, Guid operation = default)
+    internal async Task ReceiveAsync(Principal principal, LiveCaptureAuthority authority, ITelegramLiveSource source, Guid operation = default)
     {
-        var resume = archive.ReadLiveResume(authority.Scope);
+        var resume = AccessAdmission.InRuntime(principal, authority, () => archive.ReadLiveResume(authority.Scope));
         var checkpoint = TelegramReceiveCheckpoint.Read(resume.Position);
         if (checkpoint.Common.Pts == 0)
         {
             var initial = await source.ReadCommonPositionAsync();
             ValidatePosition(initial);
             var initialized = new EligibleCheckpoint((checkpoint with { Common = initial }).Write(), resume.ProtectedPeers);
-            Commit(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), initialized, [], CaptureCoverage.Unverified), operation);
+            Commit(principal, new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), initialized, [], CaptureCoverage.Unverified), operation);
             return;
         }
 
@@ -40,13 +42,13 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive, WorkerDiagnos
             CommonHole = difference.Eligible is null || checkpoint.CommonHole,
         };
         var proposed = new EligibleCheckpoint(next.Write(), resume.ProtectedPeers);
-        Commit(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, difference.Inputs, difference.Coverage), operation);
+        Commit(principal, new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, difference.Inputs, difference.Coverage), operation);
     }
 
-    internal async Task ReceiveChannelAsync(LiveCaptureAuthority authority, ITelegramLiveSource source, TelegramPeer channel,
+    internal async Task ReceiveChannelAsync(Principal principal, LiveCaptureAuthority authority, ITelegramLiveSource source, TelegramPeer channel,
         Guid operation = default)
     {
-        var resume = archive.ReadLiveResume(authority.Scope);
+        var resume = AccessAdmission.InRuntime(principal, authority, () => archive.ReadLiveResume(authority.Scope));
         var checkpoint = TelegramReceiveCheckpoint.Read(resume.Position);
         int? saved = checkpoint.Channels.TryGetValue(channel.Id, out int pts) && pts > 0 ? pts : null;
         var recovered = await source.ReadChannelAsync(channel, saved, resume.ProtectedPeers);
@@ -65,15 +67,15 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive, WorkerDiagnos
         if (page.Eligible is null)
             next = next with { ChannelHoles = checkpoint.ChannelHoles.Add(channel.Id) };
         var proposed = new EligibleCheckpoint(next.Write(), recovered.ProtectedPeers);
-        Commit(new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, page.Inputs, page.Coverage), operation);
+        Commit(principal, new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, page.Inputs, page.Coverage), operation);
     }
 
-    private void Commit(LiveCaptureBatch batch, Guid operation)
+    private void Commit(Principal principal, LiveCaptureBatch batch, Guid operation)
     {
         long started = Stopwatch.GetTimestamp();
         diagnostics?.Write(new(DiagnosticLevel.Trace, DiagnosticComponent.Capture, DiagnosticEvent.CaptureAdmitted,
             operation, Count: batch.Inputs.Length));
-        var committed = archive.CommitLive(batch);
+        var committed = AccessAdmission.InRuntime(principal, batch.Authority, () => archive.CommitLive(batch));
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         if (committed == CaptureCommit.Committed)
         {

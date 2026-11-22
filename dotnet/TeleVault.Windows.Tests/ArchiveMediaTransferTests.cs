@@ -1,3 +1,4 @@
+using TeleVault.Application;
 using TeleVault.Platform.Windows;
 using System.Collections.Immutable;
 using System.Runtime.Versioning;
@@ -37,10 +38,10 @@ public sealed class ArchiveMediaTransferTests
 
         var source = new SyntheticOriginalSource(initial, tail);
         var downloader = new ArchiveMediaDownloader(archive, store);
-        Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
-        Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
-        Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
-        Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
+        Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
+        Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
+        Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
+        Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         var publishing = archive.TryClaimMediaTransfer(fixture.Authority, store.AvailableBytes)!;
         Assert.AreEqual(MediaRecoveryPhase.Publish, publishing.Phase);
         Assert.AreEqual(abandoned.Prefix.Key, publishing.Prefix.Key);
@@ -50,10 +51,10 @@ public sealed class ArchiveMediaTransferTests
         Assert.IsNull(archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision));
 
         fixture.Pause(false);
-        Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
-        Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
+        Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
+        Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         Assert.IsNull(archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision));
-        Assert.IsTrue(await downloader.DownloadAsync(fixture.Authority, source));
+        Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         var available = archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision)!;
         Assert.AreEqual(abandoned.Prefix.Key, available.Key);
         using var bytes = new MemoryStream();
