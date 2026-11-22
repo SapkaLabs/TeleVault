@@ -12,11 +12,20 @@ From the repository root:
 npm --prefix web ci
 npm --prefix web run build
 dotnet build TeleVault.slnx -c Release
-dotnet test dotnet/TeleVault.Worker.Tests/TeleVault.Worker.Tests.csproj -c Release
+dotnet test TeleVault.slnx -c Release --no-build
 ./scripts/windows/build-dotnet-development.ps1 -OutputDirectory ./scratch/dotnet-development
 ```
 
 The publish script creates a fresh output directory containing the application, a Windows x64 development ZIP and its SHA-256 checksum. The archive order and timestamps are fixed for reproducible comparisons. For qualification, record the source commit, the actual ZIP digest, and the installed shared frameworks on the test machine.
+
+The platform-neutral solution runs on Linux with the pinned SDK. The platform projects treat
+CA1416 as an error. The [Linux workflow](../../.github/workflows/dotnet-platform-neutral.yml)
+runs these two commands.
+
+```sh
+dotnet build TeleVault.PlatformNeutral.slnx -c Release
+dotnet test TeleVault.PlatformNeutral.slnx -c Release --no-build
+```
 
 ## Run
 

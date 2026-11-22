@@ -1,5 +1,5 @@
+using TeleVault.Platform;
 using System.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using TeleVault.Diagnostics;
 using TeleVault.Worker;
 using TeleVault.Worker.Storage;
@@ -11,19 +11,18 @@ internal sealed class DesktopService : IAsyncDisposable
 {
     private readonly ArchiveWorkerHost _worker;
     private readonly DiagnosticLog _diagnostics;
+    private readonly IBrowserLauncher _browser;
     private string? _initialDirectory;
     private Guid _run;
 
-    internal DesktopService(WindowsArchiveProfile archive, string? initialDirectory, DiagnosticLog diagnostics)
+    internal DesktopService(WindowsArchiveProfile archive, string? initialDirectory, DiagnosticLog diagnostics,
+        IBrowserLauncher browser)
     {
         _diagnostics = diagnostics;
+        _browser = browser;
         _initialDirectory = initialDirectory;
-        _worker = new ArchiveWorkerHost(services =>
-        {
-            services.AddSingleton(new WorkerDiagnostics(_run, _diagnostics));
-            archive.RegisterArchive(services, _initialDirectory);
-            archive.RegisterBrowser(services, Path.Combine(AppContext.BaseDirectory, "reader"));
-        });
+        _worker = ArchiveWorkerHost.ForArchive(archive, Path.Combine(AppContext.BaseDirectory, "reader"),
+            () => _initialDirectory, () => new WorkerDiagnostics(_run, _diagnostics));
     }
 
     internal async Task StartAsync(CancellationToken cancellationToken)
@@ -78,7 +77,7 @@ internal sealed class DesktopService : IAsyncDisposable
             if (await _worker.MintBrowserLaunchAsync(cancellationToken).ConfigureAwait(false) is not { } launch)
                 return;
             cancellationToken.ThrowIfCancellationRequested();
-            using var process = Process.Start(new ProcessStartInfo(launch.AbsoluteUri) { UseShellExecute = true });
+            _browser.Open(launch);
             _diagnostics.Write(run, new(DiagnosticLevel.Info, DiagnosticComponent.Browser, DiagnosticEvent.BrowserOpened, operation, request));
         }
         catch (Exception error)

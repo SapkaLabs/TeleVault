@@ -1,12 +1,14 @@
 using System.Reflection;
 using TeleVault.Worker;
-using TeleVault.Worker.Storage;
+using TeleVault.Platform;
+using TeleVault.Platform.Windows;
 
 namespace TeleVault.Diagnostics;
 
 internal sealed class DiagnosticPreferences
 {
     private readonly string _levelFile;
+    private readonly IArchiveFiles _files = new WindowsArchiveFiles();
     private readonly DiagnosticLevel _defaultLevel = typeof(DiagnosticPreferences).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>()
         .Any(attribute => attribute.Key == "TeleVaultChannel" && attribute.Value == "stable")
@@ -24,10 +26,10 @@ internal sealed class DiagnosticPreferences
     internal static string DefaultRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TeleVault");
 
-    internal WindowsArchivePaths.PinnedPath PinFolder()
+    internal IDisposable PinFolder()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Folder)!);
-        return WindowsArchivePaths.PinPrivate(WindowsArchivePaths.LocalFolder(Folder), create: true);
+        return _files.PinPrivate(_files.LocalPath(Folder, ArchivePathUse.PrivateLocation), create: true);
     }
 
     internal DiagnosticLevel Read()

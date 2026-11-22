@@ -17,7 +17,7 @@ public sealed class OwnerBrowserAccessTests
         string grantToken = owner.Exchange(launch[1]);
         Assert.AreNotEqual(launch[1], grantToken);
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Exchange(launch[1]));
-        var grant = owner.Authorize(grantToken);
+        var grant = owner.ResolvePrincipal(grantToken);
         Assert.AreEqual(11L, grant.Workspace);
         Assert.AreEqual(42, grant.Admit(() => 42));
 
@@ -26,7 +26,7 @@ public sealed class OwnerBrowserAccessTests
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Exchange(oldLaunch));
         clock.Advance(TimeSpan.FromSeconds(43_140));
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => grant.Admit(() => 0));
-        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => new OwnerBrowserAccess(11, clock).Authorize(grantToken));
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => new OwnerBrowserAccess(11, clock).ResolvePrincipal(grantToken));
     }
 
     [TestMethod]
@@ -34,11 +34,11 @@ public sealed class OwnerBrowserAccessTests
     {
         var owner = new OwnerBrowserAccess(1, new TestClock());
         string token = owner.Exchange(owner.MintLaunchPath().Split('#')[1]);
-        var grant = owner.Authorize(token);
+        var grant = owner.ResolvePrincipal(token);
         owner.Revoke(token);
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => grant.Admit(() => true));
 
-        var later = owner.Authorize(owner.Exchange(owner.MintLaunchPath().Split('#')[1]));
+        var later = owner.ResolvePrincipal(owner.Exchange(owner.MintLaunchPath().Split('#')[1]));
         owner.Close();
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => later.Admit(() => true));
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.MintLaunchPath());
@@ -68,17 +68,17 @@ public sealed class OwnerBrowserAccessTests
     {
         var owner = new OwnerBrowserAccess(1, new TestClock());
         string token = owner.Exchange(owner.MintLaunchPath().Split('#')[1]);
-        using var first = owner.Authorize(token).OpenStream();
-        using var second = owner.Authorize(token).OpenStream();
-        using var third = owner.Authorize(token).OpenStream();
-        using var fourth = owner.Authorize(token).OpenStream();
-        Assert.ThrowsExactly<BrowserAccessCapacityException>(() => owner.Authorize(token).OpenStream());
+        using var first = owner.ResolvePrincipal(token).OpenStream();
+        using var second = owner.ResolvePrincipal(token).OpenStream();
+        using var third = owner.ResolvePrincipal(token).OpenStream();
+        using var fourth = owner.ResolvePrincipal(token).OpenStream();
+        Assert.ThrowsExactly<BrowserAccessCapacityException>(() => owner.ResolvePrincipal(token).OpenStream());
         third.Dispose();
-        using var replacement = owner.Authorize(token).OpenStream();
+        using var replacement = owner.ResolvePrincipal(token).OpenStream();
         owner.Revoke(token);
         Assert.IsTrue(first.Revoked.IsCancellationRequested);
         Assert.IsTrue(replacement.Revoked.IsCancellationRequested);
-        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Authorize(token));
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.ResolvePrincipal(token));
     }
 
     private sealed class TestClock : TimeProvider

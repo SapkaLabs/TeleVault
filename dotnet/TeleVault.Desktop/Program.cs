@@ -1,5 +1,6 @@
+using TeleVault.Platform;
+using TeleVault.Platform.Windows;
 using System.ComponentModel;
-using System.Runtime.InteropServices;
 using TeleVault.Diagnostics;
 using TeleVault.Worker;
 using TeleVault.Worker.Storage;
@@ -11,8 +12,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Contains("--log-level", StringComparer.Ordinal) && GetStdHandle(-11) is 0 or -1)
-            AttachConsole(uint.MaxValue);
+        if (args.Contains("--log-level", StringComparer.Ordinal))
+            WindowsDesktopMessages.AttachParentConsole();
         try
         {
             return Run(args);
@@ -23,7 +24,7 @@ internal static class Program
             return 2;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
-                                      InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or Win32Exception)
+                                      InvalidOperationException or System.Data.Common.DbException or Win32Exception)
         {
             Console.Error.WriteLine(args.Contains("--log-level", StringComparer.Ordinal)
                 ? "TeleVault could not read or save the diagnostic level."
@@ -31,13 +32,6 @@ internal static class Program
             return 1;
         }
     }
-
-    [DllImport("kernel32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AttachConsole(uint processId);
-
-    [DllImport("kernel32.dll")]
-    private static extern nint GetStdHandle(int standardHandle);
 
     private static int Run(string[] args)
     {
@@ -70,7 +64,8 @@ internal static class Program
         ResidentRequest? command = offline ? null : new ResidentRequest(
             threshold.HasValue ? ResidentCommand.SetLevel : control ? ResidentCommand.ReadLevel : ResidentCommand.Activate,
             launch, request, threshold.GetValueOrDefault());
-        using var instance = DesktopInstance.Open(command, out DiagnosticLevel? residentLevel);
+        ILocalInstanceHandoff handoff = new WindowsInstanceHandoff();
+        using var instance = handoff.Open(command, out DiagnosticLevel? residentLevel);
         if (instance is null)
             return control ? ReportLevel(residentLevel) : 0;
 
@@ -95,9 +90,9 @@ internal static class Program
         }
     }
 
-    private static int RunOwned(string[] args, string profileDirectory, string? folder, DesktopInstance instance, DiagnosticLog diagnostics)
+    private static int RunOwned(string[] args, string profileDirectory, string? folder, ILocalInstance instance, DiagnosticLog diagnostics)
     {
-        var archive = new WindowsArchiveProfile(profileDirectory);
+        var archive = new WindowsArchiveProfile(profileDirectory, new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
         if (args is ["--copy-archive", string copy])
         {
             Guid operation = Guid.NewGuid();
@@ -131,13 +126,13 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        var service = new DesktopService(archive, folder, diagnostics);
+        var service = new DesktopService(archive, folder, diagnostics, new WindowsBrowserLauncher());
         using var window = new MainWindow(service, archive, diagnostics);
         try
         {
             _ = window.Handle;
             instance.Listen(command => HandleRequest(command, window, diagnostics));
-            Application.Run(window);
+            System.Windows.Forms.Application.Run(window);
             return window.ControlledFatal ? 1 : 0;
         }
         finally

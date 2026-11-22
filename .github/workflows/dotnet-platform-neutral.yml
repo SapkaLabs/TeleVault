@@ -1,0 +1,26 @@
+name: .NET platform-neutral build and tests
+
+on:
+  pull_request:
+    branches: [main, overhaul/mvp-design]
+  push:
+    branches: [main, overhaul/mvp-design]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install the pinned .NET SDK
+        run: |
+          curl --fail --silent --show-error --location https://dot.net/v1/dotnet-install.sh --output "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version "$(jq -r '.sdk.version' global.json)" --install-dir "$RUNNER_TEMP/televault-dotnet"
+          echo "$RUNNER_TEMP/televault-dotnet" >> "$GITHUB_PATH"
+      - run: dotnet build TeleVault.PlatformNeutral.slnx -c Release
+      - run: dotnet test TeleVault.PlatformNeutral.slnx -c Release --no-build
