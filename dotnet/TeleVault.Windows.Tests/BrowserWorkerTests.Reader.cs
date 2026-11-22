@@ -145,7 +145,7 @@ public sealed partial class BrowserWorkerTests
     }
 
     private static (LiveCaptureAuthority Authority, long Chat, TelegramPeer Peer) SeedReaderChat(
-        SqliteArchiveMetadata archive, Guid registration, string name, long user)
+        IArchiveMetadata archive, Guid registration, string name, long user)
     {
         var account = archive.CreateTelegramAccount(1, name);
         archive.TrySaveTelegramAuthorization(account, account.Authorization with
@@ -160,7 +160,7 @@ public sealed partial class BrowserWorkerTests
         return (archive.ReadTelegramLivePlan(account.Scope)!.Authority, chat.Id, peer);
     }
 
-    private static void RecordReaderMessage(SqliteArchiveMetadata archive, LiveCaptureAuthority authority, TelegramPeer source, long previous,
+    private static void RecordReaderMessage(IArchiveMetadata archive, LiveCaptureAuthority authority, TelegramPeer source, long previous,
         int position, CapturedMessageState message)
     {
         var input = new MessageObservation(source, 17, new SourceTransition(0, position),

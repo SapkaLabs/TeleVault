@@ -61,7 +61,7 @@ internal sealed partial class SqliteArchiveMetadata
         return (registration, accounts);
     }
 
-    internal bool TrySaveTelegramRegistration(long workspace, Guid? expected, Guid revision)
+    public bool TrySaveTelegramRegistration(long workspace, Guid? expected, Guid revision)
     {
         lock (_writes)
         {

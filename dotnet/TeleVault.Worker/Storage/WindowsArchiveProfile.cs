@@ -24,7 +24,7 @@ public sealed class WindowsArchiveProfile : IArchiveLocation
     private readonly string _root;
     private readonly ISecretProtector _protector;
     private readonly IArchiveFiles _files;
-    private readonly IArchiveWriterLease _writerLease;
+    private readonly IArchiveMetadataProvider _metadata;
     private readonly ArchiveRecoveryCopy _recovery;
 
     public WindowsArchiveProfile(string root, ISecretProtector protector, IArchiveFiles files,
@@ -32,8 +32,8 @@ public sealed class WindowsArchiveProfile : IArchiveLocation
     {
         _protector = protector;
         _files = files;
-        _writerLease = writerLease;
-        _recovery = new ArchiveRecoveryCopy(files, writerLease);
+        _metadata = new SqliteArchiveProvider(writerLease);
+        _recovery = new ArchiveRecoveryCopy(files, writerLease, _metadata);
         _root = _files.LocalPath(root, ArchivePathUse.PrivateLocation);
         _files.ValidateArchiveFolder(_root);
     }
@@ -241,7 +241,7 @@ public sealed class WindowsArchiveProfile : IArchiveLocation
         var pins = _files.PinPrivate(selection.Directory, create);
         try
         {
-            var metadata = SqliteArchiveMetadata.Open(selection.Directory, selection.Identity, create, _writerLease);
+            var metadata = _metadata.Open(selection.Directory, selection.Identity, create);
             try
             {
                 bool initializeMedia = !metadata.IsMediaStoreInitialized();
@@ -381,7 +381,7 @@ public sealed class WindowsArchiveProfile : IArchiveLocation
 
     internal sealed class MountedArchive(IDisposable profile, MountedStorage storage) : IDisposable
     {
-        internal SqliteArchiveMetadata Metadata => storage.Metadata;
+        internal IArchiveMetadata Metadata => storage.Metadata;
         internal ICaptureArchive Capture => storage.Metadata;
         internal IArchiveOriginals Originals => storage.Metadata;
         internal IBinaryStore BinaryStore => storage.BinaryStore;
@@ -393,9 +393,9 @@ public sealed class WindowsArchiveProfile : IArchiveLocation
         }
     }
 
-    internal sealed class MountedStorage(IDisposable paths, SqliteArchiveMetadata metadata, IBinaryStore binaryStore) : IDisposable
+    internal sealed class MountedStorage(IDisposable paths, IArchiveMetadata metadata, IBinaryStore binaryStore) : IDisposable
     {
-        internal SqliteArchiveMetadata Metadata { get; } = metadata;
+        internal IArchiveMetadata Metadata { get; } = metadata;
         internal IBinaryStore BinaryStore { get; } = binaryStore;
 
         public void Dispose()

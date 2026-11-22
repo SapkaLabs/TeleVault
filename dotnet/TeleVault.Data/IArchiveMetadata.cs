@@ -17,6 +17,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     void ScheduleTelegramReconciliation(LiveCaptureAuthority authority);
     bool IsMediaStoreInitialized();
     void MarkMediaStoreInitialized();
+    void RequireFreshAuthorization();
     SqliteRuntime ReadRuntime();
     ArchiveMediaTransfer? TryClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes);
     RetryArchiveJob RecheckMediaStorage(long workspace, long job, long freeBytes);
@@ -36,9 +37,11 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query);
     ReaderPreferences ReadReaderPreferences(long workspace);
     ReaderPreferences SaveReaderPreferences(long workspace, ReaderPreferenceChange change);
+    ArchiveCursor ReadArchiveCursor(long workspace);
     ArchiveReplay ReadArchiveReplay(long workspace, ArchiveCursor after);
     void MaintainBrowserReplay(long workspace);
     Guid? ReadTelegramRegistration(long workspace);
+    bool TrySaveTelegramRegistration(long workspace, Guid? expected, Guid revision);
     IReadOnlyList<long> ReadTelegramWorkspaces();
     TelegramAccountSnapshot? ReadTelegramAccount(AccountArchive scope);
     (Guid? Registration, IReadOnlyList<TelegramAccountSnapshot> Accounts) ReadTelegramSetup(long workspace);

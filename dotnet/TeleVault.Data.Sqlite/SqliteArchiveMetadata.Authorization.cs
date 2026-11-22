@@ -5,7 +5,7 @@ namespace TeleVault.Worker.Storage;
 internal sealed partial class SqliteArchiveMetadata
 {
     /// <summary>Fences credentials and work copied into a restored archive while retaining its captured data.</summary>
-    internal void RequireFreshAuthorization()
+    public void RequireFreshAuthorization()
     {
         lock (_writes)
         {

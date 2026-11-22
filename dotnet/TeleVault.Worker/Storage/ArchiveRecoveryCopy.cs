@@ -5,7 +5,8 @@ using TeleVault.Platform;
 
 namespace TeleVault.Worker.Storage;
 
-internal sealed class ArchiveRecoveryCopy(IArchiveFiles files, IArchiveWriterLease lease)
+internal sealed class ArchiveRecoveryCopy(IArchiveFiles files, IArchiveWriterLease lease,
+    IArchiveMetadataProvider metadata)
 {
     private const string Receipt = "dotnet-recovery-copy.sha256";
 
@@ -171,7 +172,7 @@ internal sealed class ArchiveRecoveryCopy(IArchiveFiles files, IArchiveWriterLea
         if (!Inventory(destination, cancellationToken).SequenceEqual(expected))
             throw new InvalidDataException("The recovery files no longer match the stopped source archive.");
 
-        SqliteArchiveMetadata.VerifyOfflineSnapshot(destination, identity,
+        metadata.VerifyOfflineSnapshot(destination, identity,
             () => LocalMediaStore.Open(destination, identity, create: false, files));
     }
 

@@ -160,7 +160,7 @@ public sealed partial class BrowserWorkerTests
         var scratch = Directory.CreateTempSubdirectory("TeleVault-browser-replay-");
         try
         {
-            SqliteArchiveMetadata? metadata = null;
+            IArchiveMetadata? metadata = null;
             var profile = new WindowsArchiveProfile(Path.Combine(scratch.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
             await using var host = new ArchiveWorkerHost(services =>
             {

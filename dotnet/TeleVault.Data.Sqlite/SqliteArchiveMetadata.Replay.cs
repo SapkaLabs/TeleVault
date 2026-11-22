@@ -63,7 +63,7 @@ internal sealed partial class SqliteArchiveMetadata
         }
     }
 
-    internal ArchiveCursor ReadArchiveCursor(long workspace)
+    public ArchiveCursor ReadArchiveCursor(long workspace)
     {
         using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
         using var snapshot = reader.BeginTransaction(deferred: true);

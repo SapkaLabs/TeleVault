@@ -25,7 +25,9 @@ public sealed class RustArchiveCutoverTests
         Assert.IsTrue(File.Exists(tracked[2]), "Use the uncheckpointed Rust fixture so this test exercises WAL preservation.");
         byte[][] before = tracked.Select(HashFile).ToArray();
 
-        string destination = new ArchiveRecoveryCopy(new WindowsArchiveFiles(), new WindowsArchiveWriterLease()).Create(source!, root.PathToCopy, identity);
+        var lease = new WindowsArchiveWriterLease();
+        string destination = new ArchiveRecoveryCopy(new WindowsArchiveFiles(), lease, new SqliteArchiveProvider(lease))
+            .Create(source!, root.PathToCopy, identity);
         string[] facts = ReadArchiveFacts(source!);
         CollectionAssert.AreEqual(facts, ReadArchiveFacts(destination));
         Assert.AreEqual("6,1,1", facts[3]);

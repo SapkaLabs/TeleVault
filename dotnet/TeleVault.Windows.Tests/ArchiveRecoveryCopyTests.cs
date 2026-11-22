@@ -10,7 +10,14 @@ namespace TeleVault.Worker.Tests;
 [SupportedOSPlatform("windows")]
 public sealed class ArchiveRecoveryCopyTests
 {
-    private static ArchiveRecoveryCopy Recovery => new(new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+    private static ArchiveRecoveryCopy Recovery
+    {
+        get
+        {
+            var lease = new WindowsArchiveWriterLease();
+            return new ArchiveRecoveryCopy(new WindowsArchiveFiles(), lease, new SqliteArchiveProvider(lease));
+        }
+    }
     private static readonly ArchiveIdentity Identity = new("0123456789abcdef0123456789abcdef");
 
     [TestMethod]
