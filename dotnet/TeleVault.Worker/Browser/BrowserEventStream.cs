@@ -1,3 +1,4 @@
+using TeleVault.Contracts;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -23,7 +24,7 @@ internal sealed class BrowserEventStream(SqliteArchiveMetadata archive, OwnerBro
 
     private async Task RunAsync(HttpContext context, CancellationToken cancellationToken)
     {
-        var grant = access.Authorize(BrowserAccessEndpoints.Bearer(context.Request));
+        var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(context.Request));
         if (ReadCursor(context.Request.Query) is not { } cursor)
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -101,7 +102,7 @@ internal sealed class BrowserEventStream(SqliteArchiveMetadata archive, OwnerBro
         }
     }
 
-    private static async Task SendAsync(HttpContext context, OwnerBrowserAccess.Grant grant, string frame, CancellationToken cancellation)
+    private static async Task SendAsync(HttpContext context, Principal grant, string frame, CancellationToken cancellation)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(frame);
         if (bytes.Length > 16 * 1024)

@@ -1,3 +1,4 @@
+using TeleVault.Contracts;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -26,7 +27,7 @@ internal sealed record TelegramChatResponse(long Account, string AccountName, lo
 
 internal sealed class TelegramBrowserApi(SqliteArchiveMetadata archive, WindowsTelegramRegistration registrations, TelegramAccounts accounts)
 {
-    internal TelegramSetupResponse Setup(OwnerBrowserAccess.Grant grant)
+    internal TelegramSetupResponse Setup(Principal grant)
     {
         var setup = archive.ReadTelegramSetup(grant.Workspace);
         bool available = false;
@@ -43,7 +44,7 @@ internal sealed class TelegramBrowserApi(SqliteArchiveMetadata archive, WindowsT
         return grant.Admit(() => new TelegramSetupResponse(available, setup.Registration.HasValue && !available, results));
     }
 
-    internal void Register(OwnerBrowserAccess.Grant grant, int apiId, string apiHash)
+    internal void Register(Principal grant, int apiId, string apiHash)
     {
         var configuration = new TelegramApplicationRegistration(apiId, apiHash);
         var expected = archive.ReadTelegramRegistration(grant.Workspace);
@@ -51,23 +52,23 @@ internal sealed class TelegramBrowserApi(SqliteArchiveMetadata archive, WindowsT
             throw new TelegramAccountConflictException();
     }
 
-    internal TelegramAccountResponse CreateAccount(OwnerBrowserAccess.Grant grant, string name)
+    internal TelegramAccountResponse CreateAccount(Principal grant, string name)
     {
         if (string.IsNullOrEmpty(name) || name != name.Trim() || Encoding.UTF8.GetByteCount(name) > 96 || name.Any(char.IsControl))
             throw new ArgumentException("Enter a valid Telegram account name.", nameof(name));
         return grant.Admit(() => ConvertAccount(archive.CreateTelegramAccount(grant.Workspace, name)));
     }
 
-    internal TelegramAccountResponse Begin(OwnerBrowserAccess.Grant grant, long account, string phone) =>
+    internal TelegramAccountResponse Begin(Principal grant, long account, string phone) =>
         StartCommand(grant, account, scope => accounts.BeginAsync(scope, phone));
 
-    internal TelegramAccountResponse Advance(OwnerBrowserAccess.Grant grant, long account, Guid attempt, TelegramLoginAction action) =>
+    internal TelegramAccountResponse Advance(Principal grant, long account, Guid attempt, TelegramLoginAction action) =>
         StartCommand(grant, account, scope => accounts.AdvanceAsync(scope, attempt, action));
 
-    internal TelegramAccountResponse Control(OwnerBrowserAccess.Grant grant, long account, TelegramAccountControl control) =>
+    internal TelegramAccountResponse Control(Principal grant, long account, TelegramAccountControl control) =>
         StartCommand(grant, account, scope => accounts.ControlAsync(scope, control));
 
-    internal async Task<bool> DiscoverAsync(OwnerBrowserAccess.Grant grant, long account, bool restart, CancellationToken cancellation)
+    internal async Task<bool> DiscoverAsync(Principal grant, long account, bool restart, CancellationToken cancellation)
     {
         var scope = new AccountArchive(grant.Workspace, account);
         var pending = grant.Admit(() => accounts.DiscoverAsync(scope, restart, publish =>
@@ -93,7 +94,7 @@ internal sealed class TelegramBrowserApi(SqliteArchiveMetadata archive, WindowsT
         }
     }
 
-    internal TelegramCatalogResponse Catalog(OwnerBrowserAccess.Grant grant, long account, long after, string search)
+    internal TelegramCatalogResponse Catalog(Principal grant, long account, long after, string search)
     {
         var scope = new AccountArchive(grant.Workspace, account);
         string name = ReadAccount(scope).Name;
@@ -109,11 +110,11 @@ internal sealed class TelegramBrowserApi(SqliteArchiveMetadata archive, WindowsT
         return grant.Admit(() => new TelegramCatalogResponse(page.Revisions, chats, page.Next));
     }
 
-    internal TelegramPolicyRevisions Select(OwnerBrowserAccess.Grant grant, long account, long expected, IReadOnlyList<TelegramSelectionEdit> edits) =>
+    internal TelegramPolicyRevisions Select(Principal grant, long account, long expected, IReadOnlyList<TelegramSelectionEdit> edits) =>
         grant.Admit(() => archive.TrySetTelegramSelection(new AccountArchive(grant.Workspace, account), expected, edits))
         ?? throw new TelegramAccountConflictException();
 
-    private TelegramAccountResponse StartCommand(OwnerBrowserAccess.Grant grant, long account,
+    private TelegramAccountResponse StartCommand(Principal grant, long account,
         Func<AccountArchive, Task<TelegramAccountSnapshot>> command)
     {
         var scope = new AccountArchive(grant.Workspace, account);

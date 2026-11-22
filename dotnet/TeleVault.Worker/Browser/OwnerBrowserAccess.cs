@@ -1,3 +1,4 @@
+using TeleVault.Contracts;
 using System.Security.Cryptography;
 
 namespace TeleVault.Worker.Browser;
@@ -10,6 +11,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
 {
     private static readonly TimeSpan BootstrapLifetime = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan GrantLifetime = TimeSpan.FromSeconds(43_200);
+    private const long LocalOwner = 1;
     private const int BootstrapLimit = 32;
     private const int GrantLimit = 64;
     private readonly Lock _gate = new();
@@ -57,12 +59,12 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
         }
     }
 
-    internal Grant Authorize(string bearer)
+    internal Principal ResolvePrincipal(string bearer)
     {
         string digest = Digest(bearer) ?? throw new BrowserAccessExpiredException();
         lock (_gate)
             RequireActive(digest);
-        return new Grant(this, digest);
+        return new Principal(LocalOwner, workspace, new GrantAdmission(this, digest));
     }
 
     internal void Revoke(string bearer)
@@ -123,12 +125,9 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
         finally { CryptographicOperations.ZeroMemory(secret); }
     }
 
-    internal sealed class Grant(OwnerBrowserAccess owner, string digest)
+    private sealed class GrantAdmission(OwnerBrowserAccess owner, string digest) : IPrincipalAdmission
     {
-        internal long Workspace { get; } = owner.Workspace;
-
-        /// <summary>Holds the grant active through a local admission or commit. External I/O runs outside the permit.</summary>
-        internal T Admit<T>(Func<T> commit)
+        public T Admit<T>(Func<T> commit)
         {
             lock (owner._gate)
             {
@@ -137,7 +136,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
             }
         }
 
-        internal StreamLease OpenStream()
+        public PrincipalStreamLease OpenStream()
         {
             lock (owner._gate)
             {
@@ -145,7 +144,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
                 if (active.Streams >= 4)
                     throw new BrowserAccessCapacityException();
                 active.Streams++;
-                return new StreamLease(active.Revoked.Token, () =>
+                return new PrincipalStreamLease(active.Revoked.Token, () =>
                 {
                     lock (owner._gate)
                         active.Streams--;
@@ -154,19 +153,10 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock)
         }
     }
 
-    internal sealed class StreamLease(CancellationToken revoked, Action release) : IDisposable
-    {
-        private Action? _release = release;
-        internal CancellationToken Revoked { get; } = revoked;
-        public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
-    }
-
     private sealed class GrantState(long issued)
     {
         internal long Issued { get; } = issued;
         internal int Streams { get; set; }
         internal CancellationTokenSource Revoked { get; } = new();
     }
-
-    private long Workspace { get; } = workspace;
 }

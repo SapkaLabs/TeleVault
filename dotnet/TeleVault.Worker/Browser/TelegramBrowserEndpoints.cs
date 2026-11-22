@@ -14,12 +14,12 @@ internal static class TelegramBrowserEndpoints
         var telegram = app.MapGroup("/api/v1/telegram");
 
         telegram.MapGet("/setup", (HttpRequest request, CancellationToken _) =>
-            TypedResults.Ok(api.Setup(access.Authorize(Bearer(request)))))
+            TypedResults.Ok(api.Setup(access.ResolvePrincipal(Bearer(request)))))
             .WithName("GetTelegramSetup").WithSummary("Read the protected registration and account status");
 
         telegram.MapPut("/setup", async (HttpRequest request, CancellationToken cancellation) =>
         {
-            var grant = access.Authorize(Bearer(request));
+            var grant = access.ResolvePrincipal(Bearer(request));
             var input = await ReadBodyAsync<RegisterTelegramRequest>(request, cancellation);
             api.Register(grant, input.ApiId, input.ApiHash);
             return TypedResults.NoContent();
@@ -27,14 +27,14 @@ internal static class TelegramBrowserEndpoints
 
         telegram.MapPost("/accounts", async (HttpRequest request, CancellationToken cancellation) =>
         {
-            var grant = access.Authorize(Bearer(request));
+            var grant = access.ResolvePrincipal(Bearer(request));
             var input = await ReadBodyAsync<CreateAccountRequest>(request, cancellation);
             return TypedResults.Created("/api/v1/telegram/setup", api.CreateAccount(grant, input.Name));
         }).WithName("CreateTelegramAccount").WithSummary("Create a named Telegram account in the owner workspace");
 
         telegram.MapPost("/accounts/{account:long}/login-attempts", async (long account, HttpRequest request, CancellationToken cancellation) =>
         {
-            var grant = access.Authorize(Bearer(request));
+            var grant = access.ResolvePrincipal(Bearer(request));
             var input = await ReadBodyAsync<BeginLoginRequest>(request, cancellation);
             return TypedResults.Accepted((string?)null, api.Begin(grant, account, input.Phone));
         }).WithName("BeginTelegramLogin").WithSummary("Start a durable Telegram sign-in attempt");
@@ -42,7 +42,7 @@ internal static class TelegramBrowserEndpoints
         telegram.MapPost("/accounts/{account:long}/login-attempts/{attempt}", async (long account, string attempt,
             HttpRequest request, CancellationToken cancellation) =>
         {
-            var grant = access.Authorize(Bearer(request));
+            var grant = access.ResolvePrincipal(Bearer(request));
             if (!Guid.TryParseExact(attempt, "N", out Guid id))
                 throw new KeyNotFoundException("The Telegram login attempt was not found.");
             var input = await ReadBodyAsync<AdvanceLoginRequest>(request, cancellation);
@@ -60,7 +60,7 @@ internal static class TelegramBrowserEndpoints
 
         telegram.MapPost("/accounts/{account:long}/control", async (long account, HttpRequest request, CancellationToken cancellation) =>
         {
-            var grant = access.Authorize(Bearer(request));
+            var grant = access.ResolvePrincipal(Bearer(request));
             var input = await ReadBodyAsync<string>(request, cancellation);
             TelegramAccountControl control = input switch
             {
@@ -76,19 +76,19 @@ internal static class TelegramBrowserEndpoints
 
         telegram.MapGet("/accounts/{account:long}/policy", (long account, long? after, string? search,
             HttpRequest request, CancellationToken _) =>
-            TypedResults.Ok(api.Catalog(access.Authorize(Bearer(request)), account, after ?? 0, search ?? string.Empty)))
+            TypedResults.Ok(api.Catalog(access.ResolvePrincipal(Bearer(request)), account, after ?? 0, search ?? string.Empty)))
             .WithName("GetTelegramChatPolicy").WithSummary("Read one page of the account's chat catalog");
 
         telegram.MapPost("/accounts/{account:long}/discovery", async (long account, HttpRequest request, CancellationToken cancellation) =>
         {
-            var grant = access.Authorize(Bearer(request));
+            var grant = access.ResolvePrincipal(Bearer(request));
             var input = await ReadBodyAsync<DiscoverChatsRequest>(request, cancellation);
             return TypedResults.Ok(new DiscoveryResponse(await api.DiscoverAsync(grant, account, input.Restart, cancellation)));
         }).WithName("DiscoverTelegramChats").WithSummary("Discover named chats in the authorized Telegram account");
 
         telegram.MapPut("/accounts/{account:long}/selection", async (long account, HttpRequest request, CancellationToken cancellation) =>
         {
-            var grant = access.Authorize(Bearer(request));
+            var grant = access.ResolvePrincipal(Bearer(request));
             var input = await ReadBodyAsync<SetSelectionsRequest>(request, cancellation, BodyLimit);
             return TypedResults.Ok(api.Select(grant, account, input.ExpectedRevision, input.Edits));
         }).WithName("SetTelegramChatSelection").WithSummary("Change task selection at the expected capture policy revision");
@@ -96,7 +96,7 @@ internal static class TelegramBrowserEndpoints
         app.MapPut("/api/v1/accounts/{account:long}/chats/{chat:long}/selection", async (long account, long chat,
             HttpRequest request, CancellationToken cancellation) =>
         {
-            var grant = access.Authorize(Bearer(request));
+            var grant = access.ResolvePrincipal(Bearer(request));
             var input = await ReadBodyAsync<SetSelectionRequest>(request, cancellation);
             return TypedResults.Ok(api.Select(grant, account, input.ExpectedRevision, [new TelegramSelectionEdit(chat, input.Selected)]));
         }).WithName("SetChatSelection").WithSummary("Change selection of one chat at the expected capture policy revision");

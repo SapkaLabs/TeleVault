@@ -1,3 +1,4 @@
+using TeleVault.Contracts;
 using System.Buffers;
 using System.Globalization;
 using System.Text;
@@ -21,7 +22,7 @@ internal sealed class ArchiveMediaEndpoint(SqliteArchiveMetadata archive, IBinar
     private async Task OpenAsync(HttpContext context, long account, long media, CancellationToken cancellationToken)
     {
         var request = context.Request;
-        var grant = access.Authorize(BrowserAccessEndpoints.Bearer(request));
+        var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
         var scope = new AccountArchive(grant.Workspace, account);
         var revision = new MediaRevisionId(media);
         bool preview = WantsPreview(request);
@@ -103,7 +104,7 @@ internal sealed class ArchiveMediaEndpoint(SqliteArchiveMetadata archive, IBinar
         }
     }
 
-    private async Task StreamAsync(HttpContext context, OwnerBrowserAccess.Grant grant, AccountArchive scope, MediaRevisionId revision,
+    private async Task StreamAsync(HttpContext context, Principal grant, AccountArchive scope, MediaRevisionId revision,
         ReaderOriginal original, IPublishedOriginal file, ByteRange range, ByteRange? selected, string etag, bool preview,
         CancellationToken cancellationToken)
     {

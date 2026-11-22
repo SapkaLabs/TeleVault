@@ -35,7 +35,7 @@ internal static class ArchiveReaderEndpoints
         var chatReader = accountReader.MapGroup("/chats/{chat:long}");
         chatReader.MapPost("", async (HttpRequest request, long account, long chat, CancellationToken cancellation) =>
         {
-            var grant = access.Authorize(BrowserAccessEndpoints.Bearer(request));
+            var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
             var query = await BrowserAccessEndpoints.ReadBodyAsync<ReaderTimelineQuery>(request, cancellation);
             var timeline = archive.ReadReaderTimeline(new AccountArchive(grant.Workspace, account), chat, query);
             return grant.Admit(() => TypedResults.Ok(timeline));
@@ -56,7 +56,7 @@ internal static class ArchiveReaderEndpoints
 
         accountReader.MapPost("/search", async (HttpRequest request, long account, CancellationToken cancellation) =>
         {
-            var grant = access.Authorize(BrowserAccessEndpoints.Bearer(request));
+            var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
             var query = await BrowserAccessEndpoints.ReadBodyAsync<ReaderSearchQuery>(request, cancellation, 2048);
             var matches = archive.SearchReader(new AccountArchive(grant.Workspace, account), query);
             return grant.Admit(() => TypedResults.Ok(matches));
@@ -68,7 +68,7 @@ internal static class ArchiveReaderEndpoints
 
         reader.MapPut("/preferences", async (HttpRequest request, CancellationToken cancellation) =>
         {
-            var grant = access.Authorize(BrowserAccessEndpoints.Bearer(request));
+            var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
             var input = await BrowserAccessEndpoints.ReadBodyAsync<ReaderPreferenceChange>(request, cancellation);
             return grant.Admit(() => TypedResults.Ok(archive.SaveReaderPreferences(grant.Workspace, input)));
         }).WithName("SaveReaderPreferences").WithSummary("Save the authorized reader location or revision-checked theme");
@@ -90,7 +90,7 @@ internal static class ArchiveReaderEndpoints
 
     private static IResult Read<T>(OwnerBrowserAccess access, HttpRequest request, Func<long, T> read)
     {
-        var grant = access.Authorize(BrowserAccessEndpoints.Bearer(request));
+        var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
         var value = read(grant.Workspace);
         return grant.Admit(() => TypedResults.Ok(value));
     }
