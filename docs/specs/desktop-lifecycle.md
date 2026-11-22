@@ -1,6 +1,6 @@
 # Desktop control window and service lifecycle
 
-The owner requested one visible desktop control window on normal launch. The browser remains the place to read the archive, connect Telegram accounts and configure capture. Windows is the first delivery target. The shutdown contract also applies when another desktop OS gains support. [Product requirement R02](baseline.md#requirement-provenance) · [Stop confirmation and service scope](https://github.com/SapkaLabs/TeleVault/issues/60)
+The owner requested one visible desktop control window on normal launch. The browser remains the place to read the archive, connect Telegram accounts and configure capture. Windows 11 x64 is the only MVP desktop qualification target. The shutdown contract applies when another desktop OS qualifies after the MVP. [Desktop qualification scope](../adr/0009-windows-only-mvp-desktop-qualification.md) [Product requirement R02](baseline.md#requirement-provenance) · [Stop confirmation and service scope](https://github.com/SapkaLabs/TeleVault/issues/60)
 
 ## What the owner controls
 

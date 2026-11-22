@@ -12,6 +12,15 @@ _Avoid_: Account when referring to archive ownership.
 A person who signs into TeleVault and receives permissions in one or more workspaces.
 _Avoid_: Telegram user when referring to application access.
 
+**Workspace membership**:
+An application user's relationship to one workspace, with a role and scoped grants that govern access to it.
+
+**Principal**:
+The effective application authority for one workspace, including the acting identity, allowed Telegram accounts and permitted operations.
+
+**Ownership generation**:
+The current term of one runtime's authority over a connected Telegram account. Work from an older term cannot change the account archive.
+
 **Telegram account**:
 A Telegram identity connected to a workspace to supply accessible chats and messages.
 _Avoid_: Tenant, application user.
