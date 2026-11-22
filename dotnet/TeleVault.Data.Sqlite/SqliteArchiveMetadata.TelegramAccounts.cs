@@ -159,6 +159,18 @@ internal sealed partial class SqliteArchiveMetadata
             if (command.ExecuteScalar() is long workGeneration && workGeneration > proposed.Generation)
                 return null;
 
+            if (proposed.Phase is TelegramAccountPhase.Connected && proposed.TelegramUser is { } verified &&
+                HasOtherIdentityBinding(transaction, expected.Scope, verified))
+            {
+                proposed = proposed with
+                {
+                    Attempt = null,
+                    TelegramUser = current.TelegramUser,
+                    UnconfirmedLogin = false,
+                    Phase = new TelegramAccountPhase.Revoking(new(TelegramLoginProblem.IdentityMismatch)),
+                };
+            }
+
             var saved = proposed with { Revision = checked(current.Revision + 1) };
             command.Parameters.AddWithValue("$authorization", TelegramAuthorizationJson.Write(saved));
             command.CommandText = """
@@ -171,6 +183,20 @@ internal sealed partial class SqliteArchiveMetadata
             transaction.Commit();
             return expected with { Authorization = saved };
         }
+    }
+
+    private static bool HasOtherIdentityBinding(SqliteTransaction transaction, AccountArchive scope, long telegramUser)
+    {
+        using var command = CreateScopedCommand(transaction.Connection!, scope, """
+            SELECT EXISTS (
+                SELECT 1 FROM telegram_accounts
+                WHERE (workspace_id <> $workspace OR account_id <> $account)
+                  AND json_extract(authorization, '$.telegram_user') = $telegram_user
+            )
+            """);
+        command.Transaction = transaction;
+        command.Parameters.AddWithValue("$telegram_user", telegramUser);
+        return command.ExecuteScalar() is 1L;
     }
 
     private static void ApplyTelegramWorkControl(SqliteTransaction transaction, AccountArchive scope, TelegramAccountAuthorization account)

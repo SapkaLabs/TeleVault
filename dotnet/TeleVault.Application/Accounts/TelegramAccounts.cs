@@ -572,9 +572,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
 
             if (reply is TelegramLoginReply.Authorized success)
             {
-                bool mismatch = record.TelegramUser is { } expected && expected != success.TelegramUserId ||
-                    archive.ReadTelegramSetup(current.Scope.WorkspaceId).Accounts.Any(other =>
-                        other.Scope != current.Scope && other.Authorization.TelegramUser == success.TelegramUserId);
+                bool mismatch = record.TelegramUser is { } expected && expected != success.TelegramUserId;
                 return Save(current, mismatch
                     ? record with { Attempt = null, UnconfirmedLogin = false, Phase = new Revoking(new(TelegramLoginProblem.IdentityMismatch)) }
                     : record with { TelegramUser = success.TelegramUserId, UnconfirmedLogin = false, Phase = new Connected(record.WasPaused) });

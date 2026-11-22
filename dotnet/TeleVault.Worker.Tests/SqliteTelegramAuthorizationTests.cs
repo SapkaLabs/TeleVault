@@ -121,6 +121,38 @@ public sealed class SqliteTelegramAuthorizationTests
         Assert.AreEqual(record, TelegramAuthorizationJson.Read(root.GetRawText()));
     }
 
+    [TestMethod]
+    public void VerifiedIdentityCannotActivateInTwoWorkspaces()
+    {
+        using var fixture = new Fixture();
+        using var archive = fixture.Open(create: true);
+        fixture.Execute("INSERT INTO workspaces VALUES (2)");
+        Guid registrationA = Guid.NewGuid();
+        Guid registrationB = Guid.NewGuid();
+        Assert.IsTrue(archive.TrySaveTelegramRegistration(1, null, registrationA));
+        Assert.IsTrue(archive.TrySaveTelegramRegistration(2, null, registrationB));
+        var a = archive.CreateTelegramAccount(1, "Synthetic A");
+        var b = archive.CreateTelegramAccount(2, "Synthetic B");
+        Assert.AreEqual(a.Scope.AccountId, b.Scope.AccountId);
+        a = Save(archive, a, a.Authorization with
+        {
+            Generation = 1, TelegramUser = 101, Registration = registrationA,
+            Phase = new TelegramAccountPhase.Connected(false),
+        });
+
+        b = Save(archive, b, b.Authorization with
+        {
+            Generation = 1, TelegramUser = 101, Registration = registrationB,
+            Phase = new TelegramAccountPhase.Connected(false),
+        });
+
+        var conflict = Assert.IsInstanceOfType<TelegramAccountPhase.Revoking>(b.Authorization.Phase);
+        Assert.AreEqual(TelegramLoginProblem.IdentityMismatch, conflict.Problem?.Kind);
+        Assert.IsNull(b.Authorization.TelegramUser);
+        Assert.AreEqual(a.Authorization, archive.ReadTelegramAccount(a.Scope)!.Authorization);
+        Assert.AreEqual(0L, fixture.Scalar("SELECT source_enabled FROM work_account WHERE workspace_id = 2"));
+    }
+
     private static TelegramAccountSnapshot Save(
         SqliteArchiveMetadata archive, TelegramAccountSnapshot expected, TelegramAccountAuthorization next) =>
         archive.TrySaveTelegramAuthorization(expected, next) ?? throw new AssertFailedException("Expected authorization update.");
