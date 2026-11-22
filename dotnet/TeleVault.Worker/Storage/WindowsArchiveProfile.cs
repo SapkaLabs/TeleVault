@@ -11,10 +11,8 @@ using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Storage;
 
-public enum ArchiveMovePhase { Preparing, Copying, Verifying, Switching }
-
 /// <summary>The desktop-owned archive selection and offline operations for one Windows profile.</summary>
-public sealed class WindowsArchiveProfile
+public sealed class WindowsArchiveProfile : IArchiveLocation
 {
     private const string Locator = "archive.locator";
     private const string Bootstrap = "archive.bootstrap";

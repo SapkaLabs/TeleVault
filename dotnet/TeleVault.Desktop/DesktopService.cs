@@ -1,6 +1,5 @@
 using TeleVault.Platform;
 using System.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using TeleVault.Diagnostics;
 using TeleVault.Worker;
 using TeleVault.Worker.Storage;
@@ -22,12 +21,8 @@ internal sealed class DesktopService : IAsyncDisposable
         _diagnostics = diagnostics;
         _browser = browser;
         _initialDirectory = initialDirectory;
-        _worker = new ArchiveWorkerHost(services =>
-        {
-            services.AddSingleton(new WorkerDiagnostics(_run, _diagnostics));
-            archive.RegisterArchive(services, _initialDirectory);
-            archive.RegisterBrowser(services, Path.Combine(AppContext.BaseDirectory, "reader"));
-        });
+        _worker = ArchiveWorkerHost.ForArchive(archive, Path.Combine(AppContext.BaseDirectory, "reader"),
+            () => _initialDirectory, () => new WorkerDiagnostics(_run, _diagnostics));
     }
 
     internal async Task StartAsync(CancellationToken cancellationToken)

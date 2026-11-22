@@ -2,12 +2,21 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using TeleVault.Worker.Browser;
+using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker;
 
 /// <summary>Owns one Generic Host per archive worker run.</summary>
 public sealed class ArchiveWorkerHost(Action<IServiceCollection>? registerModules = null) : IAsyncDisposable
 {
+    internal static ArchiveWorkerHost ForArchive(WindowsArchiveProfile archive, string assetDirectory,
+        Func<string?> initialDirectory, Func<WorkerDiagnostics> diagnostics) => new(services =>
+    {
+        services.AddSingleton(diagnostics());
+        archive.RegisterArchive(services, initialDirectory());
+        archive.RegisterBrowser(services, assetDirectory);
+    });
+
     private readonly SemaphoreSlim _transition = new(1);
     private IHost? _runningHost;
     private bool _disposed;

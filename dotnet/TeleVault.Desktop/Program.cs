@@ -24,7 +24,7 @@ internal static class Program
             return 2;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
-                                      InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or Win32Exception)
+                                      InvalidOperationException or System.Data.Common.DbException or Win32Exception)
         {
             Console.Error.WriteLine(args.Contains("--log-level", StringComparer.Ordinal)
                 ? "TeleVault could not read or save the diagnostic level."

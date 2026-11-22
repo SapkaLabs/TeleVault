@@ -12,7 +12,7 @@ internal sealed class MainWindow : Form
     private static readonly TimeSpan EndSessionBudget = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan DiagnosticDrainBudget = TimeSpan.FromSeconds(1);
     private readonly DesktopService _service;
-    private readonly WindowsArchiveProfile _archive;
+    private readonly IArchiveLocation _archive;
     private readonly DiagnosticLog _diagnostics;
     private readonly ComboBox _logLevel = new() { AccessibleName = "Diagnostic level", DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Label _diagnosticHealth = new() { AutoSize = true, AccessibleName = "Diagnostic health" };
@@ -40,7 +40,7 @@ internal sealed class MainWindow : Form
     internal bool EndSessionCommitted { get; private set; }
     internal bool ControlledFatal { get; private set; }
 
-    internal MainWindow(DesktopService service, WindowsArchiveProfile archive, DiagnosticLog diagnostics)
+    internal MainWindow(DesktopService service, IArchiveLocation archive, DiagnosticLog diagnostics)
     {
         _service = service;
         _archive = archive;
