@@ -1,0 +1,1684 @@
+{
+  "Machine": {
+    "Name": "OPERON-BENCH",
+    "Windows": "Microsoft Windows 11 Pro",
+    "Version": "10.0.26200",
+    "Build": "26200.9974",
+    "DisplayVersion": "25H2",
+    "CPU": [
+      {
+        "Name": "Intel(R) Core(TM) i9-14900K",
+        "NumberOfCores": 2,
+        "NumberOfLogicalProcessors": 4
+      }
+    ],
+    "RAMBytes": 8588820480,
+    "FileSystem": "NTFS",
+    "Storage": {
+      "FriendlyName": "Msft Virtual Disk",
+      "BusType": "SAS",
+      "Size": 137438953472
+    },
+    "AvailableBytes": 4688003072,
+    "Browser": [
+      {
+        "Name": "msedge.exe",
+        "Version": "158.0.4370.33"
+      }
+    ]
+  },
+  "Tools": {
+    "SDK": "11.0.100",
+    "SDKRuntimes": [
+      "Microsoft.NETCore.App 11.0.0",
+      "Microsoft.WindowsDesktop.App 11.0.0",
+      "Microsoft.AspNetCore.App 11.0.0"
+    ],
+    "Node": "v24.12.0",
+    "Npm": "11.6.2",
+    "PowerShell": "PowerShell 7.6.0",
+    "DotnetTrace": "10.0.750501+ad724c4b85e7ae775e42f393c6e95a7557a57954",
+    "DotnetCounters": "10.0.750501+ad724c4b85e7ae775e42f393c6e95a7557a57954"
+  },
+  "Build": {
+    "Configuration": "Release",
+    "RID": "win-x64",
+    "SelfContained": false,
+    "ContinuousIntegrationBuild": true,
+    "DebugType": "None",
+    "CommitMetadataProperty": "SourceRevisionId",
+    "Reader": "Packaged"
+  },
+  "SourceArchives": [
+    {
+      "File": "televault-part5-mvp-4d52b75.zip",
+      "SHA256": "52269EA07F030B0ED142BDF105CCAA673468EAA327E440C88D874766AD9871F8",
+      "Commit": "4d52b754072e29ccdaa759b868950f50eee047cf"
+    },
+    {
+      "File": "televault-part5-overhaul-825098e.zip",
+      "SHA256": "D7433E9A0BFC6F3C61506A01855C68E013CD972C45A721CDD29C303A511C6586",
+      "Commit": "825098e39ee65822896dc17008f9dc21645b6121"
+    }
+  ],
+  "FixtureArchive": {
+    "File": "televault-part5-fixture-87bcdc1.zip",
+    "SHA256": "3E87019859B54E612F3637B7DA2AF40C29E5B92B595AEE2A54322FE6291E9545",
+    "BaselineDefine": "MVP_BASELINE",
+    "CandidateDefine": null,
+    "BaselineBuildExit": 0,
+    "CandidateBuildExit": 0
+  },
+  "Packages": [
+    {
+      "Build": "4d52b75",
+      "SHA256": "81FDD972FE8D4AC37FB53262EA0BAABECEA81CA4AC7CDD76902FCEAE82DF716C",
+      "Bytes": 85603567,
+      "InformationalVersion": "1.0.0+4d52b754072e29ccdaa759b868950f50eee047cf",
+      "ReadyToRun": false,
+      "RuntimeTarget": ".NETCoreApp,Version=v11.0/win-x64",
+      "RuntimeOptions": {
+        "tfm": "net11.0",
+        "frameworks": [
+          {
+            "name": "Microsoft.NETCore.App",
+            "version": "11.0.0"
+          },
+          {
+            "name": "Microsoft.WindowsDesktop.App",
+            "version": "11.0.0"
+          },
+          {
+            "name": "Microsoft.AspNetCore.App",
+            "version": "11.0.0"
+          }
+        ],
+        "configProperties": {
+          "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+          "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false,
+          "CSWINRT_USE_WINDOWS_UI_XAML_PROJECTIONS": false
+        }
+      },
+      "ResolvedDotNetLibraries": [
+        {
+          "NameVersion": "IKVM.ByteCode/9.3.13",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "IKVM/8.16.3",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "jspecify/1.0.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "Microsoft.Data.Sqlite.Core/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.Data.Sqlite/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.Extensions.DependencyModel/8.0.2",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "NLog/6.2.2",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "org.apache.logging.log4j.core/2.26.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "org.apache.logging.log4j.layout.template.json/2.26.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "org.apache.logging.log4j/2.26.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "SQLite/3.53.4",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.bundle_e_sqlite3/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.config.e_sqlite3/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.core/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.provider.e_sqlite3/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "System.Data.Odbc/8.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "TeleVault.Worker/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "WTelegramClient/4.4.11",
+          "Type": "package"
+        }
+      ],
+      "ReaderRuntimeDependencies": [
+        {
+          "Name": "react",
+          "Version": "19.3.1"
+        },
+        {
+          "Name": "react-dom",
+          "Version": "19.3.1"
+        },
+        {
+          "Name": "zod",
+          "Version": "4.6.7"
+        },
+        {
+          "Name": "scheduler",
+          "Version": "0.28.0"
+        }
+      ],
+      "RedistributableNotices": [
+        {
+          "Path": "ikvm\\win-x64\\LICENSE.md",
+          "Bytes": 18205,
+          "SHA256": "0E0915A18AEB27A5492B6A4075C1EDD58E6CF19D893966823ADDDC68EDE0131E"
+        },
+        {
+          "Path": "LICENSE",
+          "Bytes": 1100,
+          "SHA256": "1645BC23A48A19DCBA0C5313DFE179ADDF76881F3723BB4FD81821C29F0E9F2C"
+        },
+        {
+          "Path": "licenses\\log4j-api-NOTICE.txt",
+          "Bytes": 177,
+          "SHA256": "315F0FBDBB0239F5D69BE1D58818669A6E12770142DE8D5999255C63FC283331"
+        },
+        {
+          "Path": "licenses\\log4j-core-NOTICE.txt",
+          "Bytes": 224,
+          "SHA256": "8BDD97E7E16E1EF6294F54B2C120AF4B5CB2C8B1E204523AC3B59C7025296405"
+        },
+        {
+          "Path": "licenses\\log4j-layout-template-json-NOTICE.txt",
+          "Bytes": 194,
+          "SHA256": "3DDCAED669E9063B341A4ED0F09A7EE54075FDAE44D3134B9BC664E651745E79"
+        },
+        {
+          "Path": "licenses\\Log4j-LICENSE.txt",
+          "Bytes": 11568,
+          "SHA256": "1E257BE27232DA482B596FCB37C3EF4185E3C40CCB7C33FF07B37976590BC67A"
+        },
+        {
+          "Path": "licenses\\Microsoft.Data.Sqlite-LICENSE.txt",
+          "Bytes": 1137,
+          "SHA256": "A89886665765362EB77E0F8E26602C924520041D1711B2EEDC136434FE4D01AB"
+        },
+        {
+          "Path": "licenses\\NLog-LICENSE.txt",
+          "Bytes": 1584,
+          "SHA256": "7E777498943258F8C2ED81DD5E83A9B6475E0DFA622BA5BCA5046C604157D778"
+        },
+        {
+          "Path": "licenses\\react-dom.txt",
+          "Bytes": 1088,
+          "SHA256": "DA6D3703ED11CBE42BD212C725957C98DA23CBFF1998C05FA4B3D976D1A58E93"
+        },
+        {
+          "Path": "licenses\\react.txt",
+          "Bytes": 1088,
+          "SHA256": "DA6D3703ED11CBE42BD212C725957C98DA23CBFF1998C05FA4B3D976D1A58E93"
+        },
+        {
+          "Path": "licenses\\SQLite-LICENSE.txt",
+          "Bytes": 66,
+          "SHA256": "289379D297422514CB1D5D68CBF1E2A94EEADBA37027900AACE4CF0203C9C4B4"
+        },
+        {
+          "Path": "licenses\\SQLitePCLRaw-LICENSE.txt",
+          "Bytes": 11560,
+          "SHA256": "3DDF9BE5C28FE27DAD143A5DC76EEA25222AD1DD68934A047064E56ED2FA40C5"
+        },
+        {
+          "Path": "licenses\\SQLitePCLRaw-NOTICE.txt",
+          "Bytes": 1742,
+          "SHA256": "A51A18EACE420059234E15FC62E018ED22F12CE0090AC9E2396DE9C14FE555CF"
+        },
+        {
+          "Path": "licenses\\WTelegramClient-LICENSE.txt",
+          "Bytes": 1101,
+          "SHA256": "D49761E78C147B66B8D7B8063E738F03F2CCC23B01E9B6A7FBED3CAEF0290ACB"
+        },
+        {
+          "Path": "licenses\\zod.txt",
+          "Bytes": 1072,
+          "SHA256": "3F1189B28E3866E0D979968D466B78F813F76827CFDCA1FBB124CC0A5C8841F8"
+        }
+      ]
+    },
+    {
+      "Build": "825098e-r2r",
+      "SHA256": "7037112896395F17540F9350C853F04F720F68444601BB854891DC0F015CF34C",
+      "Bytes": 341387194,
+      "InformationalVersion": "1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "ReadyToRun": true,
+      "RuntimeTarget": ".NETCoreApp,Version=v11.0/win-x64",
+      "RuntimeOptions": {
+        "tfm": "net11.0",
+        "frameworks": [
+          {
+            "name": "Microsoft.NETCore.App",
+            "version": "11.0.0"
+          },
+          {
+            "name": "Microsoft.AspNetCore.App",
+            "version": "11.0.0"
+          }
+        ],
+        "configProperties": {
+          "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+          "System.Reflection.NullabilityInfoContext.IsSupported": true,
+          "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+        }
+      },
+      "ResolvedDotNetLibraries": [
+        {
+          "NameVersion": "Avalonia.Angle.Windows.Natives/2.1.27548.20260419",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Desktop/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.FreeDesktop.AtSpi/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.FreeDesktop/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.HarfBuzz/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Native/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Remote.Protocol/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Skia/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Themes.Fluent/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Win32/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.X11/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "HarfBuzzSharp.NativeAssets.Win32/8.3.1.3",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "HarfBuzzSharp/8.3.1.3",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "IKVM.ByteCode/9.3.13",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "IKVM/8.16.3",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "jspecify/1.0.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "MicroCom.Runtime/0.11.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.Data.Sqlite.Core/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.EntityFrameworkCore.Abstractions/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.EntityFrameworkCore.Relational/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.EntityFrameworkCore.Sqlite.Core/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.EntityFrameworkCore.Sqlite/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.EntityFrameworkCore/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.Extensions.DependencyModel/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "NLog/6.2.2",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "org.apache.logging.log4j.core/2.26.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "org.apache.logging.log4j.layout.template.json/2.26.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "org.apache.logging.log4j/2.26.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "SkiaSharp.NativeAssets.Win32/3.119.4",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SkiaSharp/3.119.4",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLite/3.53.4",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.bundle_e_sqlite3/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.config.e_sqlite3/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.core/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.provider.e_sqlite3/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "System.Data.Odbc/8.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "System.Security.Cryptography.ProtectedData/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "TeleVault.Application/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Contracts/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Data.Sqlite/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Data/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Platform.Windows/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Platform/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Telegram/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Web/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Worker/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "Tmds.DBus.Protocol/0.94.1",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "WTelegramClient/4.4.11",
+          "Type": "package"
+        }
+      ],
+      "ReaderRuntimeDependencies": [
+        {
+          "Name": "react",
+          "Version": "19.3.1"
+        },
+        {
+          "Name": "react-dom",
+          "Version": "19.3.1"
+        },
+        {
+          "Name": "zod",
+          "Version": "4.6.7"
+        },
+        {
+          "Name": "scheduler",
+          "Version": "0.28.0"
+        }
+      ],
+      "RedistributableNotices": [
+        {
+          "Path": "ikvm\\win-x64\\LICENSE.md",
+          "Bytes": 18205,
+          "SHA256": "0E0915A18AEB27A5492B6A4075C1EDD58E6CF19D893966823ADDDC68EDE0131E"
+        },
+        {
+          "Path": "LICENSE",
+          "Bytes": 1100,
+          "SHA256": "1645BC23A48A19DCBA0C5313DFE179ADDF76881F3723BB4FD81821C29F0E9F2C"
+        },
+        {
+          "Path": "licenses\\ANGLE-LICENSE.txt",
+          "Bytes": 1675,
+          "SHA256": "54AFF7276217DF9F6B5181613999D208C9E40D2B1D51BF55217837E6871A4A63"
+        },
+        {
+          "Path": "licenses\\Avalonia-LICENSE.txt",
+          "Bytes": 1118,
+          "SHA256": "6C392BBEFC6BFBEE31527EB96728476A736342D30A829C0B02DE0AE06B0831E2"
+        },
+        {
+          "Path": "licenses\\log4j-api-NOTICE.txt",
+          "Bytes": 177,
+          "SHA256": "315F0FBDBB0239F5D69BE1D58818669A6E12770142DE8D5999255C63FC283331"
+        },
+        {
+          "Path": "licenses\\log4j-core-NOTICE.txt",
+          "Bytes": 224,
+          "SHA256": "8BDD97E7E16E1EF6294F54B2C120AF4B5CB2C8B1E204523AC3B59C7025296405"
+        },
+        {
+          "Path": "licenses\\log4j-layout-template-json-NOTICE.txt",
+          "Bytes": 194,
+          "SHA256": "3DDCAED669E9063B341A4ED0F09A7EE54075FDAE44D3134B9BC664E651745E79"
+        },
+        {
+          "Path": "licenses\\Log4j-LICENSE.txt",
+          "Bytes": 11568,
+          "SHA256": "1E257BE27232DA482B596FCB37C3EF4185E3C40CCB7C33FF07B37976590BC67A"
+        },
+        {
+          "Path": "licenses\\MicroCom-LICENSE.txt",
+          "Bytes": 1093,
+          "SHA256": "B37DEB3C1AEF4DAD9DCCFB56ABA063012979FC8FD115BA7AAD5215515D380CDE"
+        },
+        {
+          "Path": "licenses\\Microsoft.Data.Sqlite-LICENSE.txt",
+          "Bytes": 1137,
+          "SHA256": "A89886665765362EB77E0F8E26602C924520041D1711B2EEDC136434FE4D01AB"
+        },
+        {
+          "Path": "licenses\\NLog-LICENSE.txt",
+          "Bytes": 1584,
+          "SHA256": "7E777498943258F8C2ED81DD5E83A9B6475E0DFA622BA5BCA5046C604157D778"
+        },
+        {
+          "Path": "licenses\\ProtectedData-LICENSE.txt",
+          "Bytes": 1137,
+          "SHA256": "A89886665765362EB77E0F8E26602C924520041D1711B2EEDC136434FE4D01AB"
+        },
+        {
+          "Path": "licenses\\ProtectedData-NOTICE.txt",
+          "Bytes": 93617,
+          "SHA256": "E3A241A6CF35167D82BF7E081DE9641C59D10D2DBD8824409817BED31980D407"
+        },
+        {
+          "Path": "licenses\\react-dom.txt",
+          "Bytes": 1088,
+          "SHA256": "DA6D3703ED11CBE42BD212C725957C98DA23CBFF1998C05FA4B3D976D1A58E93"
+        },
+        {
+          "Path": "licenses\\react.txt",
+          "Bytes": 1088,
+          "SHA256": "DA6D3703ED11CBE42BD212C725957C98DA23CBFF1998C05FA4B3D976D1A58E93"
+        },
+        {
+          "Path": "licenses\\SkiaSharp-HarfBuzzSharp-LICENSE.txt",
+          "Bytes": 1110,
+          "SHA256": "BC2EB4F37D574F9B1B67DA2B17E14D151618850527D78F7323239E7518DF5B77"
+        },
+        {
+          "Path": "licenses\\SkiaSharp-HarfBuzzSharp-NOTICE.txt",
+          "Bytes": 137059,
+          "SHA256": "98ACF9D4D6083959988C884F630CDFF760F94BFEB9ACF57774653E08C23D1E45"
+        },
+        {
+          "Path": "licenses\\SQLite-LICENSE.txt",
+          "Bytes": 66,
+          "SHA256": "289379D297422514CB1D5D68CBF1E2A94EEADBA37027900AACE4CF0203C9C4B4"
+        },
+        {
+          "Path": "licenses\\SQLitePCLRaw-LICENSE.txt",
+          "Bytes": 11560,
+          "SHA256": "3DDF9BE5C28FE27DAD143A5DC76EEA25222AD1DD68934A047064E56ED2FA40C5"
+        },
+        {
+          "Path": "licenses\\SQLitePCLRaw-NOTICE.txt",
+          "Bytes": 1742,
+          "SHA256": "A51A18EACE420059234E15FC62E018ED22F12CE0090AC9E2396DE9C14FE555CF"
+        },
+        {
+          "Path": "licenses\\Tmds.DBus-LICENSE.txt",
+          "Bytes": 1172,
+          "SHA256": "227230DEE09393374A8684B10AA8B2E1C8CEAFB96AE6B2E3A71318B9E2D0EED4"
+        },
+        {
+          "Path": "licenses\\WTelegramClient-LICENSE.txt",
+          "Bytes": 1101,
+          "SHA256": "D49761E78C147B66B8D7B8063E738F03F2CCC23B01E9B6A7FBED3CAEF0290ACB"
+        },
+        {
+          "Path": "licenses\\zod.txt",
+          "Bytes": 1072,
+          "SHA256": "3F1189B28E3866E0D979968D466B78F813F76827CFDCA1FBB124CC0A5C8841F8"
+        }
+      ]
+    },
+    {
+      "Build": "825098e",
+      "SHA256": "353A5F8651FF6430B942B7323EBB67E6B268CBE537E0B7096A6CB9B590FFB770",
+      "Bytes": 225078394,
+      "InformationalVersion": "1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "ReadyToRun": false,
+      "RuntimeTarget": ".NETCoreApp,Version=v11.0/win-x64",
+      "RuntimeOptions": {
+        "tfm": "net11.0",
+        "frameworks": [
+          {
+            "name": "Microsoft.NETCore.App",
+            "version": "11.0.0"
+          },
+          {
+            "name": "Microsoft.AspNetCore.App",
+            "version": "11.0.0"
+          }
+        ],
+        "configProperties": {
+          "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+          "System.Reflection.NullabilityInfoContext.IsSupported": true,
+          "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+        }
+      },
+      "ResolvedDotNetLibraries": [
+        {
+          "NameVersion": "Avalonia.Angle.Windows.Natives/2.1.27548.20260419",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Desktop/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.FreeDesktop.AtSpi/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.FreeDesktop/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.HarfBuzz/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Native/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Remote.Protocol/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Skia/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Themes.Fluent/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.Win32/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia.X11/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Avalonia/12.1.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "HarfBuzzSharp.NativeAssets.Win32/8.3.1.3",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "HarfBuzzSharp/8.3.1.3",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "IKVM.ByteCode/9.3.13",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "IKVM/8.16.3",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "jspecify/1.0.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "MicroCom.Runtime/0.11.6",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.Data.Sqlite.Core/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.EntityFrameworkCore.Abstractions/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.EntityFrameworkCore.Relational/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.EntityFrameworkCore.Sqlite.Core/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.EntityFrameworkCore.Sqlite/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.EntityFrameworkCore/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "Microsoft.Extensions.DependencyModel/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "NLog/6.2.2",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "org.apache.logging.log4j.core/2.26.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "org.apache.logging.log4j.layout.template.json/2.26.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "org.apache.logging.log4j/2.26.0.0",
+          "Type": "reference"
+        },
+        {
+          "NameVersion": "SkiaSharp.NativeAssets.Win32/3.119.4",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SkiaSharp/3.119.4",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLite/3.53.4",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.bundle_e_sqlite3/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.config.e_sqlite3/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.core/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "SQLitePCLRaw.provider.e_sqlite3/3.0.5",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "System.Data.Odbc/8.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "System.Security.Cryptography.ProtectedData/11.0.0",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "TeleVault.Application/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Contracts/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Data.Sqlite/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Data/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Platform.Windows/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Platform/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Telegram/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Web/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault.Worker/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "TeleVault/1.0.0",
+          "Type": "project"
+        },
+        {
+          "NameVersion": "Tmds.DBus.Protocol/0.94.1",
+          "Type": "package"
+        },
+        {
+          "NameVersion": "WTelegramClient/4.4.11",
+          "Type": "package"
+        }
+      ],
+      "ReaderRuntimeDependencies": [
+        {
+          "Name": "react",
+          "Version": "19.3.1"
+        },
+        {
+          "Name": "react-dom",
+          "Version": "19.3.1"
+        },
+        {
+          "Name": "zod",
+          "Version": "4.6.7"
+        },
+        {
+          "Name": "scheduler",
+          "Version": "0.28.0"
+        }
+      ],
+      "RedistributableNotices": [
+        {
+          "Path": "ikvm\\win-x64\\LICENSE.md",
+          "Bytes": 18205,
+          "SHA256": "0E0915A18AEB27A5492B6A4075C1EDD58E6CF19D893966823ADDDC68EDE0131E"
+        },
+        {
+          "Path": "LICENSE",
+          "Bytes": 1100,
+          "SHA256": "1645BC23A48A19DCBA0C5313DFE179ADDF76881F3723BB4FD81821C29F0E9F2C"
+        },
+        {
+          "Path": "licenses\\ANGLE-LICENSE.txt",
+          "Bytes": 1675,
+          "SHA256": "54AFF7276217DF9F6B5181613999D208C9E40D2B1D51BF55217837E6871A4A63"
+        },
+        {
+          "Path": "licenses\\Avalonia-LICENSE.txt",
+          "Bytes": 1118,
+          "SHA256": "6C392BBEFC6BFBEE31527EB96728476A736342D30A829C0B02DE0AE06B0831E2"
+        },
+        {
+          "Path": "licenses\\log4j-api-NOTICE.txt",
+          "Bytes": 177,
+          "SHA256": "315F0FBDBB0239F5D69BE1D58818669A6E12770142DE8D5999255C63FC283331"
+        },
+        {
+          "Path": "licenses\\log4j-core-NOTICE.txt",
+          "Bytes": 224,
+          "SHA256": "8BDD97E7E16E1EF6294F54B2C120AF4B5CB2C8B1E204523AC3B59C7025296405"
+        },
+        {
+          "Path": "licenses\\log4j-layout-template-json-NOTICE.txt",
+          "Bytes": 194,
+          "SHA256": "3DDCAED669E9063B341A4ED0F09A7EE54075FDAE44D3134B9BC664E651745E79"
+        },
+        {
+          "Path": "licenses\\Log4j-LICENSE.txt",
+          "Bytes": 11568,
+          "SHA256": "1E257BE27232DA482B596FCB37C3EF4185E3C40CCB7C33FF07B37976590BC67A"
+        },
+        {
+          "Path": "licenses\\MicroCom-LICENSE.txt",
+          "Bytes": 1093,
+          "SHA256": "B37DEB3C1AEF4DAD9DCCFB56ABA063012979FC8FD115BA7AAD5215515D380CDE"
+        },
+        {
+          "Path": "licenses\\Microsoft.Data.Sqlite-LICENSE.txt",
+          "Bytes": 1137,
+          "SHA256": "A89886665765362EB77E0F8E26602C924520041D1711B2EEDC136434FE4D01AB"
+        },
+        {
+          "Path": "licenses\\NLog-LICENSE.txt",
+          "Bytes": 1584,
+          "SHA256": "7E777498943258F8C2ED81DD5E83A9B6475E0DFA622BA5BCA5046C604157D778"
+        },
+        {
+          "Path": "licenses\\ProtectedData-LICENSE.txt",
+          "Bytes": 1137,
+          "SHA256": "A89886665765362EB77E0F8E26602C924520041D1711B2EEDC136434FE4D01AB"
+        },
+        {
+          "Path": "licenses\\ProtectedData-NOTICE.txt",
+          "Bytes": 93617,
+          "SHA256": "E3A241A6CF35167D82BF7E081DE9641C59D10D2DBD8824409817BED31980D407"
+        },
+        {
+          "Path": "licenses\\react-dom.txt",
+          "Bytes": 1088,
+          "SHA256": "DA6D3703ED11CBE42BD212C725957C98DA23CBFF1998C05FA4B3D976D1A58E93"
+        },
+        {
+          "Path": "licenses\\react.txt",
+          "Bytes": 1088,
+          "SHA256": "DA6D3703ED11CBE42BD212C725957C98DA23CBFF1998C05FA4B3D976D1A58E93"
+        },
+        {
+          "Path": "licenses\\SkiaSharp-HarfBuzzSharp-LICENSE.txt",
+          "Bytes": 1110,
+          "SHA256": "BC2EB4F37D574F9B1B67DA2B17E14D151618850527D78F7323239E7518DF5B77"
+        },
+        {
+          "Path": "licenses\\SkiaSharp-HarfBuzzSharp-NOTICE.txt",
+          "Bytes": 137059,
+          "SHA256": "98ACF9D4D6083959988C884F630CDFF760F94BFEB9ACF57774653E08C23D1E45"
+        },
+        {
+          "Path": "licenses\\SQLite-LICENSE.txt",
+          "Bytes": 66,
+          "SHA256": "289379D297422514CB1D5D68CBF1E2A94EEADBA37027900AACE4CF0203C9C4B4"
+        },
+        {
+          "Path": "licenses\\SQLitePCLRaw-LICENSE.txt",
+          "Bytes": 11560,
+          "SHA256": "3DDF9BE5C28FE27DAD143A5DC76EEA25222AD1DD68934A047064E56ED2FA40C5"
+        },
+        {
+          "Path": "licenses\\SQLitePCLRaw-NOTICE.txt",
+          "Bytes": 1742,
+          "SHA256": "A51A18EACE420059234E15FC62E018ED22F12CE0090AC9E2396DE9C14FE555CF"
+        },
+        {
+          "Path": "licenses\\Tmds.DBus-LICENSE.txt",
+          "Bytes": 1172,
+          "SHA256": "227230DEE09393374A8684B10AA8B2E1C8CEAFB96AE6B2E3A71318B9E2D0EED4"
+        },
+        {
+          "Path": "licenses\\WTelegramClient-LICENSE.txt",
+          "Bytes": 1101,
+          "SHA256": "D49761E78C147B66B8D7B8063E738F03F2CCC23B01E9B6A7FBED3CAEF0290ACB"
+        },
+        {
+          "Path": "licenses\\zod.txt",
+          "Bytes": 1072,
+          "SHA256": "3F1189B28E3866E0D979968D466B78F813F76827CFDCA1FBB124CC0A5C8841F8"
+        }
+      ]
+    }
+  ],
+  "Tests": [
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "RefusesFutureSchemaWithoutChangingDatabase",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "SearchCountsAndSnippetsUseTheAccountScopeAcrossProjectionRebuild",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "StopDrainsBeforeAllowingAnotherRun",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "EmptyDatabaseMigratesAndReopensWithItsCommittedCheckpoint",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Setup\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "NativeApprovalSelectsExactlyOneChallengingTabAndCancellationClosesTheLaunch",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "OverlappingIdentifiersResolveOnlyToThePrincipalsWorkspace",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "CancelFencesLateAuthorizationAndRetriesRemoteRevocation",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.Retry\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "CountAndAgePruningAdvanceTheRetainedFloorWithoutDeletingAccountState",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "DialogDiscoveryKeepsUsersAndGroupsWithTheSameNumericIdSeparate",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "TooOldCursorReseedsOnlyWithDurableGapAndReconciliation",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "LiveDifferenceRestartsFromTheCommittedPositionAfterAnInFlightPageIsFenced",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "RuntimeCannotUseAnothersAuthorityOrAStaleFence (\"Capture.Receive\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Advance\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Roster\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ConvertsKnownRpcFailuresToSafeOutcomes",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Media\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "CheckpointRoundTripPreservesIndependentPositionsAndHoles",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ChannelPositionAndPeerCacheRecoverTogetherWithoutReplacingTheCommonPosition",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "PolicyConflictsAndStaleGenerationAndAttemptsCannotCommit",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ChallengeFailuresCanBeRetriedAndPauseSurvivesVerifiedRestart",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "DiscoveryAndReselectionStayScopedAndFenceAnInFlightPage",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Discover\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "VerifiedIdentityCannotActivateInTwoWorkspaces",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ChannelSnapshotDoesNotAdvanceThePositionAndKnownDeleteStaysScoped",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Policy.ReadSelection\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "RetainsConflictingEvidenceWithoutResurrectingADeletion",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Original.Locate\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "RevocationAndShutdownInvalidatePreviouslyAuthorizedHandles",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "StaleReplyCannotReactivateOneAccountOrChangeAnother",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "PreviouslyConfiguredArchiveDoesNotRecreateMissingDatabase",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "LaunchIsOneUseAndAnExpiredOrPreviouslyIssuedGrantCannotCommit",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "AdvertisesOnlyTelegramSuppliedResendTiming",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "BackfillRestartsAtTheCommittedPageAndPreservesTheLiveProjection",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "PendingBootstrapsAndLiveGrantsHaveIndependentCapacityLimits",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Register\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "HistoryKeepsAnUpperBoundAndRejectsARepeatedPage",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "TimelineUsesSourceOrderAndHistoryKeepsTheCaptureOrder",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "HealthyReopenRetainsEpochAndOnlyReturnsRequestedWorkspaceEvents",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ManifestRejectsMissingBytesAndUnsafeKeys",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "InitialSetupCanRetryAfterWritingTheStoreMarker",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "FailedDrainDisposesRunAndPreventsRestart",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "EventStreamsShareTheGrantLimitAndAreSignaledOnRevocation",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "LaunchExchangeResolveAndRevokeStayBoundToTheIssuingAccess",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "FreshArchiveIsCompatibleWithTheDeclaredRuntime",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Control\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Accounts\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "AccountEventAndCaptureAuthorityRollBackTogether",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.Snapshot\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Search\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Conversation\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.ReadPreferences\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Timeline\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.RecheckStorage\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "OpensExistingArchiveWithoutResettingCheckpoint",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Original.Open\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "RejectsStaleAuthoritiesAndRecordsAGapWithoutReplacingTheRecoveryVector",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "CommonDifferencePreservesBothTransitionsAtOnePositionAndUnresolvedDeletion",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "RuntimeCannotUseAnothersAuthorityOrAStaleFence (\"Capture.ReceiveChannel\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.CreateAccount\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "RenewalOfTheSameDocumentLeavesMessageIdentityStable",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.SavePreferences\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.ReadRuntime\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "RuntimeCannotUseAnothersAuthorityOrAStaleFence (\"Media.Download\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Original.ReadBlock\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "AReopenedChallengeKeepsItsAttemptAndMountsTheExistingSession",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "WorkspaceMembershipFencesRolesAccountsAndPreviouslyAdmittedStreams",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "FailedInitialMigrationRollsBackSchemaAndCanRetry",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ReplayingCommittedBatchDoesNotCreateWorkHistoryOrNotifications",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.History\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Begin\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "CommitsEveryOutcomeAndRetainsRepeatedEditsAcrossRestart",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Snapshot\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "RefreshedTelegramReferenceMustPreserveTheIntendedFileAndVariant",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.ReadJobs\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "FailureAtPublicationRollsBackTheEntireIntakeAndCanRetry",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.ReplayAfter\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Storage\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Policy.SaveSelection\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ChallengesHaveABoundedCapacityPerLaunch",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.worker.tests",
+      "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Retained\")",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "ConfirmedMoveDrainsBeforeCopyAndLeavesServiceStopped",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "DetectsWrongIdentityAndNeverPublishesACopy",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "StartupFailureAllowsRetryAndUnsafeShutdownCannotRestart",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "MissingOrWrongStoreNeverCreatesAnEmptyReplacement",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "RefusesCorruptAndConflictingOriginalsWithoutReplacingThem",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "AuthorizedBrowserCommandsContinueTheSameCodeAndPasswordAttempt",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "DoesNotPublishARevisionWhenProtectedStorageRejectsTheWrite",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "DeniedReplacementPreservesThePreviousFileAndLatchesTheFailure",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "RestoredCopyCanBeSelectedInAFreshProfile",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "ReopensActualBytesForOnlyTheBoundOwner",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "VerifiedCopyPreservesSourceAndCanResumeAfterAnInterruptedFile",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "RejectsAnExistingNonprivateStagingDirectoryBeforeWritingArchiveData",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "StageCanResumeAtLastCommittedOffsetAfterUncommittedWrites",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "CommandsRequiringAChallengeFailBeforeConnecting",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "StoragePressureRequiresTheResumeMarginForOnlyTheScopedJob",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "InterruptedAttemptAndRetryBudgetSurviveRestart",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "InterruptedStagingAndPublishedButUnattachedOriginalRecoverByTheSameKey",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "LoopbackBootstrapAndTelegramSetupUseTheExistingWireContract",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "ReplacesOnlyARegistrationWithoutDependentAccounts",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "ArchiveMustBeStoppedAndExistingDestinationMustMatch",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "WorkerOpensSavedArchiveAndRefusesToRecreateAMissingOne",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "ReopenRecoversVerifiedPublicationAndReadsOnlyRequestedBytes",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "ExistingArchiveCannotHaveTwoConcurrentWriters",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "ReaderWireContractKeepsOverlappingAccountHistorySearchAndOriginalsScoped",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "EventStreamReplaysCommittedChangesAndClosesAfterGrantRevocation",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "ResidentAcceptsActivationAfterAClientDisconnectsBeforeListening",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "ArchivedOriginalRangeRequiresItsWorkspaceAndAccountAndMustBeAvailable",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "RechecksGenerationImmediatelyBeforePublishing",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "StartAndStopRetainTheArchiveAndCloseBrowserAccess",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "OfflineCopyKeepsSelectionAndMoveSwitchesOnlyToTheVerifiedDirectory",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "InterruptedRestoreKeepsWorkerOfflineUntilVerifiedSelectionIsCommitted",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "ReopensProtectedChallengeAndRemovesRevokedFiles",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "EndSessionCancelsAnInFlightStartAndWaitsForCleanup",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "CaptureRecordsBindToArchiveAccountAndPurposeAcrossReauthorization",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "televault.windows.tests",
+      "Name": "LiveCaptureCommitsWhileAnOriginalIsWaitingOnItsSource",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "node-dotnet",
+      "Name": "ASP.NET reader supports protected setup, independent challenges, capture, media and browser reopen",
+      "Result": "Passed"
+    },
+    {
+      "Suite": "node-legacy",
+      "Name": "Windows executable path: named selection, live commit, rollback, relaunch, and restart",
+      "Result": "Failed"
+    },
+    {
+      "Suite": "node-legacy",
+      "Name": "Windows HTTP body deadlines and request admission protect bootstrap exchange",
+      "Result": "Failed"
+    },
+    {
+      "Suite": "node-legacy",
+      "Name": "Edge restores only the sanitized launch location in a disposable profile",
+      "Result": "Failed"
+    },
+    {
+      "Suite": "node-legacy",
+      "Name": "browser Telegram setup and independent account recovery use protected test sessions",
+      "Result": "Failed"
+    },
+    {
+      "Suite": "node-legacy",
+      "Name": "retained replay crosses a process restart and resnapshots an expired stream",
+      "Result": "Failed"
+    },
+    {
+      "Suite": "node-legacy",
+      "Name": "selected accounts receive live observations and history through the Windows backend",
+      "Result": "Failed"
+    },
+    {
+      "Suite": "node-legacy",
+      "Name": "retained originals authorize native Edge media, ranges, downloads and revocation",
+      "Result": "Failed"
+    },
+    {
+      "Suite": "node-legacy",
+      "Name": "Windows Edge reader keeps its anchor, focus and search context through live changes",
+      "Result": "Failed"
+    }
+  ],
+  "Notes": [
+    "All eight legacy Node tests failed in fixture startup with spawnSync cargo ENOENT. The overhaul archive also lacks Cargo.toml.",
+    "Scale seeding deferred due to local fixed NTFS capacity.",
+    "Desktop samples are single fixture-ready observations before browser access."
+  ],
+  "Seeds": [
+    {
+      "Role": "baseline",
+      "Size": "desktop",
+      "Exit": 0,
+      "ElapsedSeconds": 11.2795847,
+      "DatabaseBytes": 32903168,
+      "Workspaces": 1,
+      "Accounts": 2,
+      "Chats": 40,
+      "Messages": 100000
+    },
+    {
+      "Role": "candidate",
+      "Size": "desktop",
+      "Exit": 0,
+      "ElapsedSeconds": 31.712675599999997,
+      "DatabaseBytes": 50679808,
+      "Workspaces": 1,
+      "Accounts": 2,
+      "Chats": 40,
+      "Messages": 100000
+    }
+  ],
+  "DesktopSamples": [
+    {
+      "Role": "baseline",
+      "Size": "desktop",
+      "Phase": "Fixture ready, before browser access",
+      "ReadySeconds": 0.2607203,
+      "WorkingSetBytes": 51187712,
+      "PrivateBytes": 14020608,
+      "GCAllocatedBytes": 1752120
+    },
+    {
+      "Role": "candidate",
+      "Size": "desktop",
+      "Phase": "Fixture ready, before browser access",
+      "ReadySeconds": 1.1784884,
+      "WorkingSetBytes": 114978816,
+      "PrivateBytes": 50163712,
+      "GCAllocatedBytes": 48842248
+    }
+  ]
+}
