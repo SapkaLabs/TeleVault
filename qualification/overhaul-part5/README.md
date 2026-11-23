@@ -1,10 +1,22 @@
 # Part 5 Windows performance and closing checks
 
-The comparison uses the last pre-overhaul Windows .NET MVP at `4d52b754072e29ccdaa759b868950f50eee047cf` and the Part 4 integration at `825098e39ee65822896dc17008f9dc21645b6121`. The Windows desktop qualification target is Windows 11 x64. [ADR 0009](../../docs/adr/0009-windows-only-mvp-desktop-qualification.md) describes the post-MVP platform and diagnostics work.
+The Windows desktop qualification target is Windows 11 x64. The baseline is the last pre-overhaul Windows .NET MVP at `4d52b754072e29ccdaa759b868950f50eee047cf`. The initial comparison used the Part 4 integration at `825098e39ee65822896dc17008f9dc21645b6121`, followed by the Part 5 rerun on the new bench volume. [ADR 0009](../../docs/adr/0009-windows-only-mvp-desktop-qualification.md) describes the post-MVP platform and diagnostics work.
 
 Builds, tests and measurements in this record ran on OPERON-BENCH. Windows 11 Pro 25H2 build 26200.9974 exposed two Intel Core i9-14900K cores, four logical processors and 8,588,820,480 bytes of RAM. The filesystem is NTFS on a 128 GiB Microsoft virtual SAS disk. The browser is Microsoft Edge 158.0.4370.33. The SDK was 11.0.100, the shared frameworks 11.0.0, and the reader was built with Node 24.12.0 and npm 11.6.2. The [build and component results](bench-build-and-component-results.json) include the pinned archive transfers, exact build configuration, runtime and dependency inventories, notice digests, per-test outcomes and initial benchmark observations.
 
 ## Compared packages
+
+The final comparison on the added D: volume uses the original MVP and the Part 5 package at `5d51dc374ca9301dcaea0d4adaaa98f967509266`. The package source includes both the transport correction and the caught-up replay change. The inventories record resolved libraries, redistributed notices and binary digests.
+
+| D: package | ZIP bytes | SHA-256 |
+| --- | ---: | --- |
+| [MVP](d-volume/package-inventory-4d52b75.json) | 85,603,567 | `81fdd972fe8d4ac37fb53262ea0baabecea81ca4ac7cdd76902fceae82df716c` |
+| [Part 5 overhaul](d-volume/package-inventory-5d51dc3.json) | 225,078,394 | `9f39762f83688bf0db83e25e0157c3295ee9b06d69b92a80b51f5d6c55324a9e` |
+| [Part 5 ReadyToRun](d-volume/package-inventory-5d51dc3-r2r.json) | 341,439,854 | `e481e7aafb9df73af7073bdc5fe8e86530fd73f9f4d629d22e5e9f6e9dfbcfaa` |
+
+The matched Part 5 ReadyToRun ZIP is 116,361,460 bytes (51.7%) larger than the default. [Source transfer and fixture digests](d-volume/source-fixture-hashes.json) · [Part 5 product DLL digests](d-volume/pins-5d51dc3.json)
+
+The initial C: comparison and the earlier native warmups used the following package builds.
 
 Each package is Release win-x64 and framework-dependent. ZIP sizes use the same uncompressed packaging method.
 
@@ -14,13 +26,15 @@ Each package is Release win-x64 and framework-dependent. ZIP sizes use the same 
 | Overhaul | 225,078,394 | `353a5f8651ff6430b942b7323ebb67e6b268cbe537e0b7096a6cb9b590ffb770` |
 | Overhaul ReadyToRun | 341,387,194 | `7037112896395f17540f9350c853f04f720f68444601bb854891dc0f015cf34c` |
 
-The ReadyToRun build has a managed native header and adds 116,308,800 ZIP bytes (51.7%) over the default overhaul package. The default stays framework-dependent without ReadyToRun. Native AOT was not run. EF Core's current precompilation is experimental and excludes dynamic query composition used in the archive reader. WTelegramClient's project documentation gives no Native AOT compatibility guarantee. [Microsoft EF Core precompilation limitations](https://learn.microsoft.com/ef/core/performance/nativeaot-and-precompiled-queries#limitations) · [WTelegramClient](https://github.com/wiz0u/WTelegramClient)
+The initial ReadyToRun build has a managed native header and adds 116,308,800 ZIP bytes (51.7%) over the default overhaul package. The default stays framework-dependent without ReadyToRun. Native AOT was not run. EF Core's current precompilation is experimental and excludes dynamic query composition used in the archive reader. WTelegramClient's project documentation gives no Native AOT compatibility guarantee. [Microsoft EF Core precompilation limitations](https://learn.microsoft.com/ef/core/performance/nativeaot-and-precompiled-queries#limitations) · [WTelegramClient](https://github.com/wiz0u/WTelegramClient)
 
 ## Workloads
 
 The owner approved 1 workspace, 2 synthetic Telegram accounts, 40 chats and 100,000 messages for the desktop workload, and 5 workspaces, 10 Telegram accounts, 1,000 chats and 10,000,000 messages for the scale workload. The [fixture](../../dotnet/qualification/ReaderBrowserFixture/BenchmarkArchive.cs) stages each schema with the same chat names, message bodies, source timestamps and search term distribution. The ordinary worker initializes the archive and the fixture seeds its history offline. The seed verifies foreign keys and the number of observations and search rows. Read operations use workspace 1 in each build. Other workspaces supply data volume and competing FTS rows. The [synthetic Telegram source](../../dotnet/qualification/ReaderBrowserFixture/BenchmarkSource.cs) provides deterministic capture and a small PNG. No external Telegram account or existing archive is involved.
 
-The desktop seeds took 11.3 and 31.7 seconds and occupied 32,903,168 and 50,679,808 bytes respectively. These are fixture preparation observations. The scale seed requires bench capacity for both native archive formats, WAL and profiling. The desktop row sizes project to roughly 8.4 GB across the two scale databases.
+The initial desktop seeds on C: took 11.3 and 31.7 seconds and occupied 32,903,168 and 50,679,808 bytes respectively. The new fixed D: volume is a 136,365,211,648-byte Microsoft virtual SAS disk with NTFS and GPT. It had 136,244,580,352 free bytes at initial inventory. Both 100,000-message and both 10,000,000-message seeds completed on D: with the same approved dimensions. The scale databases occupied 3,501,658,112 bytes for MVP and 5,530,734,592 bytes for Part 5 after checkpoint, just over 9.0 GB combined. The volume retained 113,047,384,064 bytes at metadata export. Seed times are setup observations and seeding overlapped. [D: disk](d-volume/D-disk.json) · [Machine inventory](d-volume/machine.json) · [Initial volumes](d-volume/disks-initial.json) · [Completed seeds](d-volume/seeds-completed.json)
+
+At the resumed-run inventory, C: had 281,780,224 bytes free. Windows reported hibernation unavailable and the hibernation file was absent. The bench left the Windows power setting as found. Automatic approval blocked deletion of a separate NuGet HTTP cache, so that cleanup did not run. At metadata export C: reported 3,409,842,176 free bytes. [Power-state readout](d-volume/powercfg-a.txt) · [Approval result](d-volume/NuGet-http-cache-approval.txt) · [Volume status](d-volume/storage-at-metadata-export.json)
 
 ### Reproduce on the Windows bench
 
@@ -91,7 +105,7 @@ Commit `e37b2af` releases the synthetic history wait before fixture disposal. Th
 
 In the isolated Sandbox, guest-local fixtures seeded successfully. The stock overhaul and ReadyToRun warmups reached the native readiness detector at 6,290 and 6,144 ms. The monitor did not obtain the browser approval code, and the MVP readiness detector timed out. No stock sample completed end to end, so these warmups give neither a paired native-start result nor a ReadyToRun memory comparison. [Native warmup details](desktop/native-warmups.json)
 
-The owner-approved scale dataset was held for local storage. At the end of the subsequent Windows suite, the bench's only usable local NTFS volume had 287,703,040 bytes free, below TeleVault's 512 MiB media reserve. After installer cleanup and the paired replay run, the volume had about 590 MB free. Free space was back below the reserve, at 286,547,968 bytes, when the teardown smoke finished. The scale run and final stock rebuild require more capacity. [Capacity and rerun #109](https://github.com/SapkaLabs/TeleVault/issues/109)
+The scale dataset was initially held for local storage. C: had 287,703,040 bytes free at the end of a Windows suite, below TeleVault's 512 MiB media reserve. It recovered to about 590 MB after installer cleanup and fell back to 286,547,968 bytes at the teardown smoke. The owner added D: to resume with the approved scale and final stock build. [Capacity and rerun #109](https://github.com/SapkaLabs/TeleVault/issues/109)
 
 ## Windows walkthrough
 

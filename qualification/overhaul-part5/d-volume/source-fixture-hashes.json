@@ -1,0 +1,18 @@
+[
+    {
+        "Hash":  "B37A3787955129C75AC50FA4A1646F16DA99E3B1D55E2C36134B215178A4E96F",
+        "Path":  "D:\\TeleVault-Part5\\inbox\\televault-part5-5d51dc3.zip"
+    },
+    {
+        "Hash":  "9EE4F778DF42449EA14106953A1CD5E4D168B815D745519C68E8315AC0CDF737",
+        "Path":  "D:\\TeleVault-Part5\\fixtures\\4d52b75\\TeleVault.ReaderBrowserFixture.dll"
+    },
+    {
+        "Hash":  "537973D934B8EA44B0767AE4719F38FA22A49D43C3F346B7A74972CC68295505",
+        "Path":  "D:\\TeleVault-Part5\\fixtures\\5d51dc3\\TeleVault.ReaderBrowserFixture.dll"
+    },
+    {
+        "Hash":  "D22E970A766657D18B814A0ED12D3753A2F20F4C6594E0B72009F265D39430A9",
+        "Path":  "D:\\TeleVault-Part5\\src\\5d51dc3\\web\\tests\\dotnet\\part5-benchmark.cjs"
+    }
+]

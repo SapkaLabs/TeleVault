@@ -1,0 +1,7 @@
+{
+    "Number":  1,
+    "FriendlyName":  "Msft Virtual Disk",
+    "BusType":  "SAS",
+    "Size":  136365211648,
+    "PartitionStyle":  "GPT"
+}

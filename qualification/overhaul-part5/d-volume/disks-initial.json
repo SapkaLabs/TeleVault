@@ -1,0 +1,14 @@
+[
+    {
+        "DeviceID":  "C:",
+        "FileSystem":  "NTFS",
+        "Size":  136176463872,
+        "FreeSpace":  281780224
+    },
+    {
+        "DeviceID":  "D:",
+        "FileSystem":  "NTFS",
+        "Size":  136346333184,
+        "FreeSpace":  136244580352
+    }
+]

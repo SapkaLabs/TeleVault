@@ -1,0 +1,13 @@
+{
+    "OS":  "Microsoft Windows 11 Pro",
+    "Version":  "10.0.26200",
+    "Build":  "26200",
+    "RAMBytes":  8588820480,
+    "CPU":  [
+                "Intel(R) Core(TM) i9-14900K"
+            ],
+    "Cores":  2,
+    "Logical":  4,
+    "Edge":  "158.0.4370.33",
+    "WindowsUBR":  9974
+}

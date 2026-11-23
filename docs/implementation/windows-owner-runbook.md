@@ -4,7 +4,7 @@ The Windows 11 x64 package requires the x64 .NET and ASP.NET Core shared runtime
 
 ## First launch and browser access
 
-1. Start `TeleVault.exe`. Wait for **Running** in the control window. Enter the approval code shown in the default browser into TeleVault's desktop window.
+1. Start `TeleVault.exe`. Wait for **Started** in the control window. Enter the approval code shown in the default browser into TeleVault's desktop window.
 2. Open **Settings** in the browser to configure Telegram app registration, add an account and complete its login prompts. Select only the chats you want to archive. Confirm that the applied revision catches up with the desired revision.
 3. Use **Open browser** in the control window to approve a new tab after closing, locking or refreshing the previous tab. Minimize to the tray to leave the worker running. Use **Stop**, confirm, and wait for **Stopped** before offline operations. **Start** reopens the selected archive. Use tray **Exit TeleVault** before replacing the executable folder or running an offline command.
 
