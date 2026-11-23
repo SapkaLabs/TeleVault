@@ -1,0 +1,1814 @@
+[
+  {
+    "Run": {
+      "Name": "4d52b75-desktop-reads",
+      "FreeAfter": 113014190080,
+      "FreeBefore": 113014452224,
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark.cjs",
+        "mvp",
+        "desktop",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/4d52b75/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/4d52b75/publish/reader",
+        "D:/TeleVault-Part5/seeds/4d52b75-desktop-retry",
+        "reads"
+      ],
+      "Exit": 0,
+      "Timeout": false,
+      "ElapsedMs": 4457
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "mvp",
+        "size": "desktop",
+        "scenario": "reads",
+        "workerReadyMs": 322.66200000000003,
+        "firstArchivePageMs": 1666.9861,
+        "idle": {
+          "workingSet": 72097792,
+          "privateBytes": 23138304,
+          "managedAllocated": 5210576,
+          "cpuMs": 1234.375
+        },
+        "idleWindow": {
+          "ms": 2007.3717000000001,
+          "cpuMs": 375,
+          "managedAllocated": 89656
+        },
+        "timelineMs": [
+          15.900000000023283,
+          14,
+          15.599999999976717,
+          15.899999999906868,
+          14.70000000006985
+        ],
+        "searchMs": [
+          15.599999999976717,
+          9.29999999993015,
+          9.899999999906868,
+          9.199999999953434,
+          13.300000000046566
+        ]
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "Name": "5d51dc3-desktop-reads",
+      "FreeAfter": 113014190080,
+      "FreeBefore": 113014190080,
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark.cjs",
+        "overhaul",
+        "desktop",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/5d51dc3/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/5d51dc3/publish/reader",
+        "D:/TeleVault-Part5/seeds/5d51dc3-desktop",
+        "reads"
+      ],
+      "Exit": 0,
+      "Timeout": false,
+      "ElapsedMs": 13107
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "reads",
+        "workerReadyMs": 8005.7979000000005,
+        "firstArchivePageMs": 10135.1093,
+        "idle": {
+          "workingSet": 143781888,
+          "privateBytes": 58294272,
+          "managedAllocated": 64694984,
+          "cpuMs": 3625
+        },
+        "idleWindow": {
+          "ms": 2012.5582000000013,
+          "cpuMs": 1265.625,
+          "managedAllocated": 3250144
+        },
+        "timelineMs": [
+          10.300000000046566,
+          7.699999999953434,
+          7.799999999930151,
+          8.099999999976717,
+          7
+        ],
+        "searchMs": [
+          255.30000000004657,
+          10,
+          9.599999999976717,
+          9.599999999976717,
+          9.400000000023283
+        ]
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "Name": "4d52b75-scale-reads",
+      "FreeAfter": 113014181888,
+      "FreeBefore": 113014185984,
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark.cjs",
+        "mvp",
+        "scale",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/4d52b75/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/4d52b75/publish/reader",
+        "D:/TeleVault-Part5/seeds/4d52b75-scale",
+        "reads"
+      ],
+      "Exit": 0,
+      "Timeout": false,
+      "ElapsedMs": 106608
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "mvp",
+        "size": "scale",
+        "scenario": "reads",
+        "workerReadyMs": 503.39740000000006,
+        "firstArchivePageMs": 84787.5324,
+        "idle": {
+          "workingSet": 77926400,
+          "privateBytes": 28164096,
+          "managedAllocated": 9093296,
+          "cpuMs": 41343.75
+        },
+        "idleWindow": {
+          "ms": 2003.4334999999992,
+          "cpuMs": 31.25,
+          "managedAllocated": 89760
+        },
+        "timelineMs": [
+          45.90000000002328,
+          42.09999999997672,
+          42.5,
+          44.59999999997672,
+          42.90000000002328
+        ],
+        "searchMs": [
+          17189.600000000093,
+          444.5,
+          424.9000000000233,
+          455.30000000004657,
+          453.79999999993015
+        ]
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "Name": "5d51dc3-scale-reads",
+      "FreeAfter": 113014181888,
+      "FreeBefore": 113014181888,
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark.cjs",
+        "overhaul",
+        "scale",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/5d51dc3/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/5d51dc3/publish/reader",
+        "D:/TeleVault-Part5/seeds/5d51dc3-scale",
+        "reads"
+      ],
+      "Exit": 0,
+      "Timeout": false,
+      "ElapsedMs": 24366
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "scale",
+        "scenario": "reads",
+        "workerReadyMs": 1787.1288,
+        "firstArchivePageMs": 3951.1766000000002,
+        "idle": {
+          "workingSet": 145035264,
+          "privateBytes": 59994112,
+          "managedAllocated": 66010128,
+          "cpuMs": 3437.5
+        },
+        "idleWindow": {
+          "ms": 2013.3396000000002,
+          "cpuMs": 1171.875,
+          "managedAllocated": 3017400
+        },
+        "timelineMs": [
+          13,
+          11.199999999953434,
+          9.29999999993015,
+          9.5,
+          12.300000000046566
+        ],
+        "searchMs": [
+          15904.199999999953,
+          464.19999999995343,
+          446.5999999999767,
+          448.89999999990687,
+          463.5999999999767
+        ]
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "Name": "4d52b75-desktop-full",
+      "FreeAfter": 113012490240,
+      "FreeBefore": 113014181888,
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark.cjs",
+        "mvp",
+        "desktop",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/4d52b75/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/4d52b75/publish/reader",
+        "D:/TeleVault-Part5/seeds/4d52b75-desktop-retry",
+        "full"
+      ],
+      "Exit": 0,
+      "Timeout": false,
+      "ElapsedMs": 75798
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "mvp",
+        "size": "desktop",
+        "scenario": "full",
+        "workerReadyMs": 357.0891,
+        "firstArchivePageMs": 1506.3391000000001,
+        "idle": {
+          "workingSet": 69963776,
+          "privateBytes": 23457792,
+          "managedAllocated": 5357368,
+          "cpuMs": 1203.125
+        },
+        "idleWindow": {
+          "ms": 2009.6529,
+          "cpuMs": 78.125,
+          "managedAllocated": 97792
+        },
+        "timelineMs": [
+          15.20000000006985,
+          15,
+          14,
+          14.699999999953434,
+          14.599999999976717
+        ],
+        "searchMs": [
+          14.800000000046566,
+          9.699999999953434,
+          9.29999999993015,
+          9,
+          8.5
+        ]
+      },
+      {
+        "phase": "capture",
+        "kind": "mvp",
+        "size": "desktop",
+        "scenario": "full",
+        "workerReadyMs": 357.0891,
+        "firstArchivePageMs": 1506.3391000000001,
+        "idle": {
+          "workingSet": 69963776,
+          "privateBytes": 23457792,
+          "managedAllocated": 5357368,
+          "cpuMs": 1203.125
+        },
+        "idleWindow": {
+          "ms": 2009.6529,
+          "cpuMs": 78.125,
+          "managedAllocated": 97792
+        },
+        "timelineMs": [
+          15.20000000006985,
+          15,
+          14,
+          14.699999999953434,
+          14.599999999976717
+        ],
+        "searchMs": [
+          14.800000000046566,
+          9.699999999953434,
+          9.29999999993015,
+          9,
+          8.5
+        ],
+        "slowReaderStart": {
+          "workingSet": 93855744,
+          "privateBytes": 38084608,
+          "managedAllocated": 10356728,
+          "cpuMs": 6140.625
+        },
+        "backfillMemory": [
+          {
+            "workingSet": 105574400,
+            "privateBytes": 49917952,
+            "managedAllocated": 14027392,
+            "cpuMs": 7500
+          },
+          {
+            "workingSet": 103931904,
+            "privateBytes": 47308800,
+            "managedAllocated": 14068048,
+            "cpuMs": 7703.125
+          },
+          {
+            "workingSet": 103968768,
+            "privateBytes": 47308800,
+            "managedAllocated": 14099088,
+            "cpuMs": 7703.125
+          },
+          {
+            "workingSet": 104673280,
+            "privateBytes": 48168960,
+            "managedAllocated": 14314464,
+            "cpuMs": 7703.125
+          },
+          {
+            "workingSet": 104628224,
+            "privateBytes": 48386048,
+            "managedAllocated": 14468560,
+            "cpuMs": 8046.875
+          },
+          {
+            "workingSet": 104783872,
+            "privateBytes": 48582656,
+            "managedAllocated": 14499608,
+            "cpuMs": 8046.875
+          },
+          {
+            "workingSet": 105009152,
+            "privateBytes": 48906240,
+            "managedAllocated": 14656368,
+            "cpuMs": 8046.875
+          },
+          {
+            "workingSet": 111599616,
+            "privateBytes": 54571008,
+            "managedAllocated": 14778456,
+            "cpuMs": 8296.875
+          },
+          {
+            "workingSet": 105447424,
+            "privateBytes": 48590848,
+            "managedAllocated": 14810968,
+            "cpuMs": 8421.875
+          },
+          {
+            "workingSet": 106946560,
+            "privateBytes": 50135040,
+            "managedAllocated": 15945720,
+            "cpuMs": 8484.375
+          },
+          {
+            "workingSet": 110493696,
+            "privateBytes": 54140928,
+            "managedAllocated": 16148248,
+            "cpuMs": 8578.125
+          },
+          {
+            "workingSet": 106586112,
+            "privateBytes": 49278976,
+            "managedAllocated": 16188840,
+            "cpuMs": 8750
+          },
+          {
+            "workingSet": 106614784,
+            "privateBytes": 49344512,
+            "managedAllocated": 16205224,
+            "cpuMs": 8750
+          },
+          {
+            "workingSet": 115978240,
+            "privateBytes": 58564608,
+            "managedAllocated": 17502792,
+            "cpuMs": 9093.75
+          }
+        ],
+        "commitToDisplayMs": {
+          "lower": 238.844970703125,
+          "upper": 254.844970703125
+        },
+        "backfillBeforeForcedStop": 256,
+        "backfillBeforeForcedStopMs": 6651.57958984375,
+        "slowReaderDurableLag": 29,
+        "slowReaderEnd": {
+          "workingSet": 116445184,
+          "privateBytes": 58867712,
+          "managedAllocated": 17527376,
+          "cpuMs": 9093.75
+        }
+      },
+      {
+        "phase": "complete",
+        "kind": "mvp",
+        "size": "desktop",
+        "scenario": "full",
+        "workerReadyMs": 357.0891,
+        "firstArchivePageMs": 1506.3391000000001,
+        "idle": {
+          "workingSet": 69963776,
+          "privateBytes": 23457792,
+          "managedAllocated": 5357368,
+          "cpuMs": 1203.125
+        },
+        "idleWindow": {
+          "ms": 2009.6529,
+          "cpuMs": 78.125,
+          "managedAllocated": 97792
+        },
+        "timelineMs": [
+          15.20000000006985,
+          15,
+          14,
+          14.699999999953434,
+          14.599999999976717
+        ],
+        "searchMs": [
+          14.800000000046566,
+          9.699999999953434,
+          9.29999999993015,
+          9,
+          8.5
+        ],
+        "slowReaderStart": {
+          "workingSet": 93855744,
+          "privateBytes": 38084608,
+          "managedAllocated": 10356728,
+          "cpuMs": 6140.625
+        },
+        "backfillMemory": [
+          {
+            "workingSet": 105574400,
+            "privateBytes": 49917952,
+            "managedAllocated": 14027392,
+            "cpuMs": 7500
+          },
+          {
+            "workingSet": 103931904,
+            "privateBytes": 47308800,
+            "managedAllocated": 14068048,
+            "cpuMs": 7703.125
+          },
+          {
+            "workingSet": 103968768,
+            "privateBytes": 47308800,
+            "managedAllocated": 14099088,
+            "cpuMs": 7703.125
+          },
+          {
+            "workingSet": 104673280,
+            "privateBytes": 48168960,
+            "managedAllocated": 14314464,
+            "cpuMs": 7703.125
+          },
+          {
+            "workingSet": 104628224,
+            "privateBytes": 48386048,
+            "managedAllocated": 14468560,
+            "cpuMs": 8046.875
+          },
+          {
+            "workingSet": 104783872,
+            "privateBytes": 48582656,
+            "managedAllocated": 14499608,
+            "cpuMs": 8046.875
+          },
+          {
+            "workingSet": 105009152,
+            "privateBytes": 48906240,
+            "managedAllocated": 14656368,
+            "cpuMs": 8046.875
+          },
+          {
+            "workingSet": 111599616,
+            "privateBytes": 54571008,
+            "managedAllocated": 14778456,
+            "cpuMs": 8296.875
+          },
+          {
+            "workingSet": 105447424,
+            "privateBytes": 48590848,
+            "managedAllocated": 14810968,
+            "cpuMs": 8421.875
+          },
+          {
+            "workingSet": 106946560,
+            "privateBytes": 50135040,
+            "managedAllocated": 15945720,
+            "cpuMs": 8484.375
+          },
+          {
+            "workingSet": 110493696,
+            "privateBytes": 54140928,
+            "managedAllocated": 16148248,
+            "cpuMs": 8578.125
+          },
+          {
+            "workingSet": 106586112,
+            "privateBytes": 49278976,
+            "managedAllocated": 16188840,
+            "cpuMs": 8750
+          },
+          {
+            "workingSet": 106614784,
+            "privateBytes": 49344512,
+            "managedAllocated": 16205224,
+            "cpuMs": 8750
+          },
+          {
+            "workingSet": 115978240,
+            "privateBytes": 58564608,
+            "managedAllocated": 17502792,
+            "cpuMs": 9093.75
+          }
+        ],
+        "commitToDisplayMs": {
+          "lower": 238.844970703125,
+          "upper": 254.844970703125
+        },
+        "backfillBeforeForcedStop": 256,
+        "backfillBeforeForcedStopMs": 6651.57958984375,
+        "slowReaderDurableLag": 29,
+        "slowReaderEnd": {
+          "workingSet": 116445184,
+          "privateBytes": 58867712,
+          "managedAllocated": 17527376,
+          "cpuMs": 9093.75
+        },
+        "forcedStopToReaderMs": 774.345458984375,
+        "backfillAfterRestart": 320,
+        "forcedStopToResumedWorkMs": 1380.318359375
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "Name": "5d51dc3-desktop-full",
+      "FreeAfter": 113010323456,
+      "FreeBefore": 113012490240,
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark.cjs",
+        "overhaul",
+        "desktop",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/5d51dc3/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/5d51dc3/publish/reader",
+        "D:/TeleVault-Part5/seeds/5d51dc3-desktop",
+        "full"
+      ],
+      "Exit": 0,
+      "Timeout": false,
+      "ElapsedMs": 77497
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "full",
+        "workerReadyMs": 1197.8366,
+        "firstArchivePageMs": 2546.9076000000005,
+        "idle": {
+          "workingSet": 141328384,
+          "privateBytes": 58294272,
+          "managedAllocated": 65927624,
+          "cpuMs": 2453.125
+        },
+        "idleWindow": {
+          "ms": 2012.0897000000004,
+          "cpuMs": 828.125,
+          "managedAllocated": 3173896
+        },
+        "timelineMs": [
+          12.300000000046566,
+          10.100000000093132,
+          12.699999999953434,
+          10.399999999906868,
+          10.399999999906868
+        ],
+        "searchMs": [
+          25.29999999993015,
+          13,
+          11.5,
+          10.600000000093132,
+          11.099999999976717
+        ]
+      },
+      {
+        "phase": "capture",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "full",
+        "workerReadyMs": 1197.8366,
+        "firstArchivePageMs": 2546.9076000000005,
+        "idle": {
+          "workingSet": 141328384,
+          "privateBytes": 58294272,
+          "managedAllocated": 65927624,
+          "cpuMs": 2453.125
+        },
+        "idleWindow": {
+          "ms": 2012.0897000000004,
+          "cpuMs": 828.125,
+          "managedAllocated": 3173896
+        },
+        "timelineMs": [
+          12.300000000046566,
+          10.100000000093132,
+          12.699999999953434,
+          10.399999999906868,
+          10.399999999906868
+        ],
+        "searchMs": [
+          25.29999999993015,
+          13,
+          11.5,
+          10.600000000093132,
+          11.099999999976717
+        ],
+        "slowReaderStart": {
+          "workingSet": 177291264,
+          "privateBytes": 73605120,
+          "managedAllocated": 179087200,
+          "cpuMs": 7375
+        },
+        "backfillMemory": [
+          {
+            "workingSet": 182960128,
+            "privateBytes": 77082624,
+            "managedAllocated": 224535720,
+            "cpuMs": 8453.125
+          },
+          {
+            "workingSet": 182960128,
+            "privateBytes": 77082624,
+            "managedAllocated": 224904640,
+            "cpuMs": 8453.125
+          },
+          {
+            "workingSet": 183169024,
+            "privateBytes": 77086720,
+            "managedAllocated": 237552976,
+            "cpuMs": 8515.625
+          }
+        ],
+        "commitToDisplayMs": {
+          "lower": 475.20751953125,
+          "upper": 491.20751953125
+        },
+        "backfillBeforeForcedStop": 256,
+        "backfillBeforeForcedStopMs": 2756.54443359375,
+        "slowReaderDurableLag": 14,
+        "slowReaderEnd": {
+          "workingSet": 183177216,
+          "privateBytes": 77086720,
+          "managedAllocated": 237895696,
+          "cpuMs": 8531.25
+        }
+      },
+      {
+        "phase": "complete",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "full",
+        "workerReadyMs": 1197.8366,
+        "firstArchivePageMs": 2546.9076000000005,
+        "idle": {
+          "workingSet": 141328384,
+          "privateBytes": 58294272,
+          "managedAllocated": 65927624,
+          "cpuMs": 2453.125
+        },
+        "idleWindow": {
+          "ms": 2012.0897000000004,
+          "cpuMs": 828.125,
+          "managedAllocated": 3173896
+        },
+        "timelineMs": [
+          12.300000000046566,
+          10.100000000093132,
+          12.699999999953434,
+          10.399999999906868,
+          10.399999999906868
+        ],
+        "searchMs": [
+          25.29999999993015,
+          13,
+          11.5,
+          10.600000000093132,
+          11.099999999976717
+        ],
+        "slowReaderStart": {
+          "workingSet": 177291264,
+          "privateBytes": 73605120,
+          "managedAllocated": 179087200,
+          "cpuMs": 7375
+        },
+        "backfillMemory": [
+          {
+            "workingSet": 182960128,
+            "privateBytes": 77082624,
+            "managedAllocated": 224535720,
+            "cpuMs": 8453.125
+          },
+          {
+            "workingSet": 182960128,
+            "privateBytes": 77082624,
+            "managedAllocated": 224904640,
+            "cpuMs": 8453.125
+          },
+          {
+            "workingSet": 183169024,
+            "privateBytes": 77086720,
+            "managedAllocated": 237552976,
+            "cpuMs": 8515.625
+          }
+        ],
+        "commitToDisplayMs": {
+          "lower": 475.20751953125,
+          "upper": 491.20751953125
+        },
+        "backfillBeforeForcedStop": 256,
+        "backfillBeforeForcedStopMs": 2756.54443359375,
+        "slowReaderDurableLag": 14,
+        "slowReaderEnd": {
+          "workingSet": 183177216,
+          "privateBytes": 77086720,
+          "managedAllocated": 237895696,
+          "cpuMs": 8531.25
+        },
+        "forcedStopToReaderMs": 3072.314453125,
+        "backfillAfterRestart": 320,
+        "forcedStopToResumedWorkMs": 3379.9541015625
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "Name": "4d52b75-scale-full",
+      "FreeAfter": 113009442816,
+      "FreeBefore": 113010323456,
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark.cjs",
+        "mvp",
+        "scale",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/4d52b75/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/4d52b75/publish/reader",
+        "D:/TeleVault-Part5/seeds/4d52b75-scale",
+        "full"
+      ],
+      "Exit": 1,
+      "Timeout": false,
+      "ElapsedMs": 175234
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "mvp",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 282.65270000000004,
+        "firstArchivePageMs": 32258.5295,
+        "idle": {
+          "workingSet": 73240576,
+          "privateBytes": 24858624,
+          "managedAllocated": 7082064,
+          "cpuMs": 62015.625
+        },
+        "idleWindow": {
+          "ms": 2012.3922999999959,
+          "cpuMs": 78.125,
+          "managedAllocated": 89848
+        },
+        "timelineMs": [
+          81.20000000006985,
+          45.40000000002328,
+          45.40000000002328,
+          46.20000000006985,
+          44.5
+        ],
+        "searchMs": [
+          16787.599999999977,
+          457.19999999995343,
+          425.5999999999767,
+          450,
+          473.5
+        ]
+      }
+    ],
+    "SanitizedFailure": [
+      "Performance fixture failed during synthetic capture setup (TimeoutError)."
+    ]
+  },
+  {
+    "Run": {
+      "ElapsedMs": 145098,
+      "Timeout": false,
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark.cjs",
+        "overhaul",
+        "scale",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/5d51dc3/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/5d51dc3/publish/reader",
+        "D:/TeleVault-Part5/seeds/5d51dc3-scale",
+        "full"
+      ],
+      "Name": "5d51dc3-scale-full",
+      "FreeBefore": 113009438720,
+      "FreeAfter": 113008648192,
+      "Exit": 1
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 2581.9060999999997,
+        "firstArchivePageMs": 4100.1359999999995,
+        "idle": {
+          "workingSet": 144642048,
+          "privateBytes": 59973632,
+          "managedAllocated": 66019632,
+          "cpuMs": 3218.75
+        },
+        "idleWindow": {
+          "ms": 2009.8811000000005,
+          "cpuMs": 1156.25,
+          "managedAllocated": 2992800
+        },
+        "timelineMs": [
+          11.900000000139698,
+          11,
+          9.899999999906868,
+          11,
+          9.400000000139698
+        ],
+        "searchMs": [
+          14847.40000000014,
+          457.69999999995343,
+          439,
+          480.9000000001397,
+          434.5
+        ]
+      }
+    ],
+    "SanitizedFailure": [
+      "Performance fixture failed during synthetic capture setup (TimeoutError)."
+    ]
+  },
+  {
+    "Run": {
+      "FreeAfter": 109506887680,
+      "ElapsedMs": 121977,
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark-14043bd.cjs",
+        "mvp",
+        "scale",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/4d52b75/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/4d52b75/publish/reader",
+        "D:/TeleVault-Part5/seeds/4d52b75-scale-retry",
+        "full"
+      ],
+      "Timeout": false,
+      "Exit": 1,
+      "FreeBefore": 109506961408,
+      "Name": "4d52b75-scale-full-retry"
+    },
+    "Samples": [],
+    "SanitizedFailure": [
+      "Performance fixture failed during waiting for the archived message to render (TimeoutError)."
+    ]
+  },
+  {
+    "Run": {
+      "FreeAfter": 104698036224,
+      "Name": "4d52b75-scale-full-filtered-warm",
+      "Exit": 0
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "mvp",
+        "size": "scale",
+        "scenario": "reads",
+        "workerReadyMs": 330.76200000000006,
+        "firstArchivePageMs": 29130.463000000003,
+        "idle": {
+          "workingSet": 71716864,
+          "privateBytes": 24170496,
+          "managedAllocated": 6674952,
+          "cpuMs": 29109.375
+        },
+        "idleWindow": {
+          "ms": 2006.7691999999988,
+          "cpuMs": 109.375,
+          "managedAllocated": 91760
+        },
+        "timelineMs": [
+          45.39999999990687,
+          43,
+          44.199999999953434,
+          41.199999999953434,
+          42.39999999990687
+        ],
+        "searchMs": [
+          13983.899999999907,
+          425.5,
+          401.30000000004657,
+          415.5,
+          424.4000000001397
+        ]
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "FreeAfter": 104695693312,
+      "Timeout": false,
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark-382d3ab.cjs",
+        "mvp",
+        "scale",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/4d52b75/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/4d52b75/publish/reader",
+        "D:/TeleVault-Part5/seeds/4d52b75-scale-filtered",
+        "full"
+      ],
+      "ElapsedMs": 169787,
+      "FreeBefore": 104698036224,
+      "Exit": 1,
+      "Name": "4d52b75-scale-full-filtered"
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "mvp",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 300.1387,
+        "firstArchivePageMs": 29452.4411,
+        "idle": {
+          "workingSet": 72450048,
+          "privateBytes": 24612864,
+          "managedAllocated": 6682184,
+          "cpuMs": 29187.5
+        },
+        "idleWindow": {
+          "ms": 2002.418700000002,
+          "cpuMs": 78.125,
+          "managedAllocated": 101608
+        },
+        "timelineMs": [
+          44,
+          45.800000000046566,
+          41.9000000001397,
+          42.60000000009313,
+          43.300000000046566
+        ],
+        "searchMs": [
+          451.5999999998603,
+          441,
+          418,
+          409.5,
+          415.60000000009313
+        ]
+      }
+    ],
+    "SanitizedFailure": [
+      "Performance fixture failed during opening the first live capture in the archive (TimeoutError)."
+    ]
+  },
+  {
+    "Run": {
+      "Exit": 0,
+      "Name": "5d51dc3-scale-full-filtered-warm",
+      "FreeAfter": 97967857664
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "scale",
+        "scenario": "reads",
+        "workerReadyMs": 1373.8013,
+        "firstArchivePageMs": 2920.9874999999997,
+        "idle": {
+          "workingSet": 141135872,
+          "privateBytes": 59539456,
+          "managedAllocated": 66033776,
+          "cpuMs": 2531.25
+        },
+        "idleWindow": {
+          "ms": 2003.9137,
+          "cpuMs": 734.375,
+          "managedAllocated": 3089776
+        },
+        "timelineMs": [
+          16.09999999962747,
+          15.5,
+          10.899999999906868,
+          9.299999999813735,
+          10
+        ],
+        "searchMs": [
+          583.8999999999069,
+          494.79999999981374,
+          455.89999999990687,
+          476.10000000009313,
+          465.90000000037253
+        ]
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "Timeout": false,
+      "Exit": 0,
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark-382d3ab.cjs",
+        "overhaul",
+        "scale",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/5d51dc3/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/5d51dc3/publish/reader",
+        "D:/TeleVault-Part5/seeds/5d51dc3-scale-filtered",
+        "full"
+      ],
+      "ElapsedMs": 80168,
+      "FreeBefore": 97967857664,
+      "FreeAfter": 97935470592,
+      "Name": "5d51dc3-scale-full-filtered"
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 1149.7111,
+        "firstArchivePageMs": 2448.6184,
+        "idle": {
+          "workingSet": 143351808,
+          "privateBytes": 59871232,
+          "managedAllocated": 65849808,
+          "cpuMs": 2578.125
+        },
+        "idleWindow": {
+          "ms": 2010.3683999999998,
+          "cpuMs": 968.75,
+          "managedAllocated": 2724912
+        },
+        "timelineMs": [
+          14.299999999813735,
+          10.900000000372529,
+          10.200000000186265,
+          10.100000000093132,
+          10.600000000093132
+        ],
+        "searchMs": [
+          466,
+          471.10000000009313,
+          475.10000000009313,
+          506.1999999997206,
+          478.60000000009313
+        ]
+      },
+      {
+        "phase": "capture",
+        "kind": "overhaul",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 1149.7111,
+        "firstArchivePageMs": 2448.6184,
+        "idle": {
+          "workingSet": 143351808,
+          "privateBytes": 59871232,
+          "managedAllocated": 65849808,
+          "cpuMs": 2578.125
+        },
+        "idleWindow": {
+          "ms": 2010.3683999999998,
+          "cpuMs": 968.75,
+          "managedAllocated": 2724912
+        },
+        "timelineMs": [
+          14.299999999813735,
+          10.900000000372529,
+          10.200000000186265,
+          10.100000000093132,
+          10.600000000093132
+        ],
+        "searchMs": [
+          466,
+          471.10000000009313,
+          475.10000000009313,
+          506.1999999997206,
+          478.60000000009313
+        ],
+        "slowReaderStart": {
+          "workingSet": 181706752,
+          "privateBytes": 76824576,
+          "managedAllocated": 166230024,
+          "cpuMs": 9812.5
+        },
+        "backfillMemory": [
+          {
+            "workingSet": 182239232,
+            "privateBytes": 76398592,
+            "managedAllocated": 200399232,
+            "cpuMs": 10437.5
+          },
+          {
+            "workingSet": 182251520,
+            "privateBytes": 76398592,
+            "managedAllocated": 200943552,
+            "cpuMs": 10437.5
+          },
+          {
+            "workingSet": 182947840,
+            "privateBytes": 77103104,
+            "managedAllocated": 216381720,
+            "cpuMs": 10593.75
+          },
+          {
+            "workingSet": 183046144,
+            "privateBytes": 77160448,
+            "managedAllocated": 216742504,
+            "cpuMs": 10609.375
+          },
+          {
+            "workingSet": 183046144,
+            "privateBytes": 77160448,
+            "managedAllocated": 217110168,
+            "cpuMs": 10609.375
+          },
+          {
+            "workingSet": 181448704,
+            "privateBytes": 75702272,
+            "managedAllocated": 228585744,
+            "cpuMs": 10687.5
+          }
+        ],
+        "commitToDisplayMs": {
+          "lower": 578.987060546875,
+          "upper": 594.987060546875
+        },
+        "backfillBeforeForcedStop": 256,
+        "backfillBeforeForcedStopMs": 3173.596435546875,
+        "slowReaderDurableLag": 16,
+        "slowReaderEnd": {
+          "workingSet": 181465088,
+          "privateBytes": 75702272,
+          "managedAllocated": 229035376,
+          "cpuMs": 10718.75
+        }
+      },
+      {
+        "phase": "complete",
+        "kind": "overhaul",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 1149.7111,
+        "firstArchivePageMs": 2448.6184,
+        "idle": {
+          "workingSet": 143351808,
+          "privateBytes": 59871232,
+          "managedAllocated": 65849808,
+          "cpuMs": 2578.125
+        },
+        "idleWindow": {
+          "ms": 2010.3683999999998,
+          "cpuMs": 968.75,
+          "managedAllocated": 2724912
+        },
+        "timelineMs": [
+          14.299999999813735,
+          10.900000000372529,
+          10.200000000186265,
+          10.100000000093132,
+          10.600000000093132
+        ],
+        "searchMs": [
+          466,
+          471.10000000009313,
+          475.10000000009313,
+          506.1999999997206,
+          478.60000000009313
+        ],
+        "slowReaderStart": {
+          "workingSet": 181706752,
+          "privateBytes": 76824576,
+          "managedAllocated": 166230024,
+          "cpuMs": 9812.5
+        },
+        "backfillMemory": [
+          {
+            "workingSet": 182239232,
+            "privateBytes": 76398592,
+            "managedAllocated": 200399232,
+            "cpuMs": 10437.5
+          },
+          {
+            "workingSet": 182251520,
+            "privateBytes": 76398592,
+            "managedAllocated": 200943552,
+            "cpuMs": 10437.5
+          },
+          {
+            "workingSet": 182947840,
+            "privateBytes": 77103104,
+            "managedAllocated": 216381720,
+            "cpuMs": 10593.75
+          },
+          {
+            "workingSet": 183046144,
+            "privateBytes": 77160448,
+            "managedAllocated": 216742504,
+            "cpuMs": 10609.375
+          },
+          {
+            "workingSet": 183046144,
+            "privateBytes": 77160448,
+            "managedAllocated": 217110168,
+            "cpuMs": 10609.375
+          },
+          {
+            "workingSet": 181448704,
+            "privateBytes": 75702272,
+            "managedAllocated": 228585744,
+            "cpuMs": 10687.5
+          }
+        ],
+        "commitToDisplayMs": {
+          "lower": 578.987060546875,
+          "upper": 594.987060546875
+        },
+        "backfillBeforeForcedStop": 256,
+        "backfillBeforeForcedStopMs": 3173.596435546875,
+        "slowReaderDurableLag": 16,
+        "slowReaderEnd": {
+          "workingSet": 181465088,
+          "privateBytes": 75702272,
+          "managedAllocated": 229035376,
+          "cpuMs": 10718.75
+        },
+        "forcedStopToReaderMs": 3160.610107421875,
+        "backfillAfterRestart": 320,
+        "forcedStopToResumedWorkMs": 3476.611328125
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "Name": "4d52b75-scale-full-final-warm",
+      "FreeAfter": 88773226496,
+      "Exit": 0
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "mvp",
+        "size": "scale",
+        "scenario": "reads",
+        "workerReadyMs": 349.2585,
+        "firstArchivePageMs": 49879.873,
+        "idle": {
+          "workingSet": 72974336,
+          "privateBytes": 25296896,
+          "managedAllocated": 7637728,
+          "cpuMs": 32312.5
+        },
+        "idleWindow": {
+          "ms": 2006.9409000000014,
+          "cpuMs": 62.5,
+          "managedAllocated": 100216
+        },
+        "timelineMs": [
+          47,
+          44.799999999813735,
+          42.89999999990687,
+          42.10000000009313,
+          45.3000000002794
+        ],
+        "searchMs": [
+          18738.100000000093,
+          402.89999999990687,
+          410.29999999981374,
+          425.70000000018626,
+          419.70000000018626
+        ]
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "FreeAfter": 88578580480,
+      "ElapsedMs": 501234,
+      "Timeout": false,
+      "Exit": 0,
+      "FreeBefore": 88773226496,
+      "Name": "4d52b75-scale-full-final",
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark-c2dae93.cjs",
+        "mvp",
+        "scale",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/4d52b75-6808c31/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/4d52b75/publish/reader",
+        "D:/TeleVault-Part5/seeds/4d52b75-scale-final",
+        "full"
+      ]
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "mvp",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 326.0527,
+        "firstArchivePageMs": 32031.7716,
+        "idle": {
+          "workingSet": 73400320,
+          "privateBytes": 25772032,
+          "managedAllocated": 6942264,
+          "cpuMs": 61593.75
+        },
+        "idleWindow": {
+          "ms": 2009.0522999999994,
+          "cpuMs": 31.25,
+          "managedAllocated": 97792
+        },
+        "timelineMs": [
+          58.3000000002794,
+          42.89999999990687,
+          44.10000000009313,
+          49,
+          44.1999999997206
+        ],
+        "searchMs": [
+          19769.400000000373,
+          447,
+          462.60000000009313,
+          441.8000000002794,
+          438.5
+        ]
+      },
+      {
+        "phase": "capture",
+        "kind": "mvp",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 326.0527,
+        "firstArchivePageMs": 32031.7716,
+        "idle": {
+          "workingSet": 73400320,
+          "privateBytes": 25772032,
+          "managedAllocated": 6942264,
+          "cpuMs": 61593.75
+        },
+        "idleWindow": {
+          "ms": 2009.0522999999994,
+          "cpuMs": 31.25,
+          "managedAllocated": 97792
+        },
+        "timelineMs": [
+          58.3000000002794,
+          42.89999999990687,
+          44.10000000009313,
+          49,
+          44.1999999997206
+        ],
+        "searchMs": [
+          19769.400000000373,
+          447,
+          462.60000000009313,
+          441.8000000002794,
+          438.5
+        ],
+        "slowReaderStart": {
+          "workingSet": 181211136,
+          "privateBytes": 124526592,
+          "managedAllocated": 31528160,
+          "cpuMs": 615671.875
+        },
+        "backfillMemory": [
+          {
+            "workingSet": 183996416,
+            "privateBytes": 129499136,
+            "managedAllocated": 33641952,
+            "cpuMs": 617328.125
+          },
+          {
+            "workingSet": 184061952,
+            "privateBytes": 129503232,
+            "managedAllocated": 33674296,
+            "cpuMs": 617796.875
+          },
+          {
+            "workingSet": 184229888,
+            "privateBytes": 129536000,
+            "managedAllocated": 33705496,
+            "cpuMs": 618281.25
+          },
+          {
+            "workingSet": 184168448,
+            "privateBytes": 129499136,
+            "managedAllocated": 33915344,
+            "cpuMs": 618609.375
+          },
+          {
+            "workingSet": 184168448,
+            "privateBytes": 129499136,
+            "managedAllocated": 33915344,
+            "cpuMs": 618921.875
+          },
+          {
+            "workingSet": 184168448,
+            "privateBytes": 129499136,
+            "managedAllocated": 33923544,
+            "cpuMs": 619265.625
+          },
+          {
+            "workingSet": 184184832,
+            "privateBytes": 129499136,
+            "managedAllocated": 33931744,
+            "cpuMs": 619468.75
+          },
+          {
+            "workingSet": 184578048,
+            "privateBytes": 129810432,
+            "managedAllocated": 34244224,
+            "cpuMs": 620046.875
+          },
+          {
+            "workingSet": 184582144,
+            "privateBytes": 129810432,
+            "managedAllocated": 34252424,
+            "cpuMs": 620687.5
+          },
+          {
+            "workingSet": 184582144,
+            "privateBytes": 129810432,
+            "managedAllocated": 34252424,
+            "cpuMs": 620984.375
+          },
+          {
+            "workingSet": 185159680,
+            "privateBytes": 130277376,
+            "managedAllocated": 35548416,
+            "cpuMs": 621515.625
+          },
+          {
+            "workingSet": 185315328,
+            "privateBytes": 130469888,
+            "managedAllocated": 35556616,
+            "cpuMs": 622281.25
+          },
+          {
+            "workingSet": 185315328,
+            "privateBytes": 130469888,
+            "managedAllocated": 35564816,
+            "cpuMs": 622937.5
+          },
+          {
+            "workingSet": 185507840,
+            "privateBytes": 130682880,
+            "managedAllocated": 36824320,
+            "cpuMs": 623593.75
+          },
+          {
+            "workingSet": 186109952,
+            "privateBytes": 130781184,
+            "managedAllocated": 36889904,
+            "cpuMs": 624343.75
+          },
+          {
+            "workingSet": 186109952,
+            "privateBytes": 130781184,
+            "managedAllocated": 36898088,
+            "cpuMs": 625062.5
+          },
+          {
+            "workingSet": 186109952,
+            "privateBytes": 130781184,
+            "managedAllocated": 36906288,
+            "cpuMs": 625750
+          },
+          {
+            "workingSet": 188665856,
+            "privateBytes": 133771264,
+            "managedAllocated": 38152960,
+            "cpuMs": 626468.75
+          }
+        ],
+        "commitToDisplayMs": {
+          "lower": 175.608642578125,
+          "upper": 191.608642578125
+        },
+        "backfillBeforeForcedStop": 256,
+        "backfillBeforeForcedStopMs": 6879.042236328125,
+        "slowReaderDurableLag": 23,
+        "slowReaderEnd": {
+          "workingSet": 189022208,
+          "privateBytes": 134082560,
+          "managedAllocated": 39487880,
+          "cpuMs": 628281.25
+        }
+      },
+      {
+        "phase": "complete",
+        "kind": "mvp",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 326.0527,
+        "firstArchivePageMs": 32031.7716,
+        "idle": {
+          "workingSet": 73400320,
+          "privateBytes": 25772032,
+          "managedAllocated": 6942264,
+          "cpuMs": 61593.75
+        },
+        "idleWindow": {
+          "ms": 2009.0522999999994,
+          "cpuMs": 31.25,
+          "managedAllocated": 97792
+        },
+        "timelineMs": [
+          58.3000000002794,
+          42.89999999990687,
+          44.10000000009313,
+          49,
+          44.1999999997206
+        ],
+        "searchMs": [
+          19769.400000000373,
+          447,
+          462.60000000009313,
+          441.8000000002794,
+          438.5
+        ],
+        "slowReaderStart": {
+          "workingSet": 181211136,
+          "privateBytes": 124526592,
+          "managedAllocated": 31528160,
+          "cpuMs": 615671.875
+        },
+        "backfillMemory": [
+          {
+            "workingSet": 183996416,
+            "privateBytes": 129499136,
+            "managedAllocated": 33641952,
+            "cpuMs": 617328.125
+          },
+          {
+            "workingSet": 184061952,
+            "privateBytes": 129503232,
+            "managedAllocated": 33674296,
+            "cpuMs": 617796.875
+          },
+          {
+            "workingSet": 184229888,
+            "privateBytes": 129536000,
+            "managedAllocated": 33705496,
+            "cpuMs": 618281.25
+          },
+          {
+            "workingSet": 184168448,
+            "privateBytes": 129499136,
+            "managedAllocated": 33915344,
+            "cpuMs": 618609.375
+          },
+          {
+            "workingSet": 184168448,
+            "privateBytes": 129499136,
+            "managedAllocated": 33915344,
+            "cpuMs": 618921.875
+          },
+          {
+            "workingSet": 184168448,
+            "privateBytes": 129499136,
+            "managedAllocated": 33923544,
+            "cpuMs": 619265.625
+          },
+          {
+            "workingSet": 184184832,
+            "privateBytes": 129499136,
+            "managedAllocated": 33931744,
+            "cpuMs": 619468.75
+          },
+          {
+            "workingSet": 184578048,
+            "privateBytes": 129810432,
+            "managedAllocated": 34244224,
+            "cpuMs": 620046.875
+          },
+          {
+            "workingSet": 184582144,
+            "privateBytes": 129810432,
+            "managedAllocated": 34252424,
+            "cpuMs": 620687.5
+          },
+          {
+            "workingSet": 184582144,
+            "privateBytes": 129810432,
+            "managedAllocated": 34252424,
+            "cpuMs": 620984.375
+          },
+          {
+            "workingSet": 185159680,
+            "privateBytes": 130277376,
+            "managedAllocated": 35548416,
+            "cpuMs": 621515.625
+          },
+          {
+            "workingSet": 185315328,
+            "privateBytes": 130469888,
+            "managedAllocated": 35556616,
+            "cpuMs": 622281.25
+          },
+          {
+            "workingSet": 185315328,
+            "privateBytes": 130469888,
+            "managedAllocated": 35564816,
+            "cpuMs": 622937.5
+          },
+          {
+            "workingSet": 185507840,
+            "privateBytes": 130682880,
+            "managedAllocated": 36824320,
+            "cpuMs": 623593.75
+          },
+          {
+            "workingSet": 186109952,
+            "privateBytes": 130781184,
+            "managedAllocated": 36889904,
+            "cpuMs": 624343.75
+          },
+          {
+            "workingSet": 186109952,
+            "privateBytes": 130781184,
+            "managedAllocated": 36898088,
+            "cpuMs": 625062.5
+          },
+          {
+            "workingSet": 186109952,
+            "privateBytes": 130781184,
+            "managedAllocated": 36906288,
+            "cpuMs": 625750
+          },
+          {
+            "workingSet": 188665856,
+            "privateBytes": 133771264,
+            "managedAllocated": 38152960,
+            "cpuMs": 626468.75
+          }
+        ],
+        "commitToDisplayMs": {
+          "lower": 175.608642578125,
+          "upper": 191.608642578125
+        },
+        "backfillBeforeForcedStop": 256,
+        "backfillBeforeForcedStopMs": 6879.042236328125,
+        "slowReaderDurableLag": 23,
+        "slowReaderEnd": {
+          "workingSet": 189022208,
+          "privateBytes": 134082560,
+          "managedAllocated": 39487880,
+          "cpuMs": 628281.25
+        },
+        "forcedStopToReaderMs": 1167.09130859375,
+        "backfillAfterRestart": 320,
+        "forcedStopToResumedWorkMs": 1168.71484375
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "Name": "5d51dc3-scale-full-final-warm",
+      "FreeAfter": 88578580480,
+      "Exit": 0
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "scale",
+        "scenario": "reads",
+        "workerReadyMs": 2644.9902,
+        "firstArchivePageMs": 4791.5542000000005,
+        "idle": {
+          "workingSet": 145313792,
+          "privateBytes": 60039168,
+          "managedAllocated": 66186200,
+          "cpuMs": 4281.25
+        },
+        "idleWindow": {
+          "ms": 2006.8653999999997,
+          "cpuMs": 1156.25,
+          "managedAllocated": 3058536
+        },
+        "timelineMs": [
+          12.600000000093132,
+          11.200000000186265,
+          9.600000000093132,
+          9.700000000186265,
+          9.600000000093132
+        ],
+        "searchMs": [
+          18750.100000000093,
+          420.39999999990687,
+          410.10000000009313,
+          413,
+          408.70000000018626
+        ]
+      }
+    ],
+    "SanitizedFailure": []
+  },
+  {
+    "Run": {
+      "FreeAfter": 88577970176,
+      "ElapsedMs": 248833,
+      "Timeout": false,
+      "Exit": 1,
+      "FreeBefore": 88578580480,
+      "Name": "5d51dc3-scale-full-final",
+      "Args": [
+        "D:/TeleVault-Part5/src/5d51dc3/web/tests/dotnet/part5-benchmark-c2dae93.cjs",
+        "overhaul",
+        "scale",
+        "<isolated x64 SDK>/dotnet.exe",
+        "D:/TeleVault-Part5/fixtures/5d51dc3-6808c31/TeleVault.ReaderBrowserFixture.dll",
+        "D:/TeleVault-Part5/packages/5d51dc3/publish/reader",
+        "D:/TeleVault-Part5/seeds/5d51dc3-scale-final",
+        "full"
+      ]
+    },
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 1178.8626000000002,
+        "firstArchivePageMs": 2521.3444,
+        "idle": {
+          "workingSet": 134377472,
+          "privateBytes": 51724288,
+          "managedAllocated": 66013688,
+          "cpuMs": 2343.75
+        },
+        "idleWindow": {
+          "ms": 2006.9657000000002,
+          "cpuMs": 828.125,
+          "managedAllocated": 3050096
+        },
+        "timelineMs": [
+          14.800000000279397,
+          18.40000000037253,
+          11.599999999627471,
+          9.600000000093132,
+          9.299999999813735
+        ],
+        "searchMs": [
+          429.10000000009313,
+          437.20000000018626,
+          417.70000000018626,
+          417.5,
+          414.40000000037253
+        ]
+      }
+    ],
+    "SanitizedFailure": [
+      "Performance fixture failed during discovering the capture chat for Fixture B (TimeoutError)."
+    ]
+  }
+]

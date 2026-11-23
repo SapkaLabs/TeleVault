@@ -78,6 +78,32 @@ Both desktop runs completed synthetic capture with a concurrent independent acco
 
 The commit-to-display range brackets the first observation of the database commit. The lag is a durable cursor delta and includes events accepted by transport buffering. The paired evidence on C: also includes application read-ahead from instrumented SQL.
 
+Later 10M runs found the new capture chat by name because the first catalog page is already full. The final fixture releases its first synthetic live update after both capture selections are applied and uses the same scale wait on launch and recovery. Both revisions have completed a full scale sample. The MVP used the final live gate and the successful Part 5 sample used the earlier filter-only fixture. The first Part 5 attempt with the final fixture timed out in Fixture B discovery after its warm-up completed. The complete rows below therefore have different setup code. Both used a prior reads warm-up. OS file-cache state was not controlled. [Run statuses and samples](d-volume/final-paired-fixture-sanitized.json) · [Final MVP fixture digests](d-volume/final-fixture-4d52b75-pins.json) · [Final Part 5 fixture digests](d-volume/final-fixture-5d51dc3-pins.json)
+
+| Metric | Scale MVP, final fixture | Scale Part 5, filter-only fixture |
+| --- | ---: | ---: |
+| Fixture worker ready / usable page | 326 / 32,032 ms | 1,150 / 2,449 ms |
+| Idle working set / private bytes | 70.00 / 24.58 MiB | 136.71 / 57.10 MiB |
+| Peak sampled working set during backfill | 179.93 MiB | 174.57 MiB |
+| Live commit to browser display | 176–192 ms | 579–595 ms |
+| Backfill admissions/s during second-account live capture | 37.21 | 80.67 |
+| Conversation page / FTS search median | 44.2 / 447.0 ms | 10.6 / 475.1 ms |
+| Forced stop to reader / resumed work | 1,167 / 1,169 ms | 3,161 / 3,477 ms |
+| Working set at start/end of a paused reader | 172.82 / 180.27 MiB | 173.29 / 173.06 MiB |
+| Paused reader durable cursor lag | 23 events | 16 events |
+
+### ReadyToRun comparison
+
+Three desktop read pairs alternated order after a warm-up of each variant. The worker fixture loaded the corresponding exact D: build. The ReadyToRun build contains managed native headers in the checked Desktop, Worker, Web and Data assemblies. [Runs](d-volume/r2r-supplement-sanitized.json) · [Fixture digests](d-volume/r2r-fixture-pins.json) · [Managed native headers](d-volume/r2r-managed-native-headers.json)
+
+| Pair | Worker ready, default / ReadyToRun | Usable page, default / ReadyToRun | Idle working set, default / ReadyToRun | Idle private bytes, default / ReadyToRun |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 1,256 / 1,124 ms | 2,623 / 2,456 ms | 135.09 / 127.10 MiB | 55.67 / 47.95 MiB |
+| 2 | 2,144 / 2,710 ms | 3,657 / 4,146 ms | 136.69 / 127.48 MiB | 55.86 / 48.07 MiB |
+| 3 | 1,685 / 1,216 ms | 3,052 / 2,481 ms | 136.93 / 126.64 MiB | 55.98 / 48.07 MiB |
+
+ReadyToRun used less idle memory in all three pairs. Startup and first page were faster in two. The native stock timing and memory comparison remains open. The framework-dependent default is unchanged.
+
 ## Initial C: performance results
 
 The paired desktop results use fresh worker processes, the same Edge version and equivalent 100,000-message archives. The main table uses the uninstrumented full run. Working set covers the worker process. The first page requires the last seeded message to render in Edge after the build's tab access flow. Native control-window timing is a separate stock-executable check. [Raw timings, memory and CPU samples](desktop/desktop-measurements.json) · [MVP binary pins](desktop/fixture-pins-baseline.json) · [Overhaul binary pins](desktop/fixture-pins-candidate.json)
