@@ -46,6 +46,8 @@ The initial overhaul observation reaches worker readiness later and uses more pr
 
 The pinned 825098e build passed 82 worker tests, 35 Windows tests and one packaged .NET Edge test. The eight cases that still launch the retired Rust fixture failed at startup with `spawnSync cargo ENOENT`. The overhaul archive has no Cargo manifest. [Replacement coverage #105](https://github.com/SapkaLabs/TeleVault/issues/105)
 
+The [closing gate report](closing/closing-gates.txt) records 23 passing tests against DLLs matched to the shipped package. The stock executable identified each missing shared framework and exited with `0x80008096` before creating the disposable profile. SQLite 3.53.4 passed WAL, synchronous FULL, foreign keys and FTS5 readback. The scoped tests covered rollback and retry of the initial migration, refusal of a future schema without mutation and preservation of the saved checkpoint.
+
 | Walkthrough | Current evidence | Outstanding |
 | --- | --- | --- |
 | 1. Open and connect | Pass on synthetic .NET and Edge fixtures for supported challenges, retry, browser reopen and independent accounts. Account tests covered cancelled attempts, failed revocation and pause across verified restart. | Stock clean-profile launch and authorized Telegram checks are separate. |
@@ -55,9 +57,11 @@ The pinned 825098e build passed 82 worker tests, 35 Windows tests and one packag
 | 5. Interrupt storage | Pass on components for staged/published/unattached recovery, verified copy resume and interruption, pressure margin and fresh restore selection. | Physical volume pressure or detach, end-to-end owner recovery and package replacement. |
 | 6. Apply access controls | Pass on application isolation and Windows DPAPI/loopback tests. See the individual protocol and threat-model results below. | Final browser protocol qualification remains open. |
 | 7. Desktop lifecycle | Pass on lifecycle tests for drain, stop/start, move and end-session handoff. Part 4 carries stock and synthetic native evidence on the constituent source. | Final-package native walkthrough needs its own record. |
-| 8. Diagnostics | Pending current-package bounded synthetic qualification. | Sustained TRACE and real UTC rollover follow [#106](https://github.com/SapkaLabs/TeleVault/issues/106). |
+| 8. Diagnostics | Pass on the package-matched writer for all six thresholds, format and correlation, synthetic redaction, startup and idle expiry, queue and drain, write denial and recovery, one within-day rollover, and retention across restart. The threshold probe passed on retry after an initial observation timeout tracked in [#107](https://github.com/SapkaLabs/TeleVault/issues/107). | Native diagnostic controls and orderly OS end-session remain part of the native walkthrough. Sustained TRACE and real UTC rollover follow [#106](https://github.com/SapkaLabs/TeleVault/issues/106). |
 
 The [owner runbook](../../docs/implementation/windows-owner-runbook.md) covers normal use, storage and recovery. A qualified package and live-account results are release prerequisites.
+
+The diagnostic package routes typed events through NLog 6.2.2 and Log4j 2.26.0 on IKVM with `RollingFileAppender` and `JsonTemplateLayout`. Production uses a 1,024-record queue, 16 MiB segments, a minutely UTC trigger, seven-day expiry and a 2,000,000,000-byte aggregate budget. The bounded cases scale segments to 4,096 B and the archive budget to 32,768 B, with a two-second trigger except when a case uses the production minute schedule. The burst dropped 78,957 records and drained in 308 ms. Write denial produced three health signals and one dropped record and then recovered. The retry admitted all 21 expected threshold records, with zero reported drops and a 23 ms drain. [Writer policy](../../dotnet/TeleVault.Desktop/Diagnostics/LogFilePolicy.cs) · [Diagnostic results](closing/diagnostic-results.json) · [Binary pins](closing/build-identity.json)
 
 ## Browser protocol and threat model
 
@@ -76,7 +80,7 @@ The owner accepted the [Part 4 merge](https://github.com/SapkaLabs/TeleVault/pul
 | --- | --- |
 | Bootstrap, session and IPC | See gates 1–6. The .NET suite passed phase, one-use, isolation and revocation controls. Full packaged transport and identity limits are recorded above. |
 | DPAPI synthetic account authorization | Pass for protected byte round trips, scope/generation fencing, replacement failure and revoked-file removal in the Windows tests. Prior Part 4 verifies rejection across actual Windows users. |
-| Private data, temporary files, paths, responses and diagnostics | Pass for private copy target rejection and scoped originals in components. Bounded diagnostic redaction and complete packaged checks pending. |
+| Private data, temporary files, paths, responses and diagnostics | Pass for private copy target rejection and scoped originals in components. The package-matched diagnostic writer excluded the synthetic TRACE canaries and recorded only allowed fields. Complete packaged path and response checks remain in the browser gates. |
 | Active attachments and mislabeled media | Pending on the final package. Part 4 proved attachment-only disposition for HTML, SVG and other unsupported types. |
 | Pause, disconnect, retry, crash and full disk | Pass on component account fencing, recovered progress and synthetic pressure reserve. Physical disk pressure and end-to-end interruption pending. |
 | Restore under a fresh owner | Pass for verified archive selection under a fresh profile and interrupted restore refusal at the component level. Full fresh-owner authorization and packaged recovery pending. |
