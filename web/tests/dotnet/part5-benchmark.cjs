@@ -186,8 +186,17 @@ async function main() {
     const context = await browser.newContext();
     let reader = await firstPage(context, backend);
     const result = { kind, size, scenario: mode, workerReadyMs: reader.ready, firstArchivePageMs: reader.opened };
+    await backend.command("sql idle-replay", "TV_SQL");
+    const idleStart = await memory(backend);
+    const idleBegan = performance.now();
     await delay(2_000);
     result.idle = await memory(backend);
+    result.idleWindow = {
+      ms: performance.now() - idleBegan,
+      cpuMs: result.idle.cpuMs - idleStart.cpuMs,
+      managedAllocated: result.idle.managedAllocated - idleStart.managedAllocated,
+    };
+    await backend.command("sql off", "TV_SQL");
 
     phase = "conversation and search";
     result.timelineMs = [];
