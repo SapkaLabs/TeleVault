@@ -109,7 +109,7 @@ async function scopedSearch(browser, term) {
   return timedRead(browser, search, { text: term, chat: 100001 });
 }
 
-async function configureCapture(page) {
+async function configureCapture(page, backend) {
   phase = "registering the synthetic Telegram application";
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByLabel("Application API ID").fill("1001");
@@ -139,10 +139,13 @@ async function configureCapture(page) {
     await page.getByRole("button", { name: "Save selection" }).click();
     await page.getByText("Desired 1 · Applied 1", { exact: false }).first().waitFor();
   }
+  // Earlier seeded selections can start polling before the capture chat is selected.
+  await backend.command("start-live", "TV_LIVE");
   phase = "opening the first live capture in the archive";
   await page.getByRole("button", { name: "Back to archive" }).click();
   await page.getByLabel("Archive account").selectOption({ label: "Fixture B" });
   await page.getByRole("button", { name: /Benchmark capture.*Fixture B/ }).click();
+  phase = "waiting for the first live capture to render";
   await page.locator(".reader-conversation").getByText("Benchmark live 0", { exact: true }).waitFor();
 }
 
@@ -232,7 +235,7 @@ async function main() {
     if (mode === "reads") return;
 
     phase = "synthetic capture setup";
-    await configureCapture(reader.page);
+    await configureCapture(reader.page, backend);
     phase = "opening the paused notification reader";
     slow = await openSlowReader(reader);
     result.slowReaderStart = await memory(backend);

@@ -8,7 +8,7 @@ internal static partial class Program
 {
     private sealed class BenchmarkWorkload
     {
-        private int _liveTarget = 1;
+        private int _liveTarget;
         private readonly TaskCompletionSource<bool> _backfill = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal int LiveTarget => Volatile.Read(ref _liveTarget);
@@ -16,6 +16,7 @@ internal static partial class Program
 
         internal void EnableBackfill() => _backfill.TrySetResult(true);
         internal void End() => _backfill.TrySetResult(false);
+        internal void EnableLive() => Interlocked.CompareExchange(ref _liveTarget, 1, 0);
         internal void SendLive() => Interlocked.Increment(ref _liveTarget);
     }
 
@@ -56,7 +57,8 @@ internal static partial class Program
         public Task<TelegramDifferencePage<TelegramCommonPosition>> ReadCommonDifferenceAsync(TelegramCommonPosition saved)
         {
             int index = saved.Pts - 10;
-            if (index >= (account == 2 ? workload.LiveTarget : 1))
+            int available = workload.LiveTarget;
+            if (index >= (account == 2 ? available : Math.Min(available, 1)))
                 return Task.FromResult(new TelegramDifferencePage<TelegramCommonPosition>(saved, [], false));
 
             int id = FirstLive + index;

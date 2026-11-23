@@ -29,6 +29,10 @@ internal static partial class Program
                     workload.EnableBackfill();
                     Console.WriteLine("TV_BACKFILL");
                     break;
+                case "start-live":
+                    workload.EnableLive();
+                    Console.WriteLine("TV_LIVE");
+                    break;
                 case "progress":
                     Console.WriteLine($"TV_PROGRESS {BackfillCount(reader)}");
                     break;
