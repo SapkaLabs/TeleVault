@@ -96,6 +96,22 @@ Both matched scale rows reopened the retained live message, resumed history from
 
 Between opening and closing the paused reader, worker CPU was 2,953 / 1,156 ms on desktop and 12,609 / 1,594 ms at scale for MVP and Part 5 respectively. Managed allocation increased from 7,170,648 to 58,808,496 bytes on desktop and from 7,959,720 to 92,326,488 bytes at scale over those same windows. The worker used more memory at idle in both archive shapes. At scale its sampled capture peak stayed below the MVP peak even though the retained cursor lag grew by six events.
 
+### Scale profiling
+
+Separate instrumented runs recorded query counts and elapsed SQLite time against the same package DLLs. Capture includes only the initial worker. The baseline recovery worker logged 113,191 readable statements under its startup phase, which continued into resumed work. One truncated recovery line was excluded. The candidate stopped during Fixture B discovery before its capture phase, so scale application read-ahead lacks a matched measurement. Its uninstrumented durable cursor lag is reported above. [Grouped SQL](d-volume/scale-sql-summary.json) · [Instrumented statuses](d-volume/instrumented-status.jsonl) · [Samples](d-volume/scale-profile-samples.json)
+
+| SQL phase | MVP statements | Part 5 statements | MVP / Part 5 summed SQLite time |
+| --- | ---: | ---: | ---: |
+| Initial startup through usable page | 936 | 200 | 27,828 / 46 ms |
+| Idle replay | 56 | 67 | 0 / 33 ms |
+| Conversation page | 296 | 80 | 189 / 20 ms |
+| Scoped search | 1,369 | 1,371 | 3,290 / 3,039 ms |
+| Capture | 5,767 | Not reached | 235 ms / not reached |
+
+One roster statement through the MVP's `reader_current` view took 27,746 ms, accounting for almost all logged SQLite time in that startup phase. The Part 5 roster uses the indexed current-conversation projection. For scale search, both versions ran ten message FTS statements across five requests. Part 5 spent less traced SQLite time in that window, although its uninstrumented median was slower. The single pair and differing instrumentation leave the additional end-to-end search delay unattributed.
+
+Both six-second EventPipe startup captures produced readable reports. The MVP report sampled SQLite stepping among its busiest frames. The Part 5 report had unresolved symbols for most samples. All three longer current-scale trace files failed parsing with `System.FormatException: Read past end of stream.` The bounded-read retries produced startup traces but timed out waiting for the first archived message. This limits scale CPU attribution after startup. The earlier paired desktop traces cover startup, capture and recovery. Raw trace and SQL files stayed on D:, which had about 73.5 GB free at export. [Trace inventory](d-volume/scale-eventpipe-status.jsonl) · [Bounded collectors](d-volume/scale-startup-bounded-status.jsonl) · [Parser results](d-volume/trace-parser-sanitized.json) · [Final bench status](d-volume/profile-final-facts.json)
+
 ### ReadyToRun comparison
 
 Three desktop read pairs alternated order after a warm-up of each variant. The worker fixture loaded the corresponding exact D: build. The ReadyToRun build contains managed native headers in the checked Desktop, Worker, Web and Data assemblies. [Runs](d-volume/r2r-supplement-sanitized.json) · [Fixture digests](d-volume/r2r-fixture-pins.json) · [Managed native headers](d-volume/r2r-managed-native-headers.json)
@@ -276,5 +292,5 @@ The tested Part 4 source head `7c603b019c1fa00a24e2690ecb0dc8ee49f39d13` and int
 | Brief criterion | Evidence and remaining work |
 | --- | --- |
 | Each measurement in step 2 has an MVP value and an overhaul value under the same conditions. | Partial. D: has paired desktop and scale worker measurements. Native control-window readiness comparisons for both archive shapes remain open. Earlier stock native warmups yielded no complete comparison. [#109](https://github.com/SapkaLabs/TeleVault/issues/109) · [#86](https://github.com/SapkaLabs/TeleVault/issues/86) |
-| Each measurement that got worse has a fix or a stated reason. | Partial. The desktop table records regressions, observed allocations and possible contributors. Three paired measurements verify that the caught-up replay fix removes one SQL selection per poll. The available trace symbols and single live commit per run leave attribution of some end-to-end regressions open. [Repeat samples and attribution #109](https://github.com/SapkaLabs/TeleVault/issues/109) |
+| Each measurement that got worse has a fix or a stated reason. | Partial. The tables record observed regressions and profiling limits. Three paired measurements verify that the caught-up replay fix removes one SQL selection per poll. Missing trace symbols, incomplete long scale traces and one live commit per run leave some end-to-end attribution open. [Repeat samples and attribution #109](https://github.com/SapkaLabs/TeleVault/issues/109) |
 | Each closing check has a result, and each failed check has a ticket. | The tables record observed passes, failures and checks still unrun. Known failures are tracked in [#105](https://github.com/SapkaLabs/TeleVault/issues/105), [#107](https://github.com/SapkaLabs/TeleVault/issues/107), [#109](https://github.com/SapkaLabs/TeleVault/issues/109) and [#110](https://github.com/SapkaLabs/TeleVault/issues/110). Stock Windows and live-account qualification remain open under [#86](https://github.com/SapkaLabs/TeleVault/issues/86), [#40](https://github.com/SapkaLabs/TeleVault/issues/40) and [#73](https://github.com/SapkaLabs/TeleVault/issues/73). |
