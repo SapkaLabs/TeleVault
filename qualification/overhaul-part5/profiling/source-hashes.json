@@ -1,0 +1,18 @@
+[
+  {
+    "Path": "dotnet/TeleVault.Web/BrowserAccessEndpoints.cs",
+    "SHA256": "F27B1020B42AC2005FA0A634379F55C35B389DD226782C401A45F3ADAD659D90"
+  },
+  {
+    "Path": "dotnet/TeleVault.Windows.Tests/BrowserWorkerTests.OriginalFormats.cs",
+    "SHA256": "51D4D204C6CD0148F2E5A562EE9B8C2024CFCA711332528BE8F7A1B8E4174D4A"
+  },
+  {
+    "Path": "dotnet/TeleVault.Windows.Tests/BrowserWorkerTests.Reader.cs",
+    "SHA256": "51A67EDA189598C06D707A5EE8D5B0B78E92B7FAECC7B7B16BFA1ADF8A4B4974"
+  },
+  {
+    "Path": "dotnet/TeleVault.Windows.Tests/BrowserWorkerTests.cs",
+    "SHA256": "381127AAA51FCA1B4A3BCE88C9721930247AA99684387D22E64291E42E84382D"
+  }
+]

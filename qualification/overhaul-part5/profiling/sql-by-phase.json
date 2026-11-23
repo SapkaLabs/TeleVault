@@ -1,0 +1,1315 @@
+{
+  "ExcludedRecords": 0,
+  "Phases": [
+    {
+      "Mode": "full",
+      "Variant": "MVP",
+      "Phase": "capture",
+      "Count": 5067.0,
+      "Statements": [
+        {
+          "Count": 962,
+          "MaxReplayRows": null,
+          "Statement": "REPLACE INTO 'main'.'reader_message_fts_data'(id, block) VALUES(?,?)"
+        },
+        {
+          "Count": 337,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO 'main'.'reader_message_fts_idx'(segid,term,pgno) VALUES(?,?,?)"
+        },
+        {
+          "Count": 269,
+          "MaxReplayRows": null,
+          "Statement": "DELETE FROM 'main'.'reader_message_fts_idx' WHERE segid=?"
+        },
+        {
+          "Count": 269,
+          "MaxReplayRows": null,
+          "Statement": "DELETE FROM 'main'.'reader_message_fts_data' WHERE id>=? AND id<=?"
+        },
+        {
+          "Count": 262,
+          "MaxReplayRows": null,
+          "Statement": "PRAGMA 'main'.data_version"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO current_message (workspace_id, account_id, chat_id, message_id, observation_id)\r\nVALUES ($workspace, $account, $chat, $message, $observation)\r\nON CONFLICT (workspace_id, account_id, chat_id, message_id)\r\nDO UPDATE SET observation_id = excluded.observation_id"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO captured_observation (workspace_id, account_id, chat_id, message_id, batch_id, ordinal,\r\n    disposition, deleted, body, sent_at, edited_at, sender_kind, sender_id, sender_display,\r\n    stream_kind, stream_id, pts, source_identity, outgoing, reply_to)\r\nVALUES ($workspace, $account, $chat, $message, $batch, $ordinal,\r\n    $projection, $deleted, $body, $sent, $edited, $senderKind, $sender, $display,\r\n    $kind, $stream, $pts, $identity, $outgoing, $reply)\r\nRETURNING id"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "SELECT observation.stream_id, observation.pts, observation.deleted\r\nFROM current_message AS current JOIN captured_observation AS observation ON current.observation_id = observation.id\r\nWHERE current.workspace_id = $workspace AND current.account_id = $account\r\n    AND current.chat_id = $chat AND current.message_id = $message"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "REPLACE INTO 'main'.'reader_message_fts_docsize' VALUES(?,?)"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO capture_input\r\n    (workspace_id, account_id, batch_id, ordinal, outcome, peer_kind, peer_id, message_id, unresolved)\r\nVALUES ($workspace, $account, $batch, $ordinal, $outcome, $kind, $peer, $message, $unresolved)"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "SELECT source.chat_id FROM chat_source AS source\r\nJOIN live_capture_interest AS selected USING (workspace_id, account_id, chat_id)\r\nJOIN chats AS chat ON chat.workspace_id = source.workspace_id AND chat.account_id = source.account_id\r\n    AND chat.id = source.chat_id\r\nWHERE source.workspace_id = $workspace AND source.account_id = $account\r\n    AND source.peer_kind = $kind AND source.peer_id = $peer AND chat.selected"
+        },
+        {
+          "Count": 256,
+          "MaxReplayRows": null,
+          "Statement": "SELECT id FROM captured_observation\r\nWHERE workspace_id = $workspace AND account_id = $account AND chat_id = $chat\r\n    AND message_id = $message AND source_identity = $identity\r\nORDER BY id LIMIT 1"
+        },
+        {
+          "Count": 158,
+          "MaxReplayRows": null,
+          "Statement": "SELECT EXISTS(SELECT 1 FROM captured_observation WHERE workspace_id = 1 AND account_id = 2 AND message_id = $id\r\n    AND chat_id = (SELECT chat_id FROM chat_source WHERE workspace_id = 1 AND account_id = 2\r\n        AND peer_kind = 2 AND peer_id = $peer))"
+        },
+        {
+          "Count": 101,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN IMMEDIATE;"
+        },
+        {
+          "Count": 101,
+          "MaxReplayRows": null,
+          "Statement": "COMMIT;"
+        },
+        {
+          "Count": 97,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN;"
+        },
+        {
+          "Count": 97,
+          "MaxReplayRows": null,
+          "Statement": "ROLLBACK;"
+        },
+        {
+          "Count": 97,
+          "MaxReplayRows": null,
+          "Statement": "SELECT max(\r\n    COALESCE((SELECT max(id) FROM browser_notifications\r\n        WHERE workspace_id = $workspace AND committed_at <= unixepoch() - $age), 0),\r\n    COALESCE((SELECT id FROM browser_notifications WHERE workspace_id = $workspace\r\n        ORDER BY id DESC LIMIT 1 OFFSET $count), 0)\r\n)"
+        },
+        {
+          "Count": 70,
+          "MaxReplayRows": null,
+          "Statement": "SELECT epoch, floor, high_water FROM browser_streams WHERE workspace_id = $workspace"
+        },
+        {
+          "Count": 69,
+          "MaxReplayRows": 5,
+          "Statement": "SELECT id, account_id, resource FROM browser_notifications\r\nWHERE workspace_id = $workspace AND id > $after ORDER BY id LIMIT $limit"
+        },
+        {
+          "Count": 30,
+          "MaxReplayRows": null,
+          "Statement": "SELECT 1 FROM work_account\r\nWHERE workspace_id = $workspace AND account_id = $account\r\n    AND generation = $generation AND policy_revision = $policy AND control_revision = $control\r\n    AND source_enabled AND NOT paused"
+        },
+        {
+          "Count": 28,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO browser_streams (workspace_id, epoch)\r\nVALUES ($workspace, lower(hex(randomblob(16))))\r\nON CONFLICT(workspace_id) DO NOTHING;"
+        },
+        {
+          "Count": 28,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO browser_notifications (workspace_id, committed_at, account_id, resource)\r\nVALUES ($workspace, unixepoch(), $account, $resource);"
+        },
+        {
+          "Count": 28,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE browser_streams SET high_water = last_insert_rowid() WHERE workspace_id = $workspace;"
+        },
+        {
+          "Count": 27,
+          "MaxReplayRows": null,
+          "Statement": "WITH conversation AS (\r\n    SELECT current.*, CASE WHEN chat_id = $predecessor THEN 0 ELSE 1 END AS segment,\r\n        CASE WHEN observation > 0 THEN (SELECT count(*) FROM captured_observation AS revision\r\n          WHERE revision.workspace_id = current.workspace_id AND revision.account_id = current.account_id\r\n            AND revision.chat_id = current.chat_id AND revision.message_id = current.message_id)\r\n        ELSE (SELECT count(*) FROM message_observations AS revision\r\n          WHERE revision.workspace_id = current.workspace_id AND revision.account_id = current.account_id\r\n            AND revision.chat_id = current.chat_id AND revision.message_id = current.message_id) END AS versions\r\n    FROM reader_current AS current\r\n    WHERE workspace_id = $workspace AND account_id = $account AND chat_id IN ($chat, $related)\r\n)\r\nSELECT chat_id, message_id, observation, body, sent_at, edited_at, observed_at, sender_display, outgoing, reply_to, deleted, versions\r\nFROM conversation WHERE $segment IS NULL OR (segment, message_id) < ($segment, $message)\r\nORDER BY segment DESC, message_id DESC LIMIT $limit"
+        },
+        {
+          "Count": 19,
+          "MaxReplayRows": null,
+          "Statement": "SELECT job.id, attempt.id, job.failures\r\nFROM archive_jobs AS job JOIN work_attempt AS attempt ON attempt.id = job.current_attempt\r\nWHERE job.workspace_id = $workspace AND job.account_id = $account AND job.kind IN (2, 3, 4)\r\n    AND job.status = 2 AND attempt.result IS NULL AND (attempt.process_epoch <> $epoch OR attempt.id <> $live)\r\nLIMIT 100"
+        },
+        {
+          "Count": 15,
+          "MaxReplayRows": null,
+          "Statement": "SELECT media.id, media.filename, original.safe_type, original.phase, COALESCE(original.damaged, 0),\r\n    job.status, media.protected_locator IS NOT NULL, COALESCE(owner.source_enabled, 0), COALESCE(owner.paused, 0), chat.selected\r\nFROM captured_media AS media JOIN captured_observation AS observation ON observation.id = media.observation_id\r\nJOIN chats AS chat ON chat.workspace_id = observation.workspace_id AND chat.account_id = observation.account_id\r\n    AND chat.id = observation.chat_id\r\nLEFT JOIN retained_original AS original ON original.media_id = media.id\r\nLEFT JOIN archive_jobs AS job ON job.workspace_id = observation.workspace_id AND job.account_id = observation.account_id\r\n    AND job.kind = 3 AND job.target = 'media:' || media.id\r\nLEFT JOIN work_account AS owner ON owner.workspace_id = observation.workspace_id AND owner.account_id = observation.account_id\r\nWHERE media.observation_id = $observation AND observation.workspace_id = $workspace AND observation.account_id = $account\r\nORDER BY media.ordinal LIMIT 256"
+        },
+        {
+          "Count": 15,
+          "MaxReplayRows": null,
+          "Statement": "SELECT COUNT(*) FROM captured_observation AS o JOIN capture_batch AS b ON b.id = o.batch_id\r\nWHERE o.workspace_id = 1 AND o.account_id = 1 AND o.message_id BETWEEN $first AND $last AND b.origin = 2\r\nAND o.chat_id = (SELECT chat_id FROM chat_source WHERE workspace_id = 1 AND account_id = 1\r\n    AND peer_kind = 2 AND peer_id = $peer)"
+        },
+        {
+          "Count": 14,
+          "MaxReplayRows": null,
+          "Statement": "SELECT owner.generation, owner.policy_revision, owner.control_revision, EXISTS (\r\n    SELECT 1 FROM live_capture_interest AS selected JOIN chats AS chat\r\n        ON chat.workspace_id = selected.workspace_id AND chat.account_id = selected.account_id AND chat.id = selected.chat_id\r\n    WHERE selected.workspace_id = owner.workspace_id AND selected.account_id = owner.account_id AND chat.selected\r\n), EXISTS (SELECT 1 FROM capture_policy AS policy WHERE policy.workspace_id = owner.workspace_id\r\n    AND policy.account_id = owner.account_id AND policy.desired_revision <> policy.applied_revision),\r\n(SELECT json_group_array(source.peer_id ORDER BY source.peer_id) FROM live_capture_interest AS selected\r\n    JOIN chat_source AS source ON source.workspace_id = selected.workspace_id AND source.account_id = selected.account_id\r\n        AND source.chat_id = selected.chat_id\r\n    JOIN chats AS chat ON chat.workspace_id = source.workspace_id AND chat.account_id = source.account_id AND chat.id = source.chat_id\r\n    WHERE selected.workspace_id = owner.workspace_id AND selected.account_id = owner.account_id AND chat.selected\r\n        AND source.peer_kind = 3)\r\nFROM work_account AS owner WHERE owner.workspace_id = $workspace AND owner.account_id = $account\r\n    AND owner.source_enabled AND NOT owner.paused"
+        },
+        {
+          "Count": 13,
+          "MaxReplayRows": null,
+          "Statement": "SELECT job.id, media.id, source.peer_kind, source.peer_id, observation.message_id,\r\n    media.kind, media.source_id, media.size, COALESCE(original.refreshed_locator, media.protected_locator),\r\n    original.object_key, COALESCE(original.phase, 1), COALESCE(original.received, 0), original.manifest,\r\n    job.wait_reason IN (3, 4), COALESCE(live.protected_peers, X''), COALESCE(original.checked, 0)\r\nFROM archive_jobs AS job\r\nJOIN work_chat AS bound ON bound.job_id = job.id AND bound.workspace_id = job.workspace_id AND bound.account_id = job.account_id\r\nJOIN live_capture_interest AS selected ON selected.workspace_id = bound.workspace_id\r\n    AND selected.account_id = bound.account_id AND selected.chat_id = bound.chat_id\r\nJOIN chat_source AS source ON source.workspace_id = bound.workspace_id AND source.account_id = bound.account_id\r\n    AND source.chat_id = bound.chat_id\r\nJOIN captured_media AS media ON media.id = CAST(substr(job.target, 7) AS INTEGER) AND job.target = 'media:' || media.id\r\nJOIN captured_observation AS observation ON observation.id = media.observation_id AND observation.chat_id = bound.chat_id\r\n    AND observation.workspace_id = job.workspace_id AND observation.account_id = job.account_id\r\nLEFT JOIN retained_original AS original ON original.job_id = job.id AND original.media_id = media.id\r\nLEFT JOIN capture_live AS live ON live.workspace_id = job.workspace_id AND live.account_id = job.account_id\r\nWHERE job.workspace_id = $workspace AND job.account_id = $account AND job.kind = 3\r\n    AND (job.status = 1 OR job.status = 3 AND job.eligible_at <= $now\r\n        OR job.status = 4 AND job.wait_reason IN (1, 2, 3, 4, 5) AND job.eligible_at <= $now)\r\n    AND media.source_id IS NOT NULL AND media.protected_locator IS NOT NULL\r\n    AND COALESCE(original.damaged, 0) = 0 AND COALESCE(original.phase, 1) < 5\r\n    AND (SELECT count(*) FROM archive_jobs WHERE status = 2) < 2\r\n    AND NOT EXISTS (SELECT 1 FROM archive_jobs AS running WHERE running.workspace_id = $workspace\r\n        AND running.account_id = $account AND running.status = 2)\r\nORDER BY job.id LIMIT 1"
+        },
+        {
+          "Count": 11,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO work_attempt (job_id, process_epoch, generation, policy_revision, episode, expires_at)\r\nSELECT id, $epoch, $generation, $policy, episode, $expires FROM archive_jobs WHERE id = $job\r\nRETURNING id"
+        },
+        {
+          "Count": 11,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE archive_jobs SET status = 2, current_attempt = $attempt, wait_reason = NULL WHERE id = $job"
+        },
+        {
+          "Count": 9,
+          "MaxReplayRows": null,
+          "Statement": "SELECT receipt, position, protected_peers, connection = 2 FROM capture_live\r\nWHERE workspace_id = $workspace AND account_id = $account"
+        },
+        {
+          "Count": 9,
+          "MaxReplayRows": null,
+          "Statement": "WITH visible AS (\r\n    SELECT chat.account_id, account.name AS account_name, chat.id, chat.name, chat.selected,\r\nCOALESCE(policy.desired_revision, 0) AS desired, COALESCE(policy.applied_revision, 0) AS applied, source.peer_kind,\r\n        (SELECT CASE WHEN current.deleted THEN 'Deleted in Telegram' ELSE substr(current.body, 1, 140) END\r\n         FROM reader_current AS current WHERE current.workspace_id = chat.workspace_id\r\n         AND current.account_id = chat.account_id AND current.chat_id = chat.id\r\n         ORDER BY current.message_id DESC LIMIT 1) AS preview,\r\n        (SELECT MAX(current.sent_at) FROM reader_current AS current WHERE current.workspace_id = chat.workspace_id\r\n         AND current.account_id = chat.account_id AND current.chat_id = chat.id) AS source_time\r\n    FROM chats AS chat\r\nJOIN accounts AS account ON account.workspace_id = chat.workspace_id AND account.id = chat.account_id\r\nLEFT JOIN capture_policy AS policy ON policy.workspace_id = chat.workspace_id AND policy.account_id = chat.account_id\r\nLEFT JOIN chat_source AS source ON source.workspace_id = chat.workspace_id AND source.account_id = chat.account_id\r\n    AND source.chat_id = chat.id\r\n    WHERE chat.workspace_id = $workspace AND chat.account_id = $account AND (\r\n        chat.selected OR source.chat_id IS NULL OR EXISTS (\r\n            SELECT 1 FROM reader_current AS current WHERE current.workspace_id = chat.workspace_id\r\n            AND current.account_id = chat.account_id AND current.chat_id = chat.id))\r\n)\r\nSELECT * FROM visible WHERE $time IS NULL OR (COALESCE(source_time, 0), id) < ($time, $chat)\r\nORDER BY COALESCE(source_time, 0) DESC, id DESC LIMIT $limit"
+        },
+        {
+          "Count": 9,
+          "MaxReplayRows": null,
+          "Statement": "SELECT migration.predecessor, predecessor.name, migration.successor, successor.name, migration.status\r\nFROM capture_migration AS migration\r\nJOIN chats AS predecessor ON predecessor.workspace_id = migration.workspace_id\r\n    AND predecessor.account_id = migration.account_id AND predecessor.id = migration.predecessor\r\nLEFT JOIN chats AS successor ON successor.workspace_id = migration.workspace_id\r\n    AND successor.account_id = migration.account_id AND successor.id = migration.successor\r\nWHERE migration.workspace_id = $workspace AND migration.account_id = $account\r\n    AND (migration.predecessor = $chat OR migration.successor = $chat)\r\nORDER BY migration.verified_batch IS NULL, migration.first_batch LIMIT 2"
+        },
+        {
+          "Count": 9,
+          "MaxReplayRows": null,
+          "Statement": "SELECT id, name FROM accounts WHERE workspace_id = $workspace ORDER BY name COLLATE NOCASE, id"
+        },
+        {
+          "Count": 9,
+          "MaxReplayRows": null,
+          "Statement": "SELECT chat.account_id, account.name AS account_name, chat.id, chat.name, chat.selected,\r\nCOALESCE(policy.desired_revision, 0) AS desired, COALESCE(policy.applied_revision, 0) AS applied, source.peer_kind\r\nFROM chats AS chat\r\nJOIN accounts AS account ON account.workspace_id = chat.workspace_id AND account.id = chat.account_id\r\nLEFT JOIN capture_policy AS policy ON policy.workspace_id = chat.workspace_id AND policy.account_id = chat.account_id\r\nLEFT JOIN chat_source AS source ON source.workspace_id = chat.workspace_id AND source.account_id = chat.account_id\r\n    AND source.chat_id = chat.id\r\nWHERE chat.workspace_id = $workspace AND chat.account_id = $account AND chat.id = $chat"
+        },
+        {
+          "Count": 9,
+          "MaxReplayRows": null,
+          "Statement": "SELECT 1 FROM accounts WHERE workspace_id = $workspace AND id = $account"
+        },
+        {
+          "Count": 8,
+          "MaxReplayRows": null,
+          "Statement": "SELECT COALESCE(sum(reserved), 0) FROM retained_original WHERE job_id <> $job"
+        },
+        {
+          "Count": 8,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO retained_original (media_id, job_id, object_key, manifest, reserved)\r\nVALUES ($media, $job, $key, zeroblob(32), $reserve)\r\nON CONFLICT (media_id) DO UPDATE SET reserved = excluded.reserved"
+        },
+        {
+          "Count": 6,
+          "MaxReplayRows": null,
+          "Statement": "SELECT job.id, job.kind = 4, source.peer_kind, source.peer_id,\r\n    COALESCE(page.next_before, 0), COALESCE(page.upper_bound, 0)\r\nFROM archive_jobs AS job JOIN work_chat AS bound ON bound.job_id = job.id\r\n    AND bound.workspace_id = job.workspace_id AND bound.account_id = job.account_id\r\nJOIN live_capture_interest AS selected ON selected.workspace_id = bound.workspace_id\r\n    AND selected.account_id = bound.account_id AND selected.chat_id = bound.chat_id\r\nJOIN chat_source AS source ON source.workspace_id = bound.workspace_id AND source.account_id = bound.account_id\r\n    AND source.chat_id = bound.chat_id\r\nLEFT JOIN history_page AS page ON page.job_id = job.id\r\nWHERE job.workspace_id = $workspace AND job.account_id = $account AND job.kind IN (2, 4)\r\n    AND (job.status = 1 OR job.status = 3 AND job.eligible_at <= $now\r\n        OR job.status = 4 AND job.wait_reason IN (1, 2, 5) AND job.eligible_at <= $now)\r\n    AND (SELECT count(*) FROM archive_jobs WHERE status = 2) < 2\r\n    AND NOT EXISTS (SELECT 1 FROM archive_jobs AS running WHERE running.status = 2\r\n        AND (running.workspace_id = $workspace AND running.account_id = $account OR running.kind = 4 AND job.kind = 4))\r\nORDER BY job.id LIMIT 1"
+        },
+        {
+          "Count": 6,
+          "MaxReplayRows": null,
+          "Statement": "SELECT 1 FROM archive_jobs AS job JOIN retained_original AS media ON media.job_id = job.id\r\nJOIN work_attempt AS attempt ON attempt.job_id = job.id AND attempt.id = job.current_attempt\r\nWHERE job.workspace_id = $workspace AND job.account_id = $account AND job.id = $job AND job.kind = 3 AND job.status = 2\r\n    AND media.media_id = $media AND media.received = $length AND media.manifest = $manifest AND media.phase = $phase\r\n    AND media.object_key = $key AND media.checked = $checked AND NOT media.damaged\r\n    AND attempt.id = $attempt AND attempt.result IS NULL AND attempt.episode = job.episode\r\n    AND attempt.process_epoch = $epoch AND attempt.generation = $generation AND attempt.policy_revision = $policy"
+        },
+        {
+          "Count": 6,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE work_attempt SET result = 2 WHERE id = $attempt;"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO capture_batch\r\n    (workspace_id, account_id, origin, generation, policy_revision, observed_at, delivery, live_receipt)\r\nVALUES ($workspace, $account, $origin, $generation, $policy, $observed, $delivery, $receipt)\r\nRETURNING id"
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "SELECT 1 FROM archive_jobs AS job JOIN work_attempt AS attempt ON attempt.id = job.current_attempt\r\nJOIN work_chat AS bound ON bound.job_id = job.id AND bound.workspace_id = job.workspace_id AND bound.account_id = job.account_id\r\nJOIN live_capture_interest AS selected ON selected.workspace_id = bound.workspace_id\r\n    AND selected.account_id = bound.account_id AND selected.chat_id = bound.chat_id\r\nJOIN chat_source AS source ON source.workspace_id = bound.workspace_id AND source.account_id = bound.account_id\r\n    AND source.chat_id = bound.chat_id\r\nLEFT JOIN history_page AS page ON page.job_id = job.id\r\nWHERE job.id = $job AND job.workspace_id = $workspace AND job.account_id = $account AND job.status = 2\r\n    AND attempt.id = $attempt AND attempt.job_id = job.id AND attempt.process_epoch = $epoch\r\n    AND attempt.generation = $generation AND attempt.policy_revision = $policy\r\n    AND attempt.result IS NULL AND attempt.episode = job.episode\r\n    AND source.peer_kind = $kind AND source.peer_id = $peer\r\n    AND COALESCE(page.next_before, 0) = $before AND COALESCE(page.upper_bound, 0) = $bound"
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE archive_jobs SET status = 1, current_attempt = NULL, failures = 0, eligible_at = 0,\r\n    episode = episode + 1 WHERE id = $job;"
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE retained_original SET phase = $phase, checked = $checked WHERE media_id = $media;"
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "SELECT len, digest FROM retained_chunk WHERE media_id = $media AND offset = $offset"
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO history_page (job_id, next_before, upper_bound) VALUES ($job, $before, $bound)\r\nON CONFLICT (job_id) DO UPDATE SET next_before = excluded.next_before, upper_bound = excluded.upper_bound;"
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE work_attempt SET result = CASE WHEN $complete THEN 1 ELSE 2 END WHERE id = $attempt;"
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE archive_jobs SET status = CASE WHEN $complete THEN 7 ELSE 1 END, current_attempt = NULL,\r\n    progress = progress + CASE WHEN $complete THEN 0 ELSE 1 END, failures = 0, eligible_at = 0,\r\n    episode = episode + CASE WHEN $complete THEN 0 ELSE 1 END WHERE id = $job;"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE archive_jobs SET status = 1, progress = $length, current_attempt = NULL, failures = 0, eligible_at = 0,\r\n    episode = episode + 1 WHERE id = $job;"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO retained_chunk (media_id, offset, len, digest) VALUES ($media, $at, $length, $digest)"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "SELECT original.phase\r\nFROM retained_original AS original\r\nJOIN captured_media AS media ON media.id = original.media_id\r\nJOIN captured_observation AS observation ON observation.id = media.observation_id\r\nJOIN archive_jobs AS job ON job.id = original.job_id AND job.workspace_id = observation.workspace_id\r\n    AND job.account_id = observation.account_id\r\nJOIN work_attempt AS attempt ON attempt.job_id = job.id\r\nWHERE original.media_id = $media AND original.object_key = $key AND original.received = $length\r\n    AND original.manifest = $digest AND NOT original.damaged\r\n    AND job.id = $job AND job.kind = 3 AND job.workspace_id = $workspace AND job.account_id = $account\r\n    AND attempt.id = $attempt AND attempt.process_epoch = $epoch\r\n    AND attempt.generation = $generation AND attempt.policy_revision = $policy\r\n    AND (\r\n        (original.phase = 5 AND job.status = 7 AND attempt.result = 1)\r\n        OR (\r\n            original.phase IN (3, 4) AND job.status = 2 AND job.current_attempt = attempt.id\r\n            AND job.episode = attempt.episode AND attempt.result IS NULL\r\n            AND (CASE WHEN $checked IS NULL THEN $epoch <> $bulk_epoch AND attempt.expires_at > unixepoch()\r\n                ELSE $epoch = $bulk_epoch AND $live AND original.phase = 4 AND original.checked = $checked END)\r\n            AND EXISTS (\r\n                SELECT 1 FROM work_account AS control\r\n                JOIN chats AS chat ON chat.workspace_id = control.workspace_id AND chat.account_id = control.account_id\r\n                WHERE control.workspace_id = job.workspace_id AND control.account_id = job.account_id\r\n                    AND control.generation = $generation AND control.policy_revision = $policy\r\n                    AND control.control_revision = $control AND control.source_enabled AND NOT control.paused\r\n                    AND chat.id = observation.chat_id AND chat.selected\r\n            )\r\n        )\r\n    )"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE retained_original SET phase = 5, checked = received WHERE media_id = $media;"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE work_attempt SET result = 1 WHERE id = $attempt;"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE archive_jobs SET status = 7, progress = $length, failures = 0, wait_reason = NULL,\r\n    eligible_at = 0, current_attempt = NULL WHERE id = $job;"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE retained_original SET received = $length, checked = 0, manifest = $digest, reserved = 0,\r\n    phase = CASE WHEN $complete THEN 2 ELSE 1 END, refreshed_locator = $reference,\r\n    safe_type = COALESCE(safe_type, $preview) WHERE media_id = $media;"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT live_receipt FROM capture_batch\r\nWHERE workspace_id = $workspace AND account_id = $account AND delivery = $delivery"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT receipt FROM capture_live WHERE workspace_id = $workspace AND account_id = $account"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT id FROM captured_observation\r\nWHERE workspace_id = $workspace AND account_id = $account AND chat_id = $chat\r\n    AND message_id = $message AND stream_kind = $kind AND stream_id = $stream\r\n    AND pts = $pts AND source_identity = $identity\r\nORDER BY id LIMIT 1"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT connection = 2 FROM capture_live WHERE workspace_id = $workspace AND account_id = $account"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO capture_live (workspace_id, account_id, receipt, position, protected_peers, connection, last_observed_at)\r\nVALUES ($workspace, $account, $receipt, COALESCE($position, X''), COALESCE($peers, X''), 2, $observed)\r\nON CONFLICT (workspace_id, account_id) DO UPDATE\r\nSET receipt = excluded.receipt, position = COALESCE($position, capture_live.position),\r\n    protected_peers = COALESCE($peers, capture_live.protected_peers),\r\n    connection = excluded.connection, last_observed_at = excluded.last_observed_at"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT chat.account_id, account.name AS account_name, chat.id, chat.name, chat.selected,\r\nCOALESCE(policy.desired_revision, 0) AS desired, COALESCE(policy.applied_revision, 0) AS applied, source.peer_kind\r\nFROM chats AS chat\r\nJOIN accounts AS account ON account.workspace_id = chat.workspace_id AND account.id = chat.account_id\r\nLEFT JOIN capture_policy AS policy ON policy.workspace_id = chat.workspace_id AND policy.account_id = chat.account_id\r\nLEFT JOIN chat_source AS source ON source.workspace_id = chat.workspace_id AND source.account_id = chat.account_id\r\n    AND source.chat_id = chat.id\r\nWHERE chat.workspace_id = $workspace AND (source.chat_id IS NULL OR chat.selected OR EXISTS (\r\n    SELECT 1 FROM reader_current AS message WHERE message.workspace_id = chat.workspace_id\r\n    AND message.account_id = chat.account_id AND message.chat_id = chat.id))\r\nORDER BY chat.name COLLATE NOCASE, chat.account_id, chat.id LIMIT 200"
+        }
+      ]
+    },
+    {
+      "Mode": "full",
+      "Variant": "MVP",
+      "Phase": "search",
+      "Count": 493.0,
+      "Statements": [
+        {
+          "Count": 120,
+          "MaxReplayRows": null,
+          "Statement": "SELECT T.'id', T.'body' FROM 'main'.'reader_documents' T WHERE T.'id'=?"
+        },
+        {
+          "Count": 120,
+          "MaxReplayRows": null,
+          "Statement": "SELECT sz FROM 'main'.'reader_message_fts_docsize' WHERE id=?"
+        },
+        {
+          "Count": 100,
+          "MaxReplayRows": null,
+          "Statement": "SELECT pgno FROM 'main'.'reader_chat_fts_idx' WHERE segid=? AND term<=? ORDER BY term DESC LIMIT 1"
+        },
+        {
+          "Count": 60,
+          "MaxReplayRows": null,
+          "Statement": "SELECT pgno FROM 'main'.'reader_message_fts_idx' WHERE segid=? AND term<=? ORDER BY term DESC LIMIT 1"
+        },
+        {
+          "Count": 30,
+          "MaxReplayRows": null,
+          "Statement": "PRAGMA 'main'.data_version"
+        },
+        {
+          "Count": 10,
+          "MaxReplayRows": null,
+          "Statement": "SELECT k, v FROM 'main'.'reader_message_fts_config'"
+        },
+        {
+          "Count": 10,
+          "MaxReplayRows": null,
+          "Statement": "SELECT k, v FROM 'main'.'reader_chat_fts_config'"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "ROLLBACK;"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT chat.id, chat.name FROM reader_chat_fts JOIN chats AS chat ON chat.rowid = reader_chat_fts.rowid\r\nWHERE reader_chat_fts MATCH $search AND chat.workspace_id = $workspace AND chat.account_id = $account\r\n    AND ($chat IS NULL OR chat.id = $chat) AND (chat.selected OR EXISTS (\r\n        SELECT 1 FROM reader_documents AS document WHERE document.workspace_id = chat.workspace_id\r\n        AND document.account_id = chat.account_id AND document.chat_id = chat.id))\r\n    AND ($after IS NULL OR chat.id > $after)\r\nORDER BY chat.id LIMIT $limit"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT count(*) FROM reader_chat_fts JOIN chats AS chat ON chat.rowid = reader_chat_fts.rowid\r\nWHERE reader_chat_fts MATCH $search AND chat.workspace_id = $workspace AND chat.account_id = $account\r\n    AND ($chat IS NULL OR chat.id = $chat) AND (chat.selected OR EXISTS (\r\n        SELECT 1 FROM reader_documents AS document WHERE document.workspace_id = chat.workspace_id\r\n        AND document.account_id = chat.account_id AND document.chat_id = chat.id))"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN;"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT count(*) FROM reader_message_fts\r\nJOIN reader_documents AS document ON document.id = reader_message_fts.rowid\r\nJOIN chats AS chat ON chat.workspace_id = document.workspace_id AND chat.account_id = document.account_id\r\n    AND chat.id = document.chat_id\r\nWHERE reader_message_fts MATCH $search AND document.workspace_id = $workspace AND document.account_id = $account\r\n    AND ($chat IS NULL OR document.chat_id = $chat)"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT chat.account_id, account.name AS account_name, chat.id, chat.name, chat.selected,\r\nCOALESCE(policy.desired_revision, 0) AS desired, COALESCE(policy.applied_revision, 0) AS applied, source.peer_kind\r\nFROM chats AS chat\r\nJOIN accounts AS account ON account.workspace_id = chat.workspace_id AND account.id = chat.account_id\r\nLEFT JOIN capture_policy AS policy ON policy.workspace_id = chat.workspace_id AND policy.account_id = chat.account_id\r\nLEFT JOIN chat_source AS source ON source.workspace_id = chat.workspace_id AND source.account_id = chat.account_id\r\n    AND source.chat_id = chat.id\r\nWHERE chat.workspace_id = $workspace AND chat.account_id = $account AND chat.id = $chat"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT 1 FROM accounts WHERE workspace_id = $workspace AND id = $account"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT document.id, document.chat_id, document.message_id, document.observation, chat.name,\r\n    snippet(reader_message_fts, 0, '', '', ' \u2026 ', 16), document.sent_at, document.deleted\r\nFROM reader_message_fts\r\nJOIN reader_documents AS document ON document.id = reader_message_fts.rowid\r\nJOIN chats AS chat ON chat.workspace_id = document.workspace_id AND chat.account_id = document.account_id\r\n    AND chat.id = document.chat_id\r\nWHERE reader_message_fts MATCH $search AND document.workspace_id = $workspace AND document.account_id = $account\r\n    AND ($chat IS NULL OR document.chat_id = $chat)\r\n    AND ($after IS NULL OR document.id < $after)\r\nORDER BY document.id DESC LIMIT $limit"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT max(\r\n    COALESCE((SELECT max(id) FROM browser_notifications\r\n        WHERE workspace_id = $workspace AND committed_at <= unixepoch() - $age), 0),\r\n    COALESCE((SELECT id FROM browser_notifications WHERE workspace_id = $workspace\r\n        ORDER BY id DESC LIMIT 1 OFFSET $count), 0)\r\n)"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN IMMEDIATE;"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "COMMIT;"
+        }
+      ]
+    },
+    {
+      "Mode": "full",
+      "Variant": "MVP",
+      "Phase": "timeline",
+      "Count": 278.0,
+      "Statements": [
+        {
+          "Count": 240,
+          "MaxReplayRows": null,
+          "Statement": "SELECT media.id, media.filename, original.safe_type, original.phase, COALESCE(original.damaged, 0),\r\n    job.status, media.protected_locator IS NOT NULL, COALESCE(owner.source_enabled, 0), COALESCE(owner.paused, 0), chat.selected\r\nFROM captured_media AS media JOIN captured_observation AS observation ON observation.id = media.observation_id\r\nJOIN chats AS chat ON chat.workspace_id = observation.workspace_id AND chat.account_id = observation.account_id\r\n    AND chat.id = observation.chat_id\r\nLEFT JOIN retained_original AS original ON original.media_id = media.id\r\nLEFT JOIN archive_jobs AS job ON job.workspace_id = observation.workspace_id AND job.account_id = observation.account_id\r\n    AND job.kind = 3 AND job.target = 'media:' || media.id\r\nLEFT JOIN work_account AS owner ON owner.workspace_id = observation.workspace_id AND owner.account_id = observation.account_id\r\nWHERE media.observation_id = $observation AND observation.workspace_id = $workspace AND observation.account_id = $account\r\nORDER BY media.ordinal LIMIT 256"
+        },
+        {
+          "Count": 15,
+          "MaxReplayRows": null,
+          "Statement": "WITH conversation AS (\r\n    SELECT current.*, CASE WHEN chat_id = $predecessor THEN 0 ELSE 1 END AS segment,\r\n        CASE WHEN observation > 0 THEN (SELECT count(*) FROM captured_observation AS revision\r\n          WHERE revision.workspace_id = current.workspace_id AND revision.account_id = current.account_id\r\n            AND revision.chat_id = current.chat_id AND revision.message_id = current.message_id)\r\n        ELSE (SELECT count(*) FROM message_observations AS revision\r\n          WHERE revision.workspace_id = current.workspace_id AND revision.account_id = current.account_id\r\n            AND revision.chat_id = current.chat_id AND revision.message_id = current.message_id) END AS versions\r\n    FROM reader_current AS current\r\n    WHERE workspace_id = $workspace AND account_id = $account AND chat_id IN ($chat, $related)\r\n)\r\nSELECT chat_id, message_id, observation, body, sent_at, edited_at, observed_at, sender_display, outgoing, reply_to, deleted, versions\r\nFROM conversation WHERE $segment IS NULL OR (segment, message_id) < ($segment, $message)\r\nORDER BY segment DESC, message_id DESC LIMIT $limit"
+        },
+        {
+          "Count": 6,
+          "MaxReplayRows": null,
+          "Statement": "ROLLBACK;"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN;"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT chat.account_id, account.name AS account_name, chat.id, chat.name, chat.selected,\r\nCOALESCE(policy.desired_revision, 0) AS desired, COALESCE(policy.applied_revision, 0) AS applied, source.peer_kind\r\nFROM chats AS chat\r\nJOIN accounts AS account ON account.workspace_id = chat.workspace_id AND account.id = chat.account_id\r\nLEFT JOIN capture_policy AS policy ON policy.workspace_id = chat.workspace_id AND policy.account_id = chat.account_id\r\nLEFT JOIN chat_source AS source ON source.workspace_id = chat.workspace_id AND source.account_id = chat.account_id\r\n    AND source.chat_id = chat.id\r\nWHERE chat.workspace_id = $workspace AND chat.account_id = $account AND chat.id = $chat"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT migration.predecessor, predecessor.name, migration.successor, successor.name, migration.status\r\nFROM capture_migration AS migration\r\nJOIN chats AS predecessor ON predecessor.workspace_id = migration.workspace_id\r\n    AND predecessor.account_id = migration.account_id AND predecessor.id = migration.predecessor\r\nLEFT JOIN chats AS successor ON successor.workspace_id = migration.workspace_id\r\n    AND successor.account_id = migration.account_id AND successor.id = migration.successor\r\nWHERE migration.workspace_id = $workspace AND migration.account_id = $account\r\n    AND (migration.predecessor = $chat OR migration.successor = $chat)\r\nORDER BY migration.verified_batch IS NULL, migration.first_batch LIMIT 2"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT epoch, floor, high_water FROM browser_streams WHERE workspace_id = $workspace"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": 0,
+          "Statement": "SELECT id, account_id, resource FROM browser_notifications\r\nWHERE workspace_id = $workspace AND id > $after ORDER BY id LIMIT $limit"
+        }
+      ]
+    },
+    {
+      "Mode": "full",
+      "Variant": "Overhaul",
+      "Phase": "capture",
+      "Count": 5731.0,
+      "Statements": [
+        {
+          "Count": 962,
+          "MaxReplayRows": null,
+          "Statement": "REPLACE INTO 'main'.'SearchDocumentIndex_data'(id, block) VALUES(?,?)"
+        },
+        {
+          "Count": 337,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO 'main'.'SearchDocumentIndex_idx'(segid,term,pgno) VALUES(?,?,?)"
+        },
+        {
+          "Count": 297,
+          "MaxReplayRows": null,
+          "Statement": "ROLLBACK;"
+        },
+        {
+          "Count": 297,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN;"
+        },
+        {
+          "Count": 269,
+          "MaxReplayRows": null,
+          "Statement": "DELETE FROM 'main'.'SearchDocumentIndex_data' WHERE id>=? AND id<=?"
+        },
+        {
+          "Count": 269,
+          "MaxReplayRows": null,
+          "Statement": "DELETE FROM 'main'.'SearchDocumentIndex_idx' WHERE segid=?"
+        },
+        {
+          "Count": 262,
+          "MaxReplayRows": null,
+          "Statement": "PRAGMA 'main'.data_version"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"CaptureInputRow\" (\"AccountId\", \"BatchId\", \"Ordinal\", \"WorkspaceId\", \"Outcome\", \"PeerKind\", \"ProtectedEvidence\", \"RepeatedObservationId\", \"SourceMessageId\", \"SourcePeerId\")\r\nVALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9);"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"CurrentConversation\" (\"AccountId\", \"MessageId\", \"WorkspaceId\", \"ObservationId\", \"PeerId\", \"SentAt\", \"SourceId\")\r\nVALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6);"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"Message\" (\"AccountId\", \"Id\", \"WorkspaceId\", \"PeerId\", \"SourceId\")\r\nVALUES (@p0, @p1, @p2, @p3, @p4);"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"MessageObservationRow\" (\"AccountId\", \"Id\", \"WorkspaceId\", \"BatchId\", \"Body\", \"Deleted\", \"Disposition\", \"EditedAt\", \"MessageId\", \"Ordinal\", \"Outgoing\", \"Pts\", \"ReplyTo\", \"SenderDisplay\", \"SenderId\", \"SenderKind\", \"SentAt\", \"SourceIdentity\", \"StreamId\", \"StreamKind\")\r\nVALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16, @p17, @p18, @p19);"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "REPLACE INTO 'main'.'SearchDocumentIndex_docsize' VALUES(?,?)"
+        },
+        {
+          "Count": 257,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"SearchDocument\" (\"Id\", \"AccountId\", \"Body\", \"Deleted\", \"MessageId\", \"ObservationId\", \"PeerId\", \"SentAt\", \"SourceId\", \"WorkspaceId\")\r\nVALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9);"
+        },
+        {
+          "Count": 222,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"t\".\"AccountId\"\r\nFROM \"TelegramAccountGrant\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"UserId\" = @user"
+        },
+        {
+          "Count": 222,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"w\".\"WorkspaceId\", \"w\".\"UserId\", \"w\".\"Active\", \"w\".\"Revision\", \"w\".\"Role\"\r\nFROM \"WorkspaceMembership\" AS \"w\"\r\nWHERE \"w\".\"WorkspaceId\" = @workspace AND \"w\".\"UserId\" = @user AND \"w\".\"Active\"\r\nLIMIT 2"
+        },
+        {
+          "Count": 99,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN IMMEDIATE;"
+        },
+        {
+          "Count": 99,
+          "MaxReplayRows": null,
+          "Statement": "COMMIT;"
+        },
+        {
+          "Count": 95,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"b\".\"Id\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"CommittedAt\" <= @cutoff\r\nORDER BY \"b\".\"Id\" DESC\r\nLIMIT 1"
+        },
+        {
+          "Count": 92,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Epoch\", \"b\".\"Floor\", \"b\".\"HighWater\"\r\nFROM \"BrowserStream\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace\r\nLIMIT 2"
+        },
+        {
+          "Count": 84,
+          "MaxReplayRows": null,
+          "Statement": "SELECT EXISTS(SELECT 1 FROM CurrentConversation WHERE WorkspaceId = 1 AND AccountId = 2 AND SourceId = $id\r\n    AND PeerId = (SELECT Id FROM Peer WHERE WorkspaceId = 1 AND AccountId = 2 AND Kind = 2 AND SourceId = $peer))"
+        },
+        {
+          "Count": 67,
+          "MaxReplayRows": 5,
+          "Statement": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Id\", \"b\".\"AccountId\", \"b\".\"CommittedAt\", \"b\".\"Resource\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"Id\" > @cursor AND (\"b\".\"AccountId\" IS NULL OR EXISTS (\r\n    SELECT 1\r\n    FROM \"TelegramAccountGrant\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"UserId\" = 1 AND \"t\".\"AccountId\" = \"b\".\"AccountId\"))\r\nORDER BY \"b\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 32,
+          "MaxReplayRows": null,
+          "Statement": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"AccountControl\" AS \"a\"\r\n    WHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Generation\" = @generation AND \"a\".\"Revision\" = @control AND \"a\".\"PolicyRevision\" = @policy AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\"))"
+        },
+        {
+          "Count": 28,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"BrowserNotification\" (\"Id\", \"WorkspaceId\", \"AccountId\", \"CommittedAt\", \"Resource\")\r\nVALUES (@p0, @p1, @p2, @p3, @p4);"
+        },
+        {
+          "Count": 24,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE \"BrowserStream\" SET \"HighWater\" = @p0\r\nWHERE \"WorkspaceId\" = @p1\r\nRETURNING 1;"
+        },
+        {
+          "Count": 20,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"t\".\"AccountId\", \"t\".\"Name\"\r\nFROM \"TelegramAccount\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND EXISTS (\r\n    SELECT 1\r\n    FROM \"TelegramAccountGrant\" AS \"t0\"\r\n    WHERE \"t0\".\"WorkspaceId\" = @workspace1 AND \"t0\".\"UserId\" = 1 AND \"t0\".\"AccountId\" = \"t\".\"AccountId\")\r\nORDER BY \"t\".\"SortName\", \"t\".\"AccountId\""
+        },
+        {
+          "Count": 20,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"Applied\", \"c\".\"Desired\"\r\nFROM \"CapturePolicy\" AS \"c\"\r\nWHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account\r\nLIMIT 2"
+        },
+        {
+          "Count": 20,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", (\r\n    SELECT CASE\r\n        WHEN \"m\".\"Deleted\" THEN 'Deleted in Telegram'\r\n        ELSE \"m\".\"Body\"\r\n    END\r\n    FROM \"CurrentConversation\" AS \"c1\"\r\n    INNER JOIN \"MessageObservationRow\" AS \"m\" ON \"c1\".\"WorkspaceId\" = \"m\".\"WorkspaceId\" AND \"c1\".\"AccountId\" = \"m\".\"AccountId\" AND \"c1\".\"ObservationId\" = \"m\".\"Id\"\r\n    WHERE \"c1\".\"WorkspaceId\" = @workspace2 AND \"c1\".\"AccountId\" = @account3 AND \"c1\".\"PeerId\" = \"p\".\"Id\"\r\n    ORDER BY \"c1\".\"SourceId\" DESC\r\n    LIMIT 1) AS \"Preview\", (\r\n    SELECT MAX(\"c2\".\"SentAt\")\r\n    FROM \"CurrentConversation\" AS \"c2\"\r\n    WHERE \"c2\".\"WorkspaceId\" = @workspace2 AND \"c2\".\"AccountId\" = @account3 AND \"c2\".\"PeerId\" = \"p\".\"Id\") AS \"Time\"\r\nFROM \"Peer\" AS \"p\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND (\"p\".\"Selected\" OR EXISTS (\r\n    SELECT 1\r\n    FROM \"CurrentConversation\" AS \"c\"\r\n    WHERE \"c\".\"WorkspaceId\" = @workspace2 AND \"c\".\"AccountId\" = @account3 AND \"c\".\"PeerId\" = \"p\".\"Id\"))\r\nORDER BY COALESCE((\r\n    SELECT MAX(\"c0\".\"SentAt\")\r\n    FROM \"CurrentConversation\" AS \"c0\"\r\n    WHERE \"c0\".\"WorkspaceId\" = @workspace2 AND \"c0\".\"AccountId\" = @account3 AND \"c0\".\"PeerId\" = \"p\".\"Id\"), 0) DESC, \"p\".\"Id\" DESC\r\nLIMIT @p"
+        },
+        {
+          "Count": 20,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"ActiveTelegramUserId\", \"t\".\"Name\", \"t\".\"SortName\", \"t\".\"TelegramUserId\"\r\nFROM \"TelegramAccount\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"AccountId\" = @account\r\nLIMIT 2"
+        },
+        {
+          "Count": 19,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"j0\".\"WorkspaceId\", \"j0\".\"AccountId\", \"j0\".\"JobId\", \"j0\".\"Id\", \"j0\".\"ControlRevision\", \"j0\".\"Episode\", \"j0\".\"ExpiresAt\", \"j0\".\"Generation\", \"j0\".\"Owner\", \"j0\".\"PolicyRevision\", \"j0\".\"Result\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN (\r\n    SELECT \"j\".\"WorkspaceId\", \"j\".\"AccountId\", \"j\".\"JobId\", \"j\".\"Id\", \"j\".\"ControlRevision\", \"j\".\"Episode\", \"j\".\"ExpiresAt\", \"j\".\"Generation\", \"j\".\"Owner\", \"j\".\"PolicyRevision\", \"j\".\"Result\"\r\n    FROM \"JobAttempt\" AS \"j\"\r\n    WHERE \"j\".\"WorkspaceId\" = @workspace2 AND \"j\".\"AccountId\" = @account3 AND \"j\".\"Result\" IS NULL\r\n) AS \"j0\" ON \"a\".\"Id\" = \"j0\".\"JobId\" AND \"a\".\"AttemptId\" = \"j0\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Status\" = 2 AND \"a\".\"Kind\" <> 1 AND (\"j0\".\"Owner\" <> @_owner OR \"j0\".\"Id\" <> @liveId OR \"j0\".\"ExpiresAt\" <= @now)\r\nORDER BY \"a\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 19,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nWHERE \"a\".\"Status\" = 2\r\nLIMIT @p"
+        },
+        {
+          "Count": 19,
+          "MaxReplayRows": null,
+          "Statement": "SELECT COUNT(*) FROM CurrentConversation AS c JOIN MessageObservationRow AS o\r\n    ON o.WorkspaceId = c.WorkspaceId AND o.AccountId = c.AccountId AND o.Id = c.ObservationId\r\nJOIN CaptureBatch AS b ON b.WorkspaceId = o.WorkspaceId AND b.AccountId = o.AccountId AND b.Id = o.BatchId\r\nWHERE c.WorkspaceId = 1 AND c.AccountId = 1 AND c.SourceId BETWEEN $first AND $last AND b.Origin = 2\r\nAND c.PeerId = (SELECT Id FROM Peer WHERE WorkspaceId = 1 AND AccountId = 1 AND Kind = 2 AND SourceId = $peer)"
+        },
+        {
+          "Count": 16,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE \"ArchiveStore\" SET \"LastId\" = @p0\r\nWHERE \"Id\" = @p1\r\nRETURNING 1;"
+        },
+        {
+          "Count": 16,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"a\".\"Id\", \"a\".\"Identity\", \"a\".\"LastId\", \"a\".\"MediaInitialized\"\r\nFROM \"ArchiveStore\" AS \"a\"\r\nWHERE \"a\".\"Id\" = 1\r\nLIMIT 2"
+        },
+        {
+          "Count": 14,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"p\".\"Kind\", \"p\".\"SourceId\"\r\nFROM \"Peer\" AS \"p\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Selected\"\r\nORDER BY \"p\".\"SourceId\""
+        },
+        {
+          "Count": 14,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Generation\", \"a\".\"Paused\", \"a\".\"PolicyRevision\", \"a\".\"Revision\", \"a\".\"SourceEnabled\", \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"Applied\", \"c\".\"Desired\"\r\nFROM \"TelegramAccount\" AS \"t\"\r\nLEFT JOIN \"AccountControl\" AS \"a\" ON \"t\".\"WorkspaceId\" = \"a\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"a\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"AccountId\" = @account AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\")\r\nLIMIT 2"
+        },
+        {
+          "Count": 13,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"m\".\"WorkspaceId\", \"m\".\"AccountId\", \"m\".\"Id\", \"m\".\"FileName\", \"m\".\"Kind\", \"m\".\"Length\", \"m\".\"Mime\", \"m\".\"ObservationId\", \"m\".\"Position\", \"m\".\"ProtectedLocator\", \"m\".\"ProtectedMetadata\", \"m\".\"SourceId\", \"m1\".\"WorkspaceId\", \"m1\".\"AccountId\", \"m1\".\"Id\", \"m1\".\"BatchId\", \"m1\".\"Body\", \"m1\".\"Deleted\", \"m1\".\"Disposition\", \"m1\".\"EditedAt\", \"m1\".\"MessageId\", \"m1\".\"Ordinal\", \"m1\".\"Outgoing\", \"m1\".\"Pts\", \"m1\".\"ReplyTo\", \"m1\".\"SenderDisplay\", \"m1\".\"SenderId\", \"m1\".\"SenderKind\", \"m1\".\"SentAt\", \"m1\".\"SourceIdentity\", \"m1\".\"StreamId\", \"m1\".\"StreamKind\", \"m2\".\"WorkspaceId\", \"m2\".\"AccountId\", \"m2\".\"Id\", \"m2\".\"PeerId\", \"m2\".\"SourceId\", \"m0\".\"WorkspaceId\", \"m0\".\"AccountId\", \"m0\".\"MediaId\", \"m0\".\"BlobId\", \"m0\".\"Checked\", \"m0\".\"Damaged\", \"m0\".\"Digest\", \"m0\".\"JobId\", \"m0\".\"Phase\", \"m0\".\"Preview\", \"m0\".\"Received\", \"m0\".\"RefreshedLocator\", \"m0\".\"Reserved\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"Id\", \"b\".\"StorageKey\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"MediaRevision\" AS \"m\" ON \"a\".\"WorkspaceId\" = \"m\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"m\".\"AccountId\" AND \"a\".\"MediaId\" = \"m\".\"Id\"\r\nLEFT JOIN \"MediaAcquisition\" AS \"m0\" ON \"m\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m0\".\"AccountId\" AND \"m\".\"Id\" = \"m0\".\"MediaId\"\r\nLEFT JOIN \"MessageObservationRow\" AS \"m1\" ON \"m\".\"WorkspaceId\" = \"m1\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m1\".\"AccountId\" AND \"m\".\"ObservationId\" = \"m1\".\"Id\"\r\nLEFT JOIN \"Message\" AS \"m2\" ON \"m1\".\"WorkspaceId\" = \"m2\".\"WorkspaceId\" AND \"m1\".\"AccountId\" = \"m2\".\"AccountId\" AND \"m1\".\"MessageId\" = \"m2\".\"Id\"\r\nLEFT JOIN \"Blob\" AS \"b\" ON \"m0\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"m0\".\"AccountId\" = \"b\".\"AccountId\" AND \"m0\".\"BlobId\" = \"b\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Kind\" = 3 AND \"p\".\"Selected\" AND \"m\".\"WorkspaceId\" IS NOT NULL AND \"m\".\"AccountId\" IS NOT NULL AND \"m\".\"Id\" IS NOT NULL AND \"m\".\"SourceId\" IS NOT NULL AND \"m\".\"ProtectedLocator\" IS NOT NULL AND (\"m0\".\"WorkspaceId\" IS NULL OR \"m0\".\"AccountId\" IS NULL OR \"m0\".\"MediaId\" IS NULL OR (NOT (\"m0\".\"Damaged\") AND (\"m0\".\"Phase\" <> 5 OR \"m0\".\"Phase\" IS NULL))) AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" >= 1 AND \"a\".\"Condition\" <= 5))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 13,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE \"ArchiveJob\" SET \"AttemptId\" = @p0, \"Status\" = @p1\r\nWHERE \"AccountId\" = @p2 AND \"Id\" = @p3 AND \"WorkspaceId\" = @p4\r\nRETURNING 1;"
+        },
+        {
+          "Count": 12,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE \"JobAttempt\" SET \"Result\" = @p0\r\nWHERE \"AccountId\" = @p1 AND \"Id\" = @p2 AND \"JobId\" = @p3 AND \"WorkspaceId\" = @p4\r\nRETURNING 1;"
+        },
+        {
+          "Count": 12,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"j0\".\"WorkspaceId\", \"j0\".\"AccountId\", \"j0\".\"JobId\", \"j0\".\"Id\", \"j0\".\"ControlRevision\", \"j0\".\"Episode\", \"j0\".\"ExpiresAt\", \"j0\".\"Generation\", \"j0\".\"Owner\", \"j0\".\"PolicyRevision\", \"j0\".\"Result\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN (\r\n    SELECT \"j\".\"WorkspaceId\", \"j\".\"AccountId\", \"j\".\"JobId\", \"j\".\"Id\", \"j\".\"ControlRevision\", \"j\".\"Episode\", \"j\".\"ExpiresAt\", \"j\".\"Generation\", \"j\".\"Owner\", \"j\".\"PolicyRevision\", \"j\".\"Result\"\r\n    FROM \"JobAttempt\" AS \"j\"\r\n    WHERE \"j\".\"WorkspaceId\" = @workspace2 AND \"j\".\"AccountId\" = @account3\r\n) AS \"j0\" ON \"a\".\"Id\" = \"j0\".\"JobId\" AND @token = \"j0\".\"Id\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Id\" = @id AND \"a\".\"Status\" = 2 AND \"a\".\"AttemptId\" = @token6 AND \"p\".\"Selected\" AND \"j0\".\"Result\" IS NULL AND \"j0\".\"Episode\" = \"a\".\"Episode\" AND \"j0\".\"Owner\" = @_owner AND \"j0\".\"ExpiresAt\" > @now AND \"j0\".\"Generation\" = @generation AND \"j0\".\"ControlRevision\" = @control AND \"j0\".\"PolicyRevision\" = @revision\r\nLIMIT 2"
+        },
+        {
+          "Count": 11,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"JobAttempt\" (\"AccountId\", \"Id\", \"JobId\", \"WorkspaceId\", \"ControlRevision\", \"Episode\", \"ExpiresAt\", \"Generation\", \"Owner\", \"PolicyRevision\", \"Result\")\r\nVALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10);"
+        },
+        {
+          "Count": 11,
+          "MaxReplayRows": null,
+          "Statement": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"CurrentConversation\" AS \"c\"\r\n    WHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND \"c\".\"PeerId\" = @route_Chat AND \"c\".\"PeerId\" = @key_Chat AND \"c\".\"SourceId\" < @key_Message)"
+        },
+        {
+          "Count": 11,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"c\".\"PeerId\", \"c\".\"SourceId\"\r\nFROM \"CurrentConversation\" AS \"c\"\r\nWHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND \"c\".\"PeerId\" = @route_Chat\r\nORDER BY \"c\".\"PeerId\" <> @route_First DESC, \"c\".\"SourceId\" DESC\r\nLIMIT @p"
+        },
+        {
+          "Count": 11,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"PredecessorId\", \"c\".\"Evidence\", \"c\".\"ObservedAt\", \"c\".\"State\", \"c\".\"SuccessorId\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"p0\".\"WorkspaceId\", \"p0\".\"AccountId\", \"p0\".\"Id\", \"p0\".\"Kind\", \"p0\".\"Name\", \"p0\".\"SearchId\", \"p0\".\"Selected\", \"p0\".\"SortName\", \"p0\".\"SourceId\"\r\nFROM \"ChatMigration\" AS \"c\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"c\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"c\".\"AccountId\" = \"p\".\"AccountId\" AND \"c\".\"PredecessorId\" = \"p\".\"Id\"\r\nLEFT JOIN \"Peer\" AS \"p0\" ON \"c\".\"WorkspaceId\" = \"p0\".\"WorkspaceId\" AND \"c\".\"AccountId\" = \"p0\".\"AccountId\" AND \"c\".\"SuccessorId\" = \"p0\".\"Id\"\r\nWHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND (\"c\".\"PredecessorId\" = @id OR \"c\".\"SuccessorId\" = @id3)\r\nORDER BY \"c\".\"SuccessorId\" IS NULL, \"c\".\"ObservedAt\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 11,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"t0\".\"Name\", \"c\".\"Desired\", \"c\".\"Applied\"\r\nFROM \"Peer\" AS \"p\"\r\nINNER JOIN (\r\n    SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"Name\"\r\n    FROM \"TelegramAccount\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"AccountId\" = @account3\r\n) AS \"t0\" ON \"p\".\"AccountId\" = \"t0\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t0\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t0\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Id\" = @id\r\nLIMIT 2"
+        },
+        {
+          "Count": 11,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"c0\".\"PeerId\", \"c0\".\"SourceId\", \"c0\".\"ObservationId\", \"c0\".\"SentAt\", \"m\".\"Body\", \"m\".\"EditedAt\", \"c1\".\"ObservedAt\", \"m\".\"SenderDisplay\", \"m\".\"Outgoing\", \"m\".\"ReplyTo\", \"m\".\"Deleted\", (\r\n    SELECT COUNT(*)\r\n    FROM \"MessageObservationRow\" AS \"m0\"\r\n    WHERE \"m0\".\"WorkspaceId\" = @workspace6 AND \"m0\".\"AccountId\" = @account7 AND \"m0\".\"MessageId\" = \"c0\".\"MessageId\") AS \"Versions\", CASE\r\n    WHEN \"m\".\"Deleted\" THEN (\r\n        SELECT \"m1\".\"SenderDisplay\"\r\n        FROM \"MessageObservationRow\" AS \"m1\"\r\n        WHERE \"m1\".\"WorkspaceId\" = @workspace6 AND \"m1\".\"AccountId\" = @account7 AND \"m1\".\"MessageId\" = \"c0\".\"MessageId\" AND \"m1\".\"Id\" < \"c0\".\"ObservationId\" AND NOT (\"m1\".\"Deleted\") AND \"m1\".\"Disposition\" = 1\r\n        ORDER BY \"m1\".\"Id\" DESC\r\n        LIMIT 1)\r\nEND AS \"PriorSender\", CASE\r\n    WHEN \"m\".\"Deleted\" THEN (\r\n        SELECT \"m2\".\"Outgoing\"\r\n        FROM \"MessageObservationRow\" AS \"m2\"\r\n        WHERE \"m2\".\"WorkspaceId\" = @workspace6 AND \"m2\".\"AccountId\" = @account7 AND \"m2\".\"MessageId\" = \"c0\".\"MessageId\" AND \"m2\".\"Id\" < \"c0\".\"ObservationId\" AND NOT (\"m2\".\"Deleted\") AND \"m2\".\"Disposition\" = 1\r\n        ORDER BY \"m2\".\"Id\" DESC\r\n        LIMIT 1)\r\nEND AS \"PriorOutgoing\"\r\nFROM (\r\n    SELECT \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"MessageId\", \"c\".\"ObservationId\", \"c\".\"PeerId\", \"c\".\"SentAt\", \"c\".\"SourceId\", \"c\".\"PeerId\" <> @route_First AS \"c\"\r\n    FROM \"CurrentConversation\" AS \"c\"\r\n    WHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND \"c\".\"PeerId\" = @route_Chat\r\n    ORDER BY \"c\".\"PeerId\" <> @route_First DESC, \"c\".\"SourceId\" DESC\r\n    LIMIT @p\r\n) AS \"c0\"\r\nINNER JOIN \"MessageObservationRow\" AS \"m\" ON \"c0\".\"WorkspaceId\" = \"m\".\"WorkspaceId\" AND \"c0\".\"AccountId\" = \"m\".\"AccountId\" AND \"c0\".\"ObservationId\" = \"m\".\"Id\"\r\nINNER JOIN \"CaptureBatch\" AS \"c1\" ON \"m\".\"WorkspaceId\" = \"c1\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"c1\".\"AccountId\" AND \"m\".\"BatchId\" = \"c1\".\"Id\"\r\nORDER BY \"c0\".\"c\" DESC, \"c0\".\"SourceId\" DESC"
+        },
+        {
+          "Count": 10,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"s\".\"WorkspaceId\", \"s\".\"AccountId\", \"s\".\"Connection\", \"s\".\"Generation\", \"s\".\"Position\", \"s\".\"ProtectedPeers\", \"s\".\"Receipt\"\r\nFROM \"SourceCheckpoint\" AS \"s\"\r\nWHERE \"s\".\"WorkspaceId\" = @workspace AND \"s\".\"AccountId\" = @account\r\nLIMIT 2"
+        },
+        {
+          "Count": 8,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"s\".\"ProtectedPeers\"\r\nFROM \"SourceCheckpoint\" AS \"s\"\r\nWHERE \"s\".\"WorkspaceId\" = @workspace AND \"s\".\"AccountId\" = @account\r\nLIMIT 2"
+        },
+        {
+          "Count": 8,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"m\".\"WorkspaceId\", \"m\".\"AccountId\", \"m\".\"MediaId\", \"m\".\"BlobId\", \"m\".\"Checked\", \"m\".\"Damaged\", \"m\".\"Digest\", \"m\".\"JobId\", \"m\".\"Phase\", \"m\".\"Preview\", \"m\".\"Received\", \"m\".\"RefreshedLocator\", \"m\".\"Reserved\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"Id\", \"b\".\"StorageKey\"\r\nFROM \"MediaAcquisition\" AS \"m\"\r\nINNER JOIN \"Blob\" AS \"b\" ON \"m\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"b\".\"AccountId\" AND \"m\".\"BlobId\" = \"b\".\"Id\"\r\nWHERE \"m\".\"WorkspaceId\" = @workspace AND \"m\".\"AccountId\" = @account AND \"m\".\"MediaId\" = @revision\r\nLIMIT 2"
+        },
+        {
+          "Count": 8,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"JobId\", \"b\".\"NextBefore\", \"b\".\"UpperBound\"\r\nFROM \"BackfillCursor\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"AccountId\" = @account AND \"b\".\"JobId\" = @job_Id\r\nLIMIT 2"
+        },
+        {
+          "Count": 8,
+          "MaxReplayRows": null,
+          "Statement": "SELECT COALESCE(SUM(\"m\".\"Reserved\"), 0)\r\nFROM \"MediaAcquisition\" AS \"m\"\r\nWHERE \"m\".\"JobId\" <> @job AND \"m\".\"Reserved\" > 0"
+        },
+        {
+          "Count": 7,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"m\".\"Id\", \"m\".\"ObservationId\", \"m\".\"Position\", \"m\".\"FileName\", \"m\".\"ProtectedLocator\" IS NOT NULL AS \"HasLocator\", \"m2\".\"WorkspaceId\" IS NOT NULL AND \"m2\".\"AccountId\" IS NOT NULL AND \"m2\".\"MediaId\" IS NOT NULL AND \"m2\".\"Damaged\" AS \"Damaged\", \"m2\".\"Phase\", \"m2\".\"Preview\", \"a2\".\"Status\", \"p0\".\"Selected\", \"a0\".\"Paused\", \"a0\".\"SourceEnabled\"\r\nFROM \"MediaRevision\" AS \"m\"\r\nINNER JOIN \"MessageObservationRow\" AS \"m0\" ON \"m\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m0\".\"AccountId\" AND \"m\".\"ObservationId\" = \"m0\".\"Id\"\r\nINNER JOIN \"Message\" AS \"m1\" ON \"m0\".\"WorkspaceId\" = \"m1\".\"WorkspaceId\" AND \"m0\".\"AccountId\" = \"m1\".\"AccountId\" AND \"m0\".\"MessageId\" = \"m1\".\"Id\"\r\nINNER JOIN (\r\n    SELECT \"p\".\"Id\", \"p\".\"Selected\"\r\n    FROM \"Peer\" AS \"p\"\r\n    WHERE \"p\".\"WorkspaceId\" = @workspace3 AND \"p\".\"AccountId\" = @account4\r\n) AS \"p0\" ON \"m1\".\"PeerId\" = \"p0\".\"Id\"\r\nINNER JOIN (\r\n    SELECT \"a\".\"AccountId\", \"a\".\"Paused\", \"a\".\"SourceEnabled\"\r\n    FROM \"AccountControl\" AS \"a\"\r\n    WHERE \"a\".\"WorkspaceId\" = @workspace5 AND \"a\".\"AccountId\" = @account6\r\n) AS \"a0\" ON \"m\".\"AccountId\" = \"a0\".\"AccountId\"\r\nLEFT JOIN (\r\n    SELECT \"a1\".\"MediaId\", \"a1\".\"Status\"\r\n    FROM \"ArchiveJob\" AS \"a1\"\r\n    WHERE \"a1\".\"WorkspaceId\" = @workspace7 AND \"a1\".\"AccountId\" = @account8 AND \"a1\".\"Kind\" = 3\r\n) AS \"a2\" ON \"m\".\"Id\" = \"a2\".\"MediaId\"\r\nLEFT JOIN \"MediaAcquisition\" AS \"m2\" ON \"m\".\"WorkspaceId\" = \"m2\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m2\".\"AccountId\" AND \"m\".\"Id\" = \"m2\".\"MediaId\"\r\nWHERE \"m\".\"WorkspaceId\" = @workspace AND \"m\".\"AccountId\" = @account AND \"m\".\"ObservationId\" IN (@observations1, @observations2) AND \"m\".\"Position\" < 256\r\nORDER BY \"m\".\"ObservationId\", \"m\".\"Position\""
+        },
+        {
+          "Count": 6,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE \"ArchiveJob\" SET \"AttemptId\" = @p0, \"Episode\" = @p1, \"Progress\" = @p2, \"Status\" = @p3\r\nWHERE \"AccountId\" = @p4 AND \"Id\" = @p5 AND \"WorkspaceId\" = @p6\r\nRETURNING 1;"
+        },
+        {
+          "Count": 6,
+          "MaxReplayRows": null,
+          "Statement": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"ArchiveJob\" AS \"a\"\r\n    WHERE \"a\".\"Status\" = 2 AND \"a\".\"Kind\" = 4)"
+        },
+        {
+          "Count": 6,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE \"MediaAcquisition\" SET \"Checked\" = @p0, \"Phase\" = @p1\r\nWHERE \"AccountId\" = @p2 AND \"MediaId\" = @p3 AND \"WorkspaceId\" = @p4\r\nRETURNING 1;"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"JobId\", \"b\".\"NextBefore\", \"b\".\"UpperBound\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"BackfillCursor\" AS \"b\" ON \"a\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"b\".\"AccountId\" AND \"a\".\"Id\" = \"b\".\"JobId\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"p\".\"Selected\" AND \"a\".\"Kind\" IN (2, 4) AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" IN (1, 2, 5)))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"CaptureBatch\" (\"AccountId\", \"Id\", \"WorkspaceId\", \"ControlRevision\", \"Delivery\", \"Generation\", \"ObservedAt\", \"Origin\", \"PolicyRevision\", \"Receipt\")\r\nVALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9);"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\"\r\nFROM \"Peer\" AS \"p\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Selected\" AND \"p\".\"SourceId\" = @peerIds1"
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"Peer\" AS \"p\"\r\n    WHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Id\" = @owned_Item1_PeerId AND \"p\".\"Kind\" = @kind AND \"p\".\"SourceId\" = @source)"
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"m\".\"Id\", \"m\".\"ObservationId\", \"m\".\"Position\", \"m\".\"FileName\", \"m\".\"ProtectedLocator\" IS NOT NULL AS \"HasLocator\", \"m2\".\"WorkspaceId\" IS NOT NULL AND \"m2\".\"AccountId\" IS NOT NULL AND \"m2\".\"MediaId\" IS NOT NULL AND \"m2\".\"Damaged\" AS \"Damaged\", \"m2\".\"Phase\", \"m2\".\"Preview\", \"a2\".\"Status\", \"p0\".\"Selected\", \"a0\".\"Paused\", \"a0\".\"SourceEnabled\"\r\nFROM \"MediaRevision\" AS \"m\"\r\nINNER JOIN \"MessageObservationRow\" AS \"m0\" ON \"m\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m0\".\"AccountId\" AND \"m\".\"ObservationId\" = \"m0\".\"Id\"\r\nINNER JOIN \"Message\" AS \"m1\" ON \"m0\".\"WorkspaceId\" = \"m1\".\"WorkspaceId\" AND \"m0\".\"AccountId\" = \"m1\".\"AccountId\" AND \"m0\".\"MessageId\" = \"m1\".\"Id\"\r\nINNER JOIN (\r\n    SELECT \"p\".\"Id\", \"p\".\"Selected\"\r\n    FROM \"Peer\" AS \"p\"\r\n    WHERE \"p\".\"WorkspaceId\" = @workspace3 AND \"p\".\"AccountId\" = @account4\r\n) AS \"p0\" ON \"m1\".\"PeerId\" = \"p0\".\"Id\"\r\nINNER JOIN (\r\n    SELECT \"a\".\"AccountId\", \"a\".\"Paused\", \"a\".\"SourceEnabled\"\r\n    FROM \"AccountControl\" AS \"a\"\r\n    WHERE \"a\".\"WorkspaceId\" = @workspace5 AND \"a\".\"AccountId\" = @account6\r\n) AS \"a0\" ON \"m\".\"AccountId\" = \"a0\".\"AccountId\"\r\nLEFT JOIN (\r\n    SELECT \"a1\".\"MediaId\", \"a1\".\"Status\"\r\n    FROM \"ArchiveJob\" AS \"a1\"\r\n    WHERE \"a1\".\"WorkspaceId\" = @workspace7 AND \"a1\".\"AccountId\" = @account8 AND \"a1\".\"Kind\" = 3\r\n) AS \"a2\" ON \"m\".\"Id\" = \"a2\".\"MediaId\"\r\nLEFT JOIN \"MediaAcquisition\" AS \"m2\" ON \"m\".\"WorkspaceId\" = \"m2\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m2\".\"AccountId\" AND \"m\".\"Id\" = \"m2\".\"MediaId\"\r\nWHERE \"m\".\"WorkspaceId\" = @workspace AND \"m\".\"AccountId\" = @account AND \"m\".\"ObservationId\" = @observations1 AND \"m\".\"Position\" < 256\r\nORDER BY \"m\".\"ObservationId\", \"m\".\"Position\""
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"v\".\"WorkspaceId\", \"v\".\"AccountId\", \"v\".\"BlobId\", \"v\".\"Offset\", \"v\".\"Digest\", \"v\".\"Length\"\r\nFROM \"VerifiedChunk\" AS \"v\"\r\nWHERE \"v\".\"WorkspaceId\" = @workspace AND \"v\".\"AccountId\" = @account AND \"v\".\"BlobId\" = @acquisition_BlobId AND \"v\".\"Offset\" = @acquisition_Checked\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE \"ArchiveJob\" SET \"AttemptId\" = @p0, \"Episode\" = @p1, \"Status\" = @p2\r\nWHERE \"AccountId\" = @p3 AND \"Id\" = @p4 AND \"WorkspaceId\" = @p5\r\nRETURNING 1;"
+        },
+        {
+          "Count": 4,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"m\".\"WorkspaceId\", \"m\".\"AccountId\", \"m\".\"Id\", \"m\".\"PeerId\", \"m\".\"SourceId\", \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"MessageId\", \"c\".\"ObservationId\", \"c\".\"PeerId\", \"c\".\"SentAt\", \"c\".\"SourceId\", \"m0\".\"WorkspaceId\", \"m0\".\"AccountId\", \"m0\".\"Id\", \"m0\".\"BatchId\", \"m0\".\"Body\", \"m0\".\"Deleted\", \"m0\".\"Disposition\", \"m0\".\"EditedAt\", \"m0\".\"MessageId\", \"m0\".\"Ordinal\", \"m0\".\"Outgoing\", \"m0\".\"Pts\", \"m0\".\"ReplyTo\", \"m0\".\"SenderDisplay\", \"m0\".\"SenderId\", \"m0\".\"SenderKind\", \"m0\".\"SentAt\", \"m0\".\"SourceIdentity\", \"m0\".\"StreamId\", \"m0\".\"StreamKind\"\r\nFROM \"Message\" AS \"m\"\r\nLEFT JOIN \"CurrentConversation\" AS \"c\" ON \"m\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"c\".\"AccountId\" AND \"m\".\"Id\" = \"c\".\"MessageId\"\r\nLEFT JOIN \"MessageObservationRow\" AS \"m0\" ON \"c\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"c\".\"AccountId\" = \"m0\".\"AccountId\" AND \"c\".\"ObservationId\" = \"m0\".\"Id\"\r\nWHERE \"m\".\"WorkspaceId\" = @workspace AND \"m\".\"AccountId\" = @account AND \"m\".\"PeerId\" = @chatIds1 AND \"m\".\"SourceId\" IN (@sourceIds1, @sourceIds2, @sourceIds3, @sourceIds4, @sourceIds5, @sourceIds6, @sourceIds7, @sourceIds8, @sourceIds9, @sourceIds10, @sourceIds11, @sourceIds12, @sourceIds13, @sourceIds14, @sourceIds15, @sourceIds16, @sourceIds17, @sourceIds18, @sourceIds19, @sourceIds20, @sourceIds21, @sourceIds22, @sourceIds23, @sourceIds24, @sourceIds25, @sourceIds26, @sourceIds27, @sourceIds28, @sourceIds29, @sourceIds30, @sourceIds31, @sourceIds32, @sourceIds33, @sourceIds34, @sourceIds35, @sourceIds36, @sourceIds37, @sourceIds38, @sourceIds39, @sourceIds40, @sourceIds41, @sourceIds42, @sourceIds43, @sourceIds44, @sourceIds45, @sourceIds46, @sourceIds47, @sourceIds48, @sourceIds49, @sourceIds50, @sourceIds51, @sourceIds52, @sourceIds53, @sourceIds54, @sourceIds55, @sourceIds56, @sourceIds57, @sourceIds58, @sourceIds59, @sourceIds60, @sourceIds61, @sourceIds62, @sourceIds63, @sourceIds64, @sourceIds65, @sourceIds66, @sourceIds67, @sourceIds68, @sourceIds69, @sourceIds70)"
+        },
+        {
+          "Count": 3,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE \"BackfillCursor\" SET \"NextBefore\" = @p0\r\nWHERE \"AccountId\" = @p1 AND \"JobId\" = @p2 AND \"WorkspaceId\" = @p3\r\nRETURNING 1;"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"MediaAcquisition\" (\"AccountId\", \"MediaId\", \"WorkspaceId\", \"BlobId\", \"Checked\", \"Damaged\", \"Digest\", \"JobId\", \"Phase\", \"Preview\", \"Received\", \"RefreshedLocator\", \"Reserved\")\r\nVALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12);"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE \"MediaAcquisition\" SET \"Digest\" = @p0, \"Phase\" = @p1, \"Preview\" = @p2, \"Received\" = @p3, \"RefreshedLocator\" = @p4, \"Reserved\" = @p5\r\nWHERE \"AccountId\" = @p6 AND \"MediaId\" = @p7 AND \"WorkspaceId\" = @p8\r\nRETURNING 1;"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"VerifiedChunk\" (\"AccountId\", \"BlobId\", \"Offset\", \"WorkspaceId\", \"Digest\", \"Length\")\r\nVALUES (@p0, @p1, @p2, @p3, @p4, @p5);"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"Blob\" (\"AccountId\", \"Id\", \"WorkspaceId\", \"StorageKey\")\r\nVALUES (@p0, @p1, @p2, @p3);"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"JobId\", \"b\".\"NextBefore\", \"b\".\"UpperBound\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"BackfillCursor\" AS \"b\" ON \"a\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"b\".\"AccountId\" AND \"a\".\"Id\" = \"b\".\"JobId\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"p\".\"Selected\" AND \"a\".\"Kind\" = 2 AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" IN (1, 2, 5)))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "INSERT INTO \"BackfillCursor\" (\"AccountId\", \"JobId\", \"WorkspaceId\", \"NextBefore\", \"UpperBound\")\r\nVALUES (@p0, @p1, @p2, @p3, @p4);"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "UPDATE \"SourceCheckpoint\" SET \"Position\" = @p0, \"Receipt\" = @p1\r\nWHERE \"AccountId\" = @p2 AND \"WorkspaceId\" = @p3\r\nRETURNING 1;"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"Id\", \"c\".\"ControlRevision\", \"c\".\"Delivery\", \"c\".\"Generation\", \"c\".\"ObservedAt\", \"c\".\"Origin\", \"c\".\"PolicyRevision\", \"c\".\"Receipt\"\r\nFROM \"CaptureBatch\" AS \"c\"\r\nWHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND \"c\".\"Delivery\" = @delivery\r\nLIMIT 2"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"m\".\"WorkspaceId\", \"m\".\"AccountId\", \"m\".\"Id\", \"m\".\"PeerId\", \"m\".\"SourceId\", \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"MessageId\", \"c\".\"ObservationId\", \"c\".\"PeerId\", \"c\".\"SentAt\", \"c\".\"SourceId\", \"m0\".\"WorkspaceId\", \"m0\".\"AccountId\", \"m0\".\"Id\", \"m0\".\"BatchId\", \"m0\".\"Body\", \"m0\".\"Deleted\", \"m0\".\"Disposition\", \"m0\".\"EditedAt\", \"m0\".\"MessageId\", \"m0\".\"Ordinal\", \"m0\".\"Outgoing\", \"m0\".\"Pts\", \"m0\".\"ReplyTo\", \"m0\".\"SenderDisplay\", \"m0\".\"SenderId\", \"m0\".\"SenderKind\", \"m0\".\"SentAt\", \"m0\".\"SourceIdentity\", \"m0\".\"StreamId\", \"m0\".\"StreamKind\"\r\nFROM \"Message\" AS \"m\"\r\nLEFT JOIN \"CurrentConversation\" AS \"c\" ON \"m\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"c\".\"AccountId\" AND \"m\".\"Id\" = \"c\".\"MessageId\"\r\nLEFT JOIN \"MessageObservationRow\" AS \"m0\" ON \"c\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"c\".\"AccountId\" = \"m0\".\"AccountId\" AND \"c\".\"ObservationId\" = \"m0\".\"Id\"\r\nWHERE \"m\".\"WorkspaceId\" = @workspace AND \"m\".\"AccountId\" = @account AND \"m\".\"PeerId\" = @chatIds1 AND \"m\".\"SourceId\" = @sourceIds1"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"s\".\"WorkspaceId\", \"s\".\"AccountId\", \"s\".\"Id\", \"s\".\"Kind\", \"s\".\"Name\", \"s\".\"SearchId\", \"s\".\"Selected\", \"s\".\"SortName\", \"s\".\"SourceId\", \"s\".\"Name0\" AS \"Name\", \"c0\".\"Desired\", \"c0\".\"Applied\"\r\nFROM (\r\n    SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"t1\".\"WorkspaceId\" AS \"WorkspaceId0\", \"t1\".\"AccountId\" AS \"AccountId0\", \"t1\".\"Name\" AS \"Name0\"\r\n    FROM \"Peer\" AS \"p\"\r\n    INNER JOIN (\r\n        SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"Name\"\r\n        FROM \"TelegramAccount\" AS \"t\"\r\n        WHERE \"t\".\"WorkspaceId\" = @workspace2 AND EXISTS (\r\n            SELECT 1\r\n            FROM \"TelegramAccountGrant\" AS \"t0\"\r\n            WHERE \"t0\".\"WorkspaceId\" = @workspace3 AND \"t0\".\"UserId\" = 1 AND \"t0\".\"AccountId\" = \"t\".\"AccountId\")\r\n    ) AS \"t1\" ON \"p\".\"AccountId\" = \"t1\".\"AccountId\"\r\n    WHERE \"p\".\"WorkspaceId\" = @workspace AND (\"p\".\"Selected\" OR EXISTS (\r\n        SELECT 1\r\n        FROM \"CurrentConversation\" AS \"c\"\r\n        WHERE \"c\".\"WorkspaceId\" = @workspace1 AND \"c\".\"AccountId\" = \"p\".\"AccountId\" AND \"c\".\"PeerId\" = \"p\".\"Id\"))\r\n    ORDER BY \"p\".\"SortName\", \"p\".\"AccountId\", \"p\".\"Id\"\r\n    LIMIT @p\r\n) AS \"s\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c0\" ON \"s\".\"WorkspaceId0\" = \"c0\".\"WorkspaceId\" AND \"s\".\"AccountId0\" = \"c0\".\"AccountId\"\r\nORDER BY \"s\".\"SortName\", \"s\".\"AccountId\", \"s\".\"Id\""
+        }
+      ]
+    },
+    {
+      "Mode": "full",
+      "Variant": "Overhaul",
+      "Phase": "search",
+      "Count": 501.0,
+      "Statements": [
+        {
+          "Count": 120,
+          "MaxReplayRows": null,
+          "Statement": "SELECT sz FROM 'main'.'SearchDocumentIndex_docsize' WHERE id=?"
+        },
+        {
+          "Count": 120,
+          "MaxReplayRows": null,
+          "Statement": "SELECT T.'Id', T.'Body' FROM 'main'.'SearchDocument' T WHERE T.'Id'=?"
+        },
+        {
+          "Count": 100,
+          "MaxReplayRows": null,
+          "Statement": "SELECT pgno FROM 'main'.'PeerNameIndex_idx' WHERE segid=? AND term<=? ORDER BY term DESC LIMIT 1"
+        },
+        {
+          "Count": 60,
+          "MaxReplayRows": null,
+          "Statement": "SELECT pgno FROM 'main'.'SearchDocumentIndex_idx' WHERE segid=? AND term<=? ORDER BY term DESC LIMIT 1"
+        },
+        {
+          "Count": 22,
+          "MaxReplayRows": null,
+          "Statement": "PRAGMA 'main'.data_version"
+        },
+        {
+          "Count": 15,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN;"
+        },
+        {
+          "Count": 15,
+          "MaxReplayRows": null,
+          "Statement": "ROLLBACK;"
+        },
+        {
+          "Count": 10,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"w\".\"WorkspaceId\", \"w\".\"UserId\", \"w\".\"Active\", \"w\".\"Revision\", \"w\".\"Role\"\r\nFROM \"WorkspaceMembership\" AS \"w\"\r\nWHERE \"w\".\"WorkspaceId\" = @workspace AND \"w\".\"UserId\" = @user AND \"w\".\"Active\"\r\nLIMIT 2"
+        },
+        {
+          "Count": 10,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"t\".\"AccountId\"\r\nFROM \"TelegramAccountGrant\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"UserId\" = @user"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"t0\".\"Name\", \"c\".\"Desired\", \"c\".\"Applied\"\r\nFROM \"Peer\" AS \"p\"\r\nINNER JOIN (\r\n    SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"Name\"\r\n    FROM \"TelegramAccount\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"AccountId\" = @account3\r\n) AS \"t0\" ON \"p\".\"AccountId\" = \"t0\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t0\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t0\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Id\" = @id\r\nLIMIT 2"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT COUNT(*) FROM SearchDocumentIndex\r\nJOIN SearchDocument AS document ON document.Id = SearchDocumentIndex.rowid\r\nJOIN Peer AS peer ON peer.WorkspaceId = document.WorkspaceId AND peer.AccountId = document.AccountId AND peer.Id = document.PeerId\r\nWHERE SearchDocumentIndex MATCH $term AND document.WorkspaceId = $workspace AND document.AccountId = $account\r\n    AND ($peer IS NULL OR document.PeerId = $peer)"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT document.Id, document.PeerId, document.SourceId, document.ObservationId, peer.Name,\r\n    snippet(SearchDocumentIndex, 0, '', '', ' \u2026 ', 16), document.SentAt, document.Deleted\r\nFROM SearchDocumentIndex\r\nJOIN SearchDocument AS document ON document.Id = SearchDocumentIndex.rowid\r\nJOIN Peer AS peer ON peer.WorkspaceId = document.WorkspaceId AND peer.AccountId = document.AccountId AND peer.Id = document.PeerId\r\nWHERE SearchDocumentIndex MATCH $term AND document.WorkspaceId = $workspace AND document.AccountId = $account\r\n    AND ($peer IS NULL OR document.PeerId = $peer)\r\n    AND ($after IS NULL OR document.Id < $after)\r\nORDER BY document.Id DESC LIMIT $limit"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT COUNT(*) FROM PeerNameIndex JOIN Peer AS peer ON peer.SearchId = PeerNameIndex.rowid\r\nWHERE PeerNameIndex MATCH $term AND peer.WorkspaceId = $workspace AND peer.AccountId = $account\r\n    AND ($peer IS NULL OR peer.Id = $peer)\r\n    AND (peer.Selected OR EXISTS (SELECT 1 FROM SearchDocument AS document\r\n        WHERE document.WorkspaceId = peer.WorkspaceId AND document.AccountId = peer.AccountId AND document.PeerId = peer.Id))"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT peer.Id, peer.Name FROM PeerNameIndex JOIN Peer AS peer ON peer.SearchId = PeerNameIndex.rowid\r\nWHERE PeerNameIndex MATCH $term AND peer.WorkspaceId = $workspace AND peer.AccountId = $account\r\n    AND ($peer IS NULL OR peer.Id = $peer)\r\n    AND (peer.Selected OR EXISTS (SELECT 1 FROM SearchDocument AS document\r\n        WHERE document.WorkspaceId = peer.WorkspaceId AND document.AccountId = peer.AccountId AND document.PeerId = peer.Id))\r\n    AND ($after IS NULL OR peer.Id > $after)\r\nORDER BY peer.Id LIMIT $limit"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "SELECT k, v FROM 'main'.'SearchDocumentIndex_config'"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "SELECT k, v FROM 'main'.'PeerNameIndex_config'"
+        }
+      ]
+    },
+    {
+      "Mode": "full",
+      "Variant": "Overhaul",
+      "Phase": "timeline",
+      "Count": 80.0,
+      "Statements": [
+        {
+          "Count": 15,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN;"
+        },
+        {
+          "Count": 15,
+          "MaxReplayRows": null,
+          "Statement": "ROLLBACK;"
+        },
+        {
+          "Count": 10,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"w\".\"WorkspaceId\", \"w\".\"UserId\", \"w\".\"Active\", \"w\".\"Revision\", \"w\".\"Role\"\r\nFROM \"WorkspaceMembership\" AS \"w\"\r\nWHERE \"w\".\"WorkspaceId\" = @workspace AND \"w\".\"UserId\" = @user AND \"w\".\"Active\"\r\nLIMIT 2"
+        },
+        {
+          "Count": 10,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"t\".\"AccountId\"\r\nFROM \"TelegramAccountGrant\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"UserId\" = @user"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"t0\".\"Name\", \"c\".\"Desired\", \"c\".\"Applied\"\r\nFROM \"Peer\" AS \"p\"\r\nINNER JOIN (\r\n    SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"Name\"\r\n    FROM \"TelegramAccount\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"AccountId\" = @account3\r\n) AS \"t0\" ON \"p\".\"AccountId\" = \"t0\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t0\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t0\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Id\" = @id\r\nLIMIT 2"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"PredecessorId\", \"c\".\"Evidence\", \"c\".\"ObservedAt\", \"c\".\"State\", \"c\".\"SuccessorId\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"p0\".\"WorkspaceId\", \"p0\".\"AccountId\", \"p0\".\"Id\", \"p0\".\"Kind\", \"p0\".\"Name\", \"p0\".\"SearchId\", \"p0\".\"Selected\", \"p0\".\"SortName\", \"p0\".\"SourceId\"\r\nFROM \"ChatMigration\" AS \"c\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"c\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"c\".\"AccountId\" = \"p\".\"AccountId\" AND \"c\".\"PredecessorId\" = \"p\".\"Id\"\r\nLEFT JOIN \"Peer\" AS \"p0\" ON \"c\".\"WorkspaceId\" = \"p0\".\"WorkspaceId\" AND \"c\".\"AccountId\" = \"p0\".\"AccountId\" AND \"c\".\"SuccessorId\" = \"p0\".\"Id\"\r\nWHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND (\"c\".\"PredecessorId\" = @id OR \"c\".\"SuccessorId\" = @id3)\r\nORDER BY \"c\".\"SuccessorId\" IS NULL, \"c\".\"ObservedAt\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"c0\".\"PeerId\", \"c0\".\"SourceId\", \"c0\".\"ObservationId\", \"c0\".\"SentAt\", \"m\".\"Body\", \"m\".\"EditedAt\", \"c1\".\"ObservedAt\", \"m\".\"SenderDisplay\", \"m\".\"Outgoing\", \"m\".\"ReplyTo\", \"m\".\"Deleted\", (\r\n    SELECT COUNT(*)\r\n    FROM \"MessageObservationRow\" AS \"m0\"\r\n    WHERE \"m0\".\"WorkspaceId\" = @workspace6 AND \"m0\".\"AccountId\" = @account7 AND \"m0\".\"MessageId\" = \"c0\".\"MessageId\") AS \"Versions\", CASE\r\n    WHEN \"m\".\"Deleted\" THEN (\r\n        SELECT \"m1\".\"SenderDisplay\"\r\n        FROM \"MessageObservationRow\" AS \"m1\"\r\n        WHERE \"m1\".\"WorkspaceId\" = @workspace6 AND \"m1\".\"AccountId\" = @account7 AND \"m1\".\"MessageId\" = \"c0\".\"MessageId\" AND \"m1\".\"Id\" < \"c0\".\"ObservationId\" AND NOT (\"m1\".\"Deleted\") AND \"m1\".\"Disposition\" = 1\r\n        ORDER BY \"m1\".\"Id\" DESC\r\n        LIMIT 1)\r\nEND AS \"PriorSender\", CASE\r\n    WHEN \"m\".\"Deleted\" THEN (\r\n        SELECT \"m2\".\"Outgoing\"\r\n        FROM \"MessageObservationRow\" AS \"m2\"\r\n        WHERE \"m2\".\"WorkspaceId\" = @workspace6 AND \"m2\".\"AccountId\" = @account7 AND \"m2\".\"MessageId\" = \"c0\".\"MessageId\" AND \"m2\".\"Id\" < \"c0\".\"ObservationId\" AND NOT (\"m2\".\"Deleted\") AND \"m2\".\"Disposition\" = 1\r\n        ORDER BY \"m2\".\"Id\" DESC\r\n        LIMIT 1)\r\nEND AS \"PriorOutgoing\"\r\nFROM (\r\n    SELECT \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"MessageId\", \"c\".\"ObservationId\", \"c\".\"PeerId\", \"c\".\"SentAt\", \"c\".\"SourceId\", \"c\".\"PeerId\" <> @route_First AS \"c\"\r\n    FROM \"CurrentConversation\" AS \"c\"\r\n    WHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND \"c\".\"PeerId\" = @route_Chat\r\n    ORDER BY \"c\".\"PeerId\" <> @route_First DESC, \"c\".\"SourceId\" DESC\r\n    LIMIT @p\r\n) AS \"c0\"\r\nINNER JOIN \"MessageObservationRow\" AS \"m\" ON \"c0\".\"WorkspaceId\" = \"m\".\"WorkspaceId\" AND \"c0\".\"AccountId\" = \"m\".\"AccountId\" AND \"c0\".\"ObservationId\" = \"m\".\"Id\"\r\nINNER JOIN \"CaptureBatch\" AS \"c1\" ON \"m\".\"WorkspaceId\" = \"c1\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"c1\".\"AccountId\" AND \"m\".\"BatchId\" = \"c1\".\"Id\"\r\nORDER BY \"c0\".\"c\" DESC, \"c0\".\"SourceId\" DESC"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"c\".\"PeerId\", \"c\".\"SourceId\"\r\nFROM \"CurrentConversation\" AS \"c\"\r\nWHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND \"c\".\"PeerId\" = @route_Chat\r\nORDER BY \"c\".\"PeerId\" <> @route_First DESC, \"c\".\"SourceId\" DESC\r\nLIMIT @p"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"CurrentConversation\" AS \"c\"\r\n    WHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND \"c\".\"PeerId\" = @route_Chat AND \"c\".\"PeerId\" = @key_Chat AND \"c\".\"SourceId\" < @key_Message)"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"m\".\"Id\", \"m\".\"ObservationId\", \"m\".\"Position\", \"m\".\"FileName\", \"m\".\"ProtectedLocator\" IS NOT NULL AS \"HasLocator\", \"m2\".\"WorkspaceId\" IS NOT NULL AND \"m2\".\"AccountId\" IS NOT NULL AND \"m2\".\"MediaId\" IS NOT NULL AND \"m2\".\"Damaged\" AS \"Damaged\", \"m2\".\"Phase\", \"m2\".\"Preview\", \"a2\".\"Status\", \"p0\".\"Selected\", \"a0\".\"Paused\", \"a0\".\"SourceEnabled\"\r\nFROM \"MediaRevision\" AS \"m\"\r\nINNER JOIN \"MessageObservationRow\" AS \"m0\" ON \"m\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m0\".\"AccountId\" AND \"m\".\"ObservationId\" = \"m0\".\"Id\"\r\nINNER JOIN \"Message\" AS \"m1\" ON \"m0\".\"WorkspaceId\" = \"m1\".\"WorkspaceId\" AND \"m0\".\"AccountId\" = \"m1\".\"AccountId\" AND \"m0\".\"MessageId\" = \"m1\".\"Id\"\r\nINNER JOIN (\r\n    SELECT \"p\".\"Id\", \"p\".\"Selected\"\r\n    FROM \"Peer\" AS \"p\"\r\n    WHERE \"p\".\"WorkspaceId\" = @workspace3 AND \"p\".\"AccountId\" = @account4\r\n) AS \"p0\" ON \"m1\".\"PeerId\" = \"p0\".\"Id\"\r\nINNER JOIN (\r\n    SELECT \"a\".\"AccountId\", \"a\".\"Paused\", \"a\".\"SourceEnabled\"\r\n    FROM \"AccountControl\" AS \"a\"\r\n    WHERE \"a\".\"WorkspaceId\" = @workspace5 AND \"a\".\"AccountId\" = @account6\r\n) AS \"a0\" ON \"m\".\"AccountId\" = \"a0\".\"AccountId\"\r\nLEFT JOIN (\r\n    SELECT \"a1\".\"MediaId\", \"a1\".\"Status\"\r\n    FROM \"ArchiveJob\" AS \"a1\"\r\n    WHERE \"a1\".\"WorkspaceId\" = @workspace7 AND \"a1\".\"AccountId\" = @account8 AND \"a1\".\"Kind\" = 3\r\n) AS \"a2\" ON \"m\".\"Id\" = \"a2\".\"MediaId\"\r\nLEFT JOIN \"MediaAcquisition\" AS \"m2\" ON \"m\".\"WorkspaceId\" = \"m2\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m2\".\"AccountId\" AND \"m\".\"Id\" = \"m2\".\"MediaId\"\r\nWHERE \"m\".\"WorkspaceId\" = @workspace AND \"m\".\"AccountId\" = @account AND \"m\".\"ObservationId\" IN (@observations1, @observations2, @observations3, @observations4, @observations5, @observations6, @observations7, @observations8, @observations9, @observations10, @observations11, @observations12, @observations13, @observations14, @observations15, @observations16, @observations17, @observations18, @observations19, @observations20, @observations21, @observations22, @observations23, @observations24, @observations25, @observations26, @observations27, @observations28, @observations29, @observations30, @observations31, @observations32, @observations33, @observations34, @observations35, @observations36, @observations37, @observations38, @observations39, @observations40, @observations41, @observations42, @observations43, @observations44, @observations45, @observations46, @observations47, @observations48, @observations49, @observations50) AND \"m\".\"Position\" < 256\r\nORDER BY \"m\".\"ObservationId\", \"m\".\"Position\""
+        }
+      ]
+    },
+    {
+      "Mode": "reads",
+      "Variant": "MVP",
+      "Phase": "search",
+      "Count": 490.0,
+      "Statements": [
+        {
+          "Count": 120,
+          "MaxReplayRows": null,
+          "Statement": "SELECT sz FROM 'main'.'reader_message_fts_docsize' WHERE id=?"
+        },
+        {
+          "Count": 120,
+          "MaxReplayRows": null,
+          "Statement": "SELECT T.'id', T.'body' FROM 'main'.'reader_documents' T WHERE T.'id'=?"
+        },
+        {
+          "Count": 100,
+          "MaxReplayRows": null,
+          "Statement": "SELECT pgno FROM 'main'.'reader_chat_fts_idx' WHERE segid=? AND term<=? ORDER BY term DESC LIMIT 1"
+        },
+        {
+          "Count": 60,
+          "MaxReplayRows": null,
+          "Statement": "SELECT pgno FROM 'main'.'reader_message_fts_idx' WHERE segid=? AND term<=? ORDER BY term DESC LIMIT 1"
+        },
+        {
+          "Count": 30,
+          "MaxReplayRows": null,
+          "Statement": "PRAGMA 'main'.data_version"
+        },
+        {
+          "Count": 10,
+          "MaxReplayRows": null,
+          "Statement": "SELECT k, v FROM 'main'.'reader_message_fts_config'"
+        },
+        {
+          "Count": 10,
+          "MaxReplayRows": null,
+          "Statement": "SELECT k, v FROM 'main'.'reader_chat_fts_config'"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN;"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT 1 FROM accounts WHERE workspace_id = $workspace AND id = $account"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT chat.account_id, account.name AS account_name, chat.id, chat.name, chat.selected,\r\nCOALESCE(policy.desired_revision, 0) AS desired, COALESCE(policy.applied_revision, 0) AS applied, source.peer_kind\r\nFROM chats AS chat\r\nJOIN accounts AS account ON account.workspace_id = chat.workspace_id AND account.id = chat.account_id\r\nLEFT JOIN capture_policy AS policy ON policy.workspace_id = chat.workspace_id AND policy.account_id = chat.account_id\r\nLEFT JOIN chat_source AS source ON source.workspace_id = chat.workspace_id AND source.account_id = chat.account_id\r\n    AND source.chat_id = chat.id\r\nWHERE chat.workspace_id = $workspace AND chat.account_id = $account AND chat.id = $chat"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT count(*) FROM reader_message_fts\r\nJOIN reader_documents AS document ON document.id = reader_message_fts.rowid\r\nJOIN chats AS chat ON chat.workspace_id = document.workspace_id AND chat.account_id = document.account_id\r\n    AND chat.id = document.chat_id\r\nWHERE reader_message_fts MATCH $search AND document.workspace_id = $workspace AND document.account_id = $account\r\n    AND ($chat IS NULL OR document.chat_id = $chat)"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT document.id, document.chat_id, document.message_id, document.observation, chat.name,\r\n    snippet(reader_message_fts, 0, '', '', ' \u2026 ', 16), document.sent_at, document.deleted\r\nFROM reader_message_fts\r\nJOIN reader_documents AS document ON document.id = reader_message_fts.rowid\r\nJOIN chats AS chat ON chat.workspace_id = document.workspace_id AND chat.account_id = document.account_id\r\n    AND chat.id = document.chat_id\r\nWHERE reader_message_fts MATCH $search AND document.workspace_id = $workspace AND document.account_id = $account\r\n    AND ($chat IS NULL OR document.chat_id = $chat)\r\n    AND ($after IS NULL OR document.id < $after)\r\nORDER BY document.id DESC LIMIT $limit"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT count(*) FROM reader_chat_fts JOIN chats AS chat ON chat.rowid = reader_chat_fts.rowid\r\nWHERE reader_chat_fts MATCH $search AND chat.workspace_id = $workspace AND chat.account_id = $account\r\n    AND ($chat IS NULL OR chat.id = $chat) AND (chat.selected OR EXISTS (\r\n        SELECT 1 FROM reader_documents AS document WHERE document.workspace_id = chat.workspace_id\r\n        AND document.account_id = chat.account_id AND document.chat_id = chat.id))"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT chat.id, chat.name FROM reader_chat_fts JOIN chats AS chat ON chat.rowid = reader_chat_fts.rowid\r\nWHERE reader_chat_fts MATCH $search AND chat.workspace_id = $workspace AND chat.account_id = $account\r\n    AND ($chat IS NULL OR chat.id = $chat) AND (chat.selected OR EXISTS (\r\n        SELECT 1 FROM reader_documents AS document WHERE document.workspace_id = chat.workspace_id\r\n        AND document.account_id = chat.account_id AND document.chat_id = chat.id))\r\n    AND ($after IS NULL OR chat.id > $after)\r\nORDER BY chat.id LIMIT $limit"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "ROLLBACK;"
+        }
+      ]
+    },
+    {
+      "Mode": "reads",
+      "Variant": "MVP",
+      "Phase": "timeline",
+      "Count": 282.0,
+      "Statements": [
+        {
+          "Count": 240,
+          "MaxReplayRows": null,
+          "Statement": "SELECT media.id, media.filename, original.safe_type, original.phase, COALESCE(original.damaged, 0),\r\n    job.status, media.protected_locator IS NOT NULL, COALESCE(owner.source_enabled, 0), COALESCE(owner.paused, 0), chat.selected\r\nFROM captured_media AS media JOIN captured_observation AS observation ON observation.id = media.observation_id\r\nJOIN chats AS chat ON chat.workspace_id = observation.workspace_id AND chat.account_id = observation.account_id\r\n    AND chat.id = observation.chat_id\r\nLEFT JOIN retained_original AS original ON original.media_id = media.id\r\nLEFT JOIN archive_jobs AS job ON job.workspace_id = observation.workspace_id AND job.account_id = observation.account_id\r\n    AND job.kind = 3 AND job.target = 'media:' || media.id\r\nLEFT JOIN work_account AS owner ON owner.workspace_id = observation.workspace_id AND owner.account_id = observation.account_id\r\nWHERE media.observation_id = $observation AND observation.workspace_id = $workspace AND observation.account_id = $account\r\nORDER BY media.ordinal LIMIT 256"
+        },
+        {
+          "Count": 15,
+          "MaxReplayRows": null,
+          "Statement": "WITH conversation AS (\r\n    SELECT current.*, CASE WHEN chat_id = $predecessor THEN 0 ELSE 1 END AS segment,\r\n        CASE WHEN observation > 0 THEN (SELECT count(*) FROM captured_observation AS revision\r\n          WHERE revision.workspace_id = current.workspace_id AND revision.account_id = current.account_id\r\n            AND revision.chat_id = current.chat_id AND revision.message_id = current.message_id)\r\n        ELSE (SELECT count(*) FROM message_observations AS revision\r\n          WHERE revision.workspace_id = current.workspace_id AND revision.account_id = current.account_id\r\n            AND revision.chat_id = current.chat_id AND revision.message_id = current.message_id) END AS versions\r\n    FROM reader_current AS current\r\n    WHERE workspace_id = $workspace AND account_id = $account AND chat_id IN ($chat, $related)\r\n)\r\nSELECT chat_id, message_id, observation, body, sent_at, edited_at, observed_at, sender_display, outgoing, reply_to, deleted, versions\r\nFROM conversation WHERE $segment IS NULL OR (segment, message_id) < ($segment, $message)\r\nORDER BY segment DESC, message_id DESC LIMIT $limit"
+        },
+        {
+          "Count": 6,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN;"
+        },
+        {
+          "Count": 6,
+          "MaxReplayRows": null,
+          "Statement": "ROLLBACK;"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT chat.account_id, account.name AS account_name, chat.id, chat.name, chat.selected,\r\nCOALESCE(policy.desired_revision, 0) AS desired, COALESCE(policy.applied_revision, 0) AS applied, source.peer_kind\r\nFROM chats AS chat\r\nJOIN accounts AS account ON account.workspace_id = chat.workspace_id AND account.id = chat.account_id\r\nLEFT JOIN capture_policy AS policy ON policy.workspace_id = chat.workspace_id AND policy.account_id = chat.account_id\r\nLEFT JOIN chat_source AS source ON source.workspace_id = chat.workspace_id AND source.account_id = chat.account_id\r\n    AND source.chat_id = chat.id\r\nWHERE chat.workspace_id = $workspace AND chat.account_id = $account AND chat.id = $chat"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT migration.predecessor, predecessor.name, migration.successor, successor.name, migration.status\r\nFROM capture_migration AS migration\r\nJOIN chats AS predecessor ON predecessor.workspace_id = migration.workspace_id\r\n    AND predecessor.account_id = migration.account_id AND predecessor.id = migration.predecessor\r\nLEFT JOIN chats AS successor ON successor.workspace_id = migration.workspace_id\r\n    AND successor.account_id = migration.account_id AND successor.id = migration.successor\r\nWHERE migration.workspace_id = $workspace AND migration.account_id = $account\r\n    AND (migration.predecessor = $chat OR migration.successor = $chat)\r\nORDER BY migration.verified_batch IS NULL, migration.first_batch LIMIT 2"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN IMMEDIATE;"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT max(\r\n    COALESCE((SELECT max(id) FROM browser_notifications\r\n        WHERE workspace_id = $workspace AND committed_at <= unixepoch() - $age), 0),\r\n    COALESCE((SELECT id FROM browser_notifications WHERE workspace_id = $workspace\r\n        ORDER BY id DESC LIMIT 1 OFFSET $count), 0)\r\n)"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "COMMIT;"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT epoch, floor, high_water FROM browser_streams WHERE workspace_id = $workspace"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": 0,
+          "Statement": "SELECT id, account_id, resource FROM browser_notifications\r\nWHERE workspace_id = $workspace AND id > $after ORDER BY id LIMIT $limit"
+        }
+      ]
+    },
+    {
+      "Mode": "reads",
+      "Variant": "Overhaul",
+      "Phase": "search",
+      "Count": 501.0,
+      "Statements": [
+        {
+          "Count": 120,
+          "MaxReplayRows": null,
+          "Statement": "SELECT sz FROM 'main'.'SearchDocumentIndex_docsize' WHERE id=?"
+        },
+        {
+          "Count": 120,
+          "MaxReplayRows": null,
+          "Statement": "SELECT T.'Id', T.'Body' FROM 'main'.'SearchDocument' T WHERE T.'Id'=?"
+        },
+        {
+          "Count": 100,
+          "MaxReplayRows": null,
+          "Statement": "SELECT pgno FROM 'main'.'PeerNameIndex_idx' WHERE segid=? AND term<=? ORDER BY term DESC LIMIT 1"
+        },
+        {
+          "Count": 60,
+          "MaxReplayRows": null,
+          "Statement": "SELECT pgno FROM 'main'.'SearchDocumentIndex_idx' WHERE segid=? AND term<=? ORDER BY term DESC LIMIT 1"
+        },
+        {
+          "Count": 22,
+          "MaxReplayRows": null,
+          "Statement": "PRAGMA 'main'.data_version"
+        },
+        {
+          "Count": 15,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN;"
+        },
+        {
+          "Count": 15,
+          "MaxReplayRows": null,
+          "Statement": "ROLLBACK;"
+        },
+        {
+          "Count": 10,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"w\".\"WorkspaceId\", \"w\".\"UserId\", \"w\".\"Active\", \"w\".\"Revision\", \"w\".\"Role\"\r\nFROM \"WorkspaceMembership\" AS \"w\"\r\nWHERE \"w\".\"WorkspaceId\" = @workspace AND \"w\".\"UserId\" = @user AND \"w\".\"Active\"\r\nLIMIT 2"
+        },
+        {
+          "Count": 10,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"t\".\"AccountId\"\r\nFROM \"TelegramAccountGrant\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"UserId\" = @user"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"t0\".\"Name\", \"c\".\"Desired\", \"c\".\"Applied\"\r\nFROM \"Peer\" AS \"p\"\r\nINNER JOIN (\r\n    SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"Name\"\r\n    FROM \"TelegramAccount\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"AccountId\" = @account3\r\n) AS \"t0\" ON \"p\".\"AccountId\" = \"t0\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t0\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t0\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Id\" = @id\r\nLIMIT 2"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT COUNT(*) FROM SearchDocumentIndex\r\nJOIN SearchDocument AS document ON document.Id = SearchDocumentIndex.rowid\r\nJOIN Peer AS peer ON peer.WorkspaceId = document.WorkspaceId AND peer.AccountId = document.AccountId AND peer.Id = document.PeerId\r\nWHERE SearchDocumentIndex MATCH $term AND document.WorkspaceId = $workspace AND document.AccountId = $account\r\n    AND ($peer IS NULL OR document.PeerId = $peer)"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT document.Id, document.PeerId, document.SourceId, document.ObservationId, peer.Name,\r\n    snippet(SearchDocumentIndex, 0, '', '', ' \u2026 ', 16), document.SentAt, document.Deleted\r\nFROM SearchDocumentIndex\r\nJOIN SearchDocument AS document ON document.Id = SearchDocumentIndex.rowid\r\nJOIN Peer AS peer ON peer.WorkspaceId = document.WorkspaceId AND peer.AccountId = document.AccountId AND peer.Id = document.PeerId\r\nWHERE SearchDocumentIndex MATCH $term AND document.WorkspaceId = $workspace AND document.AccountId = $account\r\n    AND ($peer IS NULL OR document.PeerId = $peer)\r\n    AND ($after IS NULL OR document.Id < $after)\r\nORDER BY document.Id DESC LIMIT $limit"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT COUNT(*) FROM PeerNameIndex JOIN Peer AS peer ON peer.SearchId = PeerNameIndex.rowid\r\nWHERE PeerNameIndex MATCH $term AND peer.WorkspaceId = $workspace AND peer.AccountId = $account\r\n    AND ($peer IS NULL OR peer.Id = $peer)\r\n    AND (peer.Selected OR EXISTS (SELECT 1 FROM SearchDocument AS document\r\n        WHERE document.WorkspaceId = peer.WorkspaceId AND document.AccountId = peer.AccountId AND document.PeerId = peer.Id))"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT peer.Id, peer.Name FROM PeerNameIndex JOIN Peer AS peer ON peer.SearchId = PeerNameIndex.rowid\r\nWHERE PeerNameIndex MATCH $term AND peer.WorkspaceId = $workspace AND peer.AccountId = $account\r\n    AND ($peer IS NULL OR peer.Id = $peer)\r\n    AND (peer.Selected OR EXISTS (SELECT 1 FROM SearchDocument AS document\r\n        WHERE document.WorkspaceId = peer.WorkspaceId AND document.AccountId = peer.AccountId AND document.PeerId = peer.Id))\r\n    AND ($after IS NULL OR peer.Id > $after)\r\nORDER BY peer.Id LIMIT $limit"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "SELECT k, v FROM 'main'.'SearchDocumentIndex_config'"
+        },
+        {
+          "Count": 2,
+          "MaxReplayRows": null,
+          "Statement": "SELECT k, v FROM 'main'.'PeerNameIndex_config'"
+        }
+      ]
+    },
+    {
+      "Mode": "reads",
+      "Variant": "Overhaul",
+      "Phase": "timeline",
+      "Count": 89.0,
+      "Statements": [
+        {
+          "Count": 16,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN;"
+        },
+        {
+          "Count": 16,
+          "MaxReplayRows": null,
+          "Statement": "ROLLBACK;"
+        },
+        {
+          "Count": 11,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"w\".\"WorkspaceId\", \"w\".\"UserId\", \"w\".\"Active\", \"w\".\"Revision\", \"w\".\"Role\"\r\nFROM \"WorkspaceMembership\" AS \"w\"\r\nWHERE \"w\".\"WorkspaceId\" = @workspace AND \"w\".\"UserId\" = @user AND \"w\".\"Active\"\r\nLIMIT 2"
+        },
+        {
+          "Count": 11,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"t\".\"AccountId\"\r\nFROM \"TelegramAccountGrant\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"UserId\" = @user"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"t0\".\"Name\", \"c\".\"Desired\", \"c\".\"Applied\"\r\nFROM \"Peer\" AS \"p\"\r\nINNER JOIN (\r\n    SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"Name\"\r\n    FROM \"TelegramAccount\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"AccountId\" = @account3\r\n) AS \"t0\" ON \"p\".\"AccountId\" = \"t0\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t0\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t0\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Id\" = @id\r\nLIMIT 2"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"PredecessorId\", \"c\".\"Evidence\", \"c\".\"ObservedAt\", \"c\".\"State\", \"c\".\"SuccessorId\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"p0\".\"WorkspaceId\", \"p0\".\"AccountId\", \"p0\".\"Id\", \"p0\".\"Kind\", \"p0\".\"Name\", \"p0\".\"SearchId\", \"p0\".\"Selected\", \"p0\".\"SortName\", \"p0\".\"SourceId\"\r\nFROM \"ChatMigration\" AS \"c\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"c\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"c\".\"AccountId\" = \"p\".\"AccountId\" AND \"c\".\"PredecessorId\" = \"p\".\"Id\"\r\nLEFT JOIN \"Peer\" AS \"p0\" ON \"c\".\"WorkspaceId\" = \"p0\".\"WorkspaceId\" AND \"c\".\"AccountId\" = \"p0\".\"AccountId\" AND \"c\".\"SuccessorId\" = \"p0\".\"Id\"\r\nWHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND (\"c\".\"PredecessorId\" = @id OR \"c\".\"SuccessorId\" = @id3)\r\nORDER BY \"c\".\"SuccessorId\" IS NULL, \"c\".\"ObservedAt\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"c0\".\"PeerId\", \"c0\".\"SourceId\", \"c0\".\"ObservationId\", \"c0\".\"SentAt\", \"m\".\"Body\", \"m\".\"EditedAt\", \"c1\".\"ObservedAt\", \"m\".\"SenderDisplay\", \"m\".\"Outgoing\", \"m\".\"ReplyTo\", \"m\".\"Deleted\", (\r\n    SELECT COUNT(*)\r\n    FROM \"MessageObservationRow\" AS \"m0\"\r\n    WHERE \"m0\".\"WorkspaceId\" = @workspace6 AND \"m0\".\"AccountId\" = @account7 AND \"m0\".\"MessageId\" = \"c0\".\"MessageId\") AS \"Versions\", CASE\r\n    WHEN \"m\".\"Deleted\" THEN (\r\n        SELECT \"m1\".\"SenderDisplay\"\r\n        FROM \"MessageObservationRow\" AS \"m1\"\r\n        WHERE \"m1\".\"WorkspaceId\" = @workspace6 AND \"m1\".\"AccountId\" = @account7 AND \"m1\".\"MessageId\" = \"c0\".\"MessageId\" AND \"m1\".\"Id\" < \"c0\".\"ObservationId\" AND NOT (\"m1\".\"Deleted\") AND \"m1\".\"Disposition\" = 1\r\n        ORDER BY \"m1\".\"Id\" DESC\r\n        LIMIT 1)\r\nEND AS \"PriorSender\", CASE\r\n    WHEN \"m\".\"Deleted\" THEN (\r\n        SELECT \"m2\".\"Outgoing\"\r\n        FROM \"MessageObservationRow\" AS \"m2\"\r\n        WHERE \"m2\".\"WorkspaceId\" = @workspace6 AND \"m2\".\"AccountId\" = @account7 AND \"m2\".\"MessageId\" = \"c0\".\"MessageId\" AND \"m2\".\"Id\" < \"c0\".\"ObservationId\" AND NOT (\"m2\".\"Deleted\") AND \"m2\".\"Disposition\" = 1\r\n        ORDER BY \"m2\".\"Id\" DESC\r\n        LIMIT 1)\r\nEND AS \"PriorOutgoing\"\r\nFROM (\r\n    SELECT \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"MessageId\", \"c\".\"ObservationId\", \"c\".\"PeerId\", \"c\".\"SentAt\", \"c\".\"SourceId\", \"c\".\"PeerId\" <> @route_First AS \"c\"\r\n    FROM \"CurrentConversation\" AS \"c\"\r\n    WHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND \"c\".\"PeerId\" = @route_Chat\r\n    ORDER BY \"c\".\"PeerId\" <> @route_First DESC, \"c\".\"SourceId\" DESC\r\n    LIMIT @p\r\n) AS \"c0\"\r\nINNER JOIN \"MessageObservationRow\" AS \"m\" ON \"c0\".\"WorkspaceId\" = \"m\".\"WorkspaceId\" AND \"c0\".\"AccountId\" = \"m\".\"AccountId\" AND \"c0\".\"ObservationId\" = \"m\".\"Id\"\r\nINNER JOIN \"CaptureBatch\" AS \"c1\" ON \"m\".\"WorkspaceId\" = \"c1\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"c1\".\"AccountId\" AND \"m\".\"BatchId\" = \"c1\".\"Id\"\r\nORDER BY \"c0\".\"c\" DESC, \"c0\".\"SourceId\" DESC"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"c\".\"PeerId\", \"c\".\"SourceId\"\r\nFROM \"CurrentConversation\" AS \"c\"\r\nWHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND \"c\".\"PeerId\" = @route_Chat\r\nORDER BY \"c\".\"PeerId\" <> @route_First DESC, \"c\".\"SourceId\" DESC\r\nLIMIT @p"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"CurrentConversation\" AS \"c\"\r\n    WHERE \"c\".\"WorkspaceId\" = @workspace AND \"c\".\"AccountId\" = @account AND \"c\".\"PeerId\" = @route_Chat AND \"c\".\"PeerId\" = @key_Chat AND \"c\".\"SourceId\" < @key_Message)"
+        },
+        {
+          "Count": 5,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"m\".\"Id\", \"m\".\"ObservationId\", \"m\".\"Position\", \"m\".\"FileName\", \"m\".\"ProtectedLocator\" IS NOT NULL AS \"HasLocator\", \"m2\".\"WorkspaceId\" IS NOT NULL AND \"m2\".\"AccountId\" IS NOT NULL AND \"m2\".\"MediaId\" IS NOT NULL AND \"m2\".\"Damaged\" AS \"Damaged\", \"m2\".\"Phase\", \"m2\".\"Preview\", \"a2\".\"Status\", \"p0\".\"Selected\", \"a0\".\"Paused\", \"a0\".\"SourceEnabled\"\r\nFROM \"MediaRevision\" AS \"m\"\r\nINNER JOIN \"MessageObservationRow\" AS \"m0\" ON \"m\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m0\".\"AccountId\" AND \"m\".\"ObservationId\" = \"m0\".\"Id\"\r\nINNER JOIN \"Message\" AS \"m1\" ON \"m0\".\"WorkspaceId\" = \"m1\".\"WorkspaceId\" AND \"m0\".\"AccountId\" = \"m1\".\"AccountId\" AND \"m0\".\"MessageId\" = \"m1\".\"Id\"\r\nINNER JOIN (\r\n    SELECT \"p\".\"Id\", \"p\".\"Selected\"\r\n    FROM \"Peer\" AS \"p\"\r\n    WHERE \"p\".\"WorkspaceId\" = @workspace3 AND \"p\".\"AccountId\" = @account4\r\n) AS \"p0\" ON \"m1\".\"PeerId\" = \"p0\".\"Id\"\r\nINNER JOIN (\r\n    SELECT \"a\".\"AccountId\", \"a\".\"Paused\", \"a\".\"SourceEnabled\"\r\n    FROM \"AccountControl\" AS \"a\"\r\n    WHERE \"a\".\"WorkspaceId\" = @workspace5 AND \"a\".\"AccountId\" = @account6\r\n) AS \"a0\" ON \"m\".\"AccountId\" = \"a0\".\"AccountId\"\r\nLEFT JOIN (\r\n    SELECT \"a1\".\"MediaId\", \"a1\".\"Status\"\r\n    FROM \"ArchiveJob\" AS \"a1\"\r\n    WHERE \"a1\".\"WorkspaceId\" = @workspace7 AND \"a1\".\"AccountId\" = @account8 AND \"a1\".\"Kind\" = 3\r\n) AS \"a2\" ON \"m\".\"Id\" = \"a2\".\"MediaId\"\r\nLEFT JOIN \"MediaAcquisition\" AS \"m2\" ON \"m\".\"WorkspaceId\" = \"m2\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m2\".\"AccountId\" AND \"m\".\"Id\" = \"m2\".\"MediaId\"\r\nWHERE \"m\".\"WorkspaceId\" = @workspace AND \"m\".\"AccountId\" = @account AND \"m\".\"ObservationId\" IN (@observations1, @observations2, @observations3, @observations4, @observations5, @observations6, @observations7, @observations8, @observations9, @observations10, @observations11, @observations12, @observations13, @observations14, @observations15, @observations16, @observations17, @observations18, @observations19, @observations20, @observations21, @observations22, @observations23, @observations24, @observations25, @observations26, @observations27, @observations28, @observations29, @observations30, @observations31, @observations32, @observations33, @observations34, @observations35, @observations36, @observations37, @observations38, @observations39, @observations40, @observations41, @observations42, @observations43, @observations44, @observations45, @observations46, @observations47, @observations48, @observations49, @observations50) AND \"m\".\"Position\" < 256\r\nORDER BY \"m\".\"ObservationId\", \"m\".\"Position\""
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "BEGIN IMMEDIATE;"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Epoch\", \"b\".\"Floor\", \"b\".\"HighWater\"\r\nFROM \"BrowserStream\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace\r\nLIMIT 2"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "SELECT \"b\".\"Id\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"CommittedAt\" <= @cutoff\r\nORDER BY \"b\".\"Id\" DESC\r\nLIMIT 1"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": 0,
+          "Statement": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Id\", \"b\".\"AccountId\", \"b\".\"CommittedAt\", \"b\".\"Resource\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"Id\" > @cursor AND (\"b\".\"AccountId\" IS NULL OR EXISTS (\r\n    SELECT 1\r\n    FROM \"TelegramAccountGrant\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"UserId\" = 1 AND \"t\".\"AccountId\" = \"b\".\"AccountId\"))\r\nORDER BY \"b\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 1,
+          "MaxReplayRows": null,
+          "Statement": "COMMIT;"
+        }
+      ]
+    }
+  ]
+}

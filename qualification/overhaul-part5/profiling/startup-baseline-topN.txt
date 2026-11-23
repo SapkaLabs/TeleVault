@@ -1,0 +1,7 @@
+Top 5 Functions (Exclusive)                                                  Inclusive           Exclusive
+1. WaitHandle.WaitForMultipleObjectsIgnoringSyncContext(int*,int32,bool,i    32.28%              32.28%
+2. LowLevelThreadBlocker.TimedWait(int32)                                    28.79%              28.79%
+3. PortableThreadPool+IOCompletionPoller.Poll()                              8.78%               8.78%
+4. AsyncMethodBuilderCore.Start(!!0&)                                        27.34%              1.27%
+5. SQLite3Provider_e_sqlite3+NativeMethods.sqlite3_prepare_v2(class SQLit    0.94%               0.94%
+
