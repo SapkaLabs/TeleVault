@@ -1,0 +1,368 @@
+[
+    {
+        "Run":  "measure-4d52b75-desktop-full-out.txt",
+        "Sample":  {
+                       "phase":  "reads",
+                       "kind":  "mvp",
+                       "size":  "desktop",
+                       "scenario":  "full",
+                       "workerReadyMs":  357.0891,
+                       "firstArchivePageMs":  1506.3391000000001,
+                       "idle":  {
+                                    "workingSet":  69963776,
+                                    "privateBytes":  23457792,
+                                    "managedAllocated":  5357368,
+                                    "cpuMs":  1203.125
+                                },
+                       "idleWindow":  {
+                                          "ms":  2009.6529,
+                                          "cpuMs":  78.125,
+                                          "managedAllocated":  97792
+                                      },
+                       "timelineMs":  [
+                                          15.20000000006985,
+                                          15,
+                                          14,
+                                          14.699999999953434,
+                                          14.599999999976717
+                                      ],
+                       "searchMs":  [
+                                        14.800000000046566,
+                                        9.699999999953434,
+                                        9.29999999993015,
+                                        9,
+                                        8.5
+                                    ]
+                   }
+    },
+    {
+        "Run":  "measure-4d52b75-desktop-full-out.txt",
+        "Sample":  {
+                       "phase":  "complete",
+                       "kind":  "mvp",
+                       "size":  "desktop",
+                       "scenario":  "full",
+                       "workerReadyMs":  357.0891,
+                       "firstArchivePageMs":  1506.3391000000001,
+                       "idle":  {
+                                    "workingSet":  69963776,
+                                    "privateBytes":  23457792,
+                                    "managedAllocated":  5357368,
+                                    "cpuMs":  1203.125
+                                },
+                       "idleWindow":  {
+                                          "ms":  2009.6529,
+                                          "cpuMs":  78.125,
+                                          "managedAllocated":  97792
+                                      },
+                       "timelineMs":  [
+                                          15.20000000006985,
+                                          15,
+                                          14,
+                                          14.699999999953434,
+                                          14.599999999976717
+                                      ],
+                       "searchMs":  [
+                                        14.800000000046566,
+                                        9.699999999953434,
+                                        9.29999999993015,
+                                        9,
+                                        8.5
+                                    ],
+                       "slowReaderStart":  {
+                                               "workingSet":  93855744,
+                                               "privateBytes":  38084608,
+                                               "managedAllocated":  10356728,
+                                               "cpuMs":  6140.625
+                                           },
+                       "backfillMemory":  [
+                                              {
+                                                  "workingSet":  105574400,
+                                                  "privateBytes":  49917952,
+                                                  "managedAllocated":  14027392,
+                                                  "cpuMs":  7500
+                                              },
+                                              {
+                                                  "workingSet":  103931904,
+                                                  "privateBytes":  47308800,
+                                                  "managedAllocated":  14068048,
+                                                  "cpuMs":  7703.125
+                                              },
+                                              {
+                                                  "workingSet":  103968768,
+                                                  "privateBytes":  47308800,
+                                                  "managedAllocated":  14099088,
+                                                  "cpuMs":  7703.125
+                                              },
+                                              {
+                                                  "workingSet":  104673280,
+                                                  "privateBytes":  48168960,
+                                                  "managedAllocated":  14314464,
+                                                  "cpuMs":  7703.125
+                                              },
+                                              {
+                                                  "workingSet":  104628224,
+                                                  "privateBytes":  48386048,
+                                                  "managedAllocated":  14468560,
+                                                  "cpuMs":  8046.875
+                                              },
+                                              {
+                                                  "workingSet":  104783872,
+                                                  "privateBytes":  48582656,
+                                                  "managedAllocated":  14499608,
+                                                  "cpuMs":  8046.875
+                                              },
+                                              {
+                                                  "workingSet":  105009152,
+                                                  "privateBytes":  48906240,
+                                                  "managedAllocated":  14656368,
+                                                  "cpuMs":  8046.875
+                                              },
+                                              {
+                                                  "workingSet":  111599616,
+                                                  "privateBytes":  54571008,
+                                                  "managedAllocated":  14778456,
+                                                  "cpuMs":  8296.875
+                                              },
+                                              {
+                                                  "workingSet":  105447424,
+                                                  "privateBytes":  48590848,
+                                                  "managedAllocated":  14810968,
+                                                  "cpuMs":  8421.875
+                                              },
+                                              {
+                                                  "workingSet":  106946560,
+                                                  "privateBytes":  50135040,
+                                                  "managedAllocated":  15945720,
+                                                  "cpuMs":  8484.375
+                                              },
+                                              {
+                                                  "workingSet":  110493696,
+                                                  "privateBytes":  54140928,
+                                                  "managedAllocated":  16148248,
+                                                  "cpuMs":  8578.125
+                                              },
+                                              {
+                                                  "workingSet":  106586112,
+                                                  "privateBytes":  49278976,
+                                                  "managedAllocated":  16188840,
+                                                  "cpuMs":  8750
+                                              },
+                                              {
+                                                  "workingSet":  106614784,
+                                                  "privateBytes":  49344512,
+                                                  "managedAllocated":  16205224,
+                                                  "cpuMs":  8750
+                                              },
+                                              {
+                                                  "workingSet":  115978240,
+                                                  "privateBytes":  58564608,
+                                                  "managedAllocated":  17502792,
+                                                  "cpuMs":  9093.75
+                                              }
+                                          ],
+                       "commitToDisplayMs":  {
+                                                 "lower":  238.844970703125,
+                                                 "upper":  254.844970703125
+                                             },
+                       "backfillBeforeForcedStop":  256,
+                       "backfillBeforeForcedStopMs":  6651.57958984375,
+                       "slowReaderDurableLag":  29,
+                       "slowReaderEnd":  {
+                                             "workingSet":  116445184,
+                                             "privateBytes":  58867712,
+                                             "managedAllocated":  17527376,
+                                             "cpuMs":  9093.75
+                                         },
+                       "forcedStopToReaderMs":  774.345458984375,
+                       "backfillAfterRestart":  320,
+                       "forcedStopToResumedWorkMs":  1380.318359375
+                   }
+    },
+    {
+        "Run":  "measure-4d52b75-scale-full-out.txt",
+        "Sample":  {
+                       "phase":  "reads",
+                       "kind":  "mvp",
+                       "size":  "scale",
+                       "scenario":  "full",
+                       "workerReadyMs":  282.65270000000004,
+                       "firstArchivePageMs":  32258.5295,
+                       "idle":  {
+                                    "workingSet":  73240576,
+                                    "privateBytes":  24858624,
+                                    "managedAllocated":  7082064,
+                                    "cpuMs":  62015.625
+                                },
+                       "idleWindow":  {
+                                          "ms":  2012.3922999999959,
+                                          "cpuMs":  78.125,
+                                          "managedAllocated":  89848
+                                      },
+                       "timelineMs":  [
+                                          81.20000000006985,
+                                          45.40000000002328,
+                                          45.40000000002328,
+                                          46.20000000006985,
+                                          44.5
+                                      ],
+                       "searchMs":  [
+                                        16787.599999999977,
+                                        457.19999999995343,
+                                        425.5999999999767,
+                                        450,
+                                        473.5
+                                    ]
+                   }
+    },
+    {
+        "Run":  "measure-5d51dc3-desktop-full-out.txt",
+        "Sample":  {
+                       "phase":  "reads",
+                       "kind":  "overhaul",
+                       "size":  "desktop",
+                       "scenario":  "full",
+                       "workerReadyMs":  1197.8366,
+                       "firstArchivePageMs":  2546.9076000000005,
+                       "idle":  {
+                                    "workingSet":  141328384,
+                                    "privateBytes":  58294272,
+                                    "managedAllocated":  65927624,
+                                    "cpuMs":  2453.125
+                                },
+                       "idleWindow":  {
+                                          "ms":  2012.0897000000004,
+                                          "cpuMs":  828.125,
+                                          "managedAllocated":  3173896
+                                      },
+                       "timelineMs":  [
+                                          12.300000000046566,
+                                          10.100000000093132,
+                                          12.699999999953434,
+                                          10.399999999906868,
+                                          10.399999999906868
+                                      ],
+                       "searchMs":  [
+                                        25.29999999993015,
+                                        13,
+                                        11.5,
+                                        10.600000000093132,
+                                        11.099999999976717
+                                    ]
+                   }
+    },
+    {
+        "Run":  "measure-5d51dc3-desktop-full-out.txt",
+        "Sample":  {
+                       "phase":  "complete",
+                       "kind":  "overhaul",
+                       "size":  "desktop",
+                       "scenario":  "full",
+                       "workerReadyMs":  1197.8366,
+                       "firstArchivePageMs":  2546.9076000000005,
+                       "idle":  {
+                                    "workingSet":  141328384,
+                                    "privateBytes":  58294272,
+                                    "managedAllocated":  65927624,
+                                    "cpuMs":  2453.125
+                                },
+                       "idleWindow":  {
+                                          "ms":  2012.0897000000004,
+                                          "cpuMs":  828.125,
+                                          "managedAllocated":  3173896
+                                      },
+                       "timelineMs":  [
+                                          12.300000000046566,
+                                          10.100000000093132,
+                                          12.699999999953434,
+                                          10.399999999906868,
+                                          10.399999999906868
+                                      ],
+                       "searchMs":  [
+                                        25.29999999993015,
+                                        13,
+                                        11.5,
+                                        10.600000000093132,
+                                        11.099999999976717
+                                    ],
+                       "slowReaderStart":  {
+                                               "workingSet":  177291264,
+                                               "privateBytes":  73605120,
+                                               "managedAllocated":  179087200,
+                                               "cpuMs":  7375
+                                           },
+                       "backfillMemory":  [
+                                              {
+                                                  "workingSet":  182960128,
+                                                  "privateBytes":  77082624,
+                                                  "managedAllocated":  224535720,
+                                                  "cpuMs":  8453.125
+                                              },
+                                              {
+                                                  "workingSet":  182960128,
+                                                  "privateBytes":  77082624,
+                                                  "managedAllocated":  224904640,
+                                                  "cpuMs":  8453.125
+                                              },
+                                              {
+                                                  "workingSet":  183169024,
+                                                  "privateBytes":  77086720,
+                                                  "managedAllocated":  237552976,
+                                                  "cpuMs":  8515.625
+                                              }
+                                          ],
+                       "commitToDisplayMs":  {
+                                                 "lower":  475.20751953125,
+                                                 "upper":  491.20751953125
+                                             },
+                       "backfillBeforeForcedStop":  256,
+                       "backfillBeforeForcedStopMs":  2756.54443359375,
+                       "slowReaderDurableLag":  14,
+                       "slowReaderEnd":  {
+                                             "workingSet":  183177216,
+                                             "privateBytes":  77086720,
+                                             "managedAllocated":  237895696,
+                                             "cpuMs":  8531.25
+                                         },
+                       "forcedStopToReaderMs":  3072.314453125,
+                       "backfillAfterRestart":  320,
+                       "forcedStopToResumedWorkMs":  3379.9541015625
+                   }
+    },
+    {
+        "Run":  "measure-5d51dc3-scale-full-out.txt",
+        "Sample":  {
+                       "phase":  "reads",
+                       "kind":  "overhaul",
+                       "size":  "scale",
+                       "scenario":  "full",
+                       "workerReadyMs":  2581.9060999999997,
+                       "firstArchivePageMs":  4100.1359999999995,
+                       "idle":  {
+                                    "workingSet":  144642048,
+                                    "privateBytes":  59973632,
+                                    "managedAllocated":  66019632,
+                                    "cpuMs":  3218.75
+                                },
+                       "idleWindow":  {
+                                          "ms":  2009.8811000000005,
+                                          "cpuMs":  1156.25,
+                                          "managedAllocated":  2992800
+                                      },
+                       "timelineMs":  [
+                                          11.900000000139698,
+                                          11,
+                                          9.899999999906868,
+                                          11,
+                                          9.400000000139698
+                                      ],
+                       "searchMs":  [
+                                        14847.40000000014,
+                                        457.69999999995343,
+                                        439,
+                                        480.9000000001397,
+                                        434.5
+                                    ]
+                   }
+    }
+]

@@ -1,0 +1,134 @@
+[
+    {
+        "phase":  "reads",
+        "kind":  "mvp",
+        "size":  "desktop",
+        "scenario":  "reads",
+        "workerReadyMs":  322.66200000000003,
+        "firstArchivePageMs":  1666.9861,
+        "idle":  {
+                     "workingSet":  72097792,
+                     "privateBytes":  23138304,
+                     "managedAllocated":  5210576,
+                     "cpuMs":  1234.375
+                 },
+        "idleWindow":  {
+                           "ms":  2007.3717000000001,
+                           "cpuMs":  375,
+                           "managedAllocated":  89656
+                       },
+        "timelineMs":  [
+                           15.900000000023283,
+                           14,
+                           15.599999999976717,
+                           15.899999999906868,
+                           14.70000000006985
+                       ],
+        "searchMs":  [
+                         15.599999999976717,
+                         9.29999999993015,
+                         9.899999999906868,
+                         9.199999999953434,
+                         13.300000000046566
+                     ]
+    },
+    {
+        "phase":  "reads",
+        "kind":  "mvp",
+        "size":  "scale",
+        "scenario":  "reads",
+        "workerReadyMs":  503.39740000000006,
+        "firstArchivePageMs":  84787.5324,
+        "idle":  {
+                     "workingSet":  77926400,
+                     "privateBytes":  28164096,
+                     "managedAllocated":  9093296,
+                     "cpuMs":  41343.75
+                 },
+        "idleWindow":  {
+                           "ms":  2003.4334999999992,
+                           "cpuMs":  31.25,
+                           "managedAllocated":  89760
+                       },
+        "timelineMs":  [
+                           45.90000000002328,
+                           42.09999999997672,
+                           42.5,
+                           44.59999999997672,
+                           42.90000000002328
+                       ],
+        "searchMs":  [
+                         17189.600000000093,
+                         444.5,
+                         424.9000000000233,
+                         455.30000000004657,
+                         453.79999999993015
+                     ]
+    },
+    {
+        "phase":  "reads",
+        "kind":  "overhaul",
+        "size":  "desktop",
+        "scenario":  "reads",
+        "workerReadyMs":  8005.7979000000005,
+        "firstArchivePageMs":  10135.1093,
+        "idle":  {
+                     "workingSet":  143781888,
+                     "privateBytes":  58294272,
+                     "managedAllocated":  64694984,
+                     "cpuMs":  3625
+                 },
+        "idleWindow":  {
+                           "ms":  2012.5582000000013,
+                           "cpuMs":  1265.625,
+                           "managedAllocated":  3250144
+                       },
+        "timelineMs":  [
+                           10.300000000046566,
+                           7.699999999953434,
+                           7.799999999930151,
+                           8.099999999976717,
+                           7
+                       ],
+        "searchMs":  [
+                         255.30000000004657,
+                         10,
+                         9.599999999976717,
+                         9.599999999976717,
+                         9.400000000023283
+                     ]
+    },
+    {
+        "phase":  "reads",
+        "kind":  "overhaul",
+        "size":  "scale",
+        "scenario":  "reads",
+        "workerReadyMs":  1787.1288,
+        "firstArchivePageMs":  3951.1766000000002,
+        "idle":  {
+                     "workingSet":  145035264,
+                     "privateBytes":  59994112,
+                     "managedAllocated":  66010128,
+                     "cpuMs":  3437.5
+                 },
+        "idleWindow":  {
+                           "ms":  2013.3396000000002,
+                           "cpuMs":  1171.875,
+                           "managedAllocated":  3017400
+                       },
+        "timelineMs":  [
+                           13,
+                           11.199999999953434,
+                           9.29999999993015,
+                           9.5,
+                           12.300000000046566
+                       ],
+        "searchMs":  [
+                         15904.199999999953,
+                         464.19999999995343,
+                         446.5999999999767,
+                         448.89999999990687,
+                         463.5999999999767
+                     ]
+    }
+]

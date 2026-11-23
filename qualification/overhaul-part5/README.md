@@ -43,7 +43,42 @@ At the resumed-run inventory, C: had 281,780,224 bytes free. Windows reported hi
 3. From the web checkout with the pinned Playwright dependency installed, run `node tests/dotnet/part5-benchmark.cjs <mvp|overhaul> <desktop|scale> <dotnet.exe> <fixture.dll> <packaged-reader-directory> <scratch-root> reads`. Use `full` in place of `reads` for synthetic capture, a paused reader and process-stop recovery. Save the JSON lines. The fixture exchanges synthetic browser proof via process pipes and omits it from the timing output.
 4. Repeat the data path separately with `TELEVAULT_BENCH_SQL_LOG` set to a fresh scratch filename base. The instrumentation writes parameterized statement text, elapsed SQLite time and replay query row counts per process. Record SQL statement counts and startup and workload traces separately from uninstrumented timings.
 
-## Performance results
+## D: performance results
+
+### Read sweep
+
+Both revisions completed a read-only Edge sweep of both archive shapes against their package-pinned worker DLLs. These observations reflect fresh fixture processes on the same volume. They do not include native desktop startup. Five request measurements contribute to each median. [Four timed runs](d-volume/paired-fixture-reads.json)
+
+| Metric | Desktop MVP | Desktop Part 5 | Scale MVP | Scale Part 5 |
+| --- | ---: | ---: | ---: | ---: |
+| Fixture worker ready | 323 ms | 8,006 ms | 503 ms | 1,787 ms |
+| First usable page from fixture launch | 1,667 ms | 10,135 ms | 84,788 ms | 3,951 ms |
+| Idle working set / private bytes | 68.76 / 22.07 MiB | 137.12 / 55.59 MiB | 74.32 / 26.86 MiB | 138.32 / 57.21 MiB |
+| Conversation page, median | 15.6 ms | 7.8 ms | 42.9 ms | 11.2 ms |
+| Scoped search, first request | 15.6 ms | 255.3 ms | 17,189.6 ms | 15,904.2 ms |
+| Scoped search, median | 9.9 ms | 9.6 ms | 453.8 ms | 463.6 ms |
+
+The scale MVP process had consumed 41,344 ms of CPU by the idle sample. The subsequent conversation reads took 42.1–45.9 ms. These observations distinguish initial page generation from subsequent bounded page reads. The managed allocation totals at the idle mark for MVP and Part 5 were 5.2 and 64.7 MB on desktop, and 9.1 and 66.0 MB at scale. The first-search and steady-state values vary substantially.
+
+### Live capture, paused reader and forced stop
+
+Both desktop runs completed synthetic capture with a concurrent independent account, stopped the measured worker during backfill, reopened the committed live message, and resumed the history job. The initial full scale runs reached the read phase, then timed out during synthetic capture setup. The process wrapper recorded exit 1 and no external deadline for either run. [Samples](d-volume/full-partial-samples.json) · [Exit and free-space observations](d-volume/measurement-status.jsonl)
+
+| Metric | Desktop MVP | Desktop Part 5 |
+| --- | ---: | ---: |
+| Fixture worker ready / usable page | 357 / 1,506 ms | 1,198 / 2,547 ms |
+| Idle working set / private bytes | 66.72 / 22.37 MiB | 134.78 / 55.59 MiB |
+| Peak sampled working set during backfill | 110.61 MiB | 174.68 MiB |
+| Live commit to browser display | 239–255 ms | 475–491 ms |
+| Backfill admissions/s during second-account live capture | 38.49 | 92.87 |
+| Conversation page / FTS search median | 14.7 / 9.3 ms | 10.4 / 11.5 ms |
+| Forced stop to reader / resumed work | 774 / 1,380 ms | 3,072 / 3,380 ms |
+| Working set at start/end of a paused reader | 89.51 / 111.05 MiB | 169.08 / 174.69 MiB |
+| Paused reader durable cursor lag | 29 events | 14 events |
+
+The commit-to-display range brackets the first observation of the database commit. The lag is a durable cursor delta and includes events accepted by transport buffering. The paired evidence on C: also includes application read-ahead from instrumented SQL.
+
+## Initial C: performance results
 
 The paired desktop results use fresh worker processes, the same Edge version and equivalent 100,000-message archives. The main table uses the uninstrumented full run. Working set covers the worker process. The first page requires the last seeded message to render in Edge after the build's tab access flow. Native control-window timing is a separate stock-executable check. [Raw timings, memory and CPU samples](desktop/desktop-measurements.json) · [MVP binary pins](desktop/fixture-pins-baseline.json) · [Overhaul binary pins](desktop/fixture-pins-candidate.json)
 
@@ -196,6 +231,6 @@ The tested Part 4 source head `7c603b019c1fa00a24e2690ecb0dc8ee49f39d13` and int
 
 | Brief criterion | Evidence and remaining work |
 | --- | --- |
-| Each measurement in step 2 has an MVP value and an overhaul value under the same conditions. | Incomplete. The desktop worker fixture yielded paired values. The owner-approved scale archives could not be seeded with the available NTFS capacity, and the stock native warmups yielded no complete comparison. [#109](https://github.com/SapkaLabs/TeleVault/issues/109) · [#86](https://github.com/SapkaLabs/TeleVault/issues/86) |
+| Each measurement in step 2 has an MVP value and an overhaul value under the same conditions. | Incomplete. The desktop worker fixture yielded paired values on C:. The approved scale archives seeded on D:, and the paired D: fixture and native measurements are pending. Earlier stock native warmups yielded no complete comparison. [#109](https://github.com/SapkaLabs/TeleVault/issues/109) · [#86](https://github.com/SapkaLabs/TeleVault/issues/86) |
 | Each measurement that got worse has a fix or a stated reason. | Partial. The desktop table records regressions, observed allocations and possible contributors. Three paired measurements verify that the caught-up replay fix removes one SQL selection per poll. The available trace symbols and single live commit per run leave attribution of some end-to-end regressions open. [Repeat samples and attribution #109](https://github.com/SapkaLabs/TeleVault/issues/109) |
 | Each closing check has a result, and each failed check has a ticket. | The tables record observed passes, failures and checks still unrun. Known failures are tracked in [#105](https://github.com/SapkaLabs/TeleVault/issues/105), [#107](https://github.com/SapkaLabs/TeleVault/issues/107), [#109](https://github.com/SapkaLabs/TeleVault/issues/109) and [#110](https://github.com/SapkaLabs/TeleVault/issues/110). Stock Windows and live-account qualification remain open under [#86](https://github.com/SapkaLabs/TeleVault/issues/86), [#40](https://github.com/SapkaLabs/TeleVault/issues/40) and [#73](https://github.com/SapkaLabs/TeleVault/issues/73). |
