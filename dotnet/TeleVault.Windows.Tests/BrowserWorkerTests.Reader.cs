@@ -86,6 +86,7 @@ public sealed partial class BrowserWorkerTests
         using var overBodyLimit = await Send(HttpMethod.Post, cedarPath, bearer,
             new StringContent(latest.PadRight(1025), Encoding.UTF8, "application/json"));
         Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, overBodyLimit.StatusCode);
+        Assert.IsTrue(overBodyLimit.Headers.ConnectionClose);
 
         using var pineTimeline = await Send(HttpMethod.Post, pinePath, bearer, new { page = "latest" });
         Assert.IsTrue((await ReadJsonAsync(pineTimeline)).GetProperty("rows")[0].GetProperty("deleted").GetBoolean());

@@ -56,6 +56,9 @@ internal static class BrowserAccessEndpoints
                     TimeoutException => StatusCodes.Status408RequestTimeout,
                     _ => StatusCodes.Status503ServiceUnavailable,
                 };
+                // The request body may still be unread when the endpoint rejects it.
+                if (response.StatusCode == StatusCodes.Status413PayloadTooLarge)
+                    response.Headers.Connection = "close";
             }
         });
 
