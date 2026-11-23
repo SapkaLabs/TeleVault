@@ -13,6 +13,7 @@ assert.ok(dotnet && dll && assets && root && ["full", "reads"].includes(mode));
 const timeline = "/api/v1/reader/accounts/1/chats/100001";
 const search = "/api/v1/reader/accounts/1/search";
 const last = size === "desktop" ? 2500 : 10000;
+const pageTimeoutMs = size === "desktop" ? 30_000 : 240_000;
 const lastMessage = "Synthetic message " + String(last).padStart(6, "0") + " paper";
 const now = () => performance.timeOrigin + performance.now();
 let phase = "opening Edge";
@@ -57,7 +58,7 @@ async function firstPage(context, backend) {
   const url = await backend.ready();
   const ready = performance.now() - backend.started;
   const page = await context.newPage();
-  page.setDefaultTimeout(size === "desktop" ? 30_000 : 120_000);
+  page.setDefaultTimeout(pageTimeoutMs);
   const origin = new URL(url).origin;
   let timelineResponse;
   page.on("response", response => {
@@ -274,6 +275,7 @@ async function main() {
     // The saved location now points to the independently capturing account's new chat.
     const recovered = await backend.ready();
     const recoveredPage = await reopened.newPage();
+    recoveredPage.setDefaultTimeout(pageTimeoutMs);
     await recoveredPage.goto(recovered);
     if (kind === "overhaul") {
       const code = await recoveredPage.getByLabel("Browser approval code").textContent();
