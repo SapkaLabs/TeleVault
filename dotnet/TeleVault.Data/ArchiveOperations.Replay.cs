@@ -28,6 +28,10 @@ internal sealed partial class ArchiveOperations
             if (after.Sequence > stream.HighWater.Value)
                 return new ArchiveReplay.Rejected(ReplayRejection.Future);
 
+            // A caught-up subscriber has no committed events to fetch from this snapshot.
+            if (after.Sequence == stream.HighWater.Value)
+                return new ArchiveReplay.Available([]);
+
             var cursor = new BrowserSequence(after.Sequence);
             var grants = LocalGrants(db, key);
             var events = db.InWorkspace<BrowserNotification>(key)
