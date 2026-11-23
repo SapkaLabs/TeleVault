@@ -1,0 +1,10 @@
+{
+  "RawRetention": "D: bench only",
+  "SuccessfullyAnalyzed": [
+    "scale-startup-bounded-4d52b75-topN.txt",
+    "scale-startup-bounded-5d51dc3-topN.txt"
+  ],
+  "NativeMarkers": [],
+  "FreeD": 73507917824,
+  "FreeC": 2011566080
+}

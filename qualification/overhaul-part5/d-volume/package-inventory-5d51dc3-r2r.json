@@ -1,0 +1,553 @@
+{
+    "Revision":  "5d51dc3-r2r",
+    "Version":  "1.0.0+5d51dc374ca9301dcaea0d4adaaa98f967509266",
+    "PackageBytes":  341439854,
+    "PackageSHA256":  "E481E7AAFB9DF73AF7073BDC5FE8E86530FD73F9F4D629D22E5E9F6E9DFBCFAA",
+    "Libraries":  [
+                      "TeleVault/1.0.0",
+                      "Avalonia/12.1.6",
+                      "Avalonia.Angle.Windows.Natives/2.1.27548.20260419",
+                      "Avalonia.Desktop/12.1.6",
+                      "Avalonia.FreeDesktop/12.1.6",
+                      "Avalonia.FreeDesktop.AtSpi/12.1.6",
+                      "Avalonia.HarfBuzz/12.1.6",
+                      "Avalonia.Native/12.1.6",
+                      "Avalonia.Remote.Protocol/12.1.6",
+                      "Avalonia.Skia/12.1.6",
+                      "Avalonia.Themes.Fluent/12.1.6",
+                      "Avalonia.Win32/12.1.6",
+                      "Avalonia.X11/12.1.6",
+                      "HarfBuzzSharp/8.3.1.3",
+                      "HarfBuzzSharp.NativeAssets.Win32/8.3.1.3",
+                      "IKVM/8.16.3",
+                      "IKVM.ByteCode/9.3.13",
+                      "MicroCom.Runtime/0.11.6",
+                      "Microsoft.Data.Sqlite.Core/11.0.0",
+                      "Microsoft.EntityFrameworkCore/11.0.0",
+                      "Microsoft.EntityFrameworkCore.Abstractions/11.0.0",
+                      "Microsoft.EntityFrameworkCore.Relational/11.0.0",
+                      "Microsoft.EntityFrameworkCore.Sqlite/11.0.0",
+                      "Microsoft.EntityFrameworkCore.Sqlite.Core/11.0.0",
+                      "Microsoft.Extensions.DependencyModel/11.0.0",
+                      "NLog/6.2.2",
+                      "SkiaSharp/3.119.4",
+                      "SkiaSharp.NativeAssets.Win32/3.119.4",
+                      "SQLite/3.53.4",
+                      "SQLitePCLRaw.bundle_e_sqlite3/3.0.5",
+                      "SQLitePCLRaw.config.e_sqlite3/3.0.5",
+                      "SQLitePCLRaw.core/3.0.5",
+                      "SQLitePCLRaw.provider.e_sqlite3/3.0.5",
+                      "System.Data.Odbc/8.0.0",
+                      "System.Security.Cryptography.ProtectedData/11.0.0",
+                      "Tmds.DBus.Protocol/0.94.1",
+                      "WTelegramClient/4.4.11",
+                      "TeleVault.Application/1.0.0",
+                      "TeleVault.Contracts/1.0.0",
+                      "TeleVault.Data/1.0.0",
+                      "TeleVault.Data.Sqlite/1.0.0",
+                      "TeleVault.Platform/1.0.0",
+                      "TeleVault.Platform.Windows/1.0.0",
+                      "TeleVault.Telegram/1.0.0",
+                      "TeleVault.Web/1.0.0",
+                      "TeleVault.Worker/1.0.0",
+                      "jspecify/1.0.0.0",
+                      "org.apache.logging.log4j.core/2.26.0.0",
+                      "org.apache.logging.log4j/2.26.0.0",
+                      "org.apache.logging.log4j.layout.template.json/2.26.0.0"
+                  ],
+    "Notices":  [
+                    {
+                        "File":  "LICENSE",
+                        "SHA256":  "1645BC23A48A19DCBA0C5313DFE179ADDF76881F3723BB4FD81821C29F0E9F2C"
+                    },
+                    {
+                        "File":  "ikvm\\win-x64\\LICENSE.md",
+                        "SHA256":  "0E0915A18AEB27A5492B6A4075C1EDD58E6CF19D893966823ADDDC68EDE0131E"
+                    },
+                    {
+                        "File":  "licenses\\ANGLE-LICENSE.txt",
+                        "SHA256":  "54AFF7276217DF9F6B5181613999D208C9E40D2B1D51BF55217837E6871A4A63"
+                    },
+                    {
+                        "File":  "licenses\\Avalonia-LICENSE.txt",
+                        "SHA256":  "6C392BBEFC6BFBEE31527EB96728476A736342D30A829C0B02DE0AE06B0831E2"
+                    },
+                    {
+                        "File":  "licenses\\Log4j-LICENSE.txt",
+                        "SHA256":  "1E257BE27232DA482B596FCB37C3EF4185E3C40CCB7C33FF07B37976590BC67A"
+                    },
+                    {
+                        "File":  "licenses\\MicroCom-LICENSE.txt",
+                        "SHA256":  "B37DEB3C1AEF4DAD9DCCFB56ABA063012979FC8FD115BA7AAD5215515D380CDE"
+                    },
+                    {
+                        "File":  "licenses\\Microsoft.Data.Sqlite-LICENSE.txt",
+                        "SHA256":  "A89886665765362EB77E0F8E26602C924520041D1711B2EEDC136434FE4D01AB"
+                    },
+                    {
+                        "File":  "licenses\\NLog-LICENSE.txt",
+                        "SHA256":  "7E777498943258F8C2ED81DD5E83A9B6475E0DFA622BA5BCA5046C604157D778"
+                    },
+                    {
+                        "File":  "licenses\\ProtectedData-LICENSE.txt",
+                        "SHA256":  "A89886665765362EB77E0F8E26602C924520041D1711B2EEDC136434FE4D01AB"
+                    },
+                    {
+                        "File":  "licenses\\SkiaSharp-HarfBuzzSharp-LICENSE.txt",
+                        "SHA256":  "BC2EB4F37D574F9B1B67DA2B17E14D151618850527D78F7323239E7518DF5B77"
+                    },
+                    {
+                        "File":  "licenses\\SQLite-LICENSE.txt",
+                        "SHA256":  "289379D297422514CB1D5D68CBF1E2A94EEADBA37027900AACE4CF0203C9C4B4"
+                    },
+                    {
+                        "File":  "licenses\\SQLitePCLRaw-LICENSE.txt",
+                        "SHA256":  "3DDF9BE5C28FE27DAD143A5DC76EEA25222AD1DD68934A047064E56ED2FA40C5"
+                    },
+                    {
+                        "File":  "licenses\\Tmds.DBus-LICENSE.txt",
+                        "SHA256":  "227230DEE09393374A8684B10AA8B2E1C8CEAFB96AE6B2E3A71318B9E2D0EED4"
+                    },
+                    {
+                        "File":  "licenses\\WTelegramClient-LICENSE.txt",
+                        "SHA256":  "D49761E78C147B66B8D7B8063E738F03F2CCC23B01E9B6A7FBED3CAEF0290ACB"
+                    }
+                ],
+    "Binaries":  [
+                     {
+                         "File":  "Avalonia.Base.dll",
+                         "Bytes":  7745536,
+                         "SHA256":  "E9B240E517093E02E774FFFF133CD1B942148E88DD6BC18CF232F2A50495F62B"
+                     },
+                     {
+                         "File":  "Avalonia.Controls.dll",
+                         "Bytes":  3481600,
+                         "SHA256":  "1414E6D9AF5F7B6BEBACE337B7C69CFC06EB91EC8F2A14150A8495736E4ACE07"
+                     },
+                     {
+                         "File":  "Avalonia.DesignerSupport.dll",
+                         "Bytes":  303104,
+                         "SHA256":  "EAB00C81B272C058376DD33714F7B32AF260502B12DFEC81BF90A75AE9651EC2"
+                     },
+                     {
+                         "File":  "Avalonia.Desktop.dll",
+                         "Bytes":  28672,
+                         "SHA256":  "2A31D350DE7A2199E780266F63C9E9B380516CC32B99F2ED805F0B118799AE59"
+                     },
+                     {
+                         "File":  "Avalonia.Dialogs.dll",
+                         "Bytes":  327680,
+                         "SHA256":  "C308B5B8FF2C8432FE46BD4668C07A0D86C950E0F0062609C60A050A4E0BEBF6"
+                     },
+                     {
+                         "File":  "Avalonia.dll",
+                         "Bytes":  4096,
+                         "SHA256":  "53A7BC35E0B6AAF1994CD5D4E5470A3371EE0F450D0EC2CC39A74B8E379DE20A"
+                     },
+                     {
+                         "File":  "Avalonia.FreeDesktop.AtSpi.dll",
+                         "Bytes":  1671168,
+                         "SHA256":  "980A657A0FEC831C4093F186A1B91AFE063E1DA68E0A26085F69EAFAE8476EC3"
+                     },
+                     {
+                         "File":  "Avalonia.FreeDesktop.dll",
+                         "Bytes":  618496,
+                         "SHA256":  "10CCA2A744E4B5B79B43EC9467740E1E080918022AAB36F77A973C8D5EAD028F"
+                     },
+                     {
+                         "File":  "Avalonia.HarfBuzz.dll",
+                         "Bytes":  40960,
+                         "SHA256":  "57EC6FA0BA67514B7AE596D0350A3C441D1B81344C43F6209CCD3114F89233E3"
+                     },
+                     {
+                         "File":  "Avalonia.Markup.dll",
+                         "Bytes":  98304,
+                         "SHA256":  "DA739F0EAD29BFC11E9FD3857E0662113E02C4037218430C7569FD05E6315DB3"
+                     },
+                     {
+                         "File":  "Avalonia.Markup.Xaml.dll",
+                         "Bytes":  155648,
+                         "SHA256":  "D9E596BA32A39C45226A015F749006B98653605BF6B6F0000ECC085A29DF89C8"
+                     },
+                     {
+                         "File":  "Avalonia.Metal.dll",
+                         "Bytes":  15360,
+                         "SHA256":  "4377208C4F796FFC003AD8FDF2A0FD01C4A163DE8CCD8E7034290F215F73F68B"
+                     },
+                     {
+                         "File":  "Avalonia.MicroCom.dll",
+                         "Bytes":  28672,
+                         "SHA256":  "FFE69A28A2996E29D4F62E652E8CCEC29B604A3062D3EBA336F0AE31BFD5FDF9"
+                     },
+                     {
+                         "File":  "Avalonia.Native.dll",
+                         "Bytes":  806912,
+                         "SHA256":  "F3F30FCA4DDFB5CE394CBFDAB3D5F7B91F94CCFD5917885A0F0F75A18C3F7F9F"
+                     },
+                     {
+                         "File":  "Avalonia.OpenGL.dll",
+                         "Bytes":  258048,
+                         "SHA256":  "F2C9A68BEE5BF92D9E1E9DB35B34CF2F00D4E529952DFA4CFEFC11C0F261DCE6"
+                     },
+                     {
+                         "File":  "Avalonia.Remote.Protocol.dll",
+                         "Bytes":  159744,
+                         "SHA256":  "574EF4A4D0C83AA892F750D888DC75CFE6883AC30BF415F5926964D666BB00BC"
+                     },
+                     {
+                         "File":  "Avalonia.Skia.dll",
+                         "Bytes":  327680,
+                         "SHA256":  "52083601F4F24FFB4AC3BE1E0A4E61E76AB5D6EB93536DDB39E37A1307A102E7"
+                     },
+                     {
+                         "File":  "Avalonia.Themes.Fluent.dll",
+                         "Bytes":  2322432,
+                         "SHA256":  "A0CC5BD95086D3BAC40F5A980BD78762F7615F112FFBA9207B764EEE3FED9C02"
+                     },
+                     {
+                         "File":  "Avalonia.Vulkan.dll",
+                         "Bytes":  290816,
+                         "SHA256":  "466FB26981E767CC35321F956B7B7FA1F7EA3FF3DAD6C0DCFEC417157187ACEA"
+                     },
+                     {
+                         "File":  "Avalonia.Win32.Automation.dll",
+                         "Bytes":  266240,
+                         "SHA256":  "98C9D96683E8FE11E0231953345CED01491959B6F03D7935941DCBF4D7541BB2"
+                     },
+                     {
+                         "File":  "Avalonia.Win32.dll",
+                         "Bytes":  1863680,
+                         "SHA256":  "E296F7C17D1C75F0DE189849B9A2F506AE8DD4AAFEF61F63CCEA9D58619F87B9"
+                     },
+                     {
+                         "File":  "Avalonia.X11.dll",
+                         "Bytes":  839680,
+                         "SHA256":  "139B836CB8E2FCE81D6CDF63F21B507584705EFFEA07B3AE3F08DFBF34FF7229"
+                     },
+                     {
+                         "File":  "av_libglesv2.dll",
+                         "Bytes":  5394096,
+                         "SHA256":  "53191A77FE783CD757CA7767077C2A64A662E7043777A5B4AB74980D4A0B73E3"
+                     },
+                     {
+                         "File":  "e_sqlite3.dll",
+                         "Bytes":  1972224,
+                         "SHA256":  "6AD8E149F8CE3ED3716402B4B3A2268EBBDC7B64391B5FAFED747E03BB1B9418"
+                     },
+                     {
+                         "File":  "HarfBuzzSharp.dll",
+                         "Bytes":  294912,
+                         "SHA256":  "EF50A678AFE2BEA918C52908238112637975E4686AAABB117C4E335F01578DA7"
+                     },
+                     {
+                         "File":  "IKVM.ByteCode.dll",
+                         "Bytes":  3383296,
+                         "SHA256":  "009ED5F5615AFABD59EAA21B3478FF69658DFA78105B7B98FA487B0D2485EE2F"
+                     },
+                     {
+                         "File":  "IKVM.CoreLib.dll",
+                         "Bytes":  1683456,
+                         "SHA256":  "6C15B80A60EEFD959D9CDF7AF50D3EEEE2BDB6A3A99D9DF0B54E009B9003AAC3"
+                     },
+                     {
+                         "File":  "ikvm.dll",
+                         "Bytes":  104448,
+                         "SHA256":  "A0FA02B495ADA43CEC2BD1C07BBD43E9294FCF1A23EA4F80CEF83472A162DE03"
+                     },
+                     {
+                         "File":  "IKVM.Java.dll",
+                         "Bytes":  139542528,
+                         "SHA256":  "3FACAAFE092F4AC15F2D084614DF159A0C6699631FC319B8D8C05866F4160AD0"
+                     },
+                     {
+                         "File":  "IKVM.Runtime.dll",
+                         "Bytes":  2879488,
+                         "SHA256":  "D6B8CE9BE89DC91EA6CC1CE0A3D603AD9B6067E01D8767EABBEF3EDAED4E6742"
+                     },
+                     {
+                         "File":  "jspecify.dll",
+                         "Bytes":  57344,
+                         "SHA256":  "796915C08749035C054E6594CCF8EB99EA00415940A9280FD100B3E05D2F6D13"
+                     },
+                     {
+                         "File":  "libHarfBuzzSharp.dll",
+                         "Bytes":  1816088,
+                         "SHA256":  "145ADE963EBA427027D5E1381DB5D51A0EF9E98E9FEF9EFBFA6074CA20DA246F"
+                     },
+                     {
+                         "File":  "libSkiaSharp.dll",
+                         "Bytes":  11628896,
+                         "SHA256":  "7DEC3BA900AB353491E6446F0083739924C6F8DD668832E2F09D38EBFFDBBE1C"
+                     },
+                     {
+                         "File":  "MicroCom.Runtime.dll",
+                         "Bytes":  45056,
+                         "SHA256":  "349ECB63453396B9099CDC0F272F729C8FF929ACCEF06626F6BA458A637E110A"
+                     },
+                     {
+                         "File":  "Microsoft.Data.Sqlite.dll",
+                         "Bytes":  454656,
+                         "SHA256":  "21215B9B35BBA0BBA8AC23E4188AF6826D4B70942F0554262888B7FF67EB8A3C"
+                     },
+                     {
+                         "File":  "Microsoft.EntityFrameworkCore.Abstractions.dll",
+                         "Bytes":  57344,
+                         "SHA256":  "DC654C031BD38E5AA41110B8FA1D6E81A78675AF0D83FA16309274F50B187C38"
+                     },
+                     {
+                         "File":  "Microsoft.EntityFrameworkCore.dll",
+                         "Bytes":  7565312,
+                         "SHA256":  "105978C0F2D7E07EE15B2479B14F3403764345856266D479D44D7CB1C867F6B6"
+                     },
+                     {
+                         "File":  "Microsoft.EntityFrameworkCore.Relational.dll",
+                         "Bytes":  5726208,
+                         "SHA256":  "C1F67345DA3B999DA7148D4F7D22A32FB0BE60F5058DC4BA55309578C97BE240"
+                     },
+                     {
+                         "File":  "Microsoft.EntityFrameworkCore.Sqlite.dll",
+                         "Bytes":  794624,
+                         "SHA256":  "32B9DCF402EB2EE2938A6D2D7713E230D12AEFC374D740F60914796C9D8C4350"
+                     },
+                     {
+                         "File":  "Microsoft.Extensions.DependencyModel.dll",
+                         "Bytes":  176128,
+                         "SHA256":  "EEDF276AB470C47F407EEBC539730710CC5C1D03AFC99EE17D054D757CD5D0F4"
+                     },
+                     {
+                         "File":  "NLog.dll",
+                         "Bytes":  2318336,
+                         "SHA256":  "E0E693B9821D1A3C9D30CCA0BC0189454ABB8C16D72030405C6AFFFE0307163E"
+                     },
+                     {
+                         "File":  "org.apache.logging.log4j.core.dll",
+                         "Bytes":  4440064,
+                         "SHA256":  "34872B183573C407D2FBA2C43B2DDA3E078DBEAD0F7937D6BBA2514389555792"
+                     },
+                     {
+                         "File":  "org.apache.logging.log4j.dll",
+                         "Bytes":  942080,
+                         "SHA256":  "9A7A5C2518BE375F0BF3800C318F64C05A6C7407E9DA3860CBC287CFBF787747"
+                     },
+                     {
+                         "File":  "org.apache.logging.log4j.layout.template.json.dll",
+                         "Bytes":  487424,
+                         "SHA256":  "7704D9EAD1DC2D1579F34509DF9650479A1258F8DBE445B8C3007BE994036B79"
+                     },
+                     {
+                         "File":  "SkiaSharp.dll",
+                         "Bytes":  1409024,
+                         "SHA256":  "976290E66912EED7DF58C093C2BF58DC6A9F23A412EBF00F0158A7F61A35611E"
+                     },
+                     {
+                         "File":  "SQLitePCLRaw.batteries_v2.dll",
+                         "Bytes":  20480,
+                         "SHA256":  "C3BAE42EAF854F0F4FE32C765E42B5C688B162A22B0CCCE9C2CC6FF811BBFDA2"
+                     },
+                     {
+                         "File":  "SQLitePCLRaw.core.dll",
+                         "Bytes":  110592,
+                         "SHA256":  "BAAFC55171C01C9767F6D81A5B95E53EF43F4B43E7362E1083E531990FBEB64B"
+                     },
+                     {
+                         "File":  "SQLitePCLRaw.provider.e_sqlite3.dll",
+                         "Bytes":  90112,
+                         "SHA256":  "7B259A83D79E3081C51DF6F38947B708F31103C3593BD579FC6E4BD5D5EDDF35"
+                     },
+                     {
+                         "File":  "System.Data.Odbc.dll",
+                         "Bytes":  602112,
+                         "SHA256":  "B94FCD9FF4E1C10EC04377440038EC1EBD2D3A61902A2612EEFB13F646BC853D"
+                     },
+                     {
+                         "File":  "System.Security.Cryptography.ProtectedData.dll",
+                         "Bytes":  49152,
+                         "SHA256":  "ED9A1E1AC35C8AA698221DA76BA00C203ED9EB3616A49EFB4D0DBE76B30993F3"
+                     },
+                     {
+                         "File":  "TeleVault.Application.dll",
+                         "Bytes":  315392,
+                         "SHA256":  "E147A504B074E86E8D6653161C076CF7A229FC261B3D3747DCC261A771FA5DC9"
+                     },
+                     {
+                         "File":  "TeleVault.Contracts.dll",
+                         "Bytes":  372736,
+                         "SHA256":  "A435D8C4F15F7E2818BB6A7234FE50989BA4F58436ED8DBFD3F4CE2A24A8DB3D"
+                     },
+                     {
+                         "File":  "TeleVault.Data.dll",
+                         "Bytes":  921600,
+                         "SHA256":  "1BBBB4AA2912B5400089BB5C768A2DE58AF6A15CB6996F9F594566CEC5F627D7"
+                     },
+                     {
+                         "File":  "TeleVault.Data.Sqlite.dll",
+                         "Bytes":  651264,
+                         "SHA256":  "B11A7EF9C1FFFC609C7E44063CD61024344FC4064919626DE5BB1CAA4F980665"
+                     },
+                     {
+                         "File":  "TeleVault.dll",
+                         "Bytes":  327680,
+                         "SHA256":  "E820E1DB066A26313F34D7BB9B449947D300CAD2A0FF6EFB8775968FF8685AD4"
+                     },
+                     {
+                         "File":  "TeleVault.exe",
+                         "Bytes":  137216,
+                         "SHA256":  "9D360D887C0413DA4CDF8C50C5C2ADF723134382B8B6D6C09D27FACCF2E37D1D"
+                     },
+                     {
+                         "File":  "TeleVault.Platform.dll",
+                         "Bytes":  24576,
+                         "SHA256":  "CB50B30947381239D6DB4F5D18F1BE156CC4C882FDD705701B3FCE9EB0212842"
+                     },
+                     {
+                         "File":  "TeleVault.Platform.Windows.dll",
+                         "Bytes":  69632,
+                         "SHA256":  "DFE019813794E7D7A7F9D3FC9D38AEF9A2444AC7F17179DF285FFB612F198BD0"
+                     },
+                     {
+                         "File":  "TeleVault.Telegram.dll",
+                         "Bytes":  286720,
+                         "SHA256":  "1D7AD8E40EE93257D2148E9C9A30F7195C458B1D3015BA47E4BD04BC208836CB"
+                     },
+                     {
+                         "File":  "TeleVault.Web.dll",
+                         "Bytes":  233472,
+                         "SHA256":  "FEF3281122098E270976AC9B75A1D6332EBA2E49888230D90B0B9D0989E3A216"
+                     },
+                     {
+                         "File":  "TeleVault.Worker.dll",
+                         "Bytes":  110592,
+                         "SHA256":  "12E5EFDF2516129804B4758296B9C0A24936667A8A26DD2714020388716BAEDB"
+                     },
+                     {
+                         "File":  "Tmds.DBus.Protocol.dll",
+                         "Bytes":  720896,
+                         "SHA256":  "3F28DC62BBDB1189CA26B12A5CFEED92DBBDE498B474D5C3AE343D98BDB5D6C4"
+                     },
+                     {
+                         "File":  "WTelegramClient.dll",
+                         "Bytes":  3600384,
+                         "SHA256":  "D7175886931DC324C501C15ABEB5D6C8D4FB509C4ED6F39D6C9972BF827638B5"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\awt.dll",
+                         "Bytes":  2229760,
+                         "SHA256":  "52FA2430FA6DF40B7C4E3E6AAEE1D7D4459ABDA85D06FBEA25CF37E9377B573E"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\fontmanager.dll",
+                         "Bytes":  584704,
+                         "SHA256":  "EF917D28DE61ED9FC9304BE07AF65E3F38035E80A94CAA38DC2B14108B93DF44"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\freetype.dll",
+                         "Bytes":  1117696,
+                         "SHA256":  "7CEF1D8B7BF1E146650BB8ADEDFE266831CD793B18B825027A5FD53E0001D2CC"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\iava.dll",
+                         "Bytes":  285696,
+                         "SHA256":  "F675C01561E638F24B46FEE524757830CF2F3672B89220104876A1FA8347BB80"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\j2gss.dll",
+                         "Bytes":  142848,
+                         "SHA256":  "26A53E222C17C11E9CAD18CC6A66950D2A7B77A7C45E66188357A0D47179B675"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\j2pkcs11.dll",
+                         "Bytes":  192000,
+                         "SHA256":  "A8D154C478D63A6923B76D0DD01C7ADE817E6A4BE4F1F24D5CFB7835C80C14F8"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\jaas_nt.dll",
+                         "Bytes":  115200,
+                         "SHA256":  "31CB17D35B7D826CBBB6ECA89AC300A2653D9D8C7873400B322E6E3CFD3CF0EE"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\jawt.dll",
+                         "Bytes":  104448,
+                         "SHA256":  "D5386C32E819518F655CFA3A29CCFD8EE2051E3F813FD4DED84FD8F0819177AA"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\jpeg.dll",
+                         "Bytes":  318464,
+                         "SHA256":  "DD986BD248A82F850D83C3EEA1EE80E526B1F801A76A451FB7FF74914404CD58"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\jsound.dll",
+                         "Bytes":  139264,
+                         "SHA256":  "45B27A13DE4760EDDA0AD2A5D94C92ACC88EAC3A0A6EE6DF3939DC1AF36D0653"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\jsoundds.dll",
+                         "Bytes":  135168,
+                         "SHA256":  "666AAD7238660AFB9E82A55D16391426AEC1C2C0A1B0E5CD09DFB737DAC0D31A"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\jvm.dll",
+                         "Bytes":  153088,
+                         "SHA256":  "8DC0D8DF11D1895BF5CBA1448260EF2D4BD0F3AA12A70D52E6607E487663D01C"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\lcms.dll",
+                         "Bytes":  572928,
+                         "SHA256":  "E33A086B87DBF4954A2801778A0B9475E26E2FF2D72CB1BAE8AE357EADE95012"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\management.dll",
+                         "Bytes":  121856,
+                         "SHA256":  "F1D1EABAE0055A7EEBDFFE428E08B0B3D7DB9829D921882C4218FE942A971B99"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\mlib_image.dll",
+                         "Bytes":  1673216,
+                         "SHA256":  "642F85472D931661A82EDB99CD1087B5C01FEA330DCCCD3F003F4A33AE0857BF"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\net.dll",
+                         "Bytes":  235008,
+                         "SHA256":  "DEF3ADA8DAD5D3817CCAD2B243281F1E94BE9FD5972D041C77238F6515AEAF8D"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\nio.dll",
+                         "Bytes":  170496,
+                         "SHA256":  "3392749C65A260A3C10E2E1964190BBCDDA3A94DB453D15C086279E4F3E7D8B9"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\sspi_bridge.dll",
+                         "Bytes":  135168,
+                         "SHA256":  "7525591D8742F211EA307F543132D38DD54402A135B060D813DF94DA0F336095"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\sunec.dll",
+                         "Bytes":  309760,
+                         "SHA256":  "6DB6DE76E77893AFCE5C879068BF98A4E05FE60D840C10BEA1897FC721215EBF"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\sunmscapi.dll",
+                         "Bytes":  154624,
+                         "SHA256":  "B8738664D95817B4DFDC2A5B5BC46DE42101F3E4D4067CED43B82921CFE34136"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\unpack.dll",
+                         "Bytes":  257024,
+                         "SHA256":  "DB826243758B9DCB2EE25699110BC835FECEA3FADF6DA0A1303378F410E6C640"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\verify.dll",
+                         "Bytes":  162304,
+                         "SHA256":  "B310F69F309A8F4BBA7FCB48AF7B8C72D458F27E98E0C9BB81C471ECAB70B5CD"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\w2k_lsa_auth.dll",
+                         "Bytes":  118272,
+                         "SHA256":  "ACEB92E96198410FC31BA7E750BB8958D4C5ABDEFA4BE5771F72EA614D4B9268"
+                     },
+                     {
+                         "File":  "ikvm\\win-x64\\bin\\zip.dll",
+                         "Bytes":  267776,
+                         "SHA256":  "35E5002B1B90572208D9F8E2ADF5F877F70EE579CE864B8E524AA3FC6C5B5991"
+                     }
+                 ]
+}

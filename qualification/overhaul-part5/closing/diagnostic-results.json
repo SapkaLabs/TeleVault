@@ -1,0 +1,89 @@
+[
+  {
+    "Case": "thresholds",
+    "ExitCode": -532462766,
+    "Observations": [
+      "ProductVersion 1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "Timed out waiting for a diagnostic observation."
+    ]
+  },
+  {
+    "Case": "thresholds-retry",
+    "ExitCode": 0,
+    "Observations": [
+      "ProductVersion 1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "Drain completed in 23 ms",
+      "All six thresholds passed with 21 correlated records"
+    ]
+  },
+  {
+    "Case": "startup",
+    "ExitCode": 0,
+    "Observations": [
+      "ProductVersion 1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "Drain completed in 16 ms",
+      "startup expired old logs in 360 ms including drain"
+    ]
+  },
+  {
+    "Case": "idle",
+    "ExitCode": 0,
+    "Observations": [
+      "ProductVersion 1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "Drain completed in 17 ms",
+      "idle expired old logs in 6444 ms including drain"
+    ]
+  },
+  {
+    "Case": "queue",
+    "ExitCode": 0,
+    "Observations": [
+      "ProductVersion 1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "Overflow dropped 78957 records before bounded drain",
+      "Drain completed in 308 ms"
+    ]
+  },
+  {
+    "Case": "deny",
+    "ExitCode": 0,
+    "Observations": [
+      "ProductVersion 1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "Drain completed in 18 ms",
+      "Native write denial produced 3 health signals and 1 dropped records"
+    ]
+  },
+  {
+    "Case": "boundary",
+    "ExitCode": 0,
+    "Observations": [
+      "ProductVersion 1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "UTC rollover 2026-11-23T05:53:47.1524438+00:00 to 2026-11-23T05:54:01.0386430+00:00"
+    ]
+  },
+  {
+    "Case": "capture",
+    "ExitCode": 0,
+    "Observations": [
+      "ProductVersion 1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "Drain completed in 19 ms",
+      "Trace excluded all capture canaries. A safe I/O retry led to committed receipt 2."
+    ]
+  },
+  {
+    "Case": "restart-first",
+    "ExitCode": 0,
+    "Observations": [
+      "ProductVersion 1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "Drain completed in 28 ms"
+    ]
+  },
+  {
+    "Case": "restart-repeat",
+    "ExitCode": 0,
+    "Observations": [
+      "ProductVersion 1.0.0+825098e39ee65822896dc17008f9dc21645b6121",
+      "Drain completed in 27 ms",
+      "Retained both launches in a shared namespace totaling 1416 B"
+    ]
+  }
+]

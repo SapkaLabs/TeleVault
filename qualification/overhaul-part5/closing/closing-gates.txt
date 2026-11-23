@@ -1,0 +1,17 @@
+﻿TeleVault Part 5 Windows closing gates
+OPERON-BENCH | 825098e39ee65822896dc17008f9dc21645b6121 | Windows 11 Pro 25H2 build 26200.9974
+Release win-x64 framework-dependent | SDK 11.0.100 | .NET Core and ASP.NET Core 11.0.0 | Edge 158.0.4370.33
+Local NTFS free bytes at report time: 2937880576
+
+PASS package identity. ZIP SHA-256 and informational version verified. Preserved executable and selected DLLs match ZIP entries. Diagnostic probe Desktop and Worker DLL SHA-256 match the packaged DLLs.
+PASS omission of each declared runtime. The stock executable identified the requested x64 11.0.0 framework and exited 0x80008096. Both isolated test profiles remained absent. An initial attempt omitted WindowsDesktop, which is not a dependency of this candidate. It timed out and the launched process was stopped; that attempt is excluded from gate results.
+PASS packaged SQLite readback using exact packaged binaries in the staged test harness. WAL, synchronous FULL (2), foreign_keys enabled and FTS5 validated. Report includes the packaged native engine version.
+PASS disposable SQLite lifecycle. Tested initial migration rollback and retry, existing checkpoint preservation, future-schema rejection without mutation, missing database refusal, and verified copy/move/restore including interrupted copying and restore. Worker 6/6; Windows 17/17.
+PASS bounded diagnostics on matching Desktop and Worker binaries. Six thresholds and 21 correlated records passed on a fresh retry after one initial startup-observation timeout. Startup and idle expiry, queue overflow and bounded drain, native denial and resumed writes, bounded rollover, synthetic capture retry with TRACE canary redaction, and retention across two launches all passed. Probe output named rollover UTC, but the observed boundary was within one calendar day.
+DEFERRED real UTC calendar-day rollover and production-duration TRACE (post-MVP).
+PASS scoped loopback portion on exact shipped DLLs. PNG preview MIME, ranged GET including a chunk-boundary read, ranged HEAD, mismatched If-Range full response, invalid multi-range refusal, cross-account denial, grant revocation, and replay closure on revocation passed.
+PACKAGED READER smoke on the installed Edge binary in a fresh Playwright profile with packaged assets and a synthetic connector: exit 0. The test covers approval, synthetic capture, PNG preview/download and reader reopen.
+OPEN clean-profile native stock-default Edge and its native UI workflow. The app writes to existing per-user diagnostics even with --profile, and automatically opens the current user's default browser. The existing settings and profile were kept out of this gate. Only about 2.9 GB remained on local NTFS; no isolated Windows session was prepared.
+OPEN expanded media MIME allowlist and attachment-only matrix, 24 MiB original, delayed in-flight media deadline and revocation, and bounded transport/admission cases. Prior 2cef40fe supplied logs only; those historical results were not counted as current 825098e coverage.
+Live Telegram and live-EXE SMB were excluded. The bundle contains sanitized reports only.
+

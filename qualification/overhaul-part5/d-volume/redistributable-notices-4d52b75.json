@@ -1,0 +1,77 @@
+[
+    {
+        "RelativeFile":  "licenses\\log4j-api-NOTICE.txt",
+        "Bytes":  177,
+        "SHA256":  "315F0FBDBB0239F5D69BE1D58818669A6E12770142DE8D5999255C63FC283331"
+    },
+    {
+        "RelativeFile":  "licenses\\log4j-core-NOTICE.txt",
+        "Bytes":  224,
+        "SHA256":  "8BDD97E7E16E1EF6294F54B2C120AF4B5CB2C8B1E204523AC3B59C7025296405"
+    },
+    {
+        "RelativeFile":  "licenses\\log4j-layout-template-json-NOTICE.txt",
+        "Bytes":  194,
+        "SHA256":  "3DDCAED669E9063B341A4ED0F09A7EE54075FDAE44D3134B9BC664E651745E79"
+    },
+    {
+        "RelativeFile":  "licenses\\Log4j-LICENSE.txt",
+        "Bytes":  11568,
+        "SHA256":  "1E257BE27232DA482B596FCB37C3EF4185E3C40CCB7C33FF07B37976590BC67A"
+    },
+    {
+        "RelativeFile":  "licenses\\Microsoft.Data.Sqlite-LICENSE.txt",
+        "Bytes":  1137,
+        "SHA256":  "A89886665765362EB77E0F8E26602C924520041D1711B2EEDC136434FE4D01AB"
+    },
+    {
+        "RelativeFile":  "licenses\\NLog-LICENSE.txt",
+        "Bytes":  1584,
+        "SHA256":  "7E777498943258F8C2ED81DD5E83A9B6475E0DFA622BA5BCA5046C604157D778"
+    },
+    {
+        "RelativeFile":  "licenses\\react-dom.txt",
+        "Bytes":  1088,
+        "SHA256":  "DA6D3703ED11CBE42BD212C725957C98DA23CBFF1998C05FA4B3D976D1A58E93"
+    },
+    {
+        "RelativeFile":  "licenses\\react.txt",
+        "Bytes":  1088,
+        "SHA256":  "DA6D3703ED11CBE42BD212C725957C98DA23CBFF1998C05FA4B3D976D1A58E93"
+    },
+    {
+        "RelativeFile":  "licenses\\SQLite-LICENSE.txt",
+        "Bytes":  66,
+        "SHA256":  "289379D297422514CB1D5D68CBF1E2A94EEADBA37027900AACE4CF0203C9C4B4"
+    },
+    {
+        "RelativeFile":  "licenses\\SQLitePCLRaw-LICENSE.txt",
+        "Bytes":  11560,
+        "SHA256":  "3DDF9BE5C28FE27DAD143A5DC76EEA25222AD1DD68934A047064E56ED2FA40C5"
+    },
+    {
+        "RelativeFile":  "licenses\\SQLitePCLRaw-NOTICE.txt",
+        "Bytes":  1742,
+        "SHA256":  "A51A18EACE420059234E15FC62E018ED22F12CE0090AC9E2396DE9C14FE555CF"
+    },
+    {
+        "RelativeFile":  "licenses\\WTelegramClient-LICENSE.txt",
+        "Bytes":  1101,
+        "SHA256":  "D49761E78C147B66B8D7B8063E738F03F2CCC23B01E9B6A7FBED3CAEF0290ACB"
+    },
+    {
+        "RelativeFile":  "licenses\\zod.txt",
+        "Bytes":  1072,
+        "SHA256":  "3F1189B28E3866E0D979968D466B78F813F76827CFDCA1FBB124CC0A5C8841F8"
+    },
+    {
+        "RelativeFile":  "ikvm\\win-x64\\LICENSE.md",
+        "Bytes":  18205,
+        "SHA256":  "0E0915A18AEB27A5492B6A4075C1EDD58E6CF19D893966823ADDDC68EDE0131E"
+    },
+    {
+        "RelativeFile":  "ikvm\\win-x64\\README.md",
+        "Bytes":  12458,
+        "SHA256":  "90EE13999F1AF1C94B2B24DB633294951F83010D2733D6B1A42D76CEE5928B63"
+    }
+]

@@ -11,10 +11,13 @@ using TeleVault.Worker.Telegram;
 namespace TeleVault.ReaderBrowserFixture;
 
 [SupportedOSPlatform("windows")]
-internal static class Program
+internal static partial class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args is ["benchmark", ..])
+            return await RunBenchmarkAsync(args[1..]);
+
         if (args is not [string assets] || !File.Exists(Path.Combine(assets, "index.html")))
         {
             Console.Error.WriteLine("Pass the reader asset directory from the packaged candidate.");

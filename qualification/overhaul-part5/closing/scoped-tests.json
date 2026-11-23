@@ -1,0 +1,117 @@
+[
+  {
+    "Suite": "Worker",
+    "Name": "InitialSetupCanRetryAfterWritingTheStoreMarker",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Worker",
+    "Name": "OpensExistingArchiveWithoutResettingCheckpoint",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Worker",
+    "Name": "FailedInitialMigrationRollsBackSchemaAndCanRetry",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Worker",
+    "Name": "FreshArchiveIsCompatibleWithTheDeclaredRuntime",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Worker",
+    "Name": "PreviouslyConfiguredArchiveDoesNotRecreateMissingDatabase",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Worker",
+    "Name": "RefusesFutureSchemaWithoutChangingDatabase",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "StageCanResumeAtLastCommittedOffsetAfterUncommittedWrites",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "RestoredCopyCanBeSelectedInAFreshProfile",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "OfflineCopyKeepsSelectionAndMoveSwitchesOnlyToTheVerifiedDirectory",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "EventStreamReplaysCommittedChangesAndClosesAfterGrantRevocation",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "InterruptedRestoreKeepsWorkerOfflineUntilVerifiedSelectionIsCommitted",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "VerifiedCopyPreservesSourceAndCanResumeAfterAnInterruptedFile",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "ArchivedOriginalRangeRequiresItsWorkspaceAndAccountAndMustBeAvailable",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "RejectsAnExistingNonprivateStagingDirectoryBeforeWritingArchiveData",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "MissingOrWrongStoreNeverCreatesAnEmptyReplacement",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "ReopenRecoversVerifiedPublicationAndReadsOnlyRequestedBytes",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "LoopbackBootstrapAndTelegramSetupUseTheExistingWireContract",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "ArchiveMustBeStoppedAndExistingDestinationMustMatch",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "RefusesCorruptAndConflictingOriginalsWithoutReplacingThem",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "WorkerOpensSavedArchiveAndRefusesToRecreateAMissingOne",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "DetectsWrongIdentityAndNeverPublishesACopy",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "AuthorizedBrowserCommandsContinueTheSameCodeAndPasswordAttempt",
+    "Outcome": "Passed"
+  },
+  {
+    "Suite": "Windows",
+    "Name": "ReaderWireContractKeepsOverlappingAccountHistorySearchAndOriginalsScoped",
+    "Outcome": "Passed"
+  }
+]

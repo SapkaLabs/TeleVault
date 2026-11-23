@@ -1,0 +1,3 @@
+{"Run":"focused","Suite":"Windows","Exit":0,"FreeBytesBefore":695316480,"FreeBytesAfter":693952512}
+{"Run":"windows-full","Suite":"Windows","Exit":0,"FreeBytesBefore":693952512,"FreeBytesAfter":693657600}
+{"Run":"worker-full","Suite":"Worker","Exit":0,"FreeBytesBefore":693657600,"FreeBytesAfter":692555776}

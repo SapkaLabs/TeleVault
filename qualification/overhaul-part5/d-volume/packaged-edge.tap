@@ -1,0 +1,16 @@
+TAP version 13
+# Subtest: ASP.NET reader supports protected setup, independent challenges, capture, media and browser reopen
+ok 1 - ASP.NET reader supports protected setup, independent challenges, capture, media and browser reopen
+  ---
+  duration_ms: 17237.2984
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17522.9021

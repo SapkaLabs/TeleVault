@@ -1,0 +1,66 @@
+[
+  {
+    "Revision": "5d51dc3",
+    "File": "TeleVault.dll",
+    "ManagedNativePresent": false,
+    "ManagedNativeSize": 0,
+    "RVA": 0,
+    "SHA256": "34F93143EF7D9BF5061C833EE00EE69302EEA6EBABFC15860970C87B0A6EF0EE"
+  },
+  {
+    "Revision": "5d51dc3",
+    "File": "TeleVault.Worker.dll",
+    "ManagedNativePresent": false,
+    "ManagedNativeSize": 0,
+    "RVA": 0,
+    "SHA256": "980BD514673F7DFF17B0E940AB0AAD2B2678D97E221B559FF4ED6DF8A73E32D0"
+  },
+  {
+    "Revision": "5d51dc3",
+    "File": "TeleVault.Web.dll",
+    "ManagedNativePresent": false,
+    "ManagedNativeSize": 0,
+    "RVA": 0,
+    "SHA256": "BFE96F97AAE4452DE74CC840AD33D7A5F1093568CD6DC844166AC3750FA57C57"
+  },
+  {
+    "Revision": "5d51dc3",
+    "File": "TeleVault.Data.dll",
+    "ManagedNativePresent": false,
+    "ManagedNativeSize": 0,
+    "RVA": 0,
+    "SHA256": "585E61671DF26E81DDA82FFEC782C87E62FA76626EBE24E120321910EE4BA351"
+  },
+  {
+    "Revision": "5d51dc3-r2r",
+    "File": "TeleVault.dll",
+    "ManagedNativePresent": true,
+    "ManagedNativeSize": 196,
+    "RVA": 68792,
+    "SHA256": "E820E1DB066A26313F34D7BB9B449947D300CAD2A0FF6EFB8775968FF8685AD4"
+  },
+  {
+    "Revision": "5d51dc3-r2r",
+    "File": "TeleVault.Worker.dll",
+    "ManagedNativePresent": true,
+    "ManagedNativeSize": 196,
+    "RVA": 5128,
+    "SHA256": "12E5EFDF2516129804B4758296B9C0A24936667A8A26DD2714020388716BAEDB"
+  },
+  {
+    "Revision": "5d51dc3-r2r",
+    "File": "TeleVault.Web.dll",
+    "ManagedNativePresent": true,
+    "ManagedNativeSize": 196,
+    "RVA": 5088,
+    "SHA256": "FEF3281122098E270976AC9B75A1D6332EBA2E49888230D90B0B9D0989E3A216"
+  },
+  {
+    "Revision": "5d51dc3-r2r",
+    "File": "TeleVault.Data.dll",
+    "ManagedNativePresent": true,
+    "ManagedNativeSize": 196,
+    "RVA": 5104,
+    "SHA256": "1BBBB4AA2912B5400089BB5C768A2DE58AF6A15CB6996F9F594566CEC5F627D7"
+  }
+]

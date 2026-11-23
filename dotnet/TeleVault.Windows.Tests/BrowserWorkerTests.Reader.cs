@@ -2,6 +2,7 @@ using TeleVault.Application;
 using TeleVault.Platform.Windows;
 using System.Collections.Immutable;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -77,6 +78,15 @@ public sealed partial class BrowserWorkerTests
         Assert.AreEqual("available", row.GetProperty("media")[0].GetProperty("state").GetString());
         using var around = await Send(HttpMethod.Post, cedarPath, bearer, new { page = "around", anchor = new { chat = cedarChat, message = 17 } });
         Assert.AreEqual(row.GetProperty("observation").GetInt64(), (await ReadJsonAsync(around)).GetProperty("rows")[0].GetProperty("observation").GetInt64());
+
+        const string latest = """{"page":"latest"}""";
+        using var atBodyLimit = await Send(HttpMethod.Post, cedarPath, bearer,
+            new StringContent(latest.PadRight(1024), Encoding.UTF8, "application/json"));
+        Assert.AreEqual(HttpStatusCode.OK, atBodyLimit.StatusCode);
+        using var overBodyLimit = await Send(HttpMethod.Post, cedarPath, bearer,
+            new StringContent(latest.PadRight(1025), Encoding.UTF8, "application/json"));
+        Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, overBodyLimit.StatusCode);
+        Assert.IsTrue(overBodyLimit.Headers.ConnectionClose);
 
         using var pineTimeline = await Send(HttpMethod.Post, pinePath, bearer, new { page = "latest" });
         Assert.IsTrue((await ReadJsonAsync(pineTimeline)).GetProperty("rows")[0].GetProperty("deleted").GetBoolean());

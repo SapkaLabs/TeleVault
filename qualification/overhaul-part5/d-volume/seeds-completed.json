@@ -1,0 +1,122 @@
+[
+    {
+        "Revision":  "4d52b75",
+        "Size":  "desktop",
+        "Workspaces":  1,
+        "Accounts":  2,
+        "Chats":  40,
+        "Messages":  100000,
+        "Start":  {
+                      "Args":  [
+                                   "D:/TeleVault-Part5/fixtures/4d52b75/TeleVault.ReaderBrowserFixture.dll",
+                                   "benchmark",
+                                   "prepare",
+                                   "D:/TeleVault-Part5/packages/4d52b75/publish/reader",
+                                   "D:/TeleVault-Part5/seeds/4d52b75-desktop",
+                                   "desktop"
+                               ],
+                      "Pid":  11676,
+                      "FreeBytes":  113342017536,
+                      "Phase":  "started",
+                      "Revision":  "4d52b75",
+                      "Size":  "desktop"
+                  },
+        "Finish":  {
+                       "DatabaseBytes":  32903168,
+                       "Exit":  0,
+                       "FreeBytes":  113309114368,
+                       "ElapsedSeconds":  1.718399,
+                       "Phase":  "finished"
+                   }
+    },
+    {
+        "Revision":  "4d52b75",
+        "Size":  "scale",
+        "Workspaces":  5,
+        "Accounts":  10,
+        "Chats":  1000,
+        "Messages":  10000000,
+        "Start":  {
+                      "Args":  [
+                                   "D:/TeleVault-Part5/fixtures/4d52b75/TeleVault.ReaderBrowserFixture.dll",
+                                   "benchmark",
+                                   "prepare",
+                                   "D:/TeleVault-Part5/packages/4d52b75/publish/reader",
+                                   "D:/TeleVault-Part5/seeds/4d52b75-scale",
+                                   "scale"
+                               ],
+                      "Pid":  9984,
+                      "FreeBytes":  128013217792,
+                      "Phase":  "started",
+                      "Revision":  "4d52b75",
+                      "Size":  "scale"
+                  },
+        "Finish":  {
+                       "DatabaseBytes":  3501658112,
+                       "Exit":  0,
+                       "FreeBytes":  113342017536,
+                       "ElapsedSeconds":  268.4009564,
+                       "Phase":  "finished"
+                   }
+    },
+    {
+        "Revision":  "5d51dc3",
+        "Size":  "desktop",
+        "Workspaces":  1,
+        "Accounts":  2,
+        "Chats":  40,
+        "Messages":  100000,
+        "Start":  {
+                      "Revision":  "5d51dc3",
+                      "FreeBytes":  113106620416,
+                      "Phase":  "started",
+                      "Size":  "desktop",
+                      "Pid":  7848,
+                      "Args":  [
+                                   "D:/TeleVault-Part5/fixtures/5d51dc3/TeleVault.ReaderBrowserFixture.dll",
+                                   "benchmark",
+                                   "prepare",
+                                   "D:/TeleVault-Part5/packages/5d51dc3/publish/reader",
+                                   "D:/TeleVault-Part5/seeds/5d51dc3-desktop",
+                                   "desktop"
+                               ]
+                  },
+        "Finish":  {
+                       "DatabaseBytes":  50679808,
+                       "Exit":  0,
+                       "FreeBytes":  113055940608,
+                       "Phase":  "finished",
+                       "ElapsedSeconds":  2.8920941
+                   }
+    },
+    {
+        "Revision":  "5d51dc3",
+        "Size":  "scale",
+        "Workspaces":  5,
+        "Accounts":  10,
+        "Chats":  1000,
+        "Messages":  10000000,
+        "Start":  {
+                      "Revision":  "5d51dc3",
+                      "FreeBytes":  126223208448,
+                      "Phase":  "started",
+                      "Size":  "scale",
+                      "Pid":  2260,
+                      "Args":  [
+                                   "D:/TeleVault-Part5/fixtures/5d51dc3/TeleVault.ReaderBrowserFixture.dll",
+                                   "benchmark",
+                                   "prepare",
+                                   "D:/TeleVault-Part5/packages/5d51dc3/publish/reader",
+                                   "D:/TeleVault-Part5/seeds/5d51dc3-scale",
+                                   "scale"
+                               ]
+                  },
+        "Finish":  {
+                       "DatabaseBytes":  5530734592,
+                       "Exit":  0,
+                       "FreeBytes":  113106620416,
+                       "Phase":  "finished",
+                       "ElapsedSeconds":  317.4650935
+                   }
+    }
+]

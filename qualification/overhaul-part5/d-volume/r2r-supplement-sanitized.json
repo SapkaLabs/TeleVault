@@ -1,0 +1,354 @@
+[
+  {
+    "Run": {
+      "Revision": "5d51dc3",
+      "Warmup": true,
+      "Pair": 0,
+      "Exit": 0,
+      "FreeBytes": 97870249984
+    },
+    "Sample": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "reads",
+        "workerReadyMs": 1212.4924999999998,
+        "firstArchivePageMs": 2636.3373,
+        "idle": {
+          "workingSet": 133832704,
+          "privateBytes": 50454528,
+          "managedAllocated": 64297672,
+          "cpuMs": 2593.75
+        },
+        "idleWindow": {
+          "ms": 2012.4936000000002,
+          "cpuMs": 1000,
+          "managedAllocated": 3191280
+        },
+        "timelineMs": [
+          9.299999999813735,
+          8,
+          9.299999999813735,
+          7.899999999906868,
+          8.900000000372529
+        ],
+        "searchMs": [
+          182.39999999990687,
+          12.700000000186265,
+          9.800000000279397,
+          10.099999999627471,
+          9.700000000186265
+        ]
+      }
+    ]
+  },
+  {
+    "Run": {
+      "Revision": "5d51dc3-r2r",
+      "Warmup": true,
+      "Pair": 0,
+      "Exit": 0,
+      "FreeBytes": 97870249984
+    },
+    "Sample": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "reads",
+        "workerReadyMs": 44979.2953,
+        "firstArchivePageMs": 46942.4441,
+        "idle": {
+          "workingSet": 136146944,
+          "privateBytes": 50925568,
+          "managedAllocated": 64550600,
+          "cpuMs": 3171.875
+        },
+        "idleWindow": {
+          "ms": 2004.625899999999,
+          "cpuMs": 1171.875,
+          "managedAllocated": 3017480
+        },
+        "timelineMs": [
+          8.5,
+          7.800000000279397,
+          7.599999999627471,
+          7.2000000001862645,
+          7.600000000093132
+        ],
+        "searchMs": [
+          16,
+          9.200000000186265,
+          9.400000000372529,
+          9.699999999720603,
+          9.899999999906868
+        ]
+      }
+    ]
+  },
+  {
+    "Run": {
+      "Revision": "5d51dc3-r2r",
+      "Warmup": false,
+      "Pair": 1,
+      "Exit": 0,
+      "FreeBytes": 97870249984
+    },
+    "Sample": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "reads",
+        "workerReadyMs": 1123.7691,
+        "firstArchivePageMs": 2455.9440999999997,
+        "idle": {
+          "workingSet": 133275648,
+          "privateBytes": 50274304,
+          "managedAllocated": 64532328,
+          "cpuMs": 2375
+        },
+        "idleWindow": {
+          "ms": 2002.4445999999998,
+          "cpuMs": 921.875,
+          "managedAllocated": 3103520
+        },
+        "timelineMs": [
+          11.5,
+          7.7000000001862645,
+          7.800000000279397,
+          7.7999999998137355,
+          7.7999999998137355
+        ],
+        "searchMs": [
+          16.09999999962747,
+          9.399999999906868,
+          8.799999999813735,
+          9.5,
+          10
+        ]
+      }
+    ]
+  },
+  {
+    "Run": {
+      "Revision": "5d51dc3",
+      "Warmup": false,
+      "Pair": 1,
+      "Exit": 0,
+      "FreeBytes": 97870249984
+    },
+    "Sample": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "reads",
+        "workerReadyMs": 1256.0561000000002,
+        "firstArchivePageMs": 2622.9786,
+        "idle": {
+          "workingSet": 141651968,
+          "privateBytes": 58376192,
+          "managedAllocated": 64545968,
+          "cpuMs": 2656.25
+        },
+        "idleWindow": {
+          "ms": 2013.0094000000004,
+          "cpuMs": 937.5,
+          "managedAllocated": 1500472
+        },
+        "timelineMs": [
+          11.700000000186265,
+          9.700000000186265,
+          9.400000000372529,
+          10.100000000093132,
+          11.100000000093132
+        ],
+        "searchMs": [
+          21.200000000186265,
+          11.099999999627471,
+          11.899999999906868,
+          11.299999999813735,
+          10.700000000186265
+        ]
+      }
+    ]
+  },
+  {
+    "Run": {
+      "Revision": "5d51dc3",
+      "Warmup": false,
+      "Pair": 2,
+      "Exit": 0,
+      "FreeBytes": 88773226496
+    },
+    "Sample": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "reads",
+        "workerReadyMs": 2143.7771000000002,
+        "firstArchivePageMs": 3656.7987000000003,
+        "idle": {
+          "workingSet": 143331328,
+          "privateBytes": 58572800,
+          "managedAllocated": 64548624,
+          "cpuMs": 3218.75
+        },
+        "idleWindow": {
+          "ms": 2005.174,
+          "cpuMs": 1125,
+          "managedAllocated": 3017424
+        },
+        "timelineMs": [
+          8.799999999813735,
+          7,
+          8.399999999906868,
+          7.2000000001862645,
+          7.2999999998137355
+        ],
+        "searchMs": [
+          237.79999999981374,
+          9.100000000093132,
+          9.799999999813735,
+          10.299999999813735,
+          9.399999999906868
+        ]
+      }
+    ]
+  },
+  {
+    "Run": {
+      "Revision": "5d51dc3-r2r",
+      "Warmup": false,
+      "Pair": 2,
+      "Exit": 0,
+      "FreeBytes": 88578580480
+    },
+    "Sample": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "reads",
+        "workerReadyMs": 2710.0771,
+        "firstArchivePageMs": 4145.9625,
+        "idle": {
+          "workingSet": 133668864,
+          "privateBytes": 50401280,
+          "managedAllocated": 64542240,
+          "cpuMs": 3031.25
+        },
+        "idleWindow": {
+          "ms": 2002.4650000000001,
+          "cpuMs": 1125,
+          "managedAllocated": 1623360
+        },
+        "timelineMs": [
+          13.600000000093132,
+          10.600000000093132,
+          10.899999999906868,
+          9.600000000093132,
+          10.700000000186265
+        ],
+        "searchMs": [
+          217.60000000009313,
+          12.700000000186265,
+          12.100000000093132,
+          12.800000000279397,
+          13.100000000093132
+        ]
+      }
+    ]
+  },
+  {
+    "Run": {
+      "Revision": "5d51dc3-r2r",
+      "Warmup": false,
+      "Pair": 3,
+      "Exit": 0,
+      "FreeBytes": 88577966080
+    },
+    "Sample": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "reads",
+        "workerReadyMs": 1216.0255,
+        "firstArchivePageMs": 2481.2605999999996,
+        "idle": {
+          "workingSet": 132792320,
+          "privateBytes": 50401280,
+          "managedAllocated": 64335552,
+          "cpuMs": 2453.125
+        },
+        "idleWindow": {
+          "ms": 2003.9080999999996,
+          "cpuMs": 843.75,
+          "managedAllocated": 2092520
+        },
+        "timelineMs": [
+          12.5,
+          9.799999999813735,
+          10.400000000372529,
+          10.200000000186265,
+          10.800000000279397
+        ],
+        "searchMs": [
+          19.299999999813735,
+          9.599999999627471,
+          10.5,
+          10.799999999813735,
+          11
+        ]
+      }
+    ]
+  },
+  {
+    "Run": {
+      "Revision": "5d51dc3",
+      "Warmup": false,
+      "Pair": 3,
+      "Exit": 0,
+      "FreeBytes": 88577966080
+    },
+    "Sample": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "desktop",
+        "scenario": "reads",
+        "workerReadyMs": 1684.6098,
+        "firstArchivePageMs": 3052.1486999999997,
+        "idle": {
+          "workingSet": 143585280,
+          "privateBytes": 58695680,
+          "managedAllocated": 64589432,
+          "cpuMs": 3187.5
+        },
+        "idleWindow": {
+          "ms": 2004.4849000000004,
+          "cpuMs": 1218.75,
+          "managedAllocated": 3083144
+        },
+        "timelineMs": [
+          10.600000000093132,
+          8.200000000186265,
+          7.600000000093132,
+          7.5,
+          7.400000000372529
+        ],
+        "searchMs": [
+          19.700000000186265,
+          10,
+          9.600000000093132,
+          9.800000000279397,
+          9.699999999720603
+        ]
+      }
+    ]
+  }
+]

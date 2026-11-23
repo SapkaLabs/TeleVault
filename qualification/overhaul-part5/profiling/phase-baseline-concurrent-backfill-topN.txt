@@ -1,0 +1,7 @@
+Top 5 Functions (Exclusive)                                                  Inclusive           Exclusive
+1. LowLevelLifoSemaphore.Block(int32)                                        46.63%              31.74%
+2. WaitHandle.WaitForMultipleObjectsIgnoringSyncContext(int*,int32,bool,i    16.43%              16.43%
+3. LowLevelThreadBlocker.TimedWait(int32)                                    14.75%              14.75%
+4. WaitHandle.WaitOneNoCheck(int32,bool,class System.Object,value class W    28.55%              12.11%
+5. PortableThreadPool+IOCompletionPoller.Poll()                              9.28%               9.28%
+

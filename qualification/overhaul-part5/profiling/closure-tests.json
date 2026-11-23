@@ -1,0 +1,506 @@
+[
+  {
+    "Run": "focused",
+    "Total": 2,
+    "Passed": 2,
+    "Failed": 0,
+    "NamedResults": [
+      {
+        "Name": "ReaderWireContractKeepsOverlappingAccountHistorySearchAndOriginalsScoped",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "VerifiedOriginalsUseOnlyTheApprovedInlineFormats",
+        "Outcome": "Passed"
+      }
+    ]
+  },
+  {
+    "Run": "windows-full",
+    "Total": 36,
+    "Passed": 36,
+    "Failed": 0,
+    "NamedResults": [
+      {
+        "Name": "DetectsWrongIdentityAndNeverPublishesACopy",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "CommandsRequiringAChallengeFailBeforeConnecting",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ArchivedOriginalRangeRequiresItsWorkspaceAndAccountAndMustBeAvailable",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "DoesNotPublishARevisionWhenProtectedStorageRejectsTheWrite",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "WorkerOpensSavedArchiveAndRefusesToRecreateAMissingOne",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "StageCanResumeAtLastCommittedOffsetAfterUncommittedWrites",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "LiveCaptureCommitsWhileAnOriginalIsWaitingOnItsSource",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ArchiveMustBeStoppedAndExistingDestinationMustMatch",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RefusesCorruptAndConflictingOriginalsWithoutReplacingThem",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "EndSessionCancelsAnInFlightStartAndWaitsForCleanup",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "StartAndStopRetainTheArchiveAndCloseBrowserAccess",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "StoragePressureRequiresTheResumeMarginForOnlyTheScopedJob",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ReaderWireContractKeepsOverlappingAccountHistorySearchAndOriginalsScoped",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RestoredCopyCanBeSelectedInAFreshProfile",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ConfirmedMoveDrainsBeforeCopyAndLeavesServiceStopped",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "CaptureRecordsBindToArchiveAccountAndPurposeAcrossReauthorization",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RejectsAnExistingNonprivateStagingDirectoryBeforeWritingArchiveData",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ExistingArchiveCannotHaveTwoConcurrentWriters",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "OfflineCopyKeepsSelectionAndMoveSwitchesOnlyToTheVerifiedDirectory",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "InterruptedRestoreKeepsWorkerOfflineUntilVerifiedSelectionIsCommitted",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "LoopbackBootstrapAndTelegramSetupUseTheExistingWireContract",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "InterruptedStagingAndPublishedButUnattachedOriginalRecoverByTheSameKey",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "AuthorizedBrowserCommandsContinueTheSameCodeAndPasswordAttempt",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ReopensActualBytesForOnlyTheBoundOwner",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "DeniedReplacementPreservesThePreviousFileAndLatchesTheFailure",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "InterruptedAttemptAndRetryBudgetSurviveRestart",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ReopenRecoversVerifiedPublicationAndReadsOnlyRequestedBytes",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ReplacesOnlyARegistrationWithoutDependentAccounts",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "EventStreamReplaysCommittedChangesAndClosesAfterGrantRevocation",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "MissingOrWrongStoreNeverCreatesAnEmptyReplacement",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ResidentAcceptsActivationAfterAClientDisconnectsBeforeListening",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ReopensProtectedChallengeAndRemovesRevokedFiles",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RechecksGenerationImmediatelyBeforePublishing",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "VerifiedOriginalsUseOnlyTheApprovedInlineFormats",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "StartupFailureAllowsRetryAndUnsafeShutdownCannotRestart",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "VerifiedCopyPreservesSourceAndCanResumeAfterAnInterruptedFile",
+        "Outcome": "Passed"
+      }
+    ]
+  },
+  {
+    "Run": "worker-full",
+    "Total": 82,
+    "Passed": 82,
+    "Failed": 0,
+    "NamedResults": [
+      {
+        "Name": "FailureAtPublicationRollsBackTheEntireIntakeAndCanRetry",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RenewalOfTheSameDocumentLeavesMessageIdentityStable",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "FailedDrainDisposesRunAndPreventsRestart",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Media\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "EmptyDatabaseMigratesAndReopensWithItsCommittedCheckpoint",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "VerifiedIdentityCannotActivateInTwoWorkspaces",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "FailedInitialMigrationRollsBackSchemaAndCanRetry",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "PolicyConflictsAndStaleGenerationAndAttemptsCannotCommit",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "AccountEventAndCaptureAuthorityRollBackTogether",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "LiveDifferenceRestartsFromTheCommittedPositionAfterAnInFlightPageIsFenced",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Original.Locate\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ChannelSnapshotDoesNotAdvanceThePositionAndKnownDeleteStaysScoped",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.ReadJobs\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Original.ReadBlock\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Search\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ConvertsKnownRpcFailuresToSafeOutcomes",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "PreviouslyConfiguredArchiveDoesNotRecreateMissingDatabase",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RuntimeCannotUseAnothersAuthorityOrAStaleFence (\"Capture.Receive\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.History\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "StopDrainsBeforeAllowingAnotherRun",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RejectsStaleAuthoritiesAndRecordsAGapWithoutReplacingTheRecoveryVector",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "PendingBootstrapsAndLiveGrantsHaveIndependentCapacityLimits",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ManifestRejectsMissingBytesAndUnsafeKeys",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RuntimeCannotUseAnothersAuthorityOrAStaleFence (\"Capture.ReceiveChannel\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.RecheckStorage\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "SearchCountsAndSnippetsUseTheAccountScopeAcrossProjectionRebuild",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "WorkspaceMembershipFencesRolesAccountsAndPreviouslyAdmittedStreams",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.Retry\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "AdvertisesOnlyTelegramSuppliedResendTiming",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Discover\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ChallengesHaveABoundedCapacityPerLaunch",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Setup\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ChallengeFailuresCanBeRetriedAndPauseSurvivesVerifiedRestart",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RefusesFutureSchemaWithoutChangingDatabase",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Control\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "DiscoveryAndReselectionStayScopedAndFenceAnInFlightPage",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Conversation\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Retained\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RefreshedTelegramReferenceMustPreserveTheIntendedFileAndVariant",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "InitialSetupCanRetryAfterWritingTheStoreMarker",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "CommonDifferencePreservesBothTransitionsAtOnePositionAndUnresolvedDeletion",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Policy.SaveSelection\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Original.Open\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "OpensExistingArchiveWithoutResettingCheckpoint",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Timeline\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.Snapshot\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ChannelPositionAndPeerCacheRecoverTogetherWithoutReplacingTheCommonPosition",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Accounts\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "HistoryKeepsAnUpperBoundAndRejectsARepeatedPage",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "CheckpointRoundTripPreservesIndependentPositionsAndHoles",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Begin\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "HealthyReopenRetainsEpochAndOnlyReturnsRequestedWorkspaceEvents",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "CountAndAgePruningAdvanceTheRetainedFloorWithoutDeletingAccountState",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "DialogDiscoveryKeepsUsersAndGroupsWithTheSameNumericIdSeparate",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "EventStreamsShareTheGrantLimitAndAreSignaledOnRevocation",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "TimelineUsesSourceOrderAndHistoryKeepsTheCaptureOrder",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Advance\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "CancelFencesLateAuthorizationAndRetriesRemoteRevocation",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "LaunchExchangeResolveAndRevokeStayBoundToTheIssuingAccess",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "LaunchIsOneUseAndAnExpiredOrPreviouslyIssuedGrantCannotCommit",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "OverlappingIdentifiersResolveOnlyToThePrincipalsWorkspace",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RuntimeCannotUseAnothersAuthorityOrAStaleFence (\"Media.Download\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ReplayingCommittedBatchDoesNotCreateWorkHistoryOrNotifications",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "CommitsEveryOutcomeAndRetainsRepeatedEditsAcrossRestart",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Register\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "FreshArchiveIsCompatibleWithTheDeclaredRuntime",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RevocationAndShutdownInvalidatePreviouslyAuthorizedHandles",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "TooOldCursorReseedsOnlyWithDurableGapAndReconciliation",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.SavePreferences\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Snapshot\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "BackfillRestartsAtTheCommittedPageAndPreservesTheLiveProjection",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Policy.ReadSelection\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.ReadPreferences\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.ReplayAfter\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "RetainsConflictingEvidenceWithoutResurrectingADeletion",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.ReadRuntime\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "AReopenedChallengeKeepsItsAttemptAndMountsTheExistingSession",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "NativeApprovalSelectsExactlyOneChallengingTabAndCancellationClosesTheLaunch",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.CreateAccount\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Storage\")",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "StaleReplyCannotReactivateOneAccountOrChangeAnother",
+        "Outcome": "Passed"
+      },
+      {
+        "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Roster\")",
+        "Outcome": "Passed"
+      }
+    ]
+  }
+]

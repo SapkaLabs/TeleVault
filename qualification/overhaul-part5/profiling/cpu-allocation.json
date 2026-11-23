@@ -1,0 +1,54 @@
+[
+  {
+    "Mode": "reads",
+    "Variant": "baseline",
+    "Idle": {
+      "workingSet": 70283264,
+      "privateBytes": 23367680,
+      "managedAllocated": 5137104,
+      "cpuMs": 1046.875
+    },
+    "BackfillPeakCpuMs": null,
+    "BackfillPeakAllocatedBytes": null,
+    "ForcedStopToResumedWorkMs": null
+  },
+  {
+    "Mode": "reads",
+    "Variant": "candidate",
+    "Idle": {
+      "workingSet": 143790080,
+      "privateBytes": 58904576,
+      "managedAllocated": 63159608,
+      "cpuMs": 3234.375
+    },
+    "BackfillPeakCpuMs": null,
+    "BackfillPeakAllocatedBytes": null,
+    "ForcedStopToResumedWorkMs": null
+  },
+  {
+    "Mode": "full",
+    "Variant": "baseline",
+    "Idle": {
+      "workingSet": 68894720,
+      "privateBytes": 22913024,
+      "managedAllocated": 5299232,
+      "cpuMs": 1171.875
+    },
+    "BackfillPeakCpuMs": 8562.5,
+    "BackfillPeakAllocatedBytes": 17698072.0,
+    "ForcedStopToResumedWorkMs": 1605.868896484375
+  },
+  {
+    "Mode": "full",
+    "Variant": "candidate",
+    "Idle": {
+      "workingSet": 143208448,
+      "privateBytes": 59166720,
+      "managedAllocated": 64784848,
+      "cpuMs": 3046.875
+    },
+    "BackfillPeakCpuMs": 8765.625,
+    "BackfillPeakAllocatedBytes": 248728264.0,
+    "ForcedStopToResumedWorkMs": 3359.7958984375
+  }
+]

@@ -1,0 +1,71 @@
+[
+  {
+    "Scenario": "diag-boundary-out",
+    "Lines": [
+      "ProductVersion 1.0.0+5d51dc374ca9301dcaea0d4adaaa98f967509266",
+      "UTC rollover 2026-11-23T11:43:15.0780717+00:00 to 2026-11-23T11:44:01.0796324+00:00"
+    ]
+  },
+  {
+    "Scenario": "diag-capture-out",
+    "Lines": [
+      "ProductVersion 1.0.0+5d51dc374ca9301dcaea0d4adaaa98f967509266",
+      "Drain completed in 18 ms"
+    ]
+  },
+  {
+    "Scenario": "diag-deny-out",
+    "Lines": [
+      "ProductVersion 1.0.0+5d51dc374ca9301dcaea0d4adaaa98f967509266",
+      "Drain completed in 17 ms",
+      "Native write denial produced 3 health signals and 1 dropped records"
+    ]
+  },
+  {
+    "Scenario": "diag-idle-out",
+    "Lines": [
+      "ProductVersion 1.0.0+5d51dc374ca9301dcaea0d4adaaa98f967509266",
+      "Drain completed in 16 ms",
+      "idle expired old logs in 6425 ms including drain"
+    ]
+  },
+  {
+    "Scenario": "diag-queue-out",
+    "Lines": [
+      "ProductVersion 1.0.0+5d51dc374ca9301dcaea0d4adaaa98f967509266",
+      "Overflow dropped 78957 records before bounded drain",
+      "Drain completed in 280 ms"
+    ]
+  },
+  {
+    "Scenario": "diag-restart-first-out",
+    "Lines": [
+      "ProductVersion 1.0.0+5d51dc374ca9301dcaea0d4adaaa98f967509266",
+      "Drain completed in 12 ms"
+    ]
+  },
+  {
+    "Scenario": "diag-restart-repeat-out",
+    "Lines": [
+      "ProductVersion 1.0.0+5d51dc374ca9301dcaea0d4adaaa98f967509266",
+      "Drain completed in 10 ms",
+      "Retained both launches in a shared namespace totaling 1416 B"
+    ]
+  },
+  {
+    "Scenario": "diag-startup-out",
+    "Lines": [
+      "ProductVersion 1.0.0+5d51dc374ca9301dcaea0d4adaaa98f967509266",
+      "Drain completed in 17 ms",
+      "startup expired old logs in 428 ms including drain"
+    ]
+  },
+  {
+    "Scenario": "diag-thresholds-out",
+    "Lines": [
+      "ProductVersion 1.0.0+5d51dc374ca9301dcaea0d4adaaa98f967509266",
+      "Drain completed in 20 ms",
+      "All six thresholds passed with 21 correlated records"
+    ]
+  }
+]

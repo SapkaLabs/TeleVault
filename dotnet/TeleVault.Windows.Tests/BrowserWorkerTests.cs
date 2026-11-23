@@ -294,7 +294,7 @@ public sealed partial class BrowserWorkerTests
         if (bearer is not null)
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearer);
         if (body is not null)
-            request.Content = JsonContent.Create(body);
+            request.Content = body as HttpContent ?? JsonContent.Create(body);
         if (range is not null)
             request.Headers.TryAddWithoutValidation("Range", range);
         if (ifRange is not null)

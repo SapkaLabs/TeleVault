@@ -1,0 +1,42 @@
+[
+    {
+        "File":  "TeleVault.Application.dll",
+        "Hash":  "9298F6618A5BD7135CD4D1E995BC202D4855F63C5941EC92285D25EF3DCEB5B4"
+    },
+    {
+        "File":  "TeleVault.Contracts.dll",
+        "Hash":  "1E7B53A5DAA3E5FB9E6A6E5E644E1739FB8F74B4D0199C2006BE45F2EF79E479"
+    },
+    {
+        "File":  "TeleVault.Data.dll",
+        "Hash":  "585E61671DF26E81DDA82FFEC782C87E62FA76626EBE24E120321910EE4BA351"
+    },
+    {
+        "File":  "TeleVault.Data.Sqlite.dll",
+        "Hash":  "B2179B00481E6A8B8F342236E23CD808F9D43B441E14D776BF0363749C07C076"
+    },
+    {
+        "File":  "TeleVault.Platform.dll",
+        "Hash":  "AA2DE0E76AC419E3346CED28B0D9C981C7D25F8E2E4F5ED08DF57F8387CE8E26"
+    },
+    {
+        "File":  "TeleVault.Platform.Windows.dll",
+        "Hash":  "0EDABF1293573D670B36C95AFC3364C492E5BD6F3C3EBC55CBF7CCE409AE8DC2"
+    },
+    {
+        "File":  "TeleVault.Telegram.dll",
+        "Hash":  "0CA88A7AFF2FF64A85BB76EA76A4F45A41F6AE70E5FA6E1BCE5B2705990A0F4D"
+    },
+    {
+        "File":  "TeleVault.Web.dll",
+        "Hash":  "BFE96F97AAE4452DE74CC840AD33D7A5F1093568CD6DC844166AC3750FA57C57"
+    },
+    {
+        "File":  "TeleVault.Worker.dll",
+        "Hash":  "980BD514673F7DFF17B0E940AB0AAD2B2678D97E221B559FF4ED6DF8A73E32D0"
+    },
+    {
+        "File":  "runtimes/win-x64/native/e_sqlite3.dll",
+        "Hash":  "6AD8E149F8CE3ED3716402B4B3A2268EBBDC7B64391B5FAFED747E03BB1B9418"
+    }
+]
