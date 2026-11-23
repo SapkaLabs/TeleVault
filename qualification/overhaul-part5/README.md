@@ -22,25 +22,49 @@ The owner approved 1 workspace, 2 synthetic Telegram accounts, 40 chats and 100,
 
 The desktop seeds took 11.3 and 31.7 seconds and occupied 32,903,168 and 50,679,808 bytes respectively. These are fixture preparation observations. The scale seed requires bench capacity for both native archive formats, WAL and profiling. The desktop row sizes project to roughly 8.4 GB across the two scale databases.
 
+### Reproduce on the Windows bench
+
+1. Prepare separate Release packages from the two pinned source revisions. Build the [reader fixture](../../dotnet/qualification/ReaderBrowserFixture/TeleVault.ReaderBrowserFixture.csproj) using the corresponding source and runtime. For the MVP snapshot, overlay the four benchmark source files, make its own `Program` partial and dispatch the `benchmark` command at the start of `Main` as in the current fixture. Compile that fixture with `MVP_BASELINE` and use the MVP package's product assemblies with it.
+2. Run `dotnet <fixture.dll> benchmark prepare <packaged-reader-directory> <new-scratch-root> desktop` for each build. For the larger dataset use `scale`. Keep the two data roots private and on equivalent local NTFS storage. Reinitialize a fresh root before repeating a mutating scenario.
+3. From the web checkout with the pinned Playwright dependency installed, run `node tests/dotnet/part5-benchmark.cjs <mvp|overhaul> <desktop|scale> <dotnet.exe> <fixture.dll> <packaged-reader-directory> <scratch-root> reads`. Use `full` in place of `reads` for synthetic capture, a paused reader and process-stop recovery. Save the JSON lines. The fixture exchanges synthetic browser proof via process pipes and omits it from the timing output.
+4. Repeat the data path separately with `TELEVAULT_BENCH_SQL_LOG` set to a fresh scratch filename base. The instrumentation writes parameterized statement text, elapsed SQLite time and replay query row counts per process. Record SQL statement counts and startup and workload traces separately from uninstrumented timings.
+
 ## Performance results
 
-The initial fixture-ready observation measures process launch until the benchmark worker can mint a browser launch. It uses one process per build on the desktop archive, before opening Edge. The Windows control-window and usable archive-page measurements have separate endpoints.
+The paired desktop results use fresh worker processes, the same Edge version and equivalent 100,000-message archives. The main table uses the uninstrumented full run. Working set covers the worker process. The first page requires the last seeded message to render in Edge after the build's tab access flow. Native control-window timing is a separate stock-executable check. [Raw timings, memory and CPU samples](desktop/desktop-measurements.json) · [MVP binary pins](desktop/fixture-pins-baseline.json) · [Overhaul binary pins](desktop/fixture-pins-candidate.json)
 
 | Metric | Desktop MVP | Desktop overhaul | Scale MVP | Scale overhaul |
 | --- | ---: | ---: | ---: | ---: |
-| Fixture worker ready | 260.7 ms | 1,178.5 ms | Not run | Not run |
-| Fixture working set at ready | 48.82 MiB | 109.65 MiB | Not run | Not run |
-| Fixture private bytes at ready | 13.37 MiB | 47.84 MiB | Not run | Not run |
-| Launch to ready control window | Pending | Pending | Pending | Pending |
-| Launch to usable archive page | Pending | Pending | Pending | Pending |
-| Memory at idle and during backfill | Pending | Pending | Pending | Pending |
-| Live commit to browser display | Pending | Pending | Pending | Pending |
-| Backfill admissions/s during second-account live capture | Pending | Pending | Pending | Pending |
-| Conversation page and FTS search | Pending | Pending | Pending | Pending |
-| Forced stop to reader and work recovery | Pending | Pending | Pending | Pending |
-| Slow-reader memory and notification queue | Pending | Pending | Pending | Pending |
+| Fixture worker ready | 287 ms | 1,474 ms | Not run | Not run |
+| Launch to ready control window | Incomplete warmup | Incomplete warmup | Not run | Not run |
+| Fixture launch to usable archive page | 791 ms | 3,164 ms | Not run | Not run |
+| Idle working set / private bytes | 65.70 / 21.85 MiB | 136.57 / 56.43 MiB | Not run | Not run |
+| Peak sampled working set during backfill | 115.87 MiB | 179.11 MiB | Not run | Not run |
+| Live commit to browser display | 262–278 ms | 535–551 ms | Not run | Not run |
+| Backfill admissions/s during second-account live capture | 36.14 | 37.84 | Not run | Not run |
+| Conversation page median, five requests | 14.6 ms | 7.9 ms | Not run | Not run |
+| FTS search median, five requests | 9.7 ms | 10.3 ms | Not run | Not run |
+| Forced stop to reader / resumed work | 989 / 1,606 ms | 3,047 / 3,360 ms | Not run | Not run |
+| Working set at start/end of a paused reader | 90.14 / 115.93 MiB | 167.30 / 177.85 MiB | Not run | Not run |
+| Paused reader durable cursor lag | 29 events | 26 events | Not run | Not run |
+| In-process notification read-ahead | Not measured in the uninstrumented run | Not measured in the uninstrumented run | Not run | Not run |
 
-The initial overhaul observation reaches worker readiness later and uses more private memory. The overhaul initializes EF Core on the first mount and loads the access foundation. The initial samples establish the observed differences. Attribution awaits application traces. [Part 3 database measurements](../../docs/implementation/part3-archive-performance.md)
+The live commit interval brackets the first read-only SQLite observation of the row against the last one that did not see it. Edge supplied the visible-message time. The backfill run had an independent live commit on account B while account A advanced through 256 history messages before the forced stop. Both runs reopened the committed live message and advanced account A to 320, then reached 4,096 total history admissions. The paused reader's cursor lag measures durable events after its last consumed position, including bytes that the transport may have buffered.
+
+The first read sweep measured worker readiness at 1,743 and 11,429 ms and first visible page at 2,243 and 13,060 ms. Full-run results were faster for both builds. In the separate initial readiness sample before opening Edge, the worker took 260.7 and 1,178.5 ms. Cold-start magnitudes vary across these observations. None establishes a guaranteed time.
+
+| Regression observed | Interpretation and follow-up |
+| --- | --- |
+| Worker readiness, first page and recovery | Startup mounts SQLite, initializes EF Core's model, validates the migration ledger and resolves the local access foundation. The first page and restarted page also require the overhaul's new tab approval. The observations contain both effects. Attribution to individual functions requires traces. |
+| Idle and backfill memory | The full-run allocated-byte samples at the idle mark were 5,299,232 and 64,784,848. The overhaul retains the EF Core model and uses scoped entity graphs during admission. These observations establish the increase, with heap attribution still open. |
+| FTS search | Median search was 0.6 ms slower in the full run and 1.0 ms slower in the separate read sweep. Both use scoped SQLite FTS5. The sample count and first-search spread leave this difference unresolved. |
+| Live commit to display | Both hosts poll the committed event log every 250 ms. The timings bracket the observation of one live commit per run. Replay processing and capture scheduling remain candidates for the added delay. |
+
+The three longest full-run scenarios were concurrent backfill to the stop point, forced restart to resumed work and launch to the first usable page. A separate instrumented read sweep logged 772 MVP and 590 overhaul SQLite statement records across the measured interval, including background work. The first EventPipe startup attempt waited on the diagnostic pipe and yielded no trace. [Desktop closing and instrumentation observations](desktop/closing-and-storage.json) · [Part 3 database measurements](../../docs/implementation/part3-archive-performance.md)
+
+In the isolated Sandbox, guest-local fixtures seeded successfully. The stock overhaul and ReadyToRun warmups reached the native readiness detector at 6,290 and 6,144 ms. The monitor did not obtain the browser approval code, and the MVP readiness detector timed out. No stock sample completed end to end, so these warmups give neither a paired native-start result nor a ReadyToRun memory comparison. [Native warmup details](desktop/native-warmups.json)
+
+The owner-approved scale dataset was held for local storage. At the end of the subsequent Windows suite, the bench's only usable local NTFS volume had 287,703,040 bytes free, below TeleVault's 512 MiB media reserve. [Capacity and rerun #109](https://github.com/SapkaLabs/TeleVault/issues/109)
 
 ## Windows walkthrough
 
@@ -48,12 +72,18 @@ The pinned 825098e build passed 82 worker tests, 35 Windows tests and one packag
 
 The [closing gate report](closing/closing-gates.txt) records 23 passing tests against DLLs matched to the shipped package. The stock executable identified each missing shared framework and exited with `0x80008096` before creating the disposable profile. SQLite 3.53.4 passed WAL, synchronous FULL, foreign keys and FTS5 readback. The scoped tests covered rollback and retry of the initial migration, refusal of a future schema without mutation and preservation of the saved checkpoint.
 
+The subsequent suite with the expanded media and request-body probes passed all 82 worker tests and 32 of 36 Windows tests. Four media tests failed in fixture setup before the new MIME and body-limit assertions. The recorded free space at test completion is consistent with storage pressure. The fixture did not sample free bytes at the failed writes. [Named failures and available bytes](desktop/closing-and-storage.json) · [Rerun under #109](https://github.com/SapkaLabs/TeleVault/issues/109)
+
+Reclaiming two Part 5 installer ZIPs restored space above the reserve. The retry passed 34 of 36 Windows tests and 82 of 82 worker tests. The original code returned 200 at 1,024 bytes and 413 at 1,025 bytes. The next valid timeline request on the same client failed with `ResponseEnded`. The media matrix had budgeted two passes over the original, while acquisition reads the bytes during download and verifies them both before and after publication. The Part 5 branch corrects the fixture's budget and advertises HTTP/1.1 connection close on an oversized-body rejection. Package qualification for the updated Web assembly is separate from the pinned pre-fix results. [Retry report](desktop/post-reclaim.json) · [Connection recovery #110](https://github.com/SapkaLabs/TeleVault/issues/110) · [HTTP/1.1 persistence rules](https://www.rfc-editor.org/rfc/rfc9112.html#name-persistence)
+
+Automatic approval review stopped a recursive scratch-cache cleanup before execution with `Rejected("approval required by policy, but AskForApproval::Granular.sandbox_approval is false")`. The bench did not attempt that cleanup again.
+
 | Walkthrough | Current evidence | Outstanding |
 | --- | --- | --- |
 | 1. Open and connect | Pass on synthetic .NET and Edge fixtures for supported challenges, retry, browser reopen and independent accounts. Account tests covered cancelled attempts, failed revocation and pause across verified restart. | Stock clean-profile launch and authorized Telegram checks are separate. |
 | 2. Discover and select | Pass on Edge for named scoped discovery and applied revisions. Policy tests passed stale revisions, reselection and fencing of in-flight pages. | Native package walkthrough and two-tab stale-edit case. |
 | 3. Capture and browse | Pass on fixtures for scoped timeline/search/history/originals, repeated edits, conflicting/deletion evidence and checkpoint independence. | Complete eight-scenario desktop Edge run and full media checks. |
-| 4. Follow commits and restart | Pass on components for durable replay, prune floor, grant revocation, atomic rollback, stale generations and backfill recovery. | Measured forced process stop and the packaged transport/backoff cases. |
+| 4. Follow commits and restart | Pass on components for durable replay, prune floor, grant revocation, atomic rollback and stale generations. Both desktop benchmark runs reopened a committed message and resumed the in-flight backfill after a forced process stop. | Full packaged transport and browser backoff cases. |
 | 5. Interrupt storage | Pass on components for staged/published/unattached recovery, verified copy resume and interruption, pressure margin and fresh restore selection. | Physical volume pressure or detach, end-to-end owner recovery and package replacement. |
 | 6. Apply access controls | Pass on application isolation and Windows DPAPI/loopback tests. See the individual protocol and threat-model results below. | Final browser protocol qualification remains open. |
 | 7. Desktop lifecycle | Pass on lifecycle tests for drain, stop/start, move and end-session handoff. Part 4 carries stock and synthetic native evidence on the constituent source. | Final-package native walkthrough needs its own record. |
@@ -67,21 +97,23 @@ The diagnostic package routes typed events through NLog 6.2.2 and Log4j 2.26.0 o
 
 The owner accepted the [Part 4 merge](https://github.com/SapkaLabs/TeleVault/pull/102) with qualification limits. The approved packaged Windows handoff DLL denied the authenticated remote SMB client with Win32 5. Its comparator had succeeded. Automated approval review rejected the separate live-executable SMB check for possible cybersecurity risk before it returned a verdict. The remote result for the running executable is inconclusive. Part 5 retains that disposition.
 
+The tested Part 4 source head `7c603b019c1fa00a24e2690ecb0dc8ee49f39d13` and integration commit `825098e` have the same Git tree `e7c8e2734935fb6b160228d629fdf42eb24c08a8`. The packages have different source-version metadata and digests. The gate rows distinguish Part 4 observations from checks repeated on the freshly built package.
+
 | [Browser gate](../../docs/specs/local-access.md#browser-protocol-release-gates) | Result on the Part 5 candidate |
 | --- | --- |
 | 1. Launch and network | Not run on the Part 5 package in full. Part 4 passed dual loopback, proxy behavior, occupied-port refusal and retry. The owner accepted paired-listener failure evidence for the IPv6-unavailable case for the release. |
 | 2. History and one-use proof | Pass on component proof, cancel, replay and expiry tests. Part 5 stock session-restore and old-origin checks pending. |
 | 3. IPC identity | Pass for same-owner first-instance recovery in the Windows tests. Prior approved Part 4 evidence covers DACL, second-user/elevation denial and packaged DLL remote denial. Live-executable SMB remains inconclusive due to the approval rejection. |
-| 4. Transport and admission | Pass on tested .NET handler admission and live SSE cancellation. Full packaged transport/deadline cases from Part 4 are carried into Part 5. |
+| 4. Transport and admission | Pass for the tested .NET handler admission and live SSE cancellation. The body boundary returned 200 and 413 as expected on the retry. Recovery after the 413 failed against the pre-fix package, tracked in [#110](https://github.com/SapkaLabs/TeleVault/issues/110). Full packaged transport, deadlines and response-admission cases remain under [#86](https://github.com/SapkaLabs/TeleVault/issues/86). |
 | 5. Durable replay | Pass on component readback, prune and epoch tests. Full packaged restart, browser retry and resnapshot walk pending. |
-| 6. Media and input controls | Pass for verified PNG display and download in packaged Edge, scoped ranges in Windows tests and grant caps in worker tests. Full packaged media, large originals and input/transport boundaries outstanding. |
+| 6. Media and input controls | Pass for verified PNG display and download in packaged Edge, scoped ranges in Windows tests and grant caps in worker tests. The extended format and 24 MiB test failed in setup. The format matrix, large-original and remaining input limits require a rerun. [#109](https://github.com/SapkaLabs/TeleVault/issues/109) |
 
 | [Threat-model check](../../docs/specs/windows-mvp-threat-model.md#7-verification-and-review) | Result |
 | --- | --- |
 | Bootstrap, session and IPC | See gates 1–6. The .NET suite passed phase, one-use, isolation and revocation controls. Full packaged transport and identity limits are recorded above. |
 | DPAPI synthetic account authorization | Pass for protected byte round trips, scope/generation fencing, replacement failure and revoked-file removal in the Windows tests. Prior Part 4 verifies rejection across actual Windows users. |
 | Private data, temporary files, paths, responses and diagnostics | Pass for private copy target rejection and scoped originals in components. The package-matched diagnostic writer excluded the synthetic TRACE canaries and recorded only allowed fields. Complete packaged path and response checks remain in the browser gates. |
-| Active attachments and mislabeled media | Pending on the final package. Part 4 proved attachment-only disposition for HTML, SVG and other unsupported types. |
+| Active attachments and mislabeled media | Not run against the Part 5 package. The current format matrix stopped in setup, tracked in [#109](https://github.com/SapkaLabs/TeleVault/issues/109). Part 4 observed attachment-only disposition for HTML, SVG and other unsupported types on the earlier package. |
 | Pause, disconnect, retry, crash and full disk | Pass on component account fencing, recovered progress and synthetic pressure reserve. Physical disk pressure and end-to-end interruption pending. |
 | Restore under a fresh owner | Pass for verified archive selection under a fresh profile and interrupted restore refusal at the component level. Full fresh-owner authorization and packaged recovery pending. |
 | Independent adversarial design pass | Pass as design evidence from the threat-model review. Runtime evidence is recorded per check. |

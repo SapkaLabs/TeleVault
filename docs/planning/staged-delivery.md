@@ -126,6 +126,8 @@ Start with the framework-dependent host and the two qualification decisions in t
 
 The owner authorized Part 1 before #41 closes and moved the open Windows MVP work to Part 5. Record results against one final Windows overhaul candidate and the current baseline. Apply the [Windows-only qualification scope](../adr/0009-windows-only-mvp-desktop-qualification.md). Record long-duration diagnostics and additional desktop platforms as [post-MVP validation work](#post-mvp-validation-work). Keep sanitized evidence and track failed checks.
 
+The [Part 5 qualification record](../../qualification/overhaul-part5/README.md) gives the candidate digests, synthetic comparison, Windows walkthrough, threat-model outcomes and remaining gates. The [owner runbook](../implementation/windows-owner-runbook.md) covers launch, account control, archive move and recovery.
+
 | Ticket | Evidence on the final candidate |
 | --- | --- |
 | [#86 Windows qualification](https://github.com/SapkaLabs/TeleVault/issues/86) | Apply the Windows acceptance walkthrough, six browser protocol gates, desktop lifecycle, storage/recovery, diagnostics and threat-model verification to the product contracts. The old implementation may supply comparative performance data and synthetic scenarios. |
