@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using TeleVault.Diagnostics;
+using TeleVault.Platform.Windows;
 using TeleVault.Worker;
 
 if (args is not [string scenario, string root] || !Path.IsPathFullyQualified(root) ||
@@ -20,7 +21,7 @@ if (repeat)
     priorLaunch = prior;
 }
 
-var preferences = new DiagnosticPreferences(root);
+var preferences = new DiagnosticPreferences(root, new WindowsArchiveFiles());
 using var privateFolder = preferences.PinFolder();
 string active = Path.Combine(preferences.Folder, "active.log");
 string unrelated = Path.Combine(preferences.Folder, "unrelated.log");

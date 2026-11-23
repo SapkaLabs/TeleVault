@@ -93,6 +93,16 @@ The historical Windows [protocol prototype](https://github.com/SapkaLabs/TeleVau
 
 The [browser protocol release gates](local-access.md#browser-protocol-release-gates) remain mandatory. Run them on the final Windows package. Run their applicable equivalents when another desktop OS enters post-MVP qualification. Qualify actual default-browser launch and restoration, wrong-user/local peer cases, forced termination, resource bounds, durable replay and media admission. A failed required gate holds that platform's release.
 
+### Windows 11 x64 verification
+
+| Control | Verification |
+| --- | --- |
+| Current-user DPAPI for Telegram session and application registration | Round-trip the synthetic registration and actual WTelegram session payload, reopen the protected session in a fresh process, and reject corrupted or mismatched payloads. Copy a synthetic ciphertext to a second Windows user's context and verify that unprotect fails. |
+| Owner-only local handoff | Verify the named pipe's protected single-owner DACL and first-instance lifetime. Exercise same-owner activation, including concurrent launches and a different profile argument, and denial for true second-user, alternate elevation and remote SMB clients. Both peers verify the Windows SID, session and elevation; the client requests Identification-level impersonation. |
+| URL-free browser approval | Verify default-browser launch with no credential in the URL, approval bound to the entered tab's proof, rejection of copied links without approval and expired, cancelled or replayed proofs, and grant invalidation on Stop. The approval action exists in the trusted desktop, and the browser endpoints accept proof registration and exchange only. |
+
+These checks run against the Windows Part 4 candidate. The framework prototype records native control and same-owner handoff checks. [Avalonia decision and prototype](../adr/0013-avalonia-desktop-host.md) · [Windows qualification scope](../adr/0009-windows-only-mvp-desktop-qualification.md)
+
 ### Candidate local handoffs after the Windows MVP
 
 Linux would use a pathname Unix-domain socket under an owner-verified private [runtime directory](https://specifications.freedesktop.org/basedir/latest/#variables), with kernel peer credentials, an owning-session policy and fresh-instance verification. macOS would use a pathname Unix-domain socket in a verified owner-only directory with kernel peer identity and an owning-session check. Use bounded frames and deadlines, protect against stale, replaced or redirected endpoints, and refuse an unverified peer or endpoint. Keep archive writer locking separate. [Linux unix(7)](https://man7.org/linux/man-pages/man7/unix.7.html) · [Apple getpeereid(3)](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/getpeereid.3.html)

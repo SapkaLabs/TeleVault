@@ -49,7 +49,13 @@ The [package recipe](docs/implementation/windows-package.md) creates an artifact
 ## .NET Telegram authorization
 
 - WTelegramClient 4.4.11 calls Telegram through its public typed methods and supplies the client session serialization callback. The package pins source revision `3bc41d719e2d95c5432bab8cb1d8b75080cc1de6`. [Upstream MIT license](https://github.com/wiz0u/WTelegramClient/blob/3bc41d719e2d95c5432bab8cb1d8b75080cc1de6/LICENSE.txt) · [Packaged copy](scripts/windows/package/dotnet-licenses/WTelegramClient-LICENSE.txt)
-- System.Security.Cryptography.ProtectedData 11.0.0 protects the session bytes under the Windows user account. The framework-dependent package uses the implementation in the installed Windows Desktop shared framework. [Upstream MIT license](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/LICENSE.TXT)
+- System.Security.Cryptography.ProtectedData 11.0.0 protects the session bytes under the Windows user account. The Windows package includes the NuGet runtime implementation. [Upstream MIT license](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/LICENSE.TXT) · [Packaged notice](scripts/windows/package/dotnet-licenses/ProtectedData-NOTICE.txt)
+
+## Avalonia desktop host
+
+- Avalonia 12.1.6 supplies the desktop platform adapters, Fluent theme, icon, tray and native folder picker. [Pinned Avalonia source and MIT license](https://github.com/AvaloniaUI/Avalonia/blob/cf8e564674700348947e93ab19105f27afe859a9/licence.md) · [Packaged license](scripts/windows/package/dotnet-licenses/Avalonia-LICENSE.txt)
+- Avalonia.Angle.Windows.Natives 2.1.27548.20260419, SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3 provide rendering and text shaping. The ANGLE license and the shared SkiaSharp and HarfBuzzSharp license and notices come from the Windows native-asset NuGet packages. [ANGLE license](scripts/windows/package/dotnet-licenses/ANGLE-LICENSE.txt) · [SkiaSharp and HarfBuzzSharp license](scripts/windows/package/dotnet-licenses/SkiaSharp-HarfBuzzSharp-LICENSE.txt) · [Native notices](scripts/windows/package/dotnet-licenses/SkiaSharp-HarfBuzzSharp-NOTICE.txt)
+- MicroCom.Runtime 0.11.6 and Tmds.DBus.Protocol 0.94.1 provide interop for the toolkit. [MicroCom MIT license](scripts/windows/package/dotnet-licenses/MicroCom-LICENSE.txt) · [Tmds.DBus MIT license](scripts/windows/package/dotnet-licenses/Tmds.DBus-LICENSE.txt)
 
 ## .NET archive storage
 

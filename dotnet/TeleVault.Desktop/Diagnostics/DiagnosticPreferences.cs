@@ -1,21 +1,21 @@
 using System.Reflection;
 using TeleVault.Worker;
 using TeleVault.Platform;
-using TeleVault.Platform.Windows;
 
 namespace TeleVault.Diagnostics;
 
 internal sealed class DiagnosticPreferences
 {
     private readonly string _levelFile;
-    private readonly IArchiveFiles _files = new WindowsArchiveFiles();
+    private readonly IArchiveFiles _files;
     private readonly DiagnosticLevel _defaultLevel = typeof(DiagnosticPreferences).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>()
         .Any(attribute => attribute.Key == "TeleVaultChannel" && attribute.Value == "stable")
             ? DiagnosticLevel.Info : DiagnosticLevel.Trace;
 
-    internal DiagnosticPreferences(string root)
+    internal DiagnosticPreferences(string root, IArchiveFiles files)
     {
+        _files = files;
         Folder = Path.Combine(root, "logs");
         _levelFile = Path.Combine(Folder, "level.txt");
     }

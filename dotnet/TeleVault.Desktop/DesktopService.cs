@@ -7,7 +7,7 @@ using TeleVault.Worker.Storage;
 namespace TeleVault.Desktop;
 
 /// <summary>Composes a new worker for each Start. The CLI folder is used on the first successful start.</summary>
-internal sealed class DesktopService : IAsyncDisposable
+internal sealed class DesktopService : IDesktopService
 {
     private readonly ArchiveWorkerHost _worker;
     private readonly DiagnosticLog _diagnostics;
@@ -25,7 +25,7 @@ internal sealed class DesktopService : IAsyncDisposable
             () => _initialDirectory, () => new WorkerDiagnostics(_run, _diagnostics));
     }
 
-    internal async Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
         _run = Guid.NewGuid();
         var elapsed = Stopwatch.StartNew();
@@ -45,9 +45,9 @@ internal sealed class DesktopService : IAsyncDisposable
         }
     }
 
-    internal bool UnsafeToRestart => _worker.ShutdownFailed;
+    public bool UnsafeToRestart => _worker.ShutdownFailed;
 
-    internal async Task StopAsync()
+    public async Task StopAsync()
     {
         if (_run == Guid.Empty)
             return;
@@ -68,25 +68,35 @@ internal sealed class DesktopService : IAsyncDisposable
         finally { _run = Guid.Empty; }
     }
 
-    internal async Task OpenBrowserAsync(CancellationToken cancellationToken, Guid request)
+    internal async Task<Uri?> OpenBrowserAsync(CancellationToken cancellationToken, Guid request)
     {
         Guid run = _run;
         Guid operation = Guid.NewGuid();
+        Uri? launch = null;
         try
         {
-            if (await _worker.MintBrowserLaunchAsync(cancellationToken).ConfigureAwait(false) is not { } launch)
-                return;
+            launch = await _worker.MintBrowserLaunchAsync(cancellationToken).ConfigureAwait(false);
+            if (launch is null)
+                return null;
             cancellationToken.ThrowIfCancellationRequested();
             _browser.Open(launch);
             _diagnostics.Write(run, new(DiagnosticLevel.Info, DiagnosticComponent.Browser, DiagnosticEvent.BrowserOpened, operation, request));
+            return launch;
         }
         catch (Exception error)
         {
+            if (launch is not null)
+                await CancelBrowserLaunchAsync(launch).ConfigureAwait(false);
             _diagnostics.Write(run, new(DiagnosticLevel.Warn, DiagnosticComponent.Browser, DiagnosticEvent.BrowserOpenFailed,
                 operation, request, DiagnosticEntry.Classify(error)));
             throw;
         }
     }
+
+    internal Task<bool> TryApproveBrowserLaunchAsync(Uri launch, string code, CancellationToken cancellationToken) =>
+        _worker.TryApproveBrowserLaunchAsync(launch, code, cancellationToken);
+
+    internal Task CancelBrowserLaunchAsync(Uri launch) => _worker.CancelBrowserLaunchAsync(launch);
 
     private void Record(DiagnosticLevel level, DiagnosticEvent step, Exception? error = null, Stopwatch? elapsed = null) =>
         _diagnostics.Write(_run, new(level, DiagnosticComponent.Worker, step,

@@ -34,6 +34,8 @@ public sealed partial class BrowserWorkerTests
             Uri launch = (await host.MintBrowserLaunchAsync())!;
             Assert.IsTrue(launch.Host.StartsWith("tv-", StringComparison.Ordinal));
             Assert.IsTrue(launch.Host.EndsWith(".localhost", StringComparison.Ordinal));
+            Assert.AreEqual(string.Empty, launch.Fragment);
+            Assert.AreEqual(string.Empty, launch.Query);
 
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
             {
@@ -41,11 +43,10 @@ public sealed partial class BrowserWorkerTests
             };
             using var noGrant = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Get, "/api/v1/telegram/setup");
             Assert.AreEqual(HttpStatusCode.Unauthorized, noGrant.StatusCode);
-            using var noOrigin = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, "/api/v1/access/bootstrap",
-                body: new { bootstrap = launch.Fragment[1..] }, origin: false);
+            using var noOrigin = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, "/api/v1/access/challenge",
+                body: new { navigation = launch.Segments[^1], proof_digest = PrincipalFixture.NewProof().Digest }, origin: false);
             Assert.AreEqual(HttpStatusCode.Forbidden, noOrigin.StatusCode);
-            using var bootstrap = await SendAsync(http, launch, IPAddress.IPv6Loopback, HttpMethod.Post, "/api/v1/access/bootstrap",
-                body: new { bootstrap = launch.Fragment[1..] });
+            using var bootstrap = await ApproveTabAsync(host, http, launch, IPAddress.IPv6Loopback);
             Assert.AreEqual(HttpStatusCode.OK, bootstrap.StatusCode);
             Assert.IsTrue(bootstrap.Headers.CacheControl?.NoStore);
             Assert.IsFalse(bootstrap.Headers.Contains("Set-Cookie"));
@@ -109,8 +110,7 @@ public sealed partial class BrowserWorkerTests
             {
                 Timeout = TimeSpan.FromSeconds(5),
             };
-            using var bootstrap = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, "/api/v1/access/bootstrap",
-                body: new { bootstrap = launch.Fragment[1..] });
+            using var bootstrap = await ApproveTabAsync(host, http, launch, IPAddress.Loopback);
             using var bootstrapBody = JsonDocument.Parse(await bootstrap.Content.ReadAsStringAsync());
             string bearer = bootstrapBody.RootElement.GetProperty("bearer").GetString()!;
             using var register = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Put, "/api/v1/telegram/setup", bearer,
@@ -175,8 +175,7 @@ public sealed partial class BrowserWorkerTests
             {
                 Timeout = TimeSpan.FromSeconds(5),
             };
-            using var bootstrap = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, "/api/v1/access/bootstrap",
-                body: new { bootstrap = launch.Fragment[1..] });
+            using var bootstrap = await ApproveTabAsync(host, http, launch, IPAddress.Loopback);
             using var grant = JsonDocument.Parse(await bootstrap.Content.ReadAsStringAsync());
             string bearer = grant.RootElement.GetProperty("bearer").GetString()!;
             using var work = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Get, "/api/v1/work/snapshot", bearer);
@@ -260,6 +259,28 @@ public sealed partial class BrowserWorkerTests
         public Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish) =>
             throw new AssertFailedException("Discovery was not requested");
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private static async Task<HttpResponseMessage> ApproveTabAsync(ArchiveWorkerHost host, HttpClient http, Uri launch, IPAddress address)
+    {
+        string navigation = launch.Segments[^1];
+        var (proof, proofDigest) = PrincipalFixture.NewProof();
+        using var challenge = await SendAsync(http, launch, address, HttpMethod.Post, "/api/v1/access/challenge",
+            body: new { navigation, proof_digest = proofDigest });
+        Assert.AreEqual(HttpStatusCode.OK, challenge.StatusCode);
+        using var challengeBody = JsonDocument.Parse(await challenge.Content.ReadAsStringAsync());
+        string code = challengeBody.RootElement.GetProperty("code").GetString()!;
+        using var pending = await ExchangeAsync();
+        Assert.AreEqual(HttpStatusCode.Accepted, pending.StatusCode);
+        Assert.IsTrue(await host.TryApproveBrowserLaunchAsync(launch, code));
+        var accepted = await ExchangeAsync();
+        Assert.AreEqual(HttpStatusCode.OK, accepted.StatusCode);
+        using var replay = await ExchangeAsync();
+        Assert.AreEqual(HttpStatusCode.Unauthorized, replay.StatusCode);
+        return accepted;
+
+        Task<HttpResponseMessage> ExchangeAsync() => SendAsync(http, launch, address, HttpMethod.Post,
+            "/api/v1/access/bootstrap", body: new { navigation, proof });
     }
 
     private static async Task<HttpResponseMessage> SendAsync(HttpClient http, Uri launch, IPAddress address, HttpMethod method,

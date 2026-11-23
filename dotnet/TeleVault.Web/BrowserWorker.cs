@@ -19,6 +19,17 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
     internal Uri? MintLaunch() => Volatile.Read(ref _running) is { } active
         ? new Uri(active.Loopback.Origin + active.Access.MintLaunchPath()) : null;
 
+    internal bool TryApproveLaunch(Uri launch, string code) =>
+        RunForLaunch(launch) is { } active && active.Access.TryApprove(launch.Segments[^1], code);
+
+    internal void CancelLaunch(Uri launch) =>
+        RunForLaunch(launch)?.Access.CancelLaunch(launch.Segments[^1]);
+
+    private Run? RunForLaunch(Uri launch) =>
+        Volatile.Read(ref _running) is { } active &&
+        launch.GetLeftPart(UriPartial.Authority) == active.Loopback.Origin &&
+        launch.Segments is ["/", "open/", _] ? active : null;
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var loopback = new OwnerLoopback();

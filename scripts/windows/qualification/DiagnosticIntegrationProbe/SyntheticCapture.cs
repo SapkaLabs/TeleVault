@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
 using TeleVault.Worker;
 using TeleVault.Worker.Browser;
 using TeleVault.Worker.Storage;
@@ -31,7 +32,12 @@ internal static class SyntheticCapture
             throw new InvalidOperationException("Could not prepare synthetic capture registration.");
 
         var access = new OwnerBrowserAccess(account.Scope.WorkspaceId, TimeProvider.System);
-        var principal = access.ResolvePrincipal(access.Exchange(access.MintLaunchPath().Split('#')[1]));
+        string navigation = access.MintLaunchPath().Split('/')[^1];
+        byte[] proof = RandomNumberGenerator.GetBytes(32);
+        string code = access.CreateChallenge(navigation, Convert.ToHexStringLower(SHA256.HashData(proof)));
+        if (!access.TryApprove(navigation, code) || access.Exchange(navigation, Convert.ToHexStringLower(proof)) is not { } grant)
+            throw new InvalidOperationException("Could not approve the synthetic capture principal.");
+        var principal = access.ResolvePrincipal(grant);
         var client = new FailingOnceClient();
         var owner = new TelegramAccounts(archive, (_, _) => client, diagnostics: diagnostics);
         try

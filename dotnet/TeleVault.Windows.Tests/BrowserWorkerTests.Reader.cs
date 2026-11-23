@@ -57,7 +57,7 @@ public sealed partial class BrowserWorkerTests
         };
         Task<HttpResponseMessage> Send(HttpMethod method, string path, string? bearer = null, object? body = null, string? range = null,
             string? ifRange = null) => SendAsync(http, launch, IPAddress.Loopback, method, path, bearer, body, range: range, ifRange: ifRange);
-        using var exchange = await Send(HttpMethod.Post, "/api/v1/access/bootstrap", body: new { bootstrap = launch.Fragment[1..] });
+        using var exchange = await ApproveTabAsync(host, http, launch, IPAddress.Loopback);
         var grant = await ReadJsonAsync(exchange);
         string bearer = grant.GetProperty("bearer").GetString()!;
         string cedarPath = $"/api/v1/reader/accounts/{cedar.Scope.AccountId}/chats/{cedarChat}";

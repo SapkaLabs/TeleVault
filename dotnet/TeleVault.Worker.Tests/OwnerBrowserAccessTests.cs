@@ -12,34 +12,71 @@ public sealed class OwnerBrowserAccessTests
     {
         var clock = new TestClock();
         var owner = new OwnerBrowserAccess(11, clock);
-        var launch = owner.MintLaunchPath().Split('#');
-        Assert.IsTrue(launch[0].StartsWith("/open/", StringComparison.Ordinal));
-        Assert.AreEqual(64, launch[1].Length);
-        string grantToken = owner.Exchange(launch[1]);
-        Assert.AreNotEqual(launch[1], grantToken);
-        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Exchange(launch[1]));
+        var launch = PrincipalFixture.Begin(owner);
+        Assert.HasCount(32, launch.Navigation);
+        Assert.IsNull(owner.Exchange(launch.Navigation, launch.Proof));
+        Assert.IsTrue(owner.TryApprove(launch.Navigation, launch.Code));
+        string grantToken = owner.Exchange(launch.Navigation, launch.Proof)!;
+        Assert.AreNotEqual(launch.Proof, grantToken);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Exchange(launch.Navigation, launch.Proof));
         var grant = owner.ResolvePrincipal(grantToken);
         Assert.AreEqual(11L, grant.Workspace);
         Assert.AreEqual(42, grant.Admit(() => 42));
 
-        var oldLaunch = owner.MintLaunchPath().Split('#')[1];
+        var oldLaunch = PrincipalFixture.Begin(owner);
         clock.Advance(TimeSpan.FromSeconds(60));
-        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Exchange(oldLaunch));
+        Assert.IsFalse(owner.TryApprove(oldLaunch.Navigation, oldLaunch.Code));
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Exchange(oldLaunch.Navigation, oldLaunch.Proof));
         clock.Advance(TimeSpan.FromSeconds(43_140));
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => grant.Admit(() => 0));
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => new OwnerBrowserAccess(11, clock).ResolvePrincipal(grantToken));
     }
 
     [TestMethod]
+    public void NativeApprovalSelectsExactlyOneChallengingTabAndCancellationClosesTheLaunch()
+    {
+        var owner = new OwnerBrowserAccess(1, new TestClock());
+        var selected = PrincipalFixture.Begin(owner);
+        var (otherProof, otherDigest) = PrincipalFixture.NewProof();
+        string otherCode = owner.CreateChallenge(selected.Navigation, otherDigest);
+        Assert.AreNotEqual(selected.Code, otherCode);
+        Assert.AreEqual(otherCode, owner.CreateChallenge(selected.Navigation, otherDigest));
+        Assert.IsFalse(owner.TryApprove(selected.Navigation, "invalid"));
+        Assert.IsNull(owner.Exchange(selected.Navigation, otherProof));
+        Assert.IsTrue(owner.TryApprove(selected.Navigation, selected.Code));
+        Assert.IsFalse(owner.TryApprove(selected.Navigation, otherCode));
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Exchange(selected.Navigation, otherProof));
+        Assert.IsNotNull(owner.Exchange(selected.Navigation, selected.Proof));
+
+        var cancelled = PrincipalFixture.Begin(owner);
+        owner.CancelLaunch(cancelled.Navigation);
+        Assert.IsFalse(owner.TryApprove(cancelled.Navigation, cancelled.Code));
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Exchange(cancelled.Navigation, cancelled.Proof));
+    }
+
+    [TestMethod]
+    public void ChallengesHaveABoundedCapacityPerLaunch()
+    {
+        var owner = new OwnerBrowserAccess(1, new TestClock());
+        var selected = PrincipalFixture.Begin(owner);
+        for (int tab = 1; tab < 8; tab++)
+            owner.CreateChallenge(selected.Navigation, PrincipalFixture.NewProof().Digest);
+        Assert.ThrowsExactly<BrowserAccessCapacityException>(() =>
+            owner.CreateChallenge(selected.Navigation, PrincipalFixture.NewProof().Digest));
+        Assert.IsTrue(owner.TryApprove(selected.Navigation, selected.Code));
+        Assert.IsNotNull(owner.Exchange(selected.Navigation, selected.Proof));
+    }
+
+    [TestMethod]
     public void RevocationAndShutdownInvalidatePreviouslyAuthorizedHandles()
     {
         var owner = new OwnerBrowserAccess(1, new TestClock());
-        string token = owner.Exchange(owner.MintLaunchPath().Split('#')[1]);
+        string token = PrincipalFixture.Authorize(owner);
         var grant = owner.ResolvePrincipal(token);
         owner.Revoke(token);
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => grant.Admit(() => true));
 
-        var later = owner.ResolvePrincipal(owner.Exchange(owner.MintLaunchPath().Split('#')[1]));
+        var later = owner.ResolvePrincipal(PrincipalFixture.Authorize(owner));
         owner.Close();
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => later.Admit(() => true));
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.MintLaunchPath());
@@ -56,19 +93,20 @@ public sealed class OwnerBrowserAccessTests
         clock.Advance(TimeSpan.FromSeconds(60));
         var grants = new List<string>();
         for (int i = 0; i < 64; i++)
-            grants.Add(owner.Exchange(owner.MintLaunchPath().Split('#')[1]));
-        string blocked = owner.MintLaunchPath().Split('#')[1];
-        Assert.ThrowsExactly<BrowserAccessCapacityException>(() => owner.Exchange(blocked));
+            grants.Add(PrincipalFixture.Authorize(owner));
+        var blocked = PrincipalFixture.Begin(owner);
+        Assert.IsTrue(owner.TryApprove(blocked.Navigation, blocked.Code));
+        Assert.ThrowsExactly<BrowserAccessCapacityException>(() => owner.Exchange(blocked.Navigation, blocked.Proof));
         owner.Revoke(grants[0]);
-        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Exchange(blocked));
-        Assert.AreEqual(64, owner.Exchange(owner.MintLaunchPath().Split('#')[1]).Length);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => owner.Exchange(blocked.Navigation, blocked.Proof));
+        Assert.HasCount(64, PrincipalFixture.Authorize(owner));
     }
 
     [TestMethod]
     public void EventStreamsShareTheGrantLimitAndAreSignaledOnRevocation()
     {
         var owner = new OwnerBrowserAccess(1, new TestClock());
-        string token = owner.Exchange(owner.MintLaunchPath().Split('#')[1]);
+        string token = PrincipalFixture.Authorize(owner);
         using var first = owner.ResolvePrincipal(token).OpenStream();
         using var second = owner.ResolvePrincipal(token).OpenStream();
         using var third = owner.ResolvePrincipal(token).OpenStream();
@@ -87,7 +125,7 @@ public sealed class OwnerBrowserAccessTests
     {
         var access = new WorkspaceAccess(WorkspaceRole.Reader, 1, [11]);
         var owner = new OwnerBrowserAccess(1, new TestClock(), (_, _) => access);
-        var principal = owner.ResolvePrincipal(owner.Exchange(owner.MintLaunchPath().Split('#')[1]));
+        var principal = owner.ResolvePrincipal(PrincipalFixture.Authorize(owner));
         using var stream = principal.OpenStream();
 
         Assert.IsTrue(principal.Admit(() => true, 11, WorkspaceRole.Reader));

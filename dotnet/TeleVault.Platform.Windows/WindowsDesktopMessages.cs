@@ -8,7 +8,6 @@ public sealed class WindowsDesktopMessages : IEndSessionNotification
 {
     private const int QueryEndSession = 0x0011;
     private const int EndSession = 0x0016;
-    private const int ShowRestore = 9;
 
     public event Action? Ending;
 
@@ -29,30 +28,11 @@ public sealed class WindowsDesktopMessages : IEndSessionNotification
         }
     }
 
-    public void ExitMessageLoop() => PostQuitMessage(0);
-
-    public static void RestoreWindow(nint window, bool minimized)
-    {
-        if (IsIconic(window) || minimized)
-            ShowWindow(window, ShowRestore);
-    }
-
     public static void AttachParentConsole()
     {
         if (GetStdHandle(-11) is 0 or -1)
             AttachConsole(uint.MaxValue);
     }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsIconic(nint window);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ShowWindow(nint window, int command);
-
-    [DllImport("user32.dll")]
-    private static extern void PostQuitMessage(int exitCode);
 
     [DllImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

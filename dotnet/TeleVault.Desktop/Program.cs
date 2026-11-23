@@ -1,6 +1,8 @@
 using TeleVault.Platform;
 using TeleVault.Platform.Windows;
 using System.ComponentModel;
+using System.Runtime.Versioning;
+using Avalonia.Threading;
 using TeleVault.Diagnostics;
 using TeleVault.Worker;
 using TeleVault.Worker.Storage;
@@ -12,6 +14,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (!OperatingSystem.IsWindows())
+            return 1;
         if (args.Contains("--log-level", StringComparer.Ordinal) || args.Contains("--rebuild-projections", StringComparer.Ordinal))
             WindowsDesktopMessages.AttachParentConsole();
         try
@@ -33,6 +37,7 @@ internal static class Program
         }
     }
 
+    [SupportedOSPlatform("windows")]
     private static int Run(string[] args)
     {
         string profileDirectory = Path.Combine(
@@ -69,7 +74,7 @@ internal static class Program
         if (instance is null)
             return control ? ReportLevel(residentLevel) : 0;
 
-        var preferences = new DiagnosticPreferences(DiagnosticPreferences.DefaultRoot);
+        var preferences = new DiagnosticPreferences(DiagnosticPreferences.DefaultRoot, new WindowsArchiveFiles());
         if (control)
         {
             if (threshold is { } level)
@@ -90,6 +95,7 @@ internal static class Program
         }
     }
 
+    [SupportedOSPlatform("windows")]
     private static int RunOwned(string[] args, string profileDirectory, string? folder, ILocalInstance instance, DiagnosticLog diagnostics)
     {
         var archive = new WindowsArchiveProfile(profileDirectory, new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
@@ -137,21 +143,20 @@ internal static class Program
             return 0;
         }
 
-        ApplicationConfiguration.Initialize();
         var service = new DesktopService(archive, folder, diagnostics, new WindowsBrowserLauncher());
-        using var window = new MainWindow(service, archive, diagnostics);
+        var lifecycle = new DesktopLifecycle(service, archive, diagnostics);
+        var app = new DesktopApplication(service, lifecycle, diagnostics,
+            window => instance.Listen(command => HandleRequest(command, window, diagnostics)));
         try
         {
-            _ = window.Handle;
-            instance.Listen(command => HandleRequest(command, window, diagnostics));
-            System.Windows.Forms.Application.Run(window);
-            return window.ControlledFatal ? 1 : 0;
+            app.Run();
+            return lifecycle.ControlledFatal ? 1 : 0;
         }
         finally
         {
-            if (!window.EndSessionCommitted)
+            if (!app.EndSessionCommitted)
             {
-                try { service.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+                try { lifecycle.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
                 finally { diagnostics.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Desktop, DiagnosticEvent.LaunchExited)); }
             }
         }
@@ -176,7 +181,7 @@ internal static class Program
 
         DiagnosticLevel? ActivateWindow()
         {
-            window.BeginInvoke(() => _ = window.ActivateFromLaunchAsync(command.Request));
+            Dispatcher.UIThread.Post(() => _ = window.ActivateFromLaunchAsync(command.Request));
             return null;
         }
     }

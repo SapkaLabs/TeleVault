@@ -17,7 +17,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup Condition="Exists('$(ReaderRoot)/dist/app.js')">
-    <Content Include="$(ReaderRoot)/index.html;$(ReaderRoot)/app.css;$(ReaderRoot)/start.js;$(ReaderRoot)/media-worker.js;$(ReaderRoot)/dist/app.js"
+    <Content Include="$(ReaderRoot)/index.html;$(ReaderRoot)/app.css;$(ReaderRoot)/media-worker.js;$(ReaderRoot)/dist/app.js"
              Link="reader/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(ReaderRoot)/node_modules/react/LICENSE" Link="licenses/react.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(ReaderRoot)/node_modules/react-dom/LICENSE" Link="licenses/react-dom.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

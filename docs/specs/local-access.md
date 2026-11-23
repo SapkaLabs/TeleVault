@@ -12,7 +12,7 @@ The foundation resolves local users from workspace memberships and applicable gr
 
 ## Launch and browser-session lifecycle
 
-The new **Open browser** button uses the same one-use owner bootstrap as executable relaunch. Confirmed service Stop invalidates browser access and closes the listeners. The resident window can start a fresh service and grant a new tab access. [Desktop lifecycle](desktop-lifecycle.md)
+**Open browser** and executable relaunch both open the default browser and ask the owner to enter the tab's code in the desktop window. Confirmed service Stop invalidates browser access and closes the listeners. The resident window can start a fresh service and approve a new tab. [Desktop lifecycle](desktop-lifecycle.md)
 
 - Bind the backend to loopback only. Own the listening socket before opening the browser; a port collision must not redirect the user to an unrelated local listener.
 - A legitimate local launch creates a cryptographically random, short-lived, one-use bootstrap authorization for the intended application instance. Exchange it for an authenticated browser session. A page merely visiting the listening address cannot obtain owner access.
@@ -43,7 +43,11 @@ Cookie-only sessions were rejected because cookies do not isolate ports. Native 
 
 ## Target launch credential transport
 
-The launched URL carries only the owned local origin and a nonsecret navigation identifier. Keep all credential and archive content out of URLs, including fragments. The one-use exchange remains instance-bound, bounded, replay-resistant and required before protected access. Part 2 preserves the existing launch behavior during restructuring. Part 4 qualifies a URL-free proof path and the preserved browser lifecycle. Preserve the accepted local launch experience during qualification. If a prototype needs a user-visible confirmation, evaluate it as a candidate change to the launch interaction. An instance-bound challenge sent in an exact-origin POST by the intended tab and approved in the trusted native window is one candidate. Bind approval to the challenged tab's proof of possession, consume it once, and fail closed if expired, cancelled or ambiguous. Visiting the loopback address or knowing the navigation ID conveys no authority. Require independent synthetic confirmation and replay/usurpation checks before accepting a mechanism.
+The owner approved native code entry for Part 4 on 2026-11-22. Automatic startup, executable relaunch and **Open browser** open a URL carrying the owned local origin and a nonsecret navigation identifier. Grant, proof, code and archive content stay out of URLs, including fragments.
+
+The browser tab generates a random 32-byte proof in memory. It submits the SHA-256 digest in an exact-origin POST and displays the returned eight-digit code. The trusted desktop dialog accepts the code for its current launch and selects the matching proof digest. Other challenges for that launch are discarded. Only the selected tab can exchange its original proof for a bearer. Approval and exchange share a 60-second monotonic deadline. Cancel discards the launch, and a successful exchange consumes it. The worker admits up to 32 launches, eight challenges per launch and 64 active grants.
+
+Visiting the loopback address or copying a launch URL conveys no authority. A copied tab may present its own challenge while the launch is pending. Enter the code from the tab you opened. The browser keeps the grant in the document's memory and clears access on navigation, including history restoration. Refresh, expiration, tab lock and service restart require a fresh approved launch. Run the replay and tab-selection checks with synthetic proofs before release.
 
 ## Browser protocol release gates
 

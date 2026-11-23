@@ -1,6 +1,6 @@
 # .NET 11 development build
 
-The Windows x64 development host starts one worker run in a WinForms window. Stop drains and disposes the Generic Host. Start creates a fresh run in the same window. The host packages the existing reader files for the ASP.NET Core port in [#83](https://github.com/SapkaLabs/TeleVault/issues/83). The worker opens the selected archive on startup. The account and browser ports are tracked separately.
+The Windows x64 development host starts one worker run in an Avalonia control window. Stop drains and disposes the Generic Host. Start creates a fresh run in the same window. The worker opens the selected archive on startup. The application opens the default browser and asks you to enter the tab's approval code in the desktop window.
 
 ## Build and verify
 
@@ -29,11 +29,11 @@ dotnet test TeleVault.PlatformNeutral.slnx -c Release --no-build
 
 ## Run
 
-Install the Windows x64 .NET Desktop Runtime and ASP.NET Core Runtime. For this build both are required at 11.0.0 or a compatible servicing patch. The desktop runtime also supplies the base .NET runtime. Use `dotnet --list-runtimes` to check for `Microsoft.WindowsDesktop.App`, `Microsoft.AspNetCore.App` and `Microsoft.NETCore.App`.
+Install the Windows x64 ASP.NET Core Runtime and base .NET runtime at 11.0.0 or a compatible servicing patch. Use `dotnet --list-runtimes` to check for `Microsoft.AspNetCore.App` and `Microsoft.NETCore.App`. The package carries Avalonia and its native rendering libraries.
 
 Unzip the candidate and start `TeleVault.exe`. The Windows apphost reports the missing framework or installation before it loads TeleVault. If the runtimes are available only in an isolated SDK, set `DOTNET_ROOT_X64` to that SDK directory for the process you launch. A locally resolved SDK in `global.json` does not configure the runtime search for a standalone executable.
 
-The output uses the Windows Forms and ASP.NET Core shared frameworks. It carries the pinned reader dependencies from [web/package-lock.json](../../web/package-lock.json), TeleVault's [license](../../LICENSE), and notices for React, React DOM, Zod, Entity Framework Core and Microsoft.Data.Sqlite 11.0.0, SQLitePCLRaw 3.0.5 and SQLite 3.53.4. The SQLitePCLRaw license and notice are pinned to the package source, and the SQLite notice comes from the SQLite NuGet package. [Entity Framework Core and Microsoft.Data.Sqlite license](https://github.com/dotnet/efcore/blob/v11.0.0/LICENSE.txt) · [SQLitePCLRaw license](https://github.com/ericsink/SQLitePCL.raw/blob/ed046114d5a30534e13294d94d78eb73de896ad4/LICENSE.TXT)
+The package carries the pinned reader dependencies, TeleVault's license and redistribution notices for the desktop toolkit and its rendering, interop and platform dependencies, the archive and Telegram libraries, and diagnostic writers. [Reader lockfile](../../web/package-lock.json) · [TeleVault license](../../LICENSE) · [Third-party notices](../../THIRD_PARTY_NOTICES.md)
 
 ## Archive selection and recovery
 

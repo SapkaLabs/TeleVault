@@ -29,6 +29,7 @@ internal sealed class DesktopInstance : ILocalInstance
     private const uint RejectRemoteClients = 0x00000008;
     private const int AccessDenied = 5;
     private const int PipeBusy = 231;
+    private const int ClientClosedBeforeAccept = unchecked((int)0x800700E8);
     private const uint QueryLimitedInformation = 0x1000;
     private const uint TokenQuery = 0x0008;
     private const int TokenSessionId = 12;
@@ -97,6 +98,14 @@ internal sealed class DesktopInstance : ILocalInstance
         {
             try { await _pipe.WaitForConnectionAsync(_stopping.Token); }
             catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { return; }
+            catch (IOException error) when (error.HResult == ClientClosedBeforeAccept)
+            {
+                // The client connected and closed before the managed stream entered its connected state.
+                // Reset that client on the same first-instance handle so ownership remains continuous.
+                if (!DisconnectNamedPipe(_pipe.SafePipeHandle))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                continue;
+            }
 
             try
             {
@@ -238,6 +247,10 @@ internal sealed class DesktopInstance : ILocalInstance
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern SafePipeHandle CreateNamedPipeW(string name, uint openMode, uint pipeMode, uint maxInstances,
         uint outputBuffer, uint inputBuffer, uint timeout, ref SecurityAttributes security);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DisconnectNamedPipe(SafePipeHandle pipe);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
