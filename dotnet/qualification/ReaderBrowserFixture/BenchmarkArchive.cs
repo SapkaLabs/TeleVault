@@ -44,8 +44,15 @@ internal static partial class Program
             var workload = new BenchmarkWorkload();
             using var sql = BenchmarkSqlTrace.Start();
             await using var host = OpenBenchmarkHost(assets, profileRoot, null, workload);
-            await host.StartAsync();
-            await ServeBenchmarkAsync(host, Path.Combine(archive, "archive.sqlite3"), workload, sql);
+            try
+            {
+                await host.StartAsync();
+                await ServeBenchmarkAsync(host, Path.Combine(archive, "archive.sqlite3"), workload, sql);
+            }
+            finally
+            {
+                workload.End();
+            }
             return 0;
         }
 

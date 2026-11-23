@@ -9,12 +9,13 @@ internal static partial class Program
     private sealed class BenchmarkWorkload
     {
         private int _liveTarget = 1;
-        private int _backfill;
+        private readonly TaskCompletionSource<bool> _backfill = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal int LiveTarget => Volatile.Read(ref _liveTarget);
-        internal bool Backfill => Volatile.Read(ref _backfill) != 0;
+        internal Task<bool> Backfill => _backfill.Task;
 
-        internal void EnableBackfill() => Volatile.Write(ref _backfill, 1);
+        internal void EnableBackfill() => _backfill.TrySetResult(true);
+        internal void End() => _backfill.TrySetResult(false);
         internal void SendLive() => Interlocked.Increment(ref _liveTarget);
     }
 
@@ -71,11 +72,12 @@ internal static partial class Program
 
         public async Task<TelegramHistoryPage> ReadHistoryAsync(TelegramHistoryRequest request, ImmutableArray<byte> protectedPeers)
         {
-            // Hold the source page until the browser and both account captures are ready.
-            while (account == 1 && !workload.Backfill)
-                await Task.Delay(20);
             if (account != 1 || request.Peer != Group)
                 return new(request, 0, request.UpperBound, []);
+
+            // A read-only run can stop while synthetic history is waiting to start.
+            if (!await workload.Backfill)
+                throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow);
 
             int first = (request.Before == 0 ? HistoryUpperBound + 1 : request.Before) - 1;
             int end = Math.Max(HistoryUpperBound - HistoryCount + 1, first - HistoryPageSize + 1);
