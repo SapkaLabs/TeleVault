@@ -131,6 +131,8 @@ async function configureCapture(page) {
     phase = "discovering the capture chat for " + account;
     await page.getByLabel("Telegram account").selectOption({ label: account });
     await page.getByRole("button", { name: "Find chats", exact: true }).click();
+    // The scale archive already fills the first catalog page before discovery.
+    await page.getByLabel("Find by name").fill("Benchmark capture");
     const chat = page.getByRole("listitem").filter({ hasText: account + " · group" }).filter({ hasText: "Benchmark capture" });
     await chat.getByRole("button", { name: "Select for capture" }).click();
     phase = "waiting for the capture selection to apply for " + account;
