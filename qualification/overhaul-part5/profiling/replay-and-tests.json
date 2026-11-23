@@ -1,0 +1,1387 @@
+{
+  "Facts": {
+    "Machine": "OPERON-BENCH",
+    "ArchiveRows": 100000,
+    "RunnerRevision": "793fd456fe970331451e4800969c1153dca653b9",
+    "RunnerArchiveSHA256": "2CCD00533211F8C94384DF4DADC5CDDDB62C96FE0B54B386FC76CCE3F0D05E86",
+    "DataRevision": "eac6fc9131d8a9d30cc490811c3fb69e8a2407a4",
+    "DataArchiveSHA256": "995398CA0B0118660B4CA4FC5298DEC47D6DFFE1CD82578D63B102AC240AA79F",
+    "RunnerSHA256": "D22E970A766657D18B814A0ED12D3753A2F20F4C6594E0B72009F265D39430A9",
+    "DataSourceSHA256": "6D162A0B840E8AE26FDA8268AE9A6AE88ED2C74AECF6BA71FBBD2E5715B5ED22",
+    "FixedBinaries": [
+      {
+        "Name": "Microsoft.Data.Sqlite.dll",
+        "Hash": "18088975944EBF82225E4584991736BE68C2B941EC19A748D7DD65DF89872A3B"
+      },
+      {
+        "Name": "Microsoft.EntityFrameworkCore.Abstractions.dll",
+        "Hash": "D92C3294370FF8AD49D5A1D5DBAD639F192DD76C3AFFFB612E78B255C824558E"
+      },
+      {
+        "Name": "Microsoft.EntityFrameworkCore.dll",
+        "Hash": "29B594236319C4799F4D43EC36F7FEF4B0DE89D0573348B6D85C578DC8B6B5F1"
+      },
+      {
+        "Name": "Microsoft.EntityFrameworkCore.Relational.dll",
+        "Hash": "607A13983E68DA79886C2CCDB9D902AA04FBC48C0394CBFD4FD05F8D64DA197C"
+      },
+      {
+        "Name": "Microsoft.EntityFrameworkCore.Sqlite.dll",
+        "Hash": "DA4D7584C83E8757BBECBECDBA04A22EA629A44BD43DD0B2923CF3F7EA05EDD3"
+      },
+      {
+        "Name": "Microsoft.Extensions.DependencyModel.dll",
+        "Hash": "B72C19E8E7E847C93A71DDD9CE44B2D4FDBF829CEC3E9C27E355D21DDD274F01"
+      },
+      {
+        "Name": "SQLitePCLRaw.batteries_v2.dll",
+        "Hash": "1EE3C6FF4D39171690D6FF6F84B4D876ED038CA28E39BB6E74995F52D2AACF8B"
+      },
+      {
+        "Name": "SQLitePCLRaw.core.dll",
+        "Hash": "B72C9DFE1479A568D6B84E249EAF949E76C757888F8056FB6DDB9C0480E0DD25"
+      },
+      {
+        "Name": "SQLitePCLRaw.provider.e_sqlite3.dll",
+        "Hash": "6D6CB90DE643C6B4B15F973D1E304F7DD91E8BF053C35013E4EA095D85B53655"
+      },
+      {
+        "Name": "System.Security.Cryptography.ProtectedData.dll",
+        "Hash": "B14BD5A2311B3139C144B5A58E4D848C7CFF55D28292D5C46E31C2CFD4499E0B"
+      },
+      {
+        "Name": "TeleVault.Application.dll",
+        "Hash": "5758D675FCC22A3DCDD9BCEAC9014B392EC9187E6A707A943D50700C7F341356"
+      },
+      {
+        "Name": "TeleVault.Contracts.dll",
+        "Hash": "4CFD7F697D4B308E8C0AC18EBBC092C0650B2BA0D13A4037C7AF229E4D4E012A"
+      },
+      {
+        "Name": "TeleVault.Data.Sqlite.dll",
+        "Hash": "FBAB4C00A5D130C10A02DFE07FB478BE98C852D36ACBC59F8006187322E9700A"
+      },
+      {
+        "Name": "TeleVault.Platform.dll",
+        "Hash": "0954E29ECF781D28153AC098D2B2A4C1DA2DC9580B00C44695287322217C8598"
+      },
+      {
+        "Name": "TeleVault.Platform.Windows.dll",
+        "Hash": "F94EA0BACCAE0C0A5D79EE836C78B29A7B2DCAF8859E3793FBC1B37E39E9FAFD"
+      },
+      {
+        "Name": "TeleVault.ReaderBrowserFixture.dll",
+        "Hash": "83AC98C2926EC528F221C37E5FA03C7C936131DFCD9C22753AC06398521F9236"
+      },
+      {
+        "Name": "TeleVault.Telegram.dll",
+        "Hash": "35738CBA7035965C89713302B75665F5AF301946F9F19CE84D57578BA949826A"
+      },
+      {
+        "Name": "TeleVault.Web.dll",
+        "Hash": "E1C936F2C5D7842EE044C400A9D3A7C225787982509D9D7E89F2E22F0147EC69"
+      },
+      {
+        "Name": "TeleVault.Worker.dll",
+        "Hash": "6D7C6541161D5499652D9D00A446FBC401848578E2686F605118004F206281FB"
+      },
+      {
+        "Name": "WTelegramClient.dll",
+        "Hash": "F210FF7A2D3AC2FC9F53B9F8C6CA2D1F33D68B1E5AB83A9992840213A84A158D"
+      },
+      {
+        "Name": "e_sqlite3.dll",
+        "Hash": "A59C169757D12A8BFC30C1760B8DD1F04CF9519F3774BDEE6A9B595469F22BE6"
+      },
+      {
+        "Name": "e_sqlite3.dll",
+        "Hash": "6AD8E149F8CE3ED3716402B4B3A2268EBBDC7B64391B5FAFED747E03BB1B9418"
+      },
+      {
+        "Name": "e_sqlite3.dll",
+        "Hash": "8D76B5D0FAA6F3A3C6204605D1A3D31DAD57A0104B92FCE3DF19B12BDD983AE7"
+      }
+    ],
+    "OriginalRunnerFailure": "Browser opened an alternate synthetic account/chat. Both variants failed before idle.",
+    "MeasurementNotes": "SQL instrumentation enabled for all samples. Stream read paired with age check is the poll marker. Other synthetic worker activity also generated SQL. The fixture used the same archive/profile in reads mode. Teardown status is separate from emitted samples.",
+    "FreeBytesAtExport": 591179776
+  },
+  "Samples": [
+    {
+      "Pair": 1,
+      "Side": "before",
+      "IdleMs": 2005.3449999999998,
+      "WorkerCpuMs": 906.25,
+      "ManagedAllocatedBytes": 4125224,
+      "StreamReads": 7,
+      "AgeChecks": 7,
+      "ReplayRowSelections": 7,
+      "ReplayRowsReturned": 0,
+      "TotalSql": 105,
+      "BeginImmediate": 11,
+      "Commit": 11,
+      "ParameterizedStatements": [
+        {
+          "Count": 11,
+          "Sql": "BEGIN IMMEDIATE;"
+        },
+        {
+          "Count": 11,
+          "Sql": "BEGIN;"
+        },
+        {
+          "Count": 11,
+          "Sql": "COMMIT;"
+        },
+        {
+          "Count": 11,
+          "Sql": "ROLLBACK;"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nWHERE \"a\".\"Status\" = 2\r\nLIMIT @p"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Generation\", \"a\".\"Paused\", \"a\".\"PolicyRevision\", \"a\".\"Revision\", \"a\".\"SourceEnabled\", \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"Applied\", \"c\".\"Desired\"\r\nFROM \"TelegramAccount\" AS \"t\"\r\nLEFT JOIN \"AccountControl\" AS \"a\" ON \"t\".\"WorkspaceId\" = \"a\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"a\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"AccountId\" = @account AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\")\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"j0\".\"WorkspaceId\", \"j0\".\"AccountId\", \"j0\".\"JobId\", \"j0\".\"Id\", \"j0\".\"ControlRevision\", \"j0\".\"Episode\", \"j0\".\"ExpiresAt\", \"j0\".\"Generation\", \"j0\".\"Owner\", \"j0\".\"PolicyRevision\", \"j0\".\"Result\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN (\r\n    SELECT \"j\".\"WorkspaceId\", \"j\".\"AccountId\", \"j\".\"JobId\", \"j\".\"Id\", \"j\".\"ControlRevision\", \"j\".\"Episode\", \"j\".\"ExpiresAt\", \"j\".\"Generation\", \"j\".\"Owner\", \"j\".\"PolicyRevision\", \"j\".\"Result\"\r\n    FROM \"JobAttempt\" AS \"j\"\r\n    WHERE \"j\".\"WorkspaceId\" = @workspace2 AND \"j\".\"AccountId\" = @account3 AND \"j\".\"Result\" IS NULL\r\n) AS \"j0\" ON \"a\".\"Id\" = \"j0\".\"JobId\" AND \"a\".\"AttemptId\" = \"j0\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Status\" = 2 AND \"a\".\"Kind\" <> 1 AND (\"j0\".\"Owner\" <> @_owner OR \"j0\".\"Id\" <> @liveId OR \"j0\".\"ExpiresAt\" <= @now)\r\nORDER BY \"a\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"JobId\", \"b\".\"NextBefore\", \"b\".\"UpperBound\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"BackfillCursor\" AS \"b\" ON \"a\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"b\".\"AccountId\" AND \"a\".\"Id\" = \"b\".\"JobId\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"p\".\"Selected\" AND \"a\".\"Kind\" = 2 AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" IN (1, 2, 5)))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"m\".\"WorkspaceId\", \"m\".\"AccountId\", \"m\".\"Id\", \"m\".\"FileName\", \"m\".\"Kind\", \"m\".\"Length\", \"m\".\"Mime\", \"m\".\"ObservationId\", \"m\".\"Position\", \"m\".\"ProtectedLocator\", \"m\".\"ProtectedMetadata\", \"m\".\"SourceId\", \"m1\".\"WorkspaceId\", \"m1\".\"AccountId\", \"m1\".\"Id\", \"m1\".\"BatchId\", \"m1\".\"Body\", \"m1\".\"Deleted\", \"m1\".\"Disposition\", \"m1\".\"EditedAt\", \"m1\".\"MessageId\", \"m1\".\"Ordinal\", \"m1\".\"Outgoing\", \"m1\".\"Pts\", \"m1\".\"ReplyTo\", \"m1\".\"SenderDisplay\", \"m1\".\"SenderId\", \"m1\".\"SenderKind\", \"m1\".\"SentAt\", \"m1\".\"SourceIdentity\", \"m1\".\"StreamId\", \"m1\".\"StreamKind\", \"m2\".\"WorkspaceId\", \"m2\".\"AccountId\", \"m2\".\"Id\", \"m2\".\"PeerId\", \"m2\".\"SourceId\", \"m0\".\"WorkspaceId\", \"m0\".\"AccountId\", \"m0\".\"MediaId\", \"m0\".\"BlobId\", \"m0\".\"Checked\", \"m0\".\"Damaged\", \"m0\".\"Digest\", \"m0\".\"JobId\", \"m0\".\"Phase\", \"m0\".\"Preview\", \"m0\".\"Received\", \"m0\".\"RefreshedLocator\", \"m0\".\"Reserved\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"Id\", \"b\".\"StorageKey\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"MediaRevision\" AS \"m\" ON \"a\".\"WorkspaceId\" = \"m\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"m\".\"AccountId\" AND \"a\".\"MediaId\" = \"m\".\"Id\"\r\nLEFT JOIN \"MediaAcquisition\" AS \"m0\" ON \"m\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m0\".\"AccountId\" AND \"m\".\"Id\" = \"m0\".\"MediaId\"\r\nLEFT JOIN \"MessageObservationRow\" AS \"m1\" ON \"m\".\"WorkspaceId\" = \"m1\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m1\".\"AccountId\" AND \"m\".\"ObservationId\" = \"m1\".\"Id\"\r\nLEFT JOIN \"Message\" AS \"m2\" ON \"m1\".\"WorkspaceId\" = \"m2\".\"WorkspaceId\" AND \"m1\".\"AccountId\" = \"m2\".\"AccountId\" AND \"m1\".\"MessageId\" = \"m2\".\"Id\"\r\nLEFT JOIN \"Blob\" AS \"b\" ON \"m0\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"m0\".\"AccountId\" = \"b\".\"AccountId\" AND \"m0\".\"BlobId\" = \"b\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Kind\" = 3 AND \"p\".\"Selected\" AND \"m\".\"WorkspaceId\" IS NOT NULL AND \"m\".\"AccountId\" IS NOT NULL AND \"m\".\"Id\" IS NOT NULL AND \"m\".\"SourceId\" IS NOT NULL AND \"m\".\"ProtectedLocator\" IS NOT NULL AND (\"m0\".\"WorkspaceId\" IS NULL OR \"m0\".\"AccountId\" IS NULL OR \"m0\".\"MediaId\" IS NULL OR (NOT (\"m0\".\"Damaged\") AND (\"m0\".\"Phase\" <> 5 OR \"m0\".\"Phase\" IS NULL))) AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" >= 1 AND \"a\".\"Condition\" <= 5))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 7,
+          "Sql": "SELECT \"b\".\"Id\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"CommittedAt\" <= @cutoff\r\nORDER BY \"b\".\"Id\" DESC\r\nLIMIT 1"
+        },
+        {
+          "Count": 7,
+          "Sql": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Epoch\", \"b\".\"Floor\", \"b\".\"HighWater\"\r\nFROM \"BrowserStream\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace\r\nLIMIT 2"
+        },
+        {
+          "Count": 7,
+          "Sql": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Id\", \"b\".\"AccountId\", \"b\".\"CommittedAt\", \"b\".\"Resource\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"Id\" > @cursor AND (\"b\".\"AccountId\" IS NULL OR EXISTS (\r\n    SELECT 1\r\n    FROM \"TelegramAccountGrant\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"UserId\" = 1 AND \"t\".\"AccountId\" = \"b\".\"AccountId\"))\r\nORDER BY \"b\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"p\".\"Kind\", \"p\".\"SourceId\"\r\nFROM \"Peer\" AS \"p\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Selected\"\r\nORDER BY \"p\".\"SourceId\""
+        },
+        {
+          "Count": 7,
+          "Sql": "SELECT \"t\".\"AccountId\"\r\nFROM \"TelegramAccountGrant\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"UserId\" = @user"
+        },
+        {
+          "Count": 7,
+          "Sql": "SELECT \"w\".\"WorkspaceId\", \"w\".\"UserId\", \"w\".\"Active\", \"w\".\"Revision\", \"w\".\"Role\"\r\nFROM \"WorkspaceMembership\" AS \"w\"\r\nWHERE \"w\".\"WorkspaceId\" = @workspace AND \"w\".\"UserId\" = @user AND \"w\".\"Active\"\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"AccountControl\" AS \"a\"\r\n    WHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Generation\" = @generation AND \"a\".\"Revision\" = @control AND \"a\".\"PolicyRevision\" = @policy AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\"))"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"ArchiveJob\" AS \"a\"\r\n    WHERE \"a\".\"Status\" = 2 AND \"a\".\"Kind\" = 4)"
+        }
+      ]
+    },
+    {
+      "Pair": 1,
+      "Side": "after",
+      "IdleMs": 2007.4512000000004,
+      "WorkerCpuMs": 781.25,
+      "ManagedAllocatedBytes": 4347184,
+      "StreamReads": 8,
+      "AgeChecks": 8,
+      "ReplayRowSelections": 0,
+      "ReplayRowsReturned": 0,
+      "TotalSql": 112,
+      "BeginImmediate": 13,
+      "Commit": 13,
+      "ParameterizedStatements": [
+        {
+          "Count": 13,
+          "Sql": "BEGIN IMMEDIATE;"
+        },
+        {
+          "Count": 12,
+          "Sql": "BEGIN;"
+        },
+        {
+          "Count": 13,
+          "Sql": "COMMIT;"
+        },
+        {
+          "Count": 13,
+          "Sql": "ROLLBACK;"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nWHERE \"a\".\"Status\" = 2\r\nLIMIT @p"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Generation\", \"a\".\"Paused\", \"a\".\"PolicyRevision\", \"a\".\"Revision\", \"a\".\"SourceEnabled\", \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"Applied\", \"c\".\"Desired\"\r\nFROM \"TelegramAccount\" AS \"t\"\r\nLEFT JOIN \"AccountControl\" AS \"a\" ON \"t\".\"WorkspaceId\" = \"a\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"a\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"AccountId\" = @account AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\")\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"j0\".\"WorkspaceId\", \"j0\".\"AccountId\", \"j0\".\"JobId\", \"j0\".\"Id\", \"j0\".\"ControlRevision\", \"j0\".\"Episode\", \"j0\".\"ExpiresAt\", \"j0\".\"Generation\", \"j0\".\"Owner\", \"j0\".\"PolicyRevision\", \"j0\".\"Result\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN (\r\n    SELECT \"j\".\"WorkspaceId\", \"j\".\"AccountId\", \"j\".\"JobId\", \"j\".\"Id\", \"j\".\"ControlRevision\", \"j\".\"Episode\", \"j\".\"ExpiresAt\", \"j\".\"Generation\", \"j\".\"Owner\", \"j\".\"PolicyRevision\", \"j\".\"Result\"\r\n    FROM \"JobAttempt\" AS \"j\"\r\n    WHERE \"j\".\"WorkspaceId\" = @workspace2 AND \"j\".\"AccountId\" = @account3 AND \"j\".\"Result\" IS NULL\r\n) AS \"j0\" ON \"a\".\"Id\" = \"j0\".\"JobId\" AND \"a\".\"AttemptId\" = \"j0\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Status\" = 2 AND \"a\".\"Kind\" <> 1 AND (\"j0\".\"Owner\" <> @_owner OR \"j0\".\"Id\" <> @liveId OR \"j0\".\"ExpiresAt\" <= @now)\r\nORDER BY \"a\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"JobId\", \"b\".\"NextBefore\", \"b\".\"UpperBound\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"BackfillCursor\" AS \"b\" ON \"a\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"b\".\"AccountId\" AND \"a\".\"Id\" = \"b\".\"JobId\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"p\".\"Selected\" AND \"a\".\"Kind\" = 2 AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" IN (1, 2, 5)))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"m\".\"WorkspaceId\", \"m\".\"AccountId\", \"m\".\"Id\", \"m\".\"FileName\", \"m\".\"Kind\", \"m\".\"Length\", \"m\".\"Mime\", \"m\".\"ObservationId\", \"m\".\"Position\", \"m\".\"ProtectedLocator\", \"m\".\"ProtectedMetadata\", \"m\".\"SourceId\", \"m1\".\"WorkspaceId\", \"m1\".\"AccountId\", \"m1\".\"Id\", \"m1\".\"BatchId\", \"m1\".\"Body\", \"m1\".\"Deleted\", \"m1\".\"Disposition\", \"m1\".\"EditedAt\", \"m1\".\"MessageId\", \"m1\".\"Ordinal\", \"m1\".\"Outgoing\", \"m1\".\"Pts\", \"m1\".\"ReplyTo\", \"m1\".\"SenderDisplay\", \"m1\".\"SenderId\", \"m1\".\"SenderKind\", \"m1\".\"SentAt\", \"m1\".\"SourceIdentity\", \"m1\".\"StreamId\", \"m1\".\"StreamKind\", \"m2\".\"WorkspaceId\", \"m2\".\"AccountId\", \"m2\".\"Id\", \"m2\".\"PeerId\", \"m2\".\"SourceId\", \"m0\".\"WorkspaceId\", \"m0\".\"AccountId\", \"m0\".\"MediaId\", \"m0\".\"BlobId\", \"m0\".\"Checked\", \"m0\".\"Damaged\", \"m0\".\"Digest\", \"m0\".\"JobId\", \"m0\".\"Phase\", \"m0\".\"Preview\", \"m0\".\"Received\", \"m0\".\"RefreshedLocator\", \"m0\".\"Reserved\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"Id\", \"b\".\"StorageKey\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"MediaRevision\" AS \"m\" ON \"a\".\"WorkspaceId\" = \"m\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"m\".\"AccountId\" AND \"a\".\"MediaId\" = \"m\".\"Id\"\r\nLEFT JOIN \"MediaAcquisition\" AS \"m0\" ON \"m\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m0\".\"AccountId\" AND \"m\".\"Id\" = \"m0\".\"MediaId\"\r\nLEFT JOIN \"MessageObservationRow\" AS \"m1\" ON \"m\".\"WorkspaceId\" = \"m1\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m1\".\"AccountId\" AND \"m\".\"ObservationId\" = \"m1\".\"Id\"\r\nLEFT JOIN \"Message\" AS \"m2\" ON \"m1\".\"WorkspaceId\" = \"m2\".\"WorkspaceId\" AND \"m1\".\"AccountId\" = \"m2\".\"AccountId\" AND \"m1\".\"MessageId\" = \"m2\".\"Id\"\r\nLEFT JOIN \"Blob\" AS \"b\" ON \"m0\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"m0\".\"AccountId\" = \"b\".\"AccountId\" AND \"m0\".\"BlobId\" = \"b\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Kind\" = 3 AND \"p\".\"Selected\" AND \"m\".\"WorkspaceId\" IS NOT NULL AND \"m\".\"AccountId\" IS NOT NULL AND \"m\".\"Id\" IS NOT NULL AND \"m\".\"SourceId\" IS NOT NULL AND \"m\".\"ProtectedLocator\" IS NOT NULL AND (\"m0\".\"WorkspaceId\" IS NULL OR \"m0\".\"AccountId\" IS NULL OR \"m0\".\"MediaId\" IS NULL OR (NOT (\"m0\".\"Damaged\") AND (\"m0\".\"Phase\" <> 5 OR \"m0\".\"Phase\" IS NULL))) AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" >= 1 AND \"a\".\"Condition\" <= 5))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"Id\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"CommittedAt\" <= @cutoff\r\nORDER BY \"b\".\"Id\" DESC\r\nLIMIT 1"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Epoch\", \"b\".\"Floor\", \"b\".\"HighWater\"\r\nFROM \"BrowserStream\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"p\".\"Kind\", \"p\".\"SourceId\"\r\nFROM \"Peer\" AS \"p\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Selected\"\r\nORDER BY \"p\".\"SourceId\""
+        },
+        {
+          "Count": 1,
+          "Sql": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"t0\".\"Name\", \"c\".\"Desired\", \"c\".\"Applied\"\r\nFROM \"Peer\" AS \"p\"\r\nINNER JOIN (\r\n    SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"Name\"\r\n    FROM \"TelegramAccount\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"AccountId\" = @account3\r\n) AS \"t0\" ON \"p\".\"AccountId\" = \"t0\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t0\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t0\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Id\" = @id\r\nLIMIT 2"
+        },
+        {
+          "Count": 1,
+          "Sql": "SELECT \"r\".\"WorkspaceId\", \"r\".\"UserId\", \"r\".\"AccountId\", \"r\".\"PeerId\", \"r\".\"Revision\", \"r\".\"Theme\"\r\nFROM \"ReaderSettings\" AS \"r\"\r\nWHERE \"r\".\"WorkspaceId\" = @workspace AND \"r\".\"UserId\" = 1\r\nLIMIT 2"
+        },
+        {
+          "Count": 9,
+          "Sql": "SELECT \"t\".\"AccountId\"\r\nFROM \"TelegramAccountGrant\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"UserId\" = @user"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"w\".\"WorkspaceId\", \"w\".\"UserId\", \"w\".\"Active\", \"w\".\"Revision\", \"w\".\"Role\"\r\nFROM \"WorkspaceMembership\" AS \"w\"\r\nWHERE \"w\".\"WorkspaceId\" = @workspace AND \"w\".\"UserId\" = @user AND \"w\".\"Active\"\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"AccountControl\" AS \"a\"\r\n    WHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Generation\" = @generation AND \"a\".\"Revision\" = @control AND \"a\".\"PolicyRevision\" = @policy AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\"))"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"ArchiveJob\" AS \"a\"\r\n    WHERE \"a\".\"Status\" = 2 AND \"a\".\"Kind\" = 4)"
+        }
+      ]
+    },
+    {
+      "Pair": 2,
+      "Side": "before",
+      "IdleMs": 2008.0326000000005,
+      "WorkerCpuMs": 937.5,
+      "ManagedAllocatedBytes": 4814456,
+      "StreamReads": 8,
+      "AgeChecks": 8,
+      "ReplayRowSelections": 8,
+      "ReplayRowsReturned": 0,
+      "TotalSql": 122,
+      "BeginImmediate": 13,
+      "Commit": 13,
+      "ParameterizedStatements": [
+        {
+          "Count": 13,
+          "Sql": "BEGIN IMMEDIATE;"
+        },
+        {
+          "Count": 13,
+          "Sql": "BEGIN;"
+        },
+        {
+          "Count": 13,
+          "Sql": "COMMIT;"
+        },
+        {
+          "Count": 13,
+          "Sql": "ROLLBACK;"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nWHERE \"a\".\"Status\" = 2\r\nLIMIT @p"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Generation\", \"a\".\"Paused\", \"a\".\"PolicyRevision\", \"a\".\"Revision\", \"a\".\"SourceEnabled\", \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"Applied\", \"c\".\"Desired\"\r\nFROM \"TelegramAccount\" AS \"t\"\r\nLEFT JOIN \"AccountControl\" AS \"a\" ON \"t\".\"WorkspaceId\" = \"a\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"a\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"AccountId\" = @account AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\")\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"j0\".\"WorkspaceId\", \"j0\".\"AccountId\", \"j0\".\"JobId\", \"j0\".\"Id\", \"j0\".\"ControlRevision\", \"j0\".\"Episode\", \"j0\".\"ExpiresAt\", \"j0\".\"Generation\", \"j0\".\"Owner\", \"j0\".\"PolicyRevision\", \"j0\".\"Result\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN (\r\n    SELECT \"j\".\"WorkspaceId\", \"j\".\"AccountId\", \"j\".\"JobId\", \"j\".\"Id\", \"j\".\"ControlRevision\", \"j\".\"Episode\", \"j\".\"ExpiresAt\", \"j\".\"Generation\", \"j\".\"Owner\", \"j\".\"PolicyRevision\", \"j\".\"Result\"\r\n    FROM \"JobAttempt\" AS \"j\"\r\n    WHERE \"j\".\"WorkspaceId\" = @workspace2 AND \"j\".\"AccountId\" = @account3 AND \"j\".\"Result\" IS NULL\r\n) AS \"j0\" ON \"a\".\"Id\" = \"j0\".\"JobId\" AND \"a\".\"AttemptId\" = \"j0\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Status\" = 2 AND \"a\".\"Kind\" <> 1 AND (\"j0\".\"Owner\" <> @_owner OR \"j0\".\"Id\" <> @liveId OR \"j0\".\"ExpiresAt\" <= @now)\r\nORDER BY \"a\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"JobId\", \"b\".\"NextBefore\", \"b\".\"UpperBound\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"BackfillCursor\" AS \"b\" ON \"a\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"b\".\"AccountId\" AND \"a\".\"Id\" = \"b\".\"JobId\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"p\".\"Selected\" AND \"a\".\"Kind\" = 2 AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" IN (1, 2, 5)))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"m\".\"WorkspaceId\", \"m\".\"AccountId\", \"m\".\"Id\", \"m\".\"FileName\", \"m\".\"Kind\", \"m\".\"Length\", \"m\".\"Mime\", \"m\".\"ObservationId\", \"m\".\"Position\", \"m\".\"ProtectedLocator\", \"m\".\"ProtectedMetadata\", \"m\".\"SourceId\", \"m1\".\"WorkspaceId\", \"m1\".\"AccountId\", \"m1\".\"Id\", \"m1\".\"BatchId\", \"m1\".\"Body\", \"m1\".\"Deleted\", \"m1\".\"Disposition\", \"m1\".\"EditedAt\", \"m1\".\"MessageId\", \"m1\".\"Ordinal\", \"m1\".\"Outgoing\", \"m1\".\"Pts\", \"m1\".\"ReplyTo\", \"m1\".\"SenderDisplay\", \"m1\".\"SenderId\", \"m1\".\"SenderKind\", \"m1\".\"SentAt\", \"m1\".\"SourceIdentity\", \"m1\".\"StreamId\", \"m1\".\"StreamKind\", \"m2\".\"WorkspaceId\", \"m2\".\"AccountId\", \"m2\".\"Id\", \"m2\".\"PeerId\", \"m2\".\"SourceId\", \"m0\".\"WorkspaceId\", \"m0\".\"AccountId\", \"m0\".\"MediaId\", \"m0\".\"BlobId\", \"m0\".\"Checked\", \"m0\".\"Damaged\", \"m0\".\"Digest\", \"m0\".\"JobId\", \"m0\".\"Phase\", \"m0\".\"Preview\", \"m0\".\"Received\", \"m0\".\"RefreshedLocator\", \"m0\".\"Reserved\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"Id\", \"b\".\"StorageKey\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"MediaRevision\" AS \"m\" ON \"a\".\"WorkspaceId\" = \"m\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"m\".\"AccountId\" AND \"a\".\"MediaId\" = \"m\".\"Id\"\r\nLEFT JOIN \"MediaAcquisition\" AS \"m0\" ON \"m\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m0\".\"AccountId\" AND \"m\".\"Id\" = \"m0\".\"MediaId\"\r\nLEFT JOIN \"MessageObservationRow\" AS \"m1\" ON \"m\".\"WorkspaceId\" = \"m1\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m1\".\"AccountId\" AND \"m\".\"ObservationId\" = \"m1\".\"Id\"\r\nLEFT JOIN \"Message\" AS \"m2\" ON \"m1\".\"WorkspaceId\" = \"m2\".\"WorkspaceId\" AND \"m1\".\"AccountId\" = \"m2\".\"AccountId\" AND \"m1\".\"MessageId\" = \"m2\".\"Id\"\r\nLEFT JOIN \"Blob\" AS \"b\" ON \"m0\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"m0\".\"AccountId\" = \"b\".\"AccountId\" AND \"m0\".\"BlobId\" = \"b\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Kind\" = 3 AND \"p\".\"Selected\" AND \"m\".\"WorkspaceId\" IS NOT NULL AND \"m\".\"AccountId\" IS NOT NULL AND \"m\".\"Id\" IS NOT NULL AND \"m\".\"SourceId\" IS NOT NULL AND \"m\".\"ProtectedLocator\" IS NOT NULL AND (\"m0\".\"WorkspaceId\" IS NULL OR \"m0\".\"AccountId\" IS NULL OR \"m0\".\"MediaId\" IS NULL OR (NOT (\"m0\".\"Damaged\") AND (\"m0\".\"Phase\" <> 5 OR \"m0\".\"Phase\" IS NULL))) AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" >= 1 AND \"a\".\"Condition\" <= 5))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"Id\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"CommittedAt\" <= @cutoff\r\nORDER BY \"b\".\"Id\" DESC\r\nLIMIT 1"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Epoch\", \"b\".\"Floor\", \"b\".\"HighWater\"\r\nFROM \"BrowserStream\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace\r\nLIMIT 2"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Id\", \"b\".\"AccountId\", \"b\".\"CommittedAt\", \"b\".\"Resource\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"Id\" > @cursor AND (\"b\".\"AccountId\" IS NULL OR EXISTS (\r\n    SELECT 1\r\n    FROM \"TelegramAccountGrant\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"UserId\" = 1 AND \"t\".\"AccountId\" = \"b\".\"AccountId\"))\r\nORDER BY \"b\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"p\".\"Kind\", \"p\".\"SourceId\"\r\nFROM \"Peer\" AS \"p\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Selected\"\r\nORDER BY \"p\".\"SourceId\""
+        },
+        {
+          "Count": 1,
+          "Sql": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"t0\".\"Name\", \"c\".\"Desired\", \"c\".\"Applied\"\r\nFROM \"Peer\" AS \"p\"\r\nINNER JOIN (\r\n    SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"Name\"\r\n    FROM \"TelegramAccount\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"AccountId\" = @account3\r\n) AS \"t0\" ON \"p\".\"AccountId\" = \"t0\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t0\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t0\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Id\" = @id\r\nLIMIT 2"
+        },
+        {
+          "Count": 1,
+          "Sql": "SELECT \"r\".\"WorkspaceId\", \"r\".\"UserId\", \"r\".\"AccountId\", \"r\".\"PeerId\", \"r\".\"Revision\", \"r\".\"Theme\"\r\nFROM \"ReaderSettings\" AS \"r\"\r\nWHERE \"r\".\"WorkspaceId\" = @workspace AND \"r\".\"UserId\" = 1\r\nLIMIT 2"
+        },
+        {
+          "Count": 9,
+          "Sql": "SELECT \"t\".\"AccountId\"\r\nFROM \"TelegramAccountGrant\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"UserId\" = @user"
+        },
+        {
+          "Count": 9,
+          "Sql": "SELECT \"w\".\"WorkspaceId\", \"w\".\"UserId\", \"w\".\"Active\", \"w\".\"Revision\", \"w\".\"Role\"\r\nFROM \"WorkspaceMembership\" AS \"w\"\r\nWHERE \"w\".\"WorkspaceId\" = @workspace AND \"w\".\"UserId\" = @user AND \"w\".\"Active\"\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"AccountControl\" AS \"a\"\r\n    WHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Generation\" = @generation AND \"a\".\"Revision\" = @control AND \"a\".\"PolicyRevision\" = @policy AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\"))"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"ArchiveJob\" AS \"a\"\r\n    WHERE \"a\".\"Status\" = 2 AND \"a\".\"Kind\" = 4)"
+        }
+      ]
+    },
+    {
+      "Pair": 2,
+      "Side": "after",
+      "IdleMs": 2000.9290999999998,
+      "WorkerCpuMs": 718.75,
+      "ManagedAllocatedBytes": 5314976,
+      "StreamReads": 8,
+      "AgeChecks": 8,
+      "ReplayRowSelections": 0,
+      "ReplayRowsReturned": 0,
+      "TotalSql": 113,
+      "BeginImmediate": 13,
+      "Commit": 13,
+      "ParameterizedStatements": [
+        {
+          "Count": 13,
+          "Sql": "BEGIN IMMEDIATE;"
+        },
+        {
+          "Count": 12,
+          "Sql": "BEGIN;"
+        },
+        {
+          "Count": 13,
+          "Sql": "COMMIT;"
+        },
+        {
+          "Count": 13,
+          "Sql": "ROLLBACK;"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nWHERE \"a\".\"Status\" = 2\r\nLIMIT @p"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Generation\", \"a\".\"Paused\", \"a\".\"PolicyRevision\", \"a\".\"Revision\", \"a\".\"SourceEnabled\", \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"Applied\", \"c\".\"Desired\"\r\nFROM \"TelegramAccount\" AS \"t\"\r\nLEFT JOIN \"AccountControl\" AS \"a\" ON \"t\".\"WorkspaceId\" = \"a\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"a\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"AccountId\" = @account AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\")\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"j0\".\"WorkspaceId\", \"j0\".\"AccountId\", \"j0\".\"JobId\", \"j0\".\"Id\", \"j0\".\"ControlRevision\", \"j0\".\"Episode\", \"j0\".\"ExpiresAt\", \"j0\".\"Generation\", \"j0\".\"Owner\", \"j0\".\"PolicyRevision\", \"j0\".\"Result\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN (\r\n    SELECT \"j\".\"WorkspaceId\", \"j\".\"AccountId\", \"j\".\"JobId\", \"j\".\"Id\", \"j\".\"ControlRevision\", \"j\".\"Episode\", \"j\".\"ExpiresAt\", \"j\".\"Generation\", \"j\".\"Owner\", \"j\".\"PolicyRevision\", \"j\".\"Result\"\r\n    FROM \"JobAttempt\" AS \"j\"\r\n    WHERE \"j\".\"WorkspaceId\" = @workspace2 AND \"j\".\"AccountId\" = @account3 AND \"j\".\"Result\" IS NULL\r\n) AS \"j0\" ON \"a\".\"Id\" = \"j0\".\"JobId\" AND \"a\".\"AttemptId\" = \"j0\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Status\" = 2 AND \"a\".\"Kind\" <> 1 AND (\"j0\".\"Owner\" <> @_owner OR \"j0\".\"Id\" <> @liveId OR \"j0\".\"ExpiresAt\" <= @now)\r\nORDER BY \"a\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"JobId\", \"b\".\"NextBefore\", \"b\".\"UpperBound\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"BackfillCursor\" AS \"b\" ON \"a\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"b\".\"AccountId\" AND \"a\".\"Id\" = \"b\".\"JobId\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"p\".\"Selected\" AND \"a\".\"Kind\" = 2 AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" IN (1, 2, 5)))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"m\".\"WorkspaceId\", \"m\".\"AccountId\", \"m\".\"Id\", \"m\".\"FileName\", \"m\".\"Kind\", \"m\".\"Length\", \"m\".\"Mime\", \"m\".\"ObservationId\", \"m\".\"Position\", \"m\".\"ProtectedLocator\", \"m\".\"ProtectedMetadata\", \"m\".\"SourceId\", \"m1\".\"WorkspaceId\", \"m1\".\"AccountId\", \"m1\".\"Id\", \"m1\".\"BatchId\", \"m1\".\"Body\", \"m1\".\"Deleted\", \"m1\".\"Disposition\", \"m1\".\"EditedAt\", \"m1\".\"MessageId\", \"m1\".\"Ordinal\", \"m1\".\"Outgoing\", \"m1\".\"Pts\", \"m1\".\"ReplyTo\", \"m1\".\"SenderDisplay\", \"m1\".\"SenderId\", \"m1\".\"SenderKind\", \"m1\".\"SentAt\", \"m1\".\"SourceIdentity\", \"m1\".\"StreamId\", \"m1\".\"StreamKind\", \"m2\".\"WorkspaceId\", \"m2\".\"AccountId\", \"m2\".\"Id\", \"m2\".\"PeerId\", \"m2\".\"SourceId\", \"m0\".\"WorkspaceId\", \"m0\".\"AccountId\", \"m0\".\"MediaId\", \"m0\".\"BlobId\", \"m0\".\"Checked\", \"m0\".\"Damaged\", \"m0\".\"Digest\", \"m0\".\"JobId\", \"m0\".\"Phase\", \"m0\".\"Preview\", \"m0\".\"Received\", \"m0\".\"RefreshedLocator\", \"m0\".\"Reserved\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"Id\", \"b\".\"StorageKey\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"MediaRevision\" AS \"m\" ON \"a\".\"WorkspaceId\" = \"m\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"m\".\"AccountId\" AND \"a\".\"MediaId\" = \"m\".\"Id\"\r\nLEFT JOIN \"MediaAcquisition\" AS \"m0\" ON \"m\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m0\".\"AccountId\" AND \"m\".\"Id\" = \"m0\".\"MediaId\"\r\nLEFT JOIN \"MessageObservationRow\" AS \"m1\" ON \"m\".\"WorkspaceId\" = \"m1\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m1\".\"AccountId\" AND \"m\".\"ObservationId\" = \"m1\".\"Id\"\r\nLEFT JOIN \"Message\" AS \"m2\" ON \"m1\".\"WorkspaceId\" = \"m2\".\"WorkspaceId\" AND \"m1\".\"AccountId\" = \"m2\".\"AccountId\" AND \"m1\".\"MessageId\" = \"m2\".\"Id\"\r\nLEFT JOIN \"Blob\" AS \"b\" ON \"m0\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"m0\".\"AccountId\" = \"b\".\"AccountId\" AND \"m0\".\"BlobId\" = \"b\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Kind\" = 3 AND \"p\".\"Selected\" AND \"m\".\"WorkspaceId\" IS NOT NULL AND \"m\".\"AccountId\" IS NOT NULL AND \"m\".\"Id\" IS NOT NULL AND \"m\".\"SourceId\" IS NOT NULL AND \"m\".\"ProtectedLocator\" IS NOT NULL AND (\"m0\".\"WorkspaceId\" IS NULL OR \"m0\".\"AccountId\" IS NULL OR \"m0\".\"MediaId\" IS NULL OR (NOT (\"m0\".\"Damaged\") AND (\"m0\".\"Phase\" <> 5 OR \"m0\".\"Phase\" IS NULL))) AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" >= 1 AND \"a\".\"Condition\" <= 5))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"Id\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"CommittedAt\" <= @cutoff\r\nORDER BY \"b\".\"Id\" DESC\r\nLIMIT 1"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Epoch\", \"b\".\"Floor\", \"b\".\"HighWater\"\r\nFROM \"BrowserStream\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"p\".\"Kind\", \"p\".\"SourceId\"\r\nFROM \"Peer\" AS \"p\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Selected\"\r\nORDER BY \"p\".\"SourceId\""
+        },
+        {
+          "Count": 1,
+          "Sql": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"t0\".\"Name\", \"c\".\"Desired\", \"c\".\"Applied\"\r\nFROM \"Peer\" AS \"p\"\r\nINNER JOIN (\r\n    SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"Name\"\r\n    FROM \"TelegramAccount\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"AccountId\" = @account3\r\n) AS \"t0\" ON \"p\".\"AccountId\" = \"t0\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t0\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t0\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Id\" = @id\r\nLIMIT 2"
+        },
+        {
+          "Count": 1,
+          "Sql": "SELECT \"r\".\"WorkspaceId\", \"r\".\"UserId\", \"r\".\"AccountId\", \"r\".\"PeerId\", \"r\".\"Revision\", \"r\".\"Theme\"\r\nFROM \"ReaderSettings\" AS \"r\"\r\nWHERE \"r\".\"WorkspaceId\" = @workspace AND \"r\".\"UserId\" = 1\r\nLIMIT 2"
+        },
+        {
+          "Count": 9,
+          "Sql": "SELECT \"t\".\"AccountId\"\r\nFROM \"TelegramAccountGrant\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"UserId\" = @user"
+        },
+        {
+          "Count": 9,
+          "Sql": "SELECT \"w\".\"WorkspaceId\", \"w\".\"UserId\", \"w\".\"Active\", \"w\".\"Revision\", \"w\".\"Role\"\r\nFROM \"WorkspaceMembership\" AS \"w\"\r\nWHERE \"w\".\"WorkspaceId\" = @workspace AND \"w\".\"UserId\" = @user AND \"w\".\"Active\"\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"AccountControl\" AS \"a\"\r\n    WHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Generation\" = @generation AND \"a\".\"Revision\" = @control AND \"a\".\"PolicyRevision\" = @policy AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\"))"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"ArchiveJob\" AS \"a\"\r\n    WHERE \"a\".\"Status\" = 2 AND \"a\".\"Kind\" = 4)"
+        }
+      ]
+    },
+    {
+      "Pair": 3,
+      "Side": "before",
+      "IdleMs": 2003.4430000000002,
+      "WorkerCpuMs": 750,
+      "ManagedAllocatedBytes": 5924088,
+      "StreamReads": 8,
+      "AgeChecks": 8,
+      "ReplayRowSelections": 8,
+      "ReplayRowsReturned": 0,
+      "TotalSql": 121,
+      "BeginImmediate": 13,
+      "Commit": 13,
+      "ParameterizedStatements": [
+        {
+          "Count": 13,
+          "Sql": "BEGIN IMMEDIATE;"
+        },
+        {
+          "Count": 12,
+          "Sql": "BEGIN;"
+        },
+        {
+          "Count": 13,
+          "Sql": "COMMIT;"
+        },
+        {
+          "Count": 13,
+          "Sql": "ROLLBACK;"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nWHERE \"a\".\"Status\" = 2\r\nLIMIT @p"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Generation\", \"a\".\"Paused\", \"a\".\"PolicyRevision\", \"a\".\"Revision\", \"a\".\"SourceEnabled\", \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"Applied\", \"c\".\"Desired\"\r\nFROM \"TelegramAccount\" AS \"t\"\r\nLEFT JOIN \"AccountControl\" AS \"a\" ON \"t\".\"WorkspaceId\" = \"a\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"a\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"AccountId\" = @account AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\")\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"j0\".\"WorkspaceId\", \"j0\".\"AccountId\", \"j0\".\"JobId\", \"j0\".\"Id\", \"j0\".\"ControlRevision\", \"j0\".\"Episode\", \"j0\".\"ExpiresAt\", \"j0\".\"Generation\", \"j0\".\"Owner\", \"j0\".\"PolicyRevision\", \"j0\".\"Result\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN (\r\n    SELECT \"j\".\"WorkspaceId\", \"j\".\"AccountId\", \"j\".\"JobId\", \"j\".\"Id\", \"j\".\"ControlRevision\", \"j\".\"Episode\", \"j\".\"ExpiresAt\", \"j\".\"Generation\", \"j\".\"Owner\", \"j\".\"PolicyRevision\", \"j\".\"Result\"\r\n    FROM \"JobAttempt\" AS \"j\"\r\n    WHERE \"j\".\"WorkspaceId\" = @workspace2 AND \"j\".\"AccountId\" = @account3 AND \"j\".\"Result\" IS NULL\r\n) AS \"j0\" ON \"a\".\"Id\" = \"j0\".\"JobId\" AND \"a\".\"AttemptId\" = \"j0\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Status\" = 2 AND \"a\".\"Kind\" <> 1 AND (\"j0\".\"Owner\" <> @_owner OR \"j0\".\"Id\" <> @liveId OR \"j0\".\"ExpiresAt\" <= @now)\r\nORDER BY \"a\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"JobId\", \"b\".\"NextBefore\", \"b\".\"UpperBound\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"BackfillCursor\" AS \"b\" ON \"a\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"b\".\"AccountId\" AND \"a\".\"Id\" = \"b\".\"JobId\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"p\".\"Selected\" AND \"a\".\"Kind\" = 2 AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" IN (1, 2, 5)))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"m\".\"WorkspaceId\", \"m\".\"AccountId\", \"m\".\"Id\", \"m\".\"FileName\", \"m\".\"Kind\", \"m\".\"Length\", \"m\".\"Mime\", \"m\".\"ObservationId\", \"m\".\"Position\", \"m\".\"ProtectedLocator\", \"m\".\"ProtectedMetadata\", \"m\".\"SourceId\", \"m1\".\"WorkspaceId\", \"m1\".\"AccountId\", \"m1\".\"Id\", \"m1\".\"BatchId\", \"m1\".\"Body\", \"m1\".\"Deleted\", \"m1\".\"Disposition\", \"m1\".\"EditedAt\", \"m1\".\"MessageId\", \"m1\".\"Ordinal\", \"m1\".\"Outgoing\", \"m1\".\"Pts\", \"m1\".\"ReplyTo\", \"m1\".\"SenderDisplay\", \"m1\".\"SenderId\", \"m1\".\"SenderKind\", \"m1\".\"SentAt\", \"m1\".\"SourceIdentity\", \"m1\".\"StreamId\", \"m1\".\"StreamKind\", \"m2\".\"WorkspaceId\", \"m2\".\"AccountId\", \"m2\".\"Id\", \"m2\".\"PeerId\", \"m2\".\"SourceId\", \"m0\".\"WorkspaceId\", \"m0\".\"AccountId\", \"m0\".\"MediaId\", \"m0\".\"BlobId\", \"m0\".\"Checked\", \"m0\".\"Damaged\", \"m0\".\"Digest\", \"m0\".\"JobId\", \"m0\".\"Phase\", \"m0\".\"Preview\", \"m0\".\"Received\", \"m0\".\"RefreshedLocator\", \"m0\".\"Reserved\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"Id\", \"b\".\"StorageKey\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"MediaRevision\" AS \"m\" ON \"a\".\"WorkspaceId\" = \"m\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"m\".\"AccountId\" AND \"a\".\"MediaId\" = \"m\".\"Id\"\r\nLEFT JOIN \"MediaAcquisition\" AS \"m0\" ON \"m\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m0\".\"AccountId\" AND \"m\".\"Id\" = \"m0\".\"MediaId\"\r\nLEFT JOIN \"MessageObservationRow\" AS \"m1\" ON \"m\".\"WorkspaceId\" = \"m1\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m1\".\"AccountId\" AND \"m\".\"ObservationId\" = \"m1\".\"Id\"\r\nLEFT JOIN \"Message\" AS \"m2\" ON \"m1\".\"WorkspaceId\" = \"m2\".\"WorkspaceId\" AND \"m1\".\"AccountId\" = \"m2\".\"AccountId\" AND \"m1\".\"MessageId\" = \"m2\".\"Id\"\r\nLEFT JOIN \"Blob\" AS \"b\" ON \"m0\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"m0\".\"AccountId\" = \"b\".\"AccountId\" AND \"m0\".\"BlobId\" = \"b\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Kind\" = 3 AND \"p\".\"Selected\" AND \"m\".\"WorkspaceId\" IS NOT NULL AND \"m\".\"AccountId\" IS NOT NULL AND \"m\".\"Id\" IS NOT NULL AND \"m\".\"SourceId\" IS NOT NULL AND \"m\".\"ProtectedLocator\" IS NOT NULL AND (\"m0\".\"WorkspaceId\" IS NULL OR \"m0\".\"AccountId\" IS NULL OR \"m0\".\"MediaId\" IS NULL OR (NOT (\"m0\".\"Damaged\") AND (\"m0\".\"Phase\" <> 5 OR \"m0\".\"Phase\" IS NULL))) AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" >= 1 AND \"a\".\"Condition\" <= 5))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"Id\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"CommittedAt\" <= @cutoff\r\nORDER BY \"b\".\"Id\" DESC\r\nLIMIT 1"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Epoch\", \"b\".\"Floor\", \"b\".\"HighWater\"\r\nFROM \"BrowserStream\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace\r\nLIMIT 2"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Id\", \"b\".\"AccountId\", \"b\".\"CommittedAt\", \"b\".\"Resource\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"Id\" > @cursor AND (\"b\".\"AccountId\" IS NULL OR EXISTS (\r\n    SELECT 1\r\n    FROM \"TelegramAccountGrant\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"UserId\" = 1 AND \"t\".\"AccountId\" = \"b\".\"AccountId\"))\r\nORDER BY \"b\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"p\".\"Kind\", \"p\".\"SourceId\"\r\nFROM \"Peer\" AS \"p\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Selected\"\r\nORDER BY \"p\".\"SourceId\""
+        },
+        {
+          "Count": 1,
+          "Sql": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"t0\".\"Name\", \"c\".\"Desired\", \"c\".\"Applied\"\r\nFROM \"Peer\" AS \"p\"\r\nINNER JOIN (\r\n    SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"Name\"\r\n    FROM \"TelegramAccount\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"AccountId\" = @account3\r\n) AS \"t0\" ON \"p\".\"AccountId\" = \"t0\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t0\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t0\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Id\" = @id\r\nLIMIT 2"
+        },
+        {
+          "Count": 1,
+          "Sql": "SELECT \"r\".\"WorkspaceId\", \"r\".\"UserId\", \"r\".\"AccountId\", \"r\".\"PeerId\", \"r\".\"Revision\", \"r\".\"Theme\"\r\nFROM \"ReaderSettings\" AS \"r\"\r\nWHERE \"r\".\"WorkspaceId\" = @workspace AND \"r\".\"UserId\" = 1\r\nLIMIT 2"
+        },
+        {
+          "Count": 9,
+          "Sql": "SELECT \"t\".\"AccountId\"\r\nFROM \"TelegramAccountGrant\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"UserId\" = @user"
+        },
+        {
+          "Count": 9,
+          "Sql": "SELECT \"w\".\"WorkspaceId\", \"w\".\"UserId\", \"w\".\"Active\", \"w\".\"Revision\", \"w\".\"Role\"\r\nFROM \"WorkspaceMembership\" AS \"w\"\r\nWHERE \"w\".\"WorkspaceId\" = @workspace AND \"w\".\"UserId\" = @user AND \"w\".\"Active\"\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"AccountControl\" AS \"a\"\r\n    WHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Generation\" = @generation AND \"a\".\"Revision\" = @control AND \"a\".\"PolicyRevision\" = @policy AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\"))"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"ArchiveJob\" AS \"a\"\r\n    WHERE \"a\".\"Status\" = 2 AND \"a\".\"Kind\" = 4)"
+        }
+      ]
+    },
+    {
+      "Pair": 3,
+      "Side": "after",
+      "IdleMs": 2014.2135000000003,
+      "WorkerCpuMs": 671.875,
+      "ManagedAllocatedBytes": 5371288,
+      "StreamReads": 8,
+      "AgeChecks": 8,
+      "ReplayRowSelections": 0,
+      "ReplayRowsReturned": 0,
+      "TotalSql": 114,
+      "BeginImmediate": 13,
+      "Commit": 13,
+      "ParameterizedStatements": [
+        {
+          "Count": 13,
+          "Sql": "BEGIN IMMEDIATE;"
+        },
+        {
+          "Count": 13,
+          "Sql": "BEGIN;"
+        },
+        {
+          "Count": 13,
+          "Sql": "COMMIT;"
+        },
+        {
+          "Count": 13,
+          "Sql": "ROLLBACK;"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nWHERE \"a\".\"Status\" = 2\r\nLIMIT @p"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Generation\", \"a\".\"Paused\", \"a\".\"PolicyRevision\", \"a\".\"Revision\", \"a\".\"SourceEnabled\", \"c\".\"WorkspaceId\", \"c\".\"AccountId\", \"c\".\"Applied\", \"c\".\"Desired\"\r\nFROM \"TelegramAccount\" AS \"t\"\r\nLEFT JOIN \"AccountControl\" AS \"a\" ON \"t\".\"WorkspaceId\" = \"a\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"a\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"AccountId\" = @account AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\")\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"j0\".\"WorkspaceId\", \"j0\".\"AccountId\", \"j0\".\"JobId\", \"j0\".\"Id\", \"j0\".\"ControlRevision\", \"j0\".\"Episode\", \"j0\".\"ExpiresAt\", \"j0\".\"Generation\", \"j0\".\"Owner\", \"j0\".\"PolicyRevision\", \"j0\".\"Result\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN (\r\n    SELECT \"j\".\"WorkspaceId\", \"j\".\"AccountId\", \"j\".\"JobId\", \"j\".\"Id\", \"j\".\"ControlRevision\", \"j\".\"Episode\", \"j\".\"ExpiresAt\", \"j\".\"Generation\", \"j\".\"Owner\", \"j\".\"PolicyRevision\", \"j\".\"Result\"\r\n    FROM \"JobAttempt\" AS \"j\"\r\n    WHERE \"j\".\"WorkspaceId\" = @workspace2 AND \"j\".\"AccountId\" = @account3 AND \"j\".\"Result\" IS NULL\r\n) AS \"j0\" ON \"a\".\"Id\" = \"j0\".\"JobId\" AND \"a\".\"AttemptId\" = \"j0\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Status\" = 2 AND \"a\".\"Kind\" <> 1 AND (\"j0\".\"Owner\" <> @_owner OR \"j0\".\"Id\" <> @liveId OR \"j0\".\"ExpiresAt\" <= @now)\r\nORDER BY \"a\".\"Id\"\r\nLIMIT @p"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"JobId\", \"b\".\"NextBefore\", \"b\".\"UpperBound\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"BackfillCursor\" AS \"b\" ON \"a\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"b\".\"AccountId\" AND \"a\".\"Id\" = \"b\".\"JobId\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"p\".\"Selected\" AND \"a\".\"Kind\" = 2 AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" IN (1, 2, 5)))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT \"a\".\"WorkspaceId\", \"a\".\"AccountId\", \"a\".\"Id\", \"a\".\"AttemptId\", \"a\".\"Condition\", \"a\".\"EligibleAt\", \"a\".\"Episode\", \"a\".\"Failures\", \"a\".\"Kind\", \"a\".\"MediaId\", \"a\".\"PeerId\", \"a\".\"Progress\", \"a\".\"Status\", \"a\".\"Target\", \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"m\".\"WorkspaceId\", \"m\".\"AccountId\", \"m\".\"Id\", \"m\".\"FileName\", \"m\".\"Kind\", \"m\".\"Length\", \"m\".\"Mime\", \"m\".\"ObservationId\", \"m\".\"Position\", \"m\".\"ProtectedLocator\", \"m\".\"ProtectedMetadata\", \"m\".\"SourceId\", \"m1\".\"WorkspaceId\", \"m1\".\"AccountId\", \"m1\".\"Id\", \"m1\".\"BatchId\", \"m1\".\"Body\", \"m1\".\"Deleted\", \"m1\".\"Disposition\", \"m1\".\"EditedAt\", \"m1\".\"MessageId\", \"m1\".\"Ordinal\", \"m1\".\"Outgoing\", \"m1\".\"Pts\", \"m1\".\"ReplyTo\", \"m1\".\"SenderDisplay\", \"m1\".\"SenderId\", \"m1\".\"SenderKind\", \"m1\".\"SentAt\", \"m1\".\"SourceIdentity\", \"m1\".\"StreamId\", \"m1\".\"StreamKind\", \"m2\".\"WorkspaceId\", \"m2\".\"AccountId\", \"m2\".\"Id\", \"m2\".\"PeerId\", \"m2\".\"SourceId\", \"m0\".\"WorkspaceId\", \"m0\".\"AccountId\", \"m0\".\"MediaId\", \"m0\".\"BlobId\", \"m0\".\"Checked\", \"m0\".\"Damaged\", \"m0\".\"Digest\", \"m0\".\"JobId\", \"m0\".\"Phase\", \"m0\".\"Preview\", \"m0\".\"Received\", \"m0\".\"RefreshedLocator\", \"m0\".\"Reserved\", \"b\".\"WorkspaceId\", \"b\".\"AccountId\", \"b\".\"Id\", \"b\".\"StorageKey\"\r\nFROM \"ArchiveJob\" AS \"a\"\r\nINNER JOIN \"Peer\" AS \"p\" ON \"a\".\"WorkspaceId\" = \"p\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"p\".\"AccountId\" AND \"a\".\"PeerId\" = \"p\".\"Id\"\r\nLEFT JOIN \"MediaRevision\" AS \"m\" ON \"a\".\"WorkspaceId\" = \"m\".\"WorkspaceId\" AND \"a\".\"AccountId\" = \"m\".\"AccountId\" AND \"a\".\"MediaId\" = \"m\".\"Id\"\r\nLEFT JOIN \"MediaAcquisition\" AS \"m0\" ON \"m\".\"WorkspaceId\" = \"m0\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m0\".\"AccountId\" AND \"m\".\"Id\" = \"m0\".\"MediaId\"\r\nLEFT JOIN \"MessageObservationRow\" AS \"m1\" ON \"m\".\"WorkspaceId\" = \"m1\".\"WorkspaceId\" AND \"m\".\"AccountId\" = \"m1\".\"AccountId\" AND \"m\".\"ObservationId\" = \"m1\".\"Id\"\r\nLEFT JOIN \"Message\" AS \"m2\" ON \"m1\".\"WorkspaceId\" = \"m2\".\"WorkspaceId\" AND \"m1\".\"AccountId\" = \"m2\".\"AccountId\" AND \"m1\".\"MessageId\" = \"m2\".\"Id\"\r\nLEFT JOIN \"Blob\" AS \"b\" ON \"m0\".\"WorkspaceId\" = \"b\".\"WorkspaceId\" AND \"m0\".\"AccountId\" = \"b\".\"AccountId\" AND \"m0\".\"BlobId\" = \"b\".\"Id\"\r\nWHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Kind\" = 3 AND \"p\".\"Selected\" AND \"m\".\"WorkspaceId\" IS NOT NULL AND \"m\".\"AccountId\" IS NOT NULL AND \"m\".\"Id\" IS NOT NULL AND \"m\".\"SourceId\" IS NOT NULL AND \"m\".\"ProtectedLocator\" IS NOT NULL AND (\"m0\".\"WorkspaceId\" IS NULL OR \"m0\".\"AccountId\" IS NULL OR \"m0\".\"MediaId\" IS NULL OR (NOT (\"m0\".\"Damaged\") AND (\"m0\".\"Phase\" <> 5 OR \"m0\".\"Phase\" IS NULL))) AND (\"a\".\"Status\" = 1 OR (\"a\".\"EligibleAt\" <= @now AND (\"a\".\"Status\" = 3 OR (\"a\".\"Status\" = 4 AND \"a\".\"Condition\" >= 1 AND \"a\".\"Condition\" <= 5))))\r\nORDER BY \"a\".\"Id\"\r\nLIMIT 1"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"Id\"\r\nFROM \"BrowserNotification\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace AND \"b\".\"CommittedAt\" <= @cutoff\r\nORDER BY \"b\".\"Id\" DESC\r\nLIMIT 1"
+        },
+        {
+          "Count": 8,
+          "Sql": "SELECT \"b\".\"WorkspaceId\", \"b\".\"Epoch\", \"b\".\"Floor\", \"b\".\"HighWater\"\r\nFROM \"BrowserStream\" AS \"b\"\r\nWHERE \"b\".\"WorkspaceId\" = @workspace\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT \"p\".\"Kind\", \"p\".\"SourceId\"\r\nFROM \"Peer\" AS \"p\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Selected\"\r\nORDER BY \"p\".\"SourceId\""
+        },
+        {
+          "Count": 1,
+          "Sql": "SELECT \"p\".\"WorkspaceId\", \"p\".\"AccountId\", \"p\".\"Id\", \"p\".\"Kind\", \"p\".\"Name\", \"p\".\"SearchId\", \"p\".\"Selected\", \"p\".\"SortName\", \"p\".\"SourceId\", \"t0\".\"Name\", \"c\".\"Desired\", \"c\".\"Applied\"\r\nFROM \"Peer\" AS \"p\"\r\nINNER JOIN (\r\n    SELECT \"t\".\"WorkspaceId\", \"t\".\"AccountId\", \"t\".\"Name\"\r\n    FROM \"TelegramAccount\" AS \"t\"\r\n    WHERE \"t\".\"WorkspaceId\" = @workspace2 AND \"t\".\"AccountId\" = @account3\r\n) AS \"t0\" ON \"p\".\"AccountId\" = \"t0\".\"AccountId\"\r\nLEFT JOIN \"CapturePolicy\" AS \"c\" ON \"t0\".\"WorkspaceId\" = \"c\".\"WorkspaceId\" AND \"t0\".\"AccountId\" = \"c\".\"AccountId\"\r\nWHERE \"p\".\"WorkspaceId\" = @workspace AND \"p\".\"AccountId\" = @account AND \"p\".\"Id\" = @id\r\nLIMIT 2"
+        },
+        {
+          "Count": 1,
+          "Sql": "SELECT \"r\".\"WorkspaceId\", \"r\".\"UserId\", \"r\".\"AccountId\", \"r\".\"PeerId\", \"r\".\"Revision\", \"r\".\"Theme\"\r\nFROM \"ReaderSettings\" AS \"r\"\r\nWHERE \"r\".\"WorkspaceId\" = @workspace AND \"r\".\"UserId\" = 1\r\nLIMIT 2"
+        },
+        {
+          "Count": 9,
+          "Sql": "SELECT \"t\".\"AccountId\"\r\nFROM \"TelegramAccountGrant\" AS \"t\"\r\nWHERE \"t\".\"WorkspaceId\" = @workspace AND \"t\".\"UserId\" = @user"
+        },
+        {
+          "Count": 9,
+          "Sql": "SELECT \"w\".\"WorkspaceId\", \"w\".\"UserId\", \"w\".\"Active\", \"w\".\"Revision\", \"w\".\"Role\"\r\nFROM \"WorkspaceMembership\" AS \"w\"\r\nWHERE \"w\".\"WorkspaceId\" = @workspace AND \"w\".\"UserId\" = @user AND \"w\".\"Active\"\r\nLIMIT 2"
+        },
+        {
+          "Count": 4,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"AccountControl\" AS \"a\"\r\n    WHERE \"a\".\"WorkspaceId\" = @workspace AND \"a\".\"AccountId\" = @account AND \"a\".\"Generation\" = @generation AND \"a\".\"Revision\" = @control AND \"a\".\"PolicyRevision\" = @policy AND \"a\".\"SourceEnabled\" AND NOT (\"a\".\"Paused\"))"
+        },
+        {
+          "Count": 2,
+          "Sql": "SELECT EXISTS (\r\n    SELECT 1\r\n    FROM \"ArchiveJob\" AS \"a\"\r\n    WHERE \"a\".\"Status\" = 2 AND \"a\".\"Kind\" = 4)"
+        }
+      ]
+    }
+  ],
+  "FirstSampleRun": {
+    "Iteration": 1,
+    "Side": "before",
+    "Exit": 1,
+    "DataSHA256": "152759F07BA7DA145AD9AA715D20DC946648D7A91939666B9FBE069FF70DAC92",
+    "ArchiveBefore": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+    "ArchiveAfter": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+    "FreeBytesBefore": 603136000,
+    "FreeBytesAfter": 599154688
+  },
+  "FirstSampleForcedTeardown": true,
+  "OtherRuns": [
+    {
+      "Stage": "after-1",
+      "Exit": 1,
+      "SampleEmitted": true,
+      "ForcedTeardown": true,
+      "DataSHA256": "03F4470C5CE6A6058C532FEB9EB1A3A88A179A08AE369C1A021B5579DBC244CE",
+      "ArchiveBefore": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+      "ArchiveAfter": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+      "FreeBytesBefore": 598016000,
+      "FreeBytesAfter": 596848640
+    },
+    {
+      "Stage": "before-2",
+      "Exit": 1,
+      "SampleEmitted": true,
+      "ForcedTeardown": true,
+      "DataSHA256": "152759F07BA7DA145AD9AA715D20DC946648D7A91939666B9FBE069FF70DAC92",
+      "ArchiveBefore": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+      "ArchiveAfter": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+      "FreeBytesBefore": 596783104,
+      "FreeBytesAfter": 595062784
+    },
+    {
+      "Stage": "after-2",
+      "Exit": 1,
+      "SampleEmitted": true,
+      "ForcedTeardown": true,
+      "DataSHA256": "03F4470C5CE6A6058C532FEB9EB1A3A88A179A08AE369C1A021B5579DBC244CE",
+      "ArchiveBefore": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+      "ArchiveAfter": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+      "FreeBytesBefore": 595058688,
+      "FreeBytesAfter": 594190336
+    },
+    {
+      "Stage": "before-3",
+      "Exit": 1,
+      "SampleEmitted": true,
+      "ForcedTeardown": true,
+      "DataSHA256": "152759F07BA7DA145AD9AA715D20DC946648D7A91939666B9FBE069FF70DAC92",
+      "ArchiveBefore": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+      "ArchiveAfter": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+      "FreeBytesBefore": 594190336,
+      "FreeBytesAfter": 593473536
+    },
+    {
+      "Stage": "after-3",
+      "Exit": 1,
+      "SampleEmitted": true,
+      "ForcedTeardown": true,
+      "DataSHA256": "03F4470C5CE6A6058C532FEB9EB1A3A88A179A08AE369C1A021B5579DBC244CE",
+      "ArchiveBefore": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+      "ArchiveAfter": "39EB48B8B7D4FA7B7417E2EB63CCC3E154B12DA1498463EA6EC07FFE1EBF9006",
+      "FreeBytesBefore": 593473536,
+      "FreeBytesAfter": 591560704
+    }
+  ],
+  "TestRuns": [
+    {
+      "Stage": "build-data",
+      "Exit": 0,
+      "FreeBytesBefore": 605347840,
+      "FreeBytesAfter": 605265920
+    },
+    {
+      "Stage": "worker-replay",
+      "Exit": 0,
+      "FreeBytesBefore": 602886144,
+      "FreeBytesAfter": 602845184
+    },
+    {
+      "Stage": "windows-replay",
+      "Exit": 0,
+      "FreeBytesBefore": 602845184,
+      "FreeBytesAfter": 602824704
+    },
+    {
+      "Stage": "worker-full",
+      "Exit": 0,
+      "FreeBytesBefore": 602820608,
+      "FreeBytesAfter": 601571328
+    },
+    {
+      "Stage": "windows-full",
+      "Exit": 0,
+      "FreeBytesBefore": 601571328,
+      "FreeBytesAfter": 600797184
+    }
+  ],
+  "TestSuites": [
+    {
+      "Suite": "worker-replay",
+      "Total": 3,
+      "Passed": 3,
+      "Failed": 0,
+      "Tests": [
+        {
+          "Name": "HealthyReopenRetainsEpochAndOnlyReturnsRequestedWorkspaceEvents",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2574846"
+        },
+        {
+          "Name": "CountAndAgePruningAdvanceTheRetainedFloorWithoutDeletingAccountState",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2560645"
+        },
+        {
+          "Name": "ReplayingCommittedBatchDoesNotCreateWorkHistoryOrNotifications",
+          "Outcome": "Passed",
+          "Duration": "00:00:02.2965259"
+        }
+      ]
+    },
+    {
+      "Suite": "windows-replay",
+      "Total": 1,
+      "Passed": 1,
+      "Failed": 0,
+      "Tests": [
+        {
+          "Name": "EventStreamReplaysCommittedChangesAndClosesAfterGrantRevocation",
+          "Outcome": "Passed",
+          "Duration": "00:00:01.7836787"
+        }
+      ]
+    },
+    {
+      "Suite": "worker-full",
+      "Total": 82,
+      "Passed": 82,
+      "Failed": 0,
+      "Tests": [
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.Snapshot\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3333882"
+        },
+        {
+          "Name": "StaleReplyCannotReactivateOneAccountOrChangeAnother",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2585517"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.ReadJobs\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3719658"
+        },
+        {
+          "Name": "LaunchIsOneUseAndAnExpiredOrPreviouslyIssuedGrantCannotCommit",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0013901"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.ReadRuntime\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3042625"
+        },
+        {
+          "Name": "RuntimeCannotUseAnothersAuthorityOrAStaleFence (\"Capture.Receive\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3808255"
+        },
+        {
+          "Name": "RuntimeCannotUseAnothersAuthorityOrAStaleFence (\"Media.Download\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2465036"
+        },
+        {
+          "Name": "HistoryKeepsAnUpperBoundAndRejectsARepeatedPage",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0015643"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Media\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2888816"
+        },
+        {
+          "Name": "FailureAtPublicationRollsBackTheEntireIntakeAndCanRetry",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2120275"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.SavePreferences\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3088450"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.RecheckStorage\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3440610"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Storage\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2687818"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.ReadPreferences\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2957558"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.History\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2943912"
+        },
+        {
+          "Name": "FreshArchiveIsCompatibleWithTheDeclaredRuntime",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.1623932"
+        },
+        {
+          "Name": "NativeApprovalSelectsExactlyOneChallengingTabAndCancellationClosesTheLaunch",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0005768"
+        },
+        {
+          "Name": "AccountEventAndCaptureAuthorityRollBackTogether",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2262857"
+        },
+        {
+          "Name": "ManifestRejectsMissingBytesAndUnsafeKeys",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0014008"
+        },
+        {
+          "Name": "ChallengesHaveABoundedCapacityPerLaunch",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0003655"
+        },
+        {
+          "Name": "InitialSetupCanRetryAfterWritingTheStoreMarker",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.1540989"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Discover\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3548081"
+        },
+        {
+          "Name": "HealthyReopenRetainsEpochAndOnlyReturnsRequestedWorkspaceEvents",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2074219"
+        },
+        {
+          "Name": "CommonDifferencePreservesBothTransitionsAtOnePositionAndUnresolvedDeletion",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0180443"
+        },
+        {
+          "Name": "OverlappingIdentifiersResolveOnlyToThePrincipalsWorkspace",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.4170910"
+        },
+        {
+          "Name": "DialogDiscoveryKeepsUsersAndGroupsWithTheSameNumericIdSeparate",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0010989"
+        },
+        {
+          "Name": "RefusesFutureSchemaWithoutChangingDatabase",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2042068"
+        },
+        {
+          "Name": "PolicyConflictsAndStaleGenerationAndAttemptsCannotCommit",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2798504"
+        },
+        {
+          "Name": "CountAndAgePruningAdvanceTheRetainedFloorWithoutDeletingAccountState",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2278332"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Accounts\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2850792"
+        },
+        {
+          "Name": "CommitsEveryOutcomeAndRetainsRepeatedEditsAcrossRestart",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.4974717"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Control\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3347593"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Register\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3380030"
+        },
+        {
+          "Name": "AdvertisesOnlyTelegramSuppliedResendTiming",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0014368"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Search\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3435005"
+        },
+        {
+          "Name": "RenewalOfTheSameDocumentLeavesMessageIdentityStable",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0024670"
+        },
+        {
+          "Name": "PreviouslyConfiguredArchiveDoesNotRecreateMissingDatabase",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0012605"
+        },
+        {
+          "Name": "ReplayingCommittedBatchDoesNotCreateWorkHistoryOrNotifications",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2845022"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.CreateAccount\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3179675"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Retained\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.4255878"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Timeline\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2763115"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Original.Locate\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3605463"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Snapshot\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:01.8547185"
+        },
+        {
+          "Name": "StopDrainsBeforeAllowingAnotherRun",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0215559"
+        },
+        {
+          "Name": "LiveDifferenceRestartsFromTheCommittedPositionAfterAnInFlightPageIsFenced",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2354149"
+        },
+        {
+          "Name": "WorkspaceMembershipFencesRolesAccountsAndPreviouslyAdmittedStreams",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0039151"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Setup\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3410246"
+        },
+        {
+          "Name": "FailedDrainDisposesRunAndPreventsRestart",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0013636"
+        },
+        {
+          "Name": "RetainsConflictingEvidenceWithoutResurrectingADeletion",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2263219"
+        },
+        {
+          "Name": "RefreshedTelegramReferenceMustPreserveTheIntendedFileAndVariant",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0422698"
+        },
+        {
+          "Name": "EventStreamsShareTheGrantLimitAndAreSignaledOnRevocation",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0004470"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.ReplayAfter\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3368574"
+        },
+        {
+          "Name": "RuntimeCannotUseAnothersAuthorityOrAStaleFence (\"Capture.ReceiveChannel\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2952377"
+        },
+        {
+          "Name": "LaunchExchangeResolveAndRevokeStayBoundToTheIssuingAccess",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0015646"
+        },
+        {
+          "Name": "VerifiedIdentityCannotActivateInTwoWorkspaces",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.1975138"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Work.Retry\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3448782"
+        },
+        {
+          "Name": "ConvertsKnownRpcFailuresToSafeOutcomes",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0008865"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Begin\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3371979"
+        },
+        {
+          "Name": "PendingBootstrapsAndLiveGrantsHaveIndependentCapacityLimits",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0014168"
+        },
+        {
+          "Name": "ChannelSnapshotDoesNotAdvanceThePositionAndKnownDeleteStaysScoped",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0021623"
+        },
+        {
+          "Name": "ChallengeFailuresCanBeRetriedAndPauseSurvivesVerifiedRestart",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2663130"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Roster\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2585803"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Original.ReadBlock\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3330167"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Original.Open\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3605836"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Policy.SaveSelection\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3005703"
+        },
+        {
+          "Name": "TooOldCursorReseedsOnlyWithDurableGapAndReconciliation",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2267535"
+        },
+        {
+          "Name": "BackfillRestartsAtTheCommittedPageAndPreservesTheLiveProjection",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3024258"
+        },
+        {
+          "Name": "ChannelPositionAndPeerCacheRecoverTogetherWithoutReplacingTheCommonPosition",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2234093"
+        },
+        {
+          "Name": "SearchCountsAndSnippetsUseTheAccountScopeAcrossProjectionRebuild",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3138856"
+        },
+        {
+          "Name": "EmptyDatabaseMigratesAndReopensWithItsCommittedCheckpoint",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2287921"
+        },
+        {
+          "Name": "CheckpointRoundTripPreservesIndependentPositionsAndHoles",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0035852"
+        },
+        {
+          "Name": "DiscoveryAndReselectionStayScopedAndFenceAnInFlightPage",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2493779"
+        },
+        {
+          "Name": "RevocationAndShutdownInvalidatePreviouslyAuthorizedHandles",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0005928"
+        },
+        {
+          "Name": "AReopenedChallengeKeepsItsAttemptAndMountsTheExistingSession",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.1762580"
+        },
+        {
+          "Name": "OpensExistingArchiveWithoutResettingCheckpoint",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2109665"
+        },
+        {
+          "Name": "TimelineUsesSourceOrderAndHistoryKeepsTheCaptureOrder",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2369145"
+        },
+        {
+          "Name": "CancelFencesLateAuthorizationAndRetriesRemoteRevocation",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2246143"
+        },
+        {
+          "Name": "RejectsStaleAuthoritiesAndRecordsAGapWithoutReplacingTheRecoveryVector",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2342183"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Telegram.Advance\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3633597"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Policy.ReadSelection\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2980733"
+        },
+        {
+          "Name": "FailedInitialMigrationRollsBackSchemaAndCanRetry",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3205224"
+        },
+        {
+          "Name": "ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected (\"Reader.Conversation\")",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2756278"
+        }
+      ]
+    },
+    {
+      "Suite": "windows-full",
+      "Total": 36,
+      "Passed": 36,
+      "Failed": 0,
+      "Tests": [
+        {
+          "Name": "RefusesCorruptAndConflictingOriginalsWithoutReplacingThem",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0258383"
+        },
+        {
+          "Name": "ReopensProtectedChallengeAndRemovesRevokedFiles",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0473995"
+        },
+        {
+          "Name": "RechecksGenerationImmediatelyBeforePublishing",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0341857"
+        },
+        {
+          "Name": "AuthorizedBrowserCommandsContinueTheSameCodeAndPasswordAttempt",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.4119292"
+        },
+        {
+          "Name": "ArchivedOriginalRangeRequiresItsWorkspaceAndAccountAndMustBeAvailable",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2428495"
+        },
+        {
+          "Name": "DetectsWrongIdentityAndNeverPublishesACopy",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2374855"
+        },
+        {
+          "Name": "CaptureRecordsBindToArchiveAccountAndPurposeAcrossReauthorization",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0025985"
+        },
+        {
+          "Name": "StartAndStopRetainTheArchiveAndCloseBrowserAccess",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0045972"
+        },
+        {
+          "Name": "VerifiedCopyPreservesSourceAndCanResumeAfterAnInterruptedFile",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3497367"
+        },
+        {
+          "Name": "WorkerOpensSavedArchiveAndRefusesToRecreateAMissingOne",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.1684384"
+        },
+        {
+          "Name": "LoopbackBootstrapAndTelegramSetupUseTheExistingWireContract",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.4488138"
+        },
+        {
+          "Name": "RejectsAnExistingNonprivateStagingDirectoryBeforeWritingArchiveData",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.1750762"
+        },
+        {
+          "Name": "LiveCaptureCommitsWhileAnOriginalIsWaitingOnItsSource",
+          "Outcome": "Passed",
+          "Duration": "00:00:03.3255029"
+        },
+        {
+          "Name": "StoragePressureRequiresTheResumeMarginForOnlyTheScopedJob",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.3296572"
+        },
+        {
+          "Name": "OfflineCopyKeepsSelectionAndMoveSwitchesOnlyToTheVerifiedDirectory",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2918255"
+        },
+        {
+          "Name": "InterruptedAttemptAndRetryBudgetSurviveRestart",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.5004396"
+        },
+        {
+          "Name": "RestoredCopyCanBeSelectedInAFreshProfile",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2694779"
+        },
+        {
+          "Name": "DeniedReplacementPreservesThePreviousFileAndLatchesTheFailure",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0431790"
+        },
+        {
+          "Name": "EndSessionCancelsAnInFlightStartAndWaitsForCleanup",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0048144"
+        },
+        {
+          "Name": "DoesNotPublishARevisionWhenProtectedStorageRejectsTheWrite",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.1094342"
+        },
+        {
+          "Name": "CommandsRequiringAChallengeFailBeforeConnecting",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0124503"
+        },
+        {
+          "Name": "ConfirmedMoveDrainsBeforeCopyAndLeavesServiceStopped",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0032409"
+        },
+        {
+          "Name": "ResidentAcceptsActivationAfterAClientDisconnectsBeforeListening",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0102213"
+        },
+        {
+          "Name": "ReopensActualBytesForOnlyTheBoundOwner",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0397152"
+        },
+        {
+          "Name": "StartupFailureAllowsRetryAndUnsafeShutdownCannotRestart",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0026760"
+        },
+        {
+          "Name": "ReplacesOnlyARegistrationWithoutDependentAccounts",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.1707442"
+        },
+        {
+          "Name": "ExistingArchiveCannotHaveTwoConcurrentWriters",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.1093090"
+        },
+        {
+          "Name": "ArchiveMustBeStoppedAndExistingDestinationMustMatch",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.4919603"
+        },
+        {
+          "Name": "ReaderWireContractKeepsOverlappingAccountHistorySearchAndOriginalsScoped",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.7655369"
+        },
+        {
+          "Name": "StageCanResumeAtLastCommittedOffsetAfterUncommittedWrites",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0499672"
+        },
+        {
+          "Name": "EventStreamReplaysCommittedChangesAndClosesAfterGrantRevocation",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2887779"
+        },
+        {
+          "Name": "VerifiedOriginalsUseOnlyTheApprovedInlineFormats",
+          "Outcome": "Passed",
+          "Duration": "00:00:04.1736266"
+        },
+        {
+          "Name": "MissingOrWrongStoreNeverCreatesAnEmptyReplacement",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0128442"
+        },
+        {
+          "Name": "InterruptedRestoreKeepsWorkerOfflineUntilVerifiedSelectionIsCommitted",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.2608636"
+        },
+        {
+          "Name": "InterruptedStagingAndPublishedButUnattachedOriginalRecoverByTheSameKey",
+          "Outcome": "Passed",
+          "Duration": "00:00:02.4269764"
+        },
+        {
+          "Name": "ReopenRecoversVerifiedPublicationAndReadsOnlyRequestedBytes",
+          "Outcome": "Passed",
+          "Duration": "00:00:00.0416098"
+        }
+      ]
+    }
+  ]
+}

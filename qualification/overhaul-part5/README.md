@@ -55,10 +55,10 @@ The first read sweep measured worker readiness at 1,743 and 11,429 ms and first 
 
 | Regression observed | Interpretation and follow-up |
 | --- | --- |
-| Worker readiness, first page and recovery | Startup mounts SQLite, initializes EF Core's model, validates the migration ledger and resolves the local access foundation. The first page and restarted page also require the overhaul's new tab approval. The observations contain both effects. Attribution to individual functions requires traces. |
+| Worker readiness, first page and recovery | Startup mounts SQLite, initializes EF Core's model, validates the migration ledger and resolves the local access foundation. The first page and restarted page also require the overhaul's new tab approval. The observations contain both effects. The collected stacks leave attribution to individual functions open. |
 | Idle and backfill memory | The full-run allocated-byte samples at the idle mark were 5,299,232 and 64,784,848. The overhaul retains the EF Core model and uses scoped entity graphs during admission. These observations establish the increase, with heap attribution still open. |
 | FTS search | Median search was 0.6 ms slower in the full run and 1.0 ms slower in the separate read sweep. Both use scoped SQLite FTS5. The sample count and first-search spread leave this difference unresolved. |
-| Live commit to display | Both hosts poll the committed event log every 250 ms. The timings bracket the observation of one live commit per run. Replay processing and capture scheduling remain candidates for the added delay. |
+| Live commit to display | Both hosts poll the committed event log every 250 ms. The timings bracket one live commit per run. A separate paired measurement eliminated unnecessary idle replay queries. It did not remeasure live display latency. |
 
 ### Processor time, allocations and SQL
 
@@ -73,9 +73,25 @@ Both variants completed EventPipe collections for startup, concurrent backfill a
 
 Statements are recorded within each phase from the actual SQLite connections. Counts include transaction control and concurrent replay, admission and maintenance statements. The conversation phase's lower count is consistent with the Part 3 change that fetches media for the whole bounded timeline page. The capture phase issued more statements with the scoped EF graph and durable work. [Grouped parameterized SQL](profiling/sql-by-phase.json) · [Statement and replay counts](profiling/sql-full-summary.jsonl) · [Part 3 operation comparison](../../docs/implementation/part3-archive-performance.md)
 
+### Caught-up replay
+
+The SQL trace showed an empty notification selection on each caught-up poll. Commit `eac6fc9` skips that selection once retention pruning and the cursor checks establish that the reader is caught up. Three paired observations held the archive, Edge, reader fixture, Web DLL and SQL instrumentation fixed and changed only the Data DLL. Every poll continued to read the stream and check retention age.
+
+| Pair | Notification SELECTs before / after | All SQL statements before / after | CPU before / after | Managed bytes allocated before / after |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 7 / 0 | 105 / 112 | 906.25 / 781.25 ms | 4,125,224 / 4,347,184 |
+| 2 | 8 / 0 | 122 / 113 | 937.50 / 718.75 ms | 4,814,456 / 5,314,976 |
+| 3 | 8 / 0 | 121 / 114 | 750.00 / 671.88 ms | 5,924,088 / 5,371,288 |
+
+Each SQL-instrumented idle window lasted about two seconds. Total SQL includes work outside the poll. Worker CPU fell in all three pairs and managed allocations varied. All samples were emitted before a synthetic history request held up fixture shutdown. Bench execution stopped the measured worker after each sample. The archived database digest matched before and after each run. The optimized source passed four focused replay tests and all 118 solution tests, including the updated transport and media cases. [Binary and archive digests, SQL shapes and individual test results](profiling/replay-and-tests.json)
+
+Commit `e37b2af` releases the synthetic history wait before fixture disposal. The bench rebuilt both fixtures from the SHA-256-verified source snapshot `67B947EFE3B189315453C3CF67E39FEAD39B8C25F2A7F054629CAD537E6BADEE`. Two reads-mode smoke runs against the existing 100,000-message archives completed with exit code 0 and no stderr. The runner took 5.425 s for MVP and 9.154 s for overhaul. The respective fixture DLL digests were `9EE4F778DF42449EA14106953A1CD5E4D168B815D745519C68E8315AC0CDF737` and `067A20D8ECAEDD3F4E9694EA75F9C98172945662443DFC6A4642247AE7CA996D`. The overhaul kept the verified `30fa353` Web and `eac6fc9` Data assemblies. Both disposable database digests changed across the orderly shutdown. These smoke results verify fixture teardown separately from the paired SQL windows.
+
+### Stock Windows and scale
+
 In the isolated Sandbox, guest-local fixtures seeded successfully. The stock overhaul and ReadyToRun warmups reached the native readiness detector at 6,290 and 6,144 ms. The monitor did not obtain the browser approval code, and the MVP readiness detector timed out. No stock sample completed end to end, so these warmups give neither a paired native-start result nor a ReadyToRun memory comparison. [Native warmup details](desktop/native-warmups.json)
 
-The owner-approved scale dataset was held for local storage. At the end of the subsequent Windows suite, the bench's only usable local NTFS volume had 287,703,040 bytes free, below TeleVault's 512 MiB media reserve. [Capacity and rerun #109](https://github.com/SapkaLabs/TeleVault/issues/109)
+The owner-approved scale dataset was held for local storage. At the end of the subsequent Windows suite, the bench's only usable local NTFS volume had 287,703,040 bytes free, below TeleVault's 512 MiB media reserve. After installer cleanup and the paired replay run, the volume had about 590 MB free. Free space was back below the reserve, at 286,547,968 bytes, when the teardown smoke finished. The scale run and final stock rebuild require more capacity. [Capacity and rerun #109](https://github.com/SapkaLabs/TeleVault/issues/109)
 
 ## Windows walkthrough
 
@@ -167,5 +183,5 @@ The tested Part 4 source head `7c603b019c1fa00a24e2690ecb0dc8ee49f39d13` and int
 | Brief criterion | Evidence and remaining work |
 | --- | --- |
 | Each measurement in step 2 has an MVP value and an overhaul value under the same conditions. | Incomplete. The desktop worker fixture yielded paired values. The owner-approved scale archives could not be seeded with the available NTFS capacity, and the stock native warmups yielded no complete comparison. [#109](https://github.com/SapkaLabs/TeleVault/issues/109) · [#86](https://github.com/SapkaLabs/TeleVault/issues/86) |
-| Each measurement that got worse has a fix or a stated reason. | Partial. The desktop table records regressions, observed allocations and possible contributors. The available trace symbols and single live commit per run leave some causes unresolved. The replay optimization has a separate before/after qualification run. |
+| Each measurement that got worse has a fix or a stated reason. | Partial. The desktop table records regressions, observed allocations and possible contributors. Three paired measurements verify that the caught-up replay fix removes one SQL selection per poll. The available trace symbols and single live commit per run leave attribution of some end-to-end regressions open. [Repeat samples and attribution #109](https://github.com/SapkaLabs/TeleVault/issues/109) |
 | Each closing check has a result, and each failed check has a ticket. | The tables record observed passes, failures and checks still unrun. Known failures are tracked in [#105](https://github.com/SapkaLabs/TeleVault/issues/105), [#107](https://github.com/SapkaLabs/TeleVault/issues/107), [#109](https://github.com/SapkaLabs/TeleVault/issues/109) and [#110](https://github.com/SapkaLabs/TeleVault/issues/110). Stock Windows and live-account qualification remain open under [#86](https://github.com/SapkaLabs/TeleVault/issues/86), [#40](https://github.com/SapkaLabs/TeleVault/issues/40) and [#73](https://github.com/SapkaLabs/TeleVault/issues/73). |
