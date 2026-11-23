@@ -65,7 +65,7 @@ public sealed partial class BrowserWorkerTests
             new("empty.bin", []),
         ];
 
-        var verified = new HashSet<long>();
+        long lastJob = 0;
         for (int index = 0; index < formats.Length; index++)
         {
             var format = formats[index];
@@ -73,15 +73,17 @@ public sealed partial class BrowserWorkerTests
                 format.Bytes.Length, [1]);
             RecordReaderMessage(archive, authority, peer, index, index + 2, new PresentMessage("Synthetic format", [captured]));
             var source = new ReaderOriginalSource(format.Bytes);
-            int steps = (format.Bytes.Length + MediaChunk.MaximumLength - 1) / MediaChunk.MaximumLength * 2 + 4;
+            int chunks = (format.Bytes.Length + MediaChunk.MaximumLength - 1) / MediaChunk.MaximumLength;
+            // Each chunk is received, verified in staging and verified again after publication.
+            int steps = chunks * 3 + 4;
             for (int attempt = 0; attempt < steps && await downloader.DownloadAsync(runtime, authority, source); attempt++)
             {
             }
 
-            long id = archive.ReadArchiveJobs(1, authority.Scope.AccountId, 0).Where(row => row.Kind == ArchiveJobKind.Media)
-                .Select(row => row.Original!.Id).Single(id => !verified.Contains(id));
-            verified.Add(id);
-            string path = $"/api/v1/accounts/{authority.Scope.AccountId}/media/{id}";
+            var job = archive.ReadArchiveJobs(1, authority.Scope.AccountId, lastJob).Single(row => row.Kind == ArchiveJobKind.Media);
+            Assert.IsNotNull(job.Original, $"{format.Name} did not publish. {job.Status} {job.Condition}");
+            lastJob = job.Id;
+            string path = $"/api/v1/accounts/{authority.Scope.AccountId}/media/{job.Original.Id}";
             using var preview = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Head, path + "?preview=1", bearer);
             Assert.AreEqual(HttpStatusCode.OK, preview.StatusCode, format.Name);
             Assert.AreEqual(format.Mime ?? "application/octet-stream", preview.Content.Headers.ContentType?.MediaType, format.Name);
