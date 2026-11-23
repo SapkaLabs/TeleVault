@@ -110,12 +110,14 @@ async function scopedSearch(browser, term) {
 }
 
 async function configureCapture(page) {
+  phase = "registering the synthetic Telegram application";
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByLabel("Application API ID").fill("1001");
   await page.getByLabel("Application API hash").fill("00112233445566778899aabbccddeeff");
   await page.getByRole("button", { name: "Save registration" }).click();
   await page.getByText("Telegram application registration is configured.").waitFor();
   for (const [name, phone] of [["Fixture A", "+15550100001"], ["Fixture B", "+15550100002"]]) {
+    phase = "authorizing " + name;
     const account = page.getByRole("article", { name, exact: true });
     await account.getByLabel("Telegram phone number").fill(phone);
     await account.getByRole("button", { name: "Request login code" }).click();
@@ -123,15 +125,19 @@ async function configureCapture(page) {
     await account.getByRole("button", { name: "Verify code" }).click();
     await account.getByText("Telegram connected").waitFor();
   }
+  phase = "opening synthetic chat discovery";
   await page.getByRole("button", { name: "Discover chats" }).click();
   for (const account of ["Fixture B", "Fixture A"]) {
+    phase = "discovering the capture chat for " + account;
     await page.getByLabel("Telegram account").selectOption({ label: account });
     await page.getByRole("button", { name: "Find chats", exact: true }).click();
     const chat = page.getByRole("listitem").filter({ hasText: account + " · group" }).filter({ hasText: "Benchmark capture" });
     await chat.getByRole("button", { name: "Select for capture" }).click();
+    phase = "waiting for the capture selection to apply for " + account;
     await page.getByRole("button", { name: "Save selection" }).click();
     await page.getByText("Desired 1 · Applied 1", { exact: false }).first().waitFor();
   }
+  phase = "opening the first live capture in the archive";
   await page.getByRole("button", { name: "Back to archive" }).click();
   await page.getByLabel("Archive account").selectOption({ label: "Fixture B" });
   await page.getByRole("button", { name: /Benchmark capture.*Fixture B/ }).click();
@@ -225,6 +231,7 @@ async function main() {
 
     phase = "synthetic capture setup";
     await configureCapture(reader.page);
+    phase = "opening the paused notification reader";
     slow = await openSlowReader(reader);
     result.slowReaderStart = await memory(backend);
     result.backfillMemory = [];
