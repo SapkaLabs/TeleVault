@@ -1,4 +1,6 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using TeleVault.Worker;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
@@ -39,9 +41,11 @@ internal static partial class Program
 
             if (!File.Exists(Path.Combine(archive, "archive.sqlite3")))
                 throw new IOException("Prepare the benchmark archive first.");
-            await using var host = OpenBenchmarkHost(assets, profileRoot, null);
+            var workload = new BenchmarkWorkload();
+            using var sql = BenchmarkSqlTrace.Start();
+            await using var host = OpenBenchmarkHost(assets, profileRoot, null, workload);
             await host.StartAsync();
-            await ServeBenchmarkAsync(host, Path.Combine(archive, "archive.sqlite3"));
+            await ServeBenchmarkAsync(host, Path.Combine(archive, "archive.sqlite3"), workload, sql);
             return 0;
         }
 
@@ -49,7 +53,8 @@ internal static partial class Program
         return 2;
     }
 
-    private static ArchiveWorkerHost OpenBenchmarkHost(string assets, string profileRoot, string? archive)
+    private static ArchiveWorkerHost OpenBenchmarkHost(string assets, string profileRoot, string? archive,
+        BenchmarkWorkload? workload = null)
     {
 #if MVP_BASELINE
         var profile = new WindowsArchiveProfile(profileRoot);
@@ -60,6 +65,16 @@ internal static partial class Program
         return new(services =>
         {
             profile.RegisterArchive(services, archive);
+            if (workload is not null)
+            {
+                services.RemoveAll<TelegramAccounts>();
+                services.AddSingleton(provider =>
+                {
+                    var mounted = provider.GetRequiredService<WindowsArchiveProfile.MountedArchive>();
+                    return new TelegramAccounts(mounted.Metadata, (owner, _) => new BenchmarkSource(owner.Account.AccountId, workload),
+                        media: new ArchiveMediaDownloader(mounted.Metadata, mounted.BinaryStore));
+                });
+            }
             profile.RegisterBrowser(services, assets);
         });
     }
