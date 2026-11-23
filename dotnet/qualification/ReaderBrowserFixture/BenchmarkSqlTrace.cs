@@ -16,7 +16,7 @@ internal static partial class Program
         private readonly Initialize _initialize;
         private readonly Trace _trace;
         private readonly Dictionary<nint, int> _replayRows = [];
-        private string? _phase;
+        private string? _phase = "startup";
 
         private BenchmarkSqlTrace(string path)
         {
