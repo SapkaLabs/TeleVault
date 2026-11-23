@@ -22,7 +22,8 @@ internal static partial class Program
                     break;
                 case "memory":
                     process.Refresh();
-                    Console.WriteLine($"TV_MEMORY {process.WorkingSet64} {process.PrivateMemorySize64} {GC.GetTotalAllocatedBytes()}");
+                    Console.WriteLine(FormattableString.Invariant(
+                        $"TV_MEMORY {process.WorkingSet64} {process.PrivateMemorySize64} {GC.GetTotalAllocatedBytes()} {process.TotalProcessorTime.TotalMilliseconds:F3}"));
                     break;
                 case "start-backfill":
                     workload.EnableBackfill();
@@ -33,13 +34,18 @@ internal static partial class Program
                     break;
                 case "pulse":
                     int id = BenchmarkSource.FirstLive + workload.LiveTarget;
+                    long lastUncommitted = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     workload.SendLive();
                     using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
                     {
                         while (!LiveWasCommitted(reader, id))
+                        {
+                            lastUncommitted = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                             await Task.Delay(2, deadline.Token);
+                        }
                     }
-                    Console.WriteLine($"TV_COMMITTED {id - BenchmarkSource.FirstLive} {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
+                    Console.WriteLine(
+                        $"TV_COMMITTED {id - BenchmarkSource.FirstLive} {lastUncommitted} {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
                     break;
                 case "exit":
                     return;

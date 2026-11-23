@@ -131,8 +131,8 @@ async function configureCapture(page) {
 }
 
 async function memory(backend) {
-  const [workingSet, privateBytes, managedAllocated] = (await backend.command("memory", "TV_MEMORY")).split(" ").map(Number);
-  return { workingSet, privateBytes, managedAllocated };
+  const [workingSet, privateBytes, managedAllocated, cpuMs] = (await backend.command("memory", "TV_MEMORY")).split(" ").map(Number);
+  return { workingSet, privateBytes, managedAllocated, cpuMs };
 }
 
 async function observeProgress(backend, predicate, onSample = async () => {}) {
@@ -186,6 +186,7 @@ async function main() {
     const context = await browser.newContext();
     let reader = await firstPage(context, backend);
     const result = { kind, size, scenario: mode, workerReadyMs: reader.ready, firstArchivePageMs: reader.opened };
+    await delay(2_000);
     result.idle = await memory(backend);
 
     phase = "conversation and search";
@@ -218,8 +219,10 @@ async function main() {
     const admittedBeforePulse = await observeProgress(backend, count => count >= 64);
     const visible = reader.page.locator(".reader-conversation").getByText("Benchmark live 1", { exact: true })
       .waitFor().then(() => now());
-    const [_, committedMs] = (await backend.command("pulse", "TV_COMMITTED")).split(" ").map(Number);
-    result.commitObservedToDisplayMs = (await visible) - committedMs;
+    const [_, lastUncommittedMs, firstCommittedMs] = (await backend.command("pulse", "TV_COMMITTED")).split(" ").map(Number);
+    const visibleMs = await visible;
+    // A separate read-only connection brackets the durable commit between the two observations.
+    result.commitToDisplayMs = { lower: Math.max(0, visibleMs - firstCommittedMs), upper: Math.max(0, visibleMs - lastUncommittedMs) };
     const beforeStop = await observeProgress(backend, count => count >= 256, async () => {
       result.backfillMemory.push(await memory(backend));
     });
