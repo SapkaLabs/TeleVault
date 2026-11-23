@@ -6,7 +6,7 @@ Builds, tests and measurements in this record ran on OPERON-BENCH. Windows 11 Pr
 
 ## Compared packages
 
-The final comparison on the added D: volume uses the original MVP and the Part 5 package at `5d51dc374ca9301dcaea0d4adaaa98f967509266`. The package source includes both the transport correction and the caught-up replay change. The inventories record resolved libraries, redistributed notices and binary digests.
+The final comparison on the added D: volume uses the original MVP and the Part 5 package at `5d51dc374ca9301dcaea0d4adaaa98f967509266`. The package source includes both the transport correction and the caught-up replay change. Subsequent PR revisions update the benchmark fixture and qualification record. The inventories record resolved libraries, redistributed notices and binary digests.
 
 | D: package | ZIP bytes | SHA-256 |
 | --- | ---: | --- |
@@ -78,19 +78,23 @@ Both desktop runs completed synthetic capture with a concurrent independent acco
 
 The commit-to-display range brackets the first observation of the database commit. The lag is a durable cursor delta and includes events accepted by transport buffering. The paired evidence on C: also includes application read-ahead from instrumented SQL.
 
-Later 10M runs found the new capture chat by name because the first catalog page is already full. The final fixture releases its first synthetic live update after both capture selections are applied and uses the same scale wait on launch and recovery. Both revisions have completed a full scale sample. The MVP used the final live gate and the successful Part 5 sample used the earlier filter-only fixture. The first Part 5 attempt with the final fixture timed out in Fixture B discovery after its warm-up completed. The complete rows below therefore have different setup code. Both used a prior reads warm-up. OS file-cache state was not controlled. [Run statuses and samples](d-volume/final-paired-fixture-sanitized.json) · [Final MVP fixture digests](d-volume/final-fixture-4d52b75-pins.json) · [Final Part 5 fixture digests](d-volume/final-fixture-5d51dc3-pins.json)
+The 10M fixture now finds the new capture chat by name because the first catalog page is already full. It releases its first synthetic update after both capture selections are applied and uses the same scale wait on launch and recovery. Both revisions completed a full sample with the final fixture and runner. Each measurement used a fresh scale seed and a prior reads warm-up. OS file-cache state was not controlled. [Run statuses and samples](d-volume/final-paired-fixture-sanitized.json) · [Final MVP fixture digests](d-volume/final-fixture-4d52b75-pins.json) · [Final Part 5 fixture digests](d-volume/final-fixture-5d51dc3-pins.json)
 
-| Metric | Scale MVP, final fixture | Scale Part 5, filter-only fixture |
+| Metric | Scale MVP | Scale Part 5 |
 | --- | ---: | ---: |
-| Fixture worker ready / usable page | 326 / 32,032 ms | 1,150 / 2,449 ms |
-| Idle working set / private bytes | 70.00 / 24.58 MiB | 136.71 / 57.10 MiB |
-| Peak sampled working set during backfill | 179.93 MiB | 174.57 MiB |
-| Live commit to browser display | 176–192 ms | 579–595 ms |
-| Backfill admissions/s during second-account live capture | 37.21 | 80.67 |
-| Conversation page / FTS search median | 44.2 / 447.0 ms | 10.6 / 475.1 ms |
-| Forced stop to reader / resumed work | 1,167 / 1,169 ms | 3,161 / 3,477 ms |
-| Working set at start/end of a paused reader | 172.82 / 180.27 MiB | 173.29 / 173.06 MiB |
-| Paused reader durable cursor lag | 23 events | 16 events |
+| Fixture worker ready / usable page | 326 / 32,032 ms | 1,480 / 2,934 ms |
+| Idle working set / private bytes | 70.00 / 24.58 MiB | 136.67 / 56.93 MiB |
+| Peak sampled working set during backfill | 179.93 MiB | 175.09 MiB |
+| Live commit to browser display | 176–192 ms | 473–489 ms |
+| Backfill admissions/s during second-account live capture | 37.21 | 37.34 |
+| Conversation page / FTS search median | 44.2 / 447.0 ms | 12.7 / 527.1 ms |
+| Forced stop to reader / resumed work | 1,167 / 1,169 ms | 3,116 / 3,429 ms |
+| Working set at start/end of a paused reader | 172.82 / 180.27 MiB | 164.14 / 175.09 MiB |
+| Paused reader durable cursor lag | 23 events | 29 events |
+
+Both matched scale rows reopened the retained live message, resumed history from 256 to 320 admissions and reached 4,096. The overall harness elapsed times were 501.234 s and 85.595 s. Those totals include setup, queries, capture, restart and teardown. The first Part 5 attempt with the final fixture timed out at Fixture B discovery. The read-only follow-up found zero published capture chats for that synthetic account. The fresh retry passed with the same fixture and runner. The earlier filter-only Part 5 pass is retained separately from the matched pair. [Failed discovery count](d-volume/failed-candidate-synthetic-count.json) · [Setup and rerun #109](https://github.com/SapkaLabs/TeleVault/issues/109)
+
+Between opening and closing the paused reader, worker CPU was 2,953 / 1,156 ms on desktop and 12,609 / 1,594 ms at scale for MVP and Part 5 respectively. Managed allocation increased from 7,170,648 to 58,808,496 bytes on desktop and from 7,959,720 to 92,326,488 bytes at scale over those same windows. The worker used more memory at idle in both archive shapes. At scale its sampled capture peak stayed below the MVP peak even though the retained cursor lag grew by six events.
 
 ### ReadyToRun comparison
 
@@ -103,6 +107,10 @@ Three desktop read pairs alternated order after a warm-up of each variant. The w
 | 3 | 1,685 / 1,216 ms | 3,052 / 2,481 ms | 136.93 / 126.64 MiB | 55.98 / 48.07 MiB |
 
 ReadyToRun used less idle memory in all three pairs. Startup and first page were faster in two. The native stock timing and memory comparison remains open. The framework-dependent default is unchanged.
+
+### Native package walkthrough
+
+The staged bench launcher requires the disposable standard `TeleVaultQual` desktop. Its archive profiles and package staging are on D:. It asks the operator to confirm the effective Edge profile path. It is configured to redirect the disposable user's Windows LocalApplicationData folder during the series so the stock diagnostic writer uses D:, and to restore and recheck the previous setting on exit. The launcher and headless runner share an exclusive timing lock. The interactive series had no observed samples at this checkpoint. [Windows known-folder redirection](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shsetknownfolderpath) · [Native follow-up #86](https://github.com/SapkaLabs/TeleVault/issues/86)
 
 ## Initial C: performance results
 
@@ -267,6 +275,6 @@ The tested Part 4 source head `7c603b019c1fa00a24e2690ecb0dc8ee49f39d13` and int
 
 | Brief criterion | Evidence and remaining work |
 | --- | --- |
-| Each measurement in step 2 has an MVP value and an overhaul value under the same conditions. | Incomplete. The desktop worker fixture yielded paired values on C:. The approved scale archives seeded on D:, and the paired D: fixture and native measurements are pending. Earlier stock native warmups yielded no complete comparison. [#109](https://github.com/SapkaLabs/TeleVault/issues/109) · [#86](https://github.com/SapkaLabs/TeleVault/issues/86) |
+| Each measurement in step 2 has an MVP value and an overhaul value under the same conditions. | Partial. D: has paired desktop and scale worker measurements. Native control-window readiness comparisons for both archive shapes remain open. Earlier stock native warmups yielded no complete comparison. [#109](https://github.com/SapkaLabs/TeleVault/issues/109) · [#86](https://github.com/SapkaLabs/TeleVault/issues/86) |
 | Each measurement that got worse has a fix or a stated reason. | Partial. The desktop table records regressions, observed allocations and possible contributors. Three paired measurements verify that the caught-up replay fix removes one SQL selection per poll. The available trace symbols and single live commit per run leave attribution of some end-to-end regressions open. [Repeat samples and attribution #109](https://github.com/SapkaLabs/TeleVault/issues/109) |
 | Each closing check has a result, and each failed check has a ticket. | The tables record observed passes, failures and checks still unrun. Known failures are tracked in [#105](https://github.com/SapkaLabs/TeleVault/issues/105), [#107](https://github.com/SapkaLabs/TeleVault/issues/107), [#109](https://github.com/SapkaLabs/TeleVault/issues/109) and [#110](https://github.com/SapkaLabs/TeleVault/issues/110). Stock Windows and live-account qualification remain open under [#86](https://github.com/SapkaLabs/TeleVault/issues/86), [#40](https://github.com/SapkaLabs/TeleVault/issues/40) and [#73](https://github.com/SapkaLabs/TeleVault/issues/73). |
