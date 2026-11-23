@@ -19,7 +19,7 @@ let phase = "opening Edge";
 
 function openBackend() {
   const started = performance.now();
-  const child = spawn(dotnet, [dll, "benchmark", "serve", assets, root], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const child = spawn(dotnet, [dll, "benchmark", "serve", assets, root, size], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   child.stderr.resume();
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   const iterator = lines[Symbol.asyncIterator]();
