@@ -74,7 +74,15 @@ async function firstPage(context, backend) {
     await backend.command("approve " + code, "TV_APPROVED");
   }
   phase = "waiting for the archived message to render";
-  await page.getByText(lastMessage, { exact: true }).first().waitFor();
+  const conversation = page.locator(".reader-conversation");
+  const message = conversation.getByText(lastMessage, { exact: true });
+  if (!(await message.isVisible())) {
+    const account = page.getByLabel("Archive account");
+    await account.waitFor();
+    if (await account.inputValue() !== "1") await account.selectOption({ label: "Fixture A" });
+    await page.getByRole("button", { name: /Benchmark chat 001.*Fixture A/ }).click();
+  }
+  await message.waitFor();
   const opened = performance.now() - backend.started;
   phase = "checking the first conversation response";
   assert.ok(timelineResponse?.ok(), "Expected a valid conversation response");
