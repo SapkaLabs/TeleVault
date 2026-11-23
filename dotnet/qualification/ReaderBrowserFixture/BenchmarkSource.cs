@@ -25,6 +25,11 @@ internal static partial class Program
         internal const int HistoryCount = 4096;
         internal const int FirstLive = 110_000;
         internal const int PeerId = 190_000;
+#if MVP_BASELINE
+        private const int HistoryPageSize = TelegramHistory.PageSize;
+#else
+        private const int HistoryPageSize = TelegramHistoryLimits.PageSize;
+#endif
         private static readonly TelegramPeer Group = new(TelegramPeerKind.Group, PeerId);
         private static readonly DateTime SourceDate = DateTime.UnixEpoch.AddDays(3);
         private static readonly byte[] Png = Convert.FromBase64String(
@@ -73,7 +78,7 @@ internal static partial class Program
                 return new(request, 0, request.UpperBound, []);
 
             int first = (request.Before == 0 ? HistoryUpperBound + 1 : request.Before) - 1;
-            int end = Math.Max(HistoryUpperBound - HistoryCount + 1, first - TelegramHistoryLimits.PageSize + 1);
+            int end = Math.Max(HistoryUpperBound - HistoryCount + 1, first - HistoryPageSize + 1);
             var inputs = ImmutableArray.CreateBuilder<CaptureInput>(Math.Max(0, first - end + 1));
             for (int id = first; id >= end; id--)
                 inputs.Add(new MessageObservation(Group, id, null, [.. BitConverter.GetBytes(id)], new PresentMessage(

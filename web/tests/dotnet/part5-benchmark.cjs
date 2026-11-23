@@ -15,6 +15,7 @@ const search = "/api/v1/reader/accounts/1/search";
 const last = size === "desktop" ? 2500 : 10000;
 const lastMessage = "Synthetic message " + String(last).padStart(6, "0") + " paper";
 const now = () => performance.timeOrigin + performance.now();
+let phase = "opening Edge";
 
 function openBackend() {
   const started = performance.now();
@@ -29,6 +30,7 @@ function openBackend() {
       const next = await iterator.next();
       if (next.done) throw new Error("The synthetic worker stopped while waiting for " + prefix);
       line = next.value;
+      if (line === "TV_DENIED") throw new Error("The synthetic browser approval was denied.");
     } while (!line.startsWith(prefix));
     return line.slice(prefix.length).trim();
   }
@@ -51,22 +53,33 @@ function openBackend() {
 }
 
 async function firstPage(context, backend) {
+  phase = "waiting for worker readiness";
   const url = await backend.ready();
   const ready = performance.now() - backend.started;
   const page = await context.newPage();
+  page.setDefaultTimeout(size === "desktop" ? 30_000 : 120_000);
   const origin = new URL(url).origin;
-  const timelineResponse = page.waitForResponse(response => new URL(response.url()).pathname === timeline &&
-    response.request().method() === "POST" && response.ok());
-  await page.goto(url);
+  let timelineResponse;
+  page.on("response", response => {
+    if (new URL(response.url()).pathname === timeline && response.request().method() === "POST") {
+      timelineResponse = response;
+    }
+  });
+  phase = "navigating to the launched page";
+  await page.goto(url, { waitUntil: "domcontentloaded" });
   if (kind === "overhaul") {
+    phase = "reading the approval code from Edge";
     const code = await page.getByLabel("Browser approval code").textContent();
+    phase = "approving the Edge tab";
     await backend.command("approve " + code, "TV_APPROVED");
   }
+  phase = "waiting for the archived message to render";
   await page.getByText(lastMessage, { exact: true }).first().waitFor();
   const opened = performance.now() - backend.started;
-  const response = await timelineResponse;
-  assert.equal((await response.json()).rows.length, 48);
-  const authorization = await response.request().headerValue("authorization");
+  phase = "checking the first conversation response";
+  assert.ok(timelineResponse?.ok(), "Expected a valid conversation response");
+  assert.equal((await timelineResponse.json()).rows.length, 48);
+  const authorization = await timelineResponse.request().headerValue("authorization");
   assert.ok(authorization, "Authorized requests observed in the synthetic reader");
   return { page, origin, authorization, ready, opened };
 }
@@ -169,7 +182,6 @@ async function main() {
   const browser = await chromium.launch({ channel: "msedge", args: ["--disable-background-networking"] });
   let backend = openBackend();
   let slow;
-  let phase = "first archive page";
   try {
     const context = await browser.newContext();
     let reader = await firstPage(context, backend);
