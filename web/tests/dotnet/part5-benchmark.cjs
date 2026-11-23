@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
+const { request } = require("node:http");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require("playwright");
@@ -54,13 +55,6 @@ async function firstPage(context, backend) {
   const ready = performance.now() - backend.started;
   const page = await context.newPage();
   const origin = new URL(url).origin;
-  let authorization;
-  page.on("request", request => {
-    if (new URL(request.url()).origin === origin) {
-      const header = request.headers().authorization;
-      if (header?.startsWith("Bearer ")) authorization = header;
-    }
-  });
   const timelineResponse = page.waitForResponse(response => new URL(response.url()).pathname === timeline &&
     response.request().method() === "POST" && response.ok());
   await page.goto(url);
@@ -72,6 +66,7 @@ async function firstPage(context, backend) {
   const opened = performance.now() - backend.started;
   const response = await timelineResponse;
   assert.equal((await response.json()).rows.length, 48);
+  const authorization = await response.request().headerValue("authorization");
   assert.ok(authorization, "Authorized requests observed in the synthetic reader");
   return { page, origin, authorization, ready, opened };
 }
@@ -85,12 +80,12 @@ async function timedRead(browser, path, body) {
     });
     if (!response.ok) throw new Error("The reader returned an unexpected status.");
     const result = await response.json();
-    return { ms: performance.now() - start, count: result.messageCount ?? result.rows.length };
+    return { ms: performance.now() - start, count: result.message_count ?? result.rows.length };
   }, { path, body, authorization: browser.authorization });
 }
 
 async function scopedSearch(browser, term) {
-  return timedRead(browser, search, { text: term, chat: "100001" });
+  return timedRead(browser, search, { text: term, chat: 100001 });
 }
 
 async function configureCapture(page) {
@@ -139,26 +134,34 @@ async function observeProgress(backend, predicate, onSample = async () => {}) {
 }
 
 async function openSlowReader(browser) {
-  const snapshot = await fetch(browser.origin + "/api/v1/archive", { headers: { authorization: browser.authorization } });
-  assert.equal(snapshot.status, 200);
-  const cursor = (await snapshot.json()).cursor;
+  const readCursor = () => browser.page.evaluate(async authorization => {
+    const response = await fetch("/api/v1/archive", { headers: { authorization } });
+    if (!response.ok) throw new Error("Could not read the archive high-water mark.");
+    return (await response.json()).cursor;
+  }, browser.authorization);
+  const cursor = await readCursor();
   const position = new URLSearchParams({
     archive: cursor.archive, epoch: cursor.epoch, workspace: String(cursor.workspace), sequence: String(cursor.sequence),
   });
-  const cancelled = new AbortController();
-  const response = await fetch(browser.origin + "/api/v1/events?" + position, {
-    headers: { authorization: browser.authorization }, signal: cancelled.signal,
+  const { host, port } = new URL(browser.origin);
+  const response = await new Promise((resolve, reject) => {
+    const connection = request({
+      hostname: "127.0.0.1", port, path: "/api/v1/events?" + position,
+      headers: { host, authorization: browser.authorization },
+    }, resolve);
+    connection.setTimeout(10_000, () => connection.destroy(new Error("Could not open the slow reader.")));
+    connection.once("error", reject);
+    connection.end();
   });
-  assert.equal(response.status, 200);
+  assert.equal(response.statusCode, 200);
+  response.socket.setTimeout(0);
   return {
     async finish() {
-      cancelled.abort();
-      const current = await fetch(browser.origin + "/api/v1/archive", { headers: { authorization: browser.authorization } });
-      assert.equal(current.status, 200);
+      response.destroy();
       // This is durable sequence lag, including events the transport may already have buffered.
-      return Number((await current.json()).cursor.sequence) - Number(cursor.sequence);
+      return Number((await readCursor()).sequence) - Number(cursor.sequence);
     },
-    close: () => cancelled.abort(),
+    close: () => response.destroy(),
   };
 }
 
