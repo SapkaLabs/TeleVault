@@ -144,6 +144,14 @@ The scale dataset was initially held for local storage. C: had 287,703,040 bytes
 
 ## Windows walkthrough
 
+### Exact Part 5 package
+
+The bench passed all 82 Worker and all 36 Windows tests with test assemblies built from `5d51dc3` and the exact Release package product DLLs in the test directories. That includes the Web response after HTTP 413, the synthetic original-format matrix and a verified 24 MiB original. The package-pinned Edge fixture passed independent account and login challenges, discovery, PNG display/download and reader reopen. The stock executable diagnosed each missing .NET 11.0.0 shared framework separately with exit `0x80008096` and no profile created. [Named suite results](d-volume/closing-test-sanitized.json) · [Test DLL digests](d-volume/closing-pins.json) · [Edge result](d-volume/packaged-edge.tap) · [Stock runtime gate results](d-volume/component-gates.jsonl)
+
+All nine bounded diagnostic probes passed with the exact Part 5 DLLs. They cover thresholds, startup, idle expiry, queue and drain, write denial/recovery, boundary rollover, capture and two restart retention passes. Production-duration validation remains under [#106](https://github.com/SapkaLabs/TeleVault/issues/106). [Diagnostic outcomes](d-volume/diagnostic-sanitized.json) · [Probe DLL digests](d-volume/diagnostic-probe-pins.json)
+
+### Earlier closing runs
+
 The pinned 825098e build passed 82 worker tests, 35 Windows tests and one packaged .NET Edge test. The eight cases that still launch the retired Rust fixture failed at startup with `spawnSync cargo ENOENT`. The overhaul archive has no Cargo manifest. [Replacement coverage #105](https://github.com/SapkaLabs/TeleVault/issues/105)
 
 The [closing gate report](closing/closing-gates.txt) records 23 passing tests against DLLs matched to the shipped package. The stock executable identified each missing shared framework and exited with `0x80008096` before creating the disposable profile. SQLite 3.53.4 passed WAL, synchronous FULL, foreign keys and FTS5 readback. The scoped tests covered rollback and retry of the initial migration, refusal of a future schema without mutation and preservation of the saved checkpoint.
@@ -152,9 +160,11 @@ The subsequent suite with the expanded media and request-body probes passed all 
 
 Reclaiming two Part 5 installer ZIPs restored space above the reserve. The retry passed 34 of 36 Windows tests and 82 of 82 worker tests. The original code returned 200 at 1,024 bytes and 413 at 1,025 bytes. The next valid timeline request on the same client failed with `ResponseEnded`. The media matrix had budgeted two passes over the original, while acquisition reads the bytes during download and verifies them both before and after publication. The Part 5 branch corrects the fixture's budget and advertises HTTP/1.1 connection close on an oversized-body rejection. Package qualification for the updated Web assembly is separate from the pinned pre-fix results. [Retry report](desktop/post-reclaim.json) · [Connection recovery #110](https://github.com/SapkaLabs/TeleVault/issues/110) · [HTTP/1.1 persistence rules](https://www.rfc-editor.org/rfc/rfc9112.html#name-persistence)
 
-The rebuilt code at `30fa353` passed both focused tests and all 118 solution tests. The reader received the explicit connection-close header with HTTP 413 and then completed the next valid request on the same client. The media test verified the inline and attachment response policies and the complete 24 MiB original by digest. Stock package verification at the fixed revision remains open. [Source and binary pins](profiling/implementation.json) · [Test results](profiling/closure-tests.json)
+The rebuilt code at `30fa353` passed both focused tests and all 118 solution tests. The reader received the explicit connection-close header with HTTP 413 and then completed the next valid request on the same client. The media test verified the inline and attachment response policies and the complete 24 MiB original by digest. The exact Part 5 DLLs also passed those cases on D:. [Source and binary pins](profiling/implementation.json) · [Earlier test results](profiling/closure-tests.json)
 
 Automatic approval review stopped a recursive scratch-cache cleanup before execution with `Rejected("approval required by policy, but AskForApproval::Granular.sandbox_approval is false")`. The bench did not attempt that cleanup again.
+
+### Walkthrough outcomes
 
 | Walkthrough | Current evidence | Outstanding |
 | --- | --- | --- |
@@ -163,9 +173,9 @@ Automatic approval review stopped a recursive scratch-cache cleanup before execu
 | 3. Capture and browse | Pass on fixtures for scoped timeline/search/history/originals, repeated edits, conflicting/deletion evidence and checkpoint independence. | Complete eight-scenario desktop Edge run and full media checks. |
 | 4. Follow commits and restart | Pass on components for durable replay, prune floor, grant revocation, atomic rollback and stale generations. Both desktop benchmark runs reopened a committed message and resumed the in-flight backfill after a forced process stop. | Full packaged transport and browser backoff cases. |
 | 5. Interrupt storage | Pass on components for staged/published/unattached recovery, verified copy resume and interruption, pressure margin and fresh restore selection. | Physical volume pressure or detach, end-to-end owner recovery and package replacement. |
-| 6. Apply access controls | Pass on application isolation and Windows DPAPI/loopback tests. See the individual protocol and threat-model results below. | Final browser protocol qualification remains open. |
+| 6. Apply access controls | Pass on application isolation and Windows DPAPI/loopback tests using exact Part 5 package DLLs. See the protocol and threat-model results below. | Final browser protocol qualification remains open. |
 | 7. Desktop lifecycle | Pass on lifecycle tests for drain, stop/start, move and end-session handoff. Part 4 carries stock and synthetic native evidence on the constituent source. | Final-package native walkthrough needs its own record. |
-| 8. Diagnostics | Pass on the package-matched writer for all six thresholds, format and correlation, synthetic redaction, startup and idle expiry, queue and drain, write denial and recovery, one within-day rollover, and retention across restart. The threshold probe passed on retry after an initial observation timeout tracked in [#107](https://github.com/SapkaLabs/TeleVault/issues/107). | Native diagnostic controls and orderly OS end-session remain part of the native walkthrough. Sustained TRACE and real UTC rollover follow [#106](https://github.com/SapkaLabs/TeleVault/issues/106). |
+| 8. Diagnostics | Pass on exact Part 5 package DLLs for all nine bounded probes. The earlier threshold probe passed on retry after an initial observation timeout tracked in [#107](https://github.com/SapkaLabs/TeleVault/issues/107). | Native diagnostic controls and orderly OS end-session remain part of the native walkthrough. Sustained TRACE and real UTC rollover follow [#106](https://github.com/SapkaLabs/TeleVault/issues/106). |
 
 The [owner runbook](../../docs/implementation/windows-owner-runbook.md) covers normal use, storage and recovery. A qualified package and live-account results are release prerequisites.
 
@@ -182,9 +192,9 @@ The tested Part 4 source head `7c603b019c1fa00a24e2690ecb0dc8ee49f39d13` and int
 | 1. Launch and network | Not run on the Part 5 package in full. Part 4 passed dual loopback, proxy behavior, occupied-port refusal and retry. The owner accepted paired-listener failure evidence for the IPv6-unavailable case for the release. |
 | 2. History and one-use proof | Pass on component proof, cancel, replay and expiry tests. Stock session restore and old-origin checks were not run on the updated code because the isolated native/browser warmup did not complete. |
 | 3. IPC identity | Pass for same-owner first-instance recovery in the Windows tests. Prior approved Part 4 evidence covers DACL, second-user/elevation denial and packaged DLL remote denial. Live-executable SMB remains inconclusive due to the approval rejection. |
-| 4. Transport and admission | Pass for the tested .NET handler admission and live SSE cancellation. The rebuilt Web DLL passed the body limit and next-request recovery after correcting the failure in [#110](https://github.com/SapkaLabs/TeleVault/issues/110). The stock-package transport, deadline and response-admission matrix remains under [#86](https://github.com/SapkaLabs/TeleVault/issues/86). |
+| 4. Transport and admission | Pass for the tested handler admission, live SSE cancellation, body limit and next-request recovery using exact Part 5 package DLLs. The remaining stock transport, deadline and response-admission matrix is tracked under [#86](https://github.com/SapkaLabs/TeleVault/issues/86). The original 413 regression is tracked in [#110](https://github.com/SapkaLabs/TeleVault/issues/110). |
 | 5. Durable replay | Pass on component readback, prune and epoch tests, and forced restart in the paired packaged-DLL fixture. Stock browser retry and resnapshot were not repeated because native/browser qualification did not complete. |
-| 6. Media and input controls | Pass for verified PNG display and download in packaged Edge, scoped ranges in Windows tests and grant caps in worker tests. The corrected matrix passed against the rebuilt assemblies for all inline variants, attachment-only types and a verified 24 MiB download. Full packaged media and input qualification remains under [#86](https://github.com/SapkaLabs/TeleVault/issues/86). |
+| 6. Media and input controls | Pass for verified PNG display and download in the package-pinned Edge fixture, scoped ranges in Windows tests and grant caps in Worker tests. Exact Part 5 package DLLs passed the inline variants, attachment-only types and verified 24 MiB download. Full stock media and input qualification remains under [#86](https://github.com/SapkaLabs/TeleVault/issues/86). |
 
 | [Threat-model check](../../docs/specs/windows-mvp-threat-model.md#7-verification-and-review) | Result |
 | --- | --- |

@@ -1,0 +1,12 @@
+{"Exit":0,"Stage":"Packaged Edge"}
+{"Stage":"Diagnostics thresholds","Timeout":false,"Exit":0}
+{"Stage":"Diagnostics startup","Timeout":false,"Exit":0}
+{"Stage":"Diagnostics idle","Timeout":false,"Exit":0}
+{"Stage":"Diagnostics queue","Timeout":false,"Exit":0}
+{"Stage":"Diagnostics deny","Timeout":false,"Exit":0}
+{"Stage":"Diagnostics boundary","Timeout":false,"Exit":0}
+{"Stage":"Diagnostics capture","Timeout":false,"Exit":0}
+{"Stage":"Diagnostics restart-first","Timeout":false,"Exit":0}
+{"Stage":"Diagnostics restart-repeat","Timeout":false,"Exit":0}
+{"ProfileCreated":false,"Omitted":"Microsoft.NETCore.App","Requested":"11.0.0","Exit":-2147450730,"Stage":"Missing framework","Timeout":false,"Identified":true}
+{"ProfileCreated":false,"Omitted":"Microsoft.AspNetCore.App","Requested":"11.0.0","Exit":-2147450730,"Stage":"Missing framework","Timeout":false,"Identified":true}
