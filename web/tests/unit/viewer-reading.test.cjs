@@ -28,6 +28,7 @@ const logic = build({
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
       export * from "./archive-audio";
+      export { mediaPreview } from "./reader-api";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -165,7 +166,9 @@ test("Lightbox admits scoped originals, supports arrow and Escape intent, and re
 });
 
 test("One audio queue keeps its original tracks, separates speeds, and releases media on scope change", async () => {
-  const { admittedAudioQueue, advanceAudio, audioQueue, chooseAudioRate, seekAudio, stopAudio, MediaList } = await logic;
+  const { admittedAudioQueue, advanceAudio, audioQueue, chooseAudioRate, seekAudio, stopAudio, MediaList, mediaPreview } = await logic;
+  assert.equal(mediaPreview.parse("audio/mpeg"), "audio/mpeg");
+  assert.equal(mediaPreview.parse("audio/mp4"), "audio/mp4");
   const clips = [
     { id: 10, kind: "voice", state: "available", preview: "audio/ogg" },
     { id: 11, kind: "voice", state: "pending", preview: null },
