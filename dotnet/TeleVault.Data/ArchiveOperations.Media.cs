@@ -311,11 +311,18 @@ internal sealed partial class ArchiveOperations
         Notify(db, scope, ArchiveResource.Work);
     });
 
-    public ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision) => _database.Read(db =>
+    public ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) => _database.Read(db =>
     {
         var originals = Available(db, scope, revision);
+        var revisions = db.InAccount<MediaRevision>(scope);
+        if (attachment is { } anchor)
+        {
+            var chat = new PeerId(anchor.Chat);
+            var message = new SourceMessageId(anchor.Message);
+            revisions = revisions.Where(row => row.Observation.Message.PeerId == chat && row.Observation.Message.SourceId == message);
+        }
         var row = (from original in originals
-                   join media in db.InAccount<MediaRevision>(scope) on original.MediaId equals media.Id
+                   join media in revisions on original.MediaId equals media.Id
                    select new { original.Blob.StorageKey, original.Received, original.Digest, original.Preview, media.FileName })
             .SingleOrDefault();
         return row is null ? null : new ReaderOriginal(row.StorageKey, row.Received,

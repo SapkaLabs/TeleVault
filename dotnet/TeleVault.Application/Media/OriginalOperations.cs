@@ -5,8 +5,8 @@ namespace TeleVault.Application;
 
 internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore store)
 {
-    internal OriginalReference? Locate(Principal principal, AccountArchive scope, MediaRevisionId revision) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderOriginal(scope, revision) is { } original
+    internal OriginalReference? Locate(Principal principal, AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderOriginal(scope, revision, attachment) is { } original
             ? new OriginalReference(scope, revision, original)
             : null);
 
@@ -32,6 +32,8 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
 
     internal sealed class OpenOriginal(IPublishedOriginal file, OriginalReference reference, IArchiveMetadata archive) : IDisposable
     {
+        internal string? ManagedPath => (file as ILocalPublishedOriginal)?.ManagedPath;
+
         internal MediaChunk ReadBlock(Principal principal, long offset, Span<byte> buffer)
         {
             try

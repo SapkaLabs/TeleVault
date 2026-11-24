@@ -304,13 +304,14 @@ public sealed class ApplicationIsolationTests
     private sealed class FixtureOriginalStore(MediaObjectKey key, byte[] bytes) : IBinaryStore
     {
         public bool Missing { get; set; }
+        public string? ManagedPath { get; set; }
         public long AvailableBytes => long.MaxValue;
 
         public IPublishedOriginal OpenPublishedOriginal(MediaObjectKey selected, long length)
         {
             if (Missing || selected != key || length != bytes.Length)
                 throw new FileNotFoundException("Synthetic original is missing.");
-            return new FixturePublishedOriginal(bytes);
+            return ManagedPath is { } path ? new FixtureLocalOriginal(bytes, path) : new FixturePublishedOriginal(bytes);
         }
 
         public void Stage(MediaObjectKey key, MediaChunk chunk, ReadOnlySpan<byte> bytes) => throw new NotSupportedException();
@@ -322,7 +323,7 @@ public sealed class ApplicationIsolationTests
         public Task CopyPublishedRangeAsync(MediaManifest manifest, long start, long length, Stream destination, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        private sealed class FixturePublishedOriginal(byte[] bytes) : IPublishedOriginal
+        private class FixturePublishedOriginal(byte[] bytes) : IPublishedOriginal
         {
             public void ReadVerified(MediaChunk chunk, Span<byte> destination)
             {
@@ -333,6 +334,11 @@ public sealed class ApplicationIsolationTests
             }
 
             public void Dispose() { }
+        }
+
+        private sealed class FixtureLocalOriginal(byte[] bytes, string path) : FixturePublishedOriginal(bytes), ILocalPublishedOriginal
+        {
+            public string ManagedPath => path;
         }
     }
 
@@ -471,6 +477,67 @@ public sealed class ApplicationIsolationTests
         access.Revoke(bearer);
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => fixture.Reader.Transcript(grant, scope, anchor, recording, null));
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => fixture.Reader.Search(grant, scope, new("acoustic")));
+    }
+
+    [TestMethod]
+    public async Task LocalOriginalActionsUseOnlyTheOwnersSelectedManagedAttachment()
+    {
+        using var fixture = new ArchiveFixture();
+        var sample = fixture.CaptureOfflineExportFixture();
+        var scope = fixture.First.Scope;
+        var anchor = new ReaderAnchor(fixture.FirstChat, 19);
+        string managed = Path.Combine(Path.GetTempPath(), "Synthetic archive", "media", "originals", "proof");
+        sample.Store.ManagedPath = managed;
+        var shell = new SyntheticDesktopShell();
+        var actions = fixture.DesktopFiles(sample.Store, shell);
+        var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime),
+            (_, _) => new WorkspaceAccess(WorkspaceRole.Owner, 1, [scope.AccountId]));
+        string bearer = PrincipalFixture.Authorize(access);
+        var principal = access.ResolvePrincipal(bearer);
+        Assert.IsTrue(actions.Available(principal, scope));
+        var copied = await actions.RunAsync(principal, scope, anchor, sample.Recording, DesktopOriginalAction.CopyPath, CancellationToken.None);
+        Assert.AreEqual(managed, copied.Path);
+        Assert.AreEqual(0, shell.Calls.Count);
+        await actions.RunAsync(principal, scope, anchor, sample.Recording, DesktopOriginalAction.Open, CancellationToken.None);
+        await actions.RunAsync(principal, scope, anchor, sample.Recording, DesktopOriginalAction.Reveal, CancellationToken.None);
+        CollectionAssert.AreEqual(new (string, ArchiveOpenFormat?)[] { (managed, ArchiveOpenFormat.Png), (managed, null) }, shell.Calls.ToArray());
+
+        var readAccess = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime),
+            (_, _) => new WorkspaceAccess(WorkspaceRole.Reader, 1, [scope.AccountId]));
+        var reader = readAccess.ResolvePrincipal(PrincipalFixture.Authorize(readAccess));
+        Assert.IsFalse(actions.Available(reader, scope));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => actions.RunAsync(reader, scope, anchor, sample.Recording,
+            DesktopOriginalAction.Open, CancellationToken.None));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => actions.RunAsync(principal, scope, anchor with { Message = 20 },
+            sample.Recording, DesktopOriginalAction.Reveal, CancellationToken.None));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => actions.RunAsync(principal, fixture.Second.Scope, anchor, sample.Recording,
+            DesktopOriginalAction.Reveal, CancellationToken.None));
+        sample.Store.Missing = true;
+        await Assert.ThrowsExactlyAsync<OriginalIntegrityException>(() => actions.RunAsync(principal, scope, anchor, sample.Recording,
+            DesktopOriginalAction.Reveal, CancellationToken.None));
+        access.Revoke(bearer);
+        await Assert.ThrowsExactlyAsync<BrowserAccessExpiredException>(() => actions.RunAsync(principal, scope, anchor, sample.Recording,
+            DesktopOriginalAction.Open, CancellationToken.None));
+        Assert.AreEqual(2, shell.Calls.Count);
+    }
+
+    private sealed class SyntheticDesktopShell : IArchiveDesktopShell
+    {
+        internal List<(string Path, ArchiveOpenFormat? Format)> Calls { get; } = [];
+
+        public Task OpenAsync(string managedPath, ArchiveOpenFormat format, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            Calls.Add((managedPath, format));
+            return Task.CompletedTask;
+        }
+
+        public Task RevealAsync(string managedPath, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            Calls.Add((managedPath, null));
+            return Task.CompletedTask;
+        }
     }
 
     [TestMethod]
@@ -1404,6 +1471,9 @@ public sealed class ApplicationIsolationTests
 
         internal void LocateOriginal(Principal principal, AccountArchive scope, MediaRevisionId revision) =>
             _originals.Locate(principal, scope, revision);
+
+        internal DesktopOriginals DesktopFiles(IBinaryStore store, IArchiveDesktopShell shell) =>
+            new(new OriginalOperations(_archive, store), shell);
 
         internal long CaptureChangeFeed()
         {

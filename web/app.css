@@ -309,6 +309,8 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .message-information-files .media-placeholder { max-height: 11rem; overflow: hidden; }
 .message-information-files .media-placeholder img, .message-information-files .media-placeholder video {
   width: 100%; height: 100%; max-height: 11rem; object-fit: contain; }
+.desktop-file-controls { display: grid; gap: .3rem; margin-top: .4rem; }
+.desktop-file-controls input { min-width: 0; width: 100%; }
 .revision-list, .search-list { list-style: none; padding: 0; }
 .revision-list li { max-width: 100%; margin: .5rem 0; border-bottom: 1px solid var(--line); padding: .55rem 0; }
 .revision-list li[data-highlight="true"] { background: var(--selection); }

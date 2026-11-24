@@ -179,7 +179,10 @@ const messageInformation = z.object({
   pin: z.enum(["none", "current", "earlier"]), reply_to: timestamp,
   reply: z.nullable(z.object({ anchor, sender: text, excerpt: text, deleted: z.boolean() })),
   forward: z.nullable(z.object({ source_name: text, anchor: z.nullable(anchor) })), media: z.array(media),
+  local_file_actions: z.optional(z.boolean()),
 });
+export type DesktopFileAction = "copy_path" | "open" | "reveal";
+const desktopFileResult = z.object({ path: text });
 
 const sqliteRuntime = z.object({
   version: z.string(),
@@ -361,6 +364,11 @@ export function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, signal:
 
 export const loadMessageInformation = (grant: BrowserGrant, scope: ChatScope, message: number, signal: AbortSignal) =>
   load(messageInformation, grant, `${chatPath(scope)}/messages/${message}/information`, signal);
+
+export const requestDesktopFileAction = (grant: BrowserGrant, scope: ChatScope, message: number, media: number,
+  action: DesktopFileAction, signal: AbortSignal) =>
+  load(desktopFileResult, grant, `${chatPath(scope)}/messages/${message}/media/${media}/desktop`, signal,
+    { method: "POST", data: { action } });
 
 export type ReactionCount = z.infer<typeof reactionCount>;
 export type ReactionSnapshot = z.infer<typeof reactionSnapshot>;

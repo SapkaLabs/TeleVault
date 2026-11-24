@@ -63,7 +63,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     void WriteWallpaper(long workspace, long user, ReaderWallpaper value);
     bool ReadNotifications(long workspace, long user);
     void WriteNotifications(long workspace, long user, bool enabled);
-    ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision);
+    ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null);
     MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
     ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query);
     void RebuildProjections(AccountArchive scope);

@@ -294,6 +294,15 @@ test("Message details keep deleted provenance and select adjacent scoped message
   assert.doesNotMatch(html, /Save original/);
   const allowed = renderToStaticMarkup(createElement(MessageFacts, { ...props, ready: true }));
   assert.match(allowed, /\/api\/v1\/accounts\/2\/media\/8/);
+  assert.doesNotMatch(allowed, /Show in folder/);
+  const desktop = renderToStaticMarkup(createElement(MessageFacts, { ...props,
+    info: { ...info, local_file_actions: true }, local: { grant: "synthetic", lock() {} } }));
+  assert.match(desktop, /Show in folder/);
+  assert.match(desktop, /Copy archive path/);
+  assert.match(desktop, /Open on desktop/);
+  const metadataOnly = renderToStaticMarkup(createElement(MessageFacts, { ...props, local: { grant: "synthetic", lock() {} },
+    info: { ...info, local_file_actions: true, media: [{ ...info.media[0], state: "unavailable" }] } }));
+  assert.doesNotMatch(metadataOnly, /Show in folder|Copy archive path|Open on desktop/);
 });
 
 test("Export selections use display-zone dates and allow either end to be cleared", async () => {

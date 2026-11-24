@@ -14,12 +14,12 @@ internal sealed class DesktopService : IDesktopService
     private readonly IBrowserLauncher _browser;
     private Guid _run;
 
-    internal DesktopService(LocalArchive archive, DiagnosticLog diagnostics, IBrowserLauncher browser)
+    internal DesktopService(LocalArchive archive, DiagnosticLog diagnostics, IBrowserLauncher browser, IArchiveDesktopShell? shell = null)
     {
         _diagnostics = diagnostics;
         _browser = browser;
         _worker = ArchiveWorkerHost.ForArchive(archive, Path.Combine(AppContext.BaseDirectory, "reader"),
-            () => new WorkerDiagnostics(_run, _diagnostics));
+            () => new WorkerDiagnostics(_run, _diagnostics), shell);
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)

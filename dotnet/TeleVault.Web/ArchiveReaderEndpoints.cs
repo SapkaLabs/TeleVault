@@ -9,7 +9,8 @@ namespace TeleVault.Worker.Browser;
 
 internal static class ArchiveReaderEndpoints
 {
-    internal static void MapArchiveReader(this WebApplication app, OwnerBrowserAccess access, ReaderOperations operations)
+    internal static void MapArchiveReader(this WebApplication app, OwnerBrowserAccess access, ReaderOperations operations,
+        DesktopOriginals? localFiles = null)
     {
         app.MapGet("/api/v1/archive", (HttpRequest request) =>
             Read(access, request, principal => operations.Snapshot(principal, principal.Workspace)))
@@ -156,8 +157,25 @@ internal static class ArchiveReaderEndpoints
             .WithName("ReadArchiveProfilePhotos").WithSummary("Read retained profile photos for a granted chat or captured sender");
 
         chatReader.MapGet("/messages/{message:long}/information", (HttpRequest request, long account, long chat, long message) =>
-            Read(access, request, principal => operations.MessageInformation(principal, Scope(principal, account), new(chat, message))))
+            Read(access, request, principal =>
+            {
+                var scope = Scope(principal, account);
+                return operations.MessageInformation(principal, scope, new(chat, message)) with
+                {
+                    LocalFileActions = localFiles?.Available(principal, scope) == true,
+                };
+            }))
             .WithName("ReadArchiveMessageInformation").WithSummary("Read retained message provenance and authorized attachment metadata");
+
+        if (localFiles is not null)
+            chatReader.MapPost("/messages/{message:long}/media/{media:long}/desktop", async (
+                HttpRequest request, long account, long chat, long message, long media, CancellationToken cancellation) =>
+            {
+                var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+                var command = await BrowserAccessEndpoints.ReadBodyAsync<DesktopOriginalCommand>(request, cancellation);
+                var result = await localFiles.RunAsync(principal, Scope(principal, account), new(chat, message), new(media), command.Action, cancellation);
+                return principal.Admit(() => TypedResults.Ok(result));
+            }).WithName("UseLocalDesktopOriginal").WithSummary("Copy the archive path, open it, or reveal it on the owner’s desktop");
 
         chatReader.MapGet("/messages/{message:long}/recordings/{recording:long}/transcript",
             (HttpRequest request, long account, long chat, long message, long recording, long? after) =>

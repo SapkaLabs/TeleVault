@@ -66,7 +66,7 @@ internal static class Program
     private static int RunOwned(DataDirectory data, ILocalInstance instance, DiagnosticLog diagnostics)
     {
         var archive = new LocalArchive(data, new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
-        var service = new DesktopService(archive, diagnostics, new WindowsBrowserLauncher());
+        var service = new DesktopService(archive, diagnostics, new WindowsBrowserLauncher(), new WindowsArchiveDesktopShell());
         var lifecycle = new DesktopLifecycle(service);
         var app = new DesktopApplication(service, lifecycle, diagnostics, data.Root,
             window => instance.Listen(command => HandleRequest(command, window, diagnostics)));

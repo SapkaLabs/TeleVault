@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using TeleVault.Platform;
 using TeleVault.Worker.Browser;
 using TeleVault.Worker.Storage;
 
@@ -10,11 +11,11 @@ namespace TeleVault.Worker;
 public sealed class ArchiveWorkerHost(Action<IServiceCollection>? registerModules = null) : IAsyncDisposable
 {
     internal static ArchiveWorkerHost ForArchive(LocalArchive archive, string assetDirectory,
-        Func<WorkerDiagnostics> diagnostics) => new(services =>
+        Func<WorkerDiagnostics> diagnostics, IArchiveDesktopShell? shell = null) => new(services =>
     {
         services.AddSingleton(diagnostics());
         archive.RegisterArchive(services);
-        archive.RegisterBrowser(services, assetDirectory);
+        archive.RegisterBrowser(services, assetDirectory, shell);
     });
 
     private readonly SemaphoreSlim _transition = new(1);

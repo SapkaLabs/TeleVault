@@ -17,3 +17,8 @@ internal interface IPublishedOriginal : IDisposable
 {
     void ReadVerified(MediaChunk chunk, Span<byte> destination);
 }
+
+internal interface ILocalPublishedOriginal : IPublishedOriginal
+{
+    string ManagedPath { get; }
+}
