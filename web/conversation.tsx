@@ -9,6 +9,7 @@ import { useDisplayTime } from "./display-time";
 import { peerKind, sameSenderRun } from "./timeline-groups";
 import { CopyMessageLink } from "./message-link";
 import { RichText } from "./rich-text";
+import { EditMarker } from "./edit-marker";
 
 type Context =
   | { kind: "details" | "media" }
@@ -234,9 +235,11 @@ export function Conversation({
               </button>}
               {row.deleted && expanded.has(key) && <ObservationHistory grant={grant} account={scope.account} anchor={row.anchor}
                 highlighted={hit?.observation} latestContent mediaReady={mediaReady} lock={lock} sequence={sequence} />}
-              {(row.deleted || row.revisions > 1 || row.edited_at !== null) && <button className="quiet"
+              {!row.deleted && row.edited_at !== null ? <EditMarker key={row.observation} grant={grant} account={scope.account}
+                row={row} lock={lock} history={event => open({ kind: "history", key: row.anchor }, event.currentTarget)} />
+              : (row.deleted || row.revisions > 1) && <button className="quiet"
                 onClick={event => open({ kind: "history", key: row.anchor }, event.currentTarget)}>
-                {row.edited_at !== null && !row.deleted ? "Edited · View captured history" : "View captured history"}
+                View captured history
               </button>}
               </li>
             </Fragment>;

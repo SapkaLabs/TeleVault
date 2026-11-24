@@ -79,6 +79,29 @@ internal static class ArchiveReaderEndpoints
                 new ReaderAnchor(chat, message), observation)))
             .WithName("ReadRetainedObservation").WithSummary("Read an authorized retained message body");
 
+        chatReader.MapGet("/messages/{message:long}/previous-edit", (HttpRequest request, long account, long chat, long message, long current,
+            CancellationToken cancellation) =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return Read(access, request, principal => new
+            {
+                previous = operations.PreviousEdit(principal, Scope(principal, account), new ReaderAnchor(chat, message), current),
+            });
+        }).WithName("ReadPreviousMessageEdit").WithSummary("Read the captured version preceding an authorized edit");
+
+        chatReader.MapGet("/edited", (HttpRequest request, long account, long chat, string? text, long? time, long? after,
+            CancellationToken cancellation) =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return Read(access, request, principal =>
+            {
+                if (time.HasValue != after.HasValue)
+                    throw new ArgumentException("Supply both edited message cursor fields.");
+                var cursor = time is { } stamp && after is { } observation ? new ReaderEditedCursor(stamp, observation) : null;
+                return operations.EditedMessages(principal, Scope(principal, account), chat, text, cursor);
+            });
+        }).WithName("ReadEditedMessages").WithSummary("List retained edited messages in an authorized chat");
+
         accountReader.MapPost("/search", async (HttpRequest request, long account, CancellationToken cancellation) =>
         {
             var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));

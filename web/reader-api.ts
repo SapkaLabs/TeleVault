@@ -57,6 +57,13 @@ const revision = z.object({
 const history = z.object({
   account: accountId, anchor, revisions: z.array(revision), next: z.nullable(z.int()),
 });
+const editPreview = z.object({ previous: z.nullable(z.object({ text, observed_at: timestamp })) });
+const editedCursor = z.object({ edited_at: z.int(), observation: z.int() });
+const editedPage = z.object({
+  count: z.int(),
+  messages: z.array(z.object({ anchor, observation: z.int(), text, edited_at: z.int() })),
+  next: z.nullable(editedCursor),
+});
 const hit = z.object({
   key: z.int(), anchor, observation: z.int(), chat_name: z.string(), text: z.string(), sent_at: timestamp, deleted: z.boolean(),
 });
@@ -95,6 +102,7 @@ export type TimelinePage = { page: "latest" } | { page: "before" | "after" | "ar
 export type Message = z.infer<typeof row>;
 export type Media = z.infer<typeof media>;
 export type TextEntity = z.infer<typeof textEntity>;
+export type EditedPage = z.infer<typeof editedPage>;
 export type SharedMedia = z.infer<typeof sharedMedia>;
 export type History = z.infer<typeof history>;
 export type Hit = z.infer<typeof hit>;
@@ -156,6 +164,18 @@ export const loadHistory = (grant: BrowserGrant, account: ChatScope["account"], 
 
 export const loadRetained = (grant: BrowserGrant, account: ChatScope["account"], key: Anchor, observation: number | undefined, signal: AbortSignal) =>
   load(history, grant, `${chatPath({ account, chat: key.chat })}/messages/${key.message}/retained${observation === undefined ? "" : `?observation=${observation}`}`, signal);
+
+export const loadPreviousEdit = (grant: BrowserGrant, account: ChatScope["account"], key: Anchor, current: number, signal: AbortSignal) =>
+  load(editPreview, grant, `${chatPath({ account, chat: key.chat })}/messages/${key.message}/previous-edit?current=${current}`, signal);
+
+export function loadEdited(grant: BrowserGrant, scope: ChatScope, text: string, after: EditedPage["next"], signal: AbortSignal) {
+  const params = new URLSearchParams({ text });
+  if (after) {
+    params.set("time", String(after.edited_at));
+    params.set("after", String(after.observation));
+  }
+  return load(editedPage, grant, `${chatPath(scope)}/edited?${params}`, signal);
+}
 
 export const searchArchive = (
   grant: BrowserGrant, account: ChatScope["account"], text: string, chat: ChatScope["chat"] | null,

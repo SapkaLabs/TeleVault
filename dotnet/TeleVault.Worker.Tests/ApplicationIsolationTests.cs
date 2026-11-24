@@ -174,6 +174,25 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void EditPreviewAndEditedQueryDistinguishEarlierVersionsAndFirstSeenEdited()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.CaptureRichReplies();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var edits = fixture.Reader.EditedMessages(principal, scope, fixture.FirstChat, null, null);
+        Assert.AreEqual(2, edits.Count);
+        CollectionAssert.AreEqual(new[] { 21L, 19L }, edits.Messages.Select(row => row.Anchor.Message).ToArray());
+        var present = fixture.Reader.EditedMessages(principal, scope, fixture.FirstChat, "archive", null).Messages.Single();
+        Assert.AreEqual(19L, present.Anchor.Message);
+        Assert.AreEqual("Reply from A", fixture.Reader.PreviousEdit(principal, scope, present.Anchor, present.Observation)?.Text);
+        var firstSeen = edits.Messages[0];
+        Assert.IsNull(fixture.Reader.PreviousEdit(principal, scope, firstSeen.Anchor, firstSeen.Observation));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.PreviousEdit(principal, scope,
+            new(fixture.FirstChat, Message), present.Observation));
+    }
+
+    [TestMethod]
     [DataRow("Capture.Receive")]
     [DataRow("Capture.ReceiveChannel")]
     [DataRow("Media.Download")]
@@ -319,8 +338,13 @@ public sealed class ApplicationIsolationTests
                 new PresentMessage("Reply from A", [], ReplyTo: 18, Entities: [new(ArchivedTextKind.Bold, 0, 5)]));
             var missingReply = new MessageObservation(peer, 20, new SourceTransition(0, 6), [5],
                 new PresentMessage("Missing original", [], ReplyTo: 88));
+            var edited = new MessageObservation(peer, 19, new SourceTransition(0, 7), [6],
+                new PresentMessage("Reply from archive", [], EditedAt: 1_700_000_010, ReplyTo: 18,
+                    Entities: [new(ArchivedTextKind.Bold, 0, 5)]));
+            var firstSeenEdited = new MessageObservation(peer, 21, new SourceTransition(0, 8), [7],
+                new PresentMessage("First seen edited", [], EditedAt: 1_700_000_011));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null,
-                [original, removal, reply, missingReply])));
+                [original, removal, reply, missingReply, edited, firstSeenEdited])));
         }
 
         private (LiveCaptureAuthority, long) Seed(long workspace, long user, string label)

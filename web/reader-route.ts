@@ -9,7 +9,8 @@ export type ReaderRoute =
   | { kind: "dashboard"; selected: Account | null }
   | { kind: "configuration"; section: "telegram-accounts" | "capture-policy" | "storage" }
   | { kind: "profile" }
-  | { kind: "viewer"; account: Account; chat: Chat | null; target: Target | null; search: "account" | "chat" | null; folder: ChatFolder }
+  | { kind: "viewer"; account: Account; chat: Chat | null; target: Target | null; search: "account" | "chat" | null;
+      folder: ChatFolder; edited: boolean }
   | { kind: "missing" };
 
 function positiveInteger(segment: string | undefined): number | null {
@@ -44,6 +45,7 @@ export function readRoute(path: string, query = ""): ReaderRoute {
     target: target !== null && (third === "messages" || third === "topics") ? { kind: third, id: target } : null,
     search: search === "account" || (search === "chat" && chat !== null) ? search : null,
     folder: folder === "archived" ? "archived" : positiveInteger(folder ?? undefined),
+    edited: chat !== null && params.get("show") === "edited",
   };
 }
 

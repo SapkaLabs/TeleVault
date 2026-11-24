@@ -12,6 +12,7 @@ const logic = build({
       export * from "./message-link";
       export * from "./reader-route";
       export * from "./rich-text";
+      export * from "./edit-marker";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -89,4 +90,11 @@ test("Rich text keeps nested ranges, omits malformed ranges, and only makes perm
   assert.equal(safeTextLink({ kind: "email" }, "studio@example.test"), "mailto:studio@example.test");
   assert.equal(safeTextLink({ kind: "text_url", value: "javascript:alert(1)" }, "click"), null);
   assert.equal(safeTextLink({ kind: "text_url", value: "https://example.test@invalid.test/" }, "click"), null);
+});
+
+test("Editing one of two repeated words marks exactly one removal and keeps the original spacing", async () => {
+  const { removedWords } = await logic;
+  const parts = removedWords("Proof   proof proof ready", "Proof proof ready");
+  assert.equal(parts.map(part => part.text).join(""), "Proof   proof proof ready");
+  assert.deepEqual(parts.filter(part => part.removed).map(part => part.text), ["proof"]);
 });

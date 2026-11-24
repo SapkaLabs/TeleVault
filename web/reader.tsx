@@ -14,6 +14,7 @@ import { PaneResize } from "./pane-resize";
 import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidths, type ViewerPane } from "./pane-widths";
 import { DisplayTimeProvider, useDisplayTime } from "./display-time";
 import { peerKind } from "./timeline-groups";
+import { EditedMessages } from "./edited-messages";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
@@ -286,7 +287,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
   navigate: Navigate; grant: BrowserGrant; tick: number; lock: () => void; mediaReady: boolean; notice: string; zoneControl: ReactNode;
 }) {
   const { dateTime } = useDisplayTime();
-  const { account, chat, search, target, folder } = route;
+  const { account, chat, search, target, folder, edited } = route;
   const [page, setPage] = useState<{ folder: ChatFolder; cursor: RosterCursor | null }>({ folder, cursor: null });
   const [loaded, setLoaded] = useState<{ folder: ChatFolder; value: Roster } | null>(null);
   const [groups, setGroups] = useState<ChatGroups | null>(null);
@@ -422,19 +423,23 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
     </nav>
     <div className="reader-body" data-active-view={search ? "search" : "archive"}>
       {notice && <p className="note replay-notice" role="status">{notice}</p>}
-      {scope && <div className="reader-conversation" hidden={search !== null}>
+      {scope && <div className="reader-conversation" hidden={search !== null || edited}>
         <div className="conversation-toolbar">
           <Follow to={viewerPath(account, null, undefined, folder)} navigate={navigate} className="quiet compact-back">Back to chats</Follow>
           <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">Search this chat</Follow>
+          <Follow to={viewerPath(account, chat, undefined, folder) + (folder === null ? "?" : "&") + "show=edited"}
+            navigate={navigate} className="quiet" focusKey="edited-messages">Edited messages</Follow>
         </div>
         {target?.kind === "topics" && <p className="note replay-notice">Topic details are unavailable. Showing all messages.</p>}
-        <Conversation key={`${chat}:${message ?? ""}`} grant={grant} scope={scope} sequence={tick} active={!search}
+        <Conversation key={`${chat}:${message ?? ""}`} grant={grant} scope={scope} sequence={tick} active={!search && !edited}
           lock={lock} mediaReady={mediaReady} message={message} hit={hit} restore={position?.anchor}
           reportContext={setDetailsOpen}
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
             resize={width => resize("details", width)} />}
           openMessage={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} />
       </div>}
+      {!search && edited && scope && <EditedMessages key={scope.chat} grant={grant} scope={scope} folder={folder}
+        lock={lock} navigate={navigate} sequence={tick} />}
       {!search && !scope && <section className="reader-welcome">
         <div><h1 tabIndex={-1} data-page-heading>Select a chat</h1><p className="note">Open a conversation from this account’s archive.</p>
           {roster?.chats.length === 0 && <Follow to="/configuration/capture-policy" navigate={navigate} className="quiet">Choose chats to capture</Follow>}</div>

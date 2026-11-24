@@ -29,6 +29,12 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderAnchor ResolveMessageLink(Principal principal, AccountArchive scope, TelegramMessageLink link) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ResolveTelegramMessageLink(scope, link));
 
+    internal ReaderEditPreview? PreviousEdit(Principal principal, AccountArchive scope, ReaderAnchor anchor, long current) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadPreviousEdit(scope, anchor, current));
+
+    internal ReaderEditedPage EditedMessages(Principal principal, AccountArchive scope, long chat, string? text, ReaderEditedCursor? after) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadEditedMessages(scope, chat, text, after));
+
     internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderTimeline(scope, chat, query));
 

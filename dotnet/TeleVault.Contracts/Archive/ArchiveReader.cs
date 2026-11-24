@@ -65,6 +65,10 @@ internal sealed record ReaderRevision(long Id, string? Text, long? SentAt, long?
     ReaderProvenance Provenance, ReaderResolution Resolution, bool Deleted, IReadOnlyList<ReaderMedia> Media,
     IReadOnlyList<ArchivedTextEntity>? Entities = null);
 internal sealed record ReaderHistory(long Account, ReaderAnchor Anchor, IReadOnlyList<ReaderRevision> Revisions, long? Next);
+internal sealed record ReaderEditPreview(string? Text, long? ObservedAt);
+internal sealed record ReaderEditedCursor(long EditedAt, long Observation);
+internal sealed record ReaderEditedMessage(ReaderAnchor Anchor, long Observation, string? Text, long EditedAt);
+internal sealed record ReaderEditedPage(int Count, IReadOnlyList<ReaderEditedMessage> Messages, ReaderEditedCursor? Next);
 
 internal sealed record ReaderMediaGroup(ReaderAnchor Anchor, long Observation, IReadOnlyList<ReaderMedia> Media);
 internal sealed record ReaderSharedMedia(IReadOnlyList<ReaderMediaGroup> Groups, long? Next);

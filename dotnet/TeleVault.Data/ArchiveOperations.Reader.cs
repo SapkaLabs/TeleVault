@@ -333,6 +333,49 @@ internal sealed partial class ArchiveOperations
     public ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after) =>
         History(scope, anchor, after, false, null);
 
+    public ReaderEditPreview? ReadPreviousEdit(AccountArchive scope, ReaderAnchor anchor, long current) => _database.Read(db =>
+    {
+        var peer = new PeerId(anchor.Chat);
+        var message = new SourceMessageId(anchor.Message);
+        var observation = new ObservationId(current);
+        var versions = db.InAccount<MessageObservationRow>(scope).Where(row =>
+            row.Message.PeerId == peer && row.Message.SourceId == message && !row.Deleted &&
+            row.Disposition == ObservationDisposition.Current);
+        if (!versions.Any(row => row.Id == observation && row.EditedAt != null))
+            throw MissingTarget();
+        return versions.Where(row => row.Id < observation).OrderByDescending(row => row.Id)
+            .Select(row => new ReaderEditPreview(row.Body, row.Batch.ObservedAt)).FirstOrDefault();
+    });
+
+    public ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after)
+    {
+        const int pageSize = 20;
+        string? filter = text?.Trim().ToLowerInvariant();
+        if (filter?.Length > 128 || after is { Observation: <= 0 })
+            throw new ArgumentException("Invalid edited message filter.");
+        return _database.Read(db =>
+        {
+            RequireChat(db, scope, chat);
+            var route = ReadRoute(db, scope, chat);
+            var edited = Conversation(db, route).Where(row => !row.Observation.Deleted && row.Observation.EditedAt != null);
+            if (!string.IsNullOrEmpty(filter))
+                edited = edited.Where(row => row.Observation.Body != null && row.Observation.Body.ToLower().Contains(filter));
+            int count = edited.Count();
+            if (after is { } cursor)
+            {
+                var observation = new ObservationId(cursor.Observation);
+                edited = edited.Where(row => row.Observation.EditedAt < cursor.EditedAt ||
+                    row.Observation.EditedAt == cursor.EditedAt && row.ObservationId < observation);
+            }
+            var rows = edited.OrderByDescending(row => row.Observation.EditedAt).ThenByDescending(row => row.ObservationId)
+                .Take(pageSize + 1).Select(row => new { row.PeerId, row.SourceId, row.ObservationId, row.Observation.Body, row.Observation.EditedAt })
+                .AsEnumerable().Select(row => new ReaderEditedMessage(new(row.PeerId.Value, row.SourceId.Value),
+                    row.ObservationId.Value, TruncatePreview(row.Body), row.EditedAt!.Value)).ToArray();
+            var last = rows.Length > pageSize ? rows[pageSize - 1] : null;
+            return new ReaderEditedPage(count, rows.Take(pageSize).ToArray(), last is null ? null : new(last.EditedAt, last.Observation));
+        });
+    }
+
     public ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation) =>
         History(scope, anchor, null, true, observation);
 
