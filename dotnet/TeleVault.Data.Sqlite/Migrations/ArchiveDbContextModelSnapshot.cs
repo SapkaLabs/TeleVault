@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124211251_ViewerTranscripts";
+    public override string LastMigrationId => "20261124214931_ViewerChangeFeed";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -253,10 +253,15 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("WorkspaceId", "AccountId", "Id");
+
                 b.HasIndex("WorkspaceId", "AccountId", "MediaId", "Delivery")
                     .IsUnique();
 
                 b.HasIndex("WorkspaceId", "AccountId", "MediaId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "ObservedAt", "Id")
+                    .HasFilter("State = 1");
 
                 b.ToTable("ArchivedTranscript");
             });
@@ -399,6 +404,8 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("WorkspaceId", "AccountId", "Receipt")
                     .IsUnique();
+
+                b.HasIndex("WorkspaceId", "AccountId", "ObservedAt", "Id");
 
                 b.ToTable("CaptureBatch");
             });
@@ -873,6 +880,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("WorkspaceId", "AccountId", "PollId");
 
+                b.HasIndex("WorkspaceId", "AccountId", "BatchId", "Id")
+                    .HasFilter("Deleted = 1 OR EditedAt IS NOT NULL");
+
                 b.HasIndex("WorkspaceId", "AccountId", "BatchId", "Ordinal")
                     .IsUnique();
 
@@ -957,6 +967,33 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "AccountId", "Selected", "Id");
 
                 b.ToTable("Peer");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ReaderChangeSettings", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Period")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("SeenThrough")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "UserId");
+
+                b.HasIndex("WorkspaceId", "UserId");
+
+                b.ToTable("ReaderChangeSettings");
             });
 
         modelBuilder.Entity("TeleVault.Data.ReaderSettings", b =>
@@ -1742,6 +1779,21 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.TelegramAccount", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ReaderChangeSettings", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "UserId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

@@ -218,6 +218,49 @@ export const loadAccounts = (grant: BrowserGrant, signal?: AbortSignal) =>
 export const loadDashboard = (grant: BrowserGrant, signal?: AbortSignal) =>
   load(dashboard, grant, `${base}/dashboard`, signal);
 
+export const changeKind = z.enum(["all", "edit", "deletion", "transcript", "reaction_withdrawal"]);
+export const changePeriod = z.enum(["all", "week", "month"]);
+const changeFilters = z.object({ kind: changeKind, period: changePeriod });
+const changeCursor = z.object({ observed_at: z.int(), commit: z.int(), ordinal: z.int(), kind: changeKind });
+const changeItem = z.object({
+  cursor: changeCursor, anchor, chat_name: z.string(), preview: z.nullable(z.string()),
+  observation: z.nullable(z.int()), recording: z.nullable(z.int()), source: z.nullable(z.string()),
+  provenance: z.enum(["live", "backfill", "reconciliation", "legacy"]),
+});
+const changePage = z.object({
+  chat_name: z.nullable(z.string()), filters: changeFilters, items: z.array(changeItem), next: z.nullable(changeCursor),
+  through_commit: z.int(), unseen: z.nullable(z.int()),
+});
+export type ChangeFilters = z.infer<typeof changeFilters>;
+export type ChangeItem = z.infer<typeof changeItem>;
+export type ChangeFeedCursor = z.infer<typeof changeCursor>;
+export type ChangePage = z.infer<typeof changePage>;
+
+export function loadChangeFeed(grant: BrowserGrant, account: ChatScope["account"], chat: ChatScope["chat"] | null,
+  filters: ChangeFilters | null, before: ChangeFeedCursor | null, signal: AbortSignal) {
+  const params = new URLSearchParams();
+  if (chat !== null) params.set("chat", String(chat));
+  if (filters) {
+    params.set("kind", filters.kind);
+    params.set("period", filters.period);
+  }
+  if (before) {
+    params.set("at", String(before.observed_at));
+    params.set("before", String(before.commit));
+    params.set("ordinal", String(before.ordinal));
+    params.set("beforeKind", before.kind);
+  }
+  return load(changePage, grant, `${accountPath(account)}/changes?${params}`, signal);
+}
+
+export function writeChangeFeed(grant: BrowserGrant, account: ChatScope["account"],
+  command: { kind: "filters"; filters: ChangeFilters } | { kind: "seen"; through: number }, signal: AbortSignal) {
+  return request(`${accountPath(account)}/changes/${command.kind}`, {
+    method: "PUT", signal, headers: { ...auth(grant), "Content-Type": "application/json" },
+    body: JSON.stringify(command.kind === "filters" ? command.filters : { through_commit: command.through }),
+  });
+}
+
 export function loadRoster(grant: BrowserGrant, account: ChatScope["account"], after: RosterCursor | null, signal: AbortSignal, folder: ChatFolder = null) {
   const params = new URLSearchParams();
   if (after) {

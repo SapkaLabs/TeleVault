@@ -49,6 +49,16 @@ internal sealed class TelegramAccountGrant : IAccountRow
     public ApplicationUserId UserId { get; init; }
 }
 
+internal sealed class ReaderChangeSettings : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public ApplicationUserId UserId { get; init; }
+    public ReaderChangeKind Kind { get; set; }
+    public ReaderChangePeriod Period { get; set; } = ReaderChangePeriod.Week;
+    public long SeenThrough { get; set; }
+}
+
 internal sealed class SecurityAuditEvent : IWorkspaceRow
 {
     public WorkspaceId WorkspaceId { get; init; }

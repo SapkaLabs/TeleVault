@@ -136,12 +136,13 @@ export function RevisionComparison({ earlier, later, account, mediaReady, tagLin
   </div>;
 }
 
-export function ObservationHistory({ grant, account, anchor, highlighted, latestContent, mediaReady, lock, sequence, tagLink }: {
+export function ObservationHistory({ grant, account, anchor, highlighted, startAt, latestContent, mediaReady, lock, sequence, tagLink }: {
   grant: BrowserGrant; account: ChatScope["account"]; anchor: Anchor; highlighted?: number; latestContent?: boolean;
-  mediaReady: boolean; lock: () => void; sequence?: number; tagLink?: TagLink;
+  startAt?: number; mediaReady: boolean; lock: () => void; sequence?: number; tagLink?: TagLink;
 }) {
   const { dateTime } = useDisplayTime();
   const [history, setHistory] = useState<History | null>(null);
+  const [start, setStart] = useState(startAt !== undefined && startAt > 1 ? startAt - 1 : null);
   const [after, setAfter] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -153,7 +154,7 @@ export function ObservationHistory({ grant, account, anchor, highlighted, latest
       setError("");
       const page = latestContent
         ? await loadRetained(grant, account, anchor, highlighted, controller.signal)
-        : await loadHistory(grant, account, anchor, after, controller.signal);
+        : await loadHistory(grant, account, anchor, after ?? start, controller.signal);
       if (!controller.signal.aborted) setHistory(current => current && after !== null
         ? { ...page, revisions: [...current.revisions.filter(row => !page.revisions.some(item => item.id === row.id)), ...page.revisions] }
         : page);
@@ -163,7 +164,7 @@ export function ObservationHistory({ grant, account, anchor, highlighted, latest
       else setError("Could not load captured history.");
     });
     return () => controller.abort();
-  }, [grant, account, anchor.chat, anchor.message, highlighted, latestContent, lock, sequence, after, retry]);
+  }, [grant, account, anchor.chat, anchor.message, highlighted, latestContent, lock, sequence, start, after, retry]);
 
   const previous = new Map<number, Revision>();
   let preceding: Revision | undefined;
@@ -181,6 +182,9 @@ export function ObservationHistory({ grant, account, anchor, highlighted, latest
       {history.first_seen_edited && "This message was already edited when first captured. "}
       Only captured observations appear here. Earlier or intermediate changes may be missing.
     </p>}
+    {start !== null && <button className="quiet" type="button" onClick={() => { setStart(null); setAfter(null); }}>
+      Show history from the beginning
+    </button>}
     <ol className="revision-list" aria-label={latestContent ? "Latest retained content" : "Captured observations"}>
       {history?.revisions.map(item => {
         const earlier = previous.get(item.id);

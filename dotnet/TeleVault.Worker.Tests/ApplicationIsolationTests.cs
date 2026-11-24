@@ -474,6 +474,81 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ChangeFeedPagesMixedCapturedHistoryAndTracksUnseenIndependentlyOfItsFilters()
+    {
+        using var fixture = new ArchiveFixture();
+        long otherChat = fixture.CaptureChangeFeed();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var first = fixture.Reader.Changes(principal, scope, new());
+        Assert.AreEqual(new ReaderChangeFilters(ReaderChangeKind.All, ReaderChangePeriod.Week), first.Filters);
+        Assert.AreEqual(24, first.Items.Count);
+        Assert.IsNotNull(first.Next);
+        var earlier = fixture.Reader.Changes(principal, scope, new(Before: first.Next));
+        Assert.IsNull(earlier.Next);
+        Assert.IsNull(earlier.Unseen);
+        var items = first.Items.Concat(earlier.Items).ToArray();
+        Assert.AreEqual(29, items.Length);
+        Assert.AreEqual(items.Length, items.Select(item => item.Cursor).Distinct().Count());
+        CollectionAssert.AreEqual(items.OrderByDescending(item => item.Cursor.ObservedAt)
+            .ThenByDescending(item => item.Cursor.Commit).Select(item => item.Cursor).ToArray(),
+            items.Select(item => item.Cursor).ToArray());
+        Assert.IsTrue(items.All(item => item.Anchor.Chat == fixture.FirstChat && item.Provenance == ReaderProvenance.Live));
+        Assert.IsNotNull(items.Single(item => item.Cursor.Kind == ReaderChangeKind.Deletion).Preview);
+        Assert.AreEqual("Synthetic connector", items.First(item => item.Cursor.Kind == ReaderChangeKind.Transcript).Source);
+        Assert.AreEqual("Acoustic packing list.", items.First(item => item.Cursor.Kind == ReaderChangeKind.Transcript).Preview);
+        Assert.AreEqual(18L, items.Single(item => item.Cursor.Kind == ReaderChangeKind.ReactionWithdrawal).Anchor.Message);
+        Assert.AreEqual(30, first.Unseen);
+
+        var preferred = new ReaderChangeFilters(ReaderChangeKind.Transcript, ReaderChangePeriod.Month);
+        fixture.Reader.SaveChangeFilters(principal, scope, preferred);
+        var filtered = fixture.Reader.Changes(principal, scope, new());
+        Assert.AreEqual(preferred, filtered.Filters);
+        Assert.AreEqual(2, filtered.Items.Count);
+        Assert.AreEqual(30, filtered.Unseen);
+
+        var chat = fixture.Reader.Changes(principal, scope, new(otherChat));
+        Assert.AreEqual(new ReaderChangeFilters(ReaderChangeKind.All, ReaderChangePeriod.All), chat.Filters);
+        Assert.IsNull(chat.Unseen);
+        Assert.AreEqual("Old second chat edit", chat.Items.Single().Preview);
+        Assert.AreEqual(otherChat, chat.Items.Single().Anchor.Chat);
+        Assert.AreEqual(0, fixture.Reader.Changes(principal, scope, new(otherChat,
+            new(ReaderChangeKind.All, ReaderChangePeriod.Week))).Items.Count);
+        Assert.AreEqual(preferred, fixture.Reader.Changes(principal, scope, new()).Filters);
+
+        fixture.CaptureAdditionalChange();
+        fixture.Reader.MarkChangesSeen(principal, scope, first.ThroughCommit);
+        var afterMark = fixture.Reader.Changes(principal, scope, new());
+        Assert.AreEqual(1, afterMark.Unseen);
+        fixture.Reader.MarkChangesSeen(principal, scope, afterMark.ThroughCommit);
+        fixture.Reader.MarkChangesSeen(principal, scope, first.ThroughCommit);
+        Assert.AreEqual(0, fixture.Reader.Changes(principal, scope, new()).Unseen);
+    }
+
+    [TestMethod]
+    public void ChangeFeedKeepsOverlappingSourceMessagesPrivateAcrossAccountsAndRevokedGrants()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.CaptureChangeFeed();
+        var scope = fixture.First.Scope;
+        var foreign = PrincipalFixture.Local(WorkspaceB);
+        var outside = fixture.Reader.Changes(foreign, fixture.Second.Scope, new(fixture.SecondChat));
+        var item = outside.Items.Single();
+        Assert.AreEqual(18L, item.Anchor.Message);
+        Assert.AreEqual("Other account edit", item.Preview);
+        Assert.AreEqual(ReaderChangeKind.Edit, item.Cursor.Kind);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.Changes(foreign, scope, new()));
+        var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime));
+        var bearer = PrincipalFixture.Authorize(access);
+        var grant = access.ResolvePrincipal(bearer);
+        Assert.IsTrue(fixture.Reader.Changes(grant, scope, new(Filters: new(ReaderChangeKind.Transcript, ReaderChangePeriod.All)))
+            .Items.All(change => change.Recording.HasValue && change.Preview is not null));
+        access.Revoke(bearer);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => fixture.Reader.Changes(grant, scope,
+            new(Filters: new(ReaderChangeKind.Transcript, ReaderChangePeriod.All))));
+    }
+
+    [TestMethod]
     public void ReactionTimelineRetainsDropsAndReturnsAtObservationTimeWithinTheSelectedAccount()
     {
         using var fixture = new ArchiveFixture();
@@ -974,6 +1049,46 @@ public sealed class ApplicationIsolationTests
             var deleted = new MessageObservation(peer, (int)Message, new SourceTransition(0, 6), [5], new DeletedMessage());
             var reaction = new ReactionObservation(peer, 18, new ArchiveReactionSet([new(ArchivedReactionKind.Emoji, "👍", 1)]));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 2, Guid.NewGuid(), null, [edit, added, deleted, reaction])));
+        }
+
+        internal long CaptureChangeFeed()
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var other = new TelegramPeer(TelegramPeerKind.Channel, 411);
+            long time = DashboardTime.ToUnixTimeSeconds();
+            CaptureTranscriptRevisions(time - 60);
+            CaptureWhileExporting(time - 60);
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [new(other, "Synthetic second chat")]));
+            var catalog = _archive.ReadTelegramCatalog(First.Scope, 0, "second");
+            long otherChat = catalog.Chats.Single().Id;
+            Assert.IsNotNull(_archive.TrySetTelegramSelection(First.Scope, catalog.Revisions.Desired, [new(otherChat, true)]));
+            var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+
+            _captureClock.UtcNow = DashboardTime.AddDays(-10);
+            var old = new MessageObservation(other, 18, new SourceTransition(411, 4), [18],
+                new PresentMessage("Old second chat edit", [], EditedAt: _captureClock.UtcNow.ToUnixTimeSeconds()));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 3, Guid.NewGuid(), null, [old])));
+
+            _captureClock.UtcNow = DashboardTime;
+            var changes = Enumerable.Range(0, 24).Select(index => (CaptureInput)new MessageObservation(peer, 18,
+                new SourceTransition(0, 7 + index), [(byte)(21 + index)],
+                new PresentMessage($"Captured edit {index + 1}", [], EditedAt: time - 30 + index)));
+            var withdrawal = new ReactionObservation(peer, 18, new ArchiveReactionSet([]));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 4, Guid.NewGuid(), null, [.. changes, withdrawal])));
+
+            var foreignPeer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var foreignEdit = new MessageObservation(foreignPeer, 18, new SourceTransition(0, 3), [91],
+                new PresentMessage("Other account edit", [], EditedAt: time - 20));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(Second, 1, Guid.NewGuid(), null, [foreignEdit])));
+            return otherChat;
+        }
+
+        internal void CaptureAdditionalChange()
+        {
+            var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+            var edit = new MessageObservation(new(TelegramPeerKind.Group, 99), 18, new SourceTransition(0, 31), [52],
+                new PresentMessage("After the last seen marker", [], EditedAt: DashboardTime.ToUnixTimeSeconds()));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 5, Guid.NewGuid(), null, [edit])));
         }
 
         internal void CaptureReactionChanges()

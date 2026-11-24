@@ -27,6 +27,30 @@ function memoryHistory() {
   };
 }
 
+test("Account and chat change feeds and historical observations round-trip through navigation", async () => {
+  const { changeFeedPath, observationPath, readRoute, readerNavigation } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  assert.equal(routes.open(changeFeedPath(2)).changes, true);
+  const chat = routes.open(changeFeedPath(2, 91, "archived"));
+  assert.equal(chat.chat, 91);
+  assert.equal(chat.folder, "archived");
+  assert.equal(chat.changes, true);
+  const selected = routes.open(observationPath(2, 91, 17, 401, "archived"));
+  assert.equal(selected.observation, 401);
+  assert.deepEqual(selected.target, { kind: "messages", id: 17 });
+  assert.equal(selected.changes, undefined);
+  assert.deepEqual(selected, readRoute(browser.location.pathname, browser.location.search));
+  browser.move(-1);
+  assert.deepEqual(routes.current(), chat);
+  browser.move(-1);
+  assert.equal(routes.current().chat, null);
+  browser.move(1);
+  assert.deepEqual(routes.current(), chat);
+  browser.move(1);
+  assert.deepEqual(routes.current(), selected);
+});
+
 test("Dashboard, viewer, chat and message resolve on Back, Forward and reload", async () => {
   const { readRoute, readerNavigation, viewerPath } = await contract;
   const browser = memoryHistory();

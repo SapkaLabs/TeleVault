@@ -34,6 +34,9 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderChatGroups ReadReaderChatGroups(AccountArchive scope);
     ReaderPollHistory ReadReaderPollHistory(AccountArchive scope, ReaderAnchor anchor, ReaderPollCursor? after);
     ReaderReactionHistory ReadReaderReactionHistory(AccountArchive scope, ReaderAnchor anchor, ReaderReactionCursor? after);
+    ReaderChangePage ReadChanges(AccountArchive scope, long user, ReaderChangeQuery query, DateTimeOffset now);
+    void SaveChangeFilters(AccountArchive scope, long user, ReaderChangeFilters filters);
+    void MarkChangesSeen(AccountArchive scope, long user, long throughCommit);
     long? TryRetainTranscript(LiveCaptureAuthority authority, MediaRevisionId revision, Guid delivery, long? expected, TranscriptResult result);
     ReaderTranscriptPage ReadTranscript(AccountArchive scope, ReaderAnchor anchor, MediaRevisionId revision, long? after);
     long? FirstExportDate(AccountArchive scope, long chat);

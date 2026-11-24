@@ -10,5 +10,7 @@ internal interface IArchiveDatabase : IDisposable
     SqliteRuntime ReadRuntime();
     ReaderSearchResult Search(ArchiveDbContext db, AccountArchive scope, ReaderSearchQuery query,
         string[] terms);
+    ReaderChangeResults ReadChangeRows(ArchiveDbContext db, AccountArchive scope, long? chat, ReaderChangeKind kind,
+        long? since, ReaderChangeCursor? before, long? seen);
     void RebuildSearch(ArchiveDbContext db);
 }

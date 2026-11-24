@@ -43,8 +43,8 @@ function orderedRows(prior: Message[], received: Message[], direction: "before" 
 }
 
 export function Conversation({
-  grant, scope, sequence, lock, mediaReady, active, hit, message, recording, expandTranscripts, restore,
-  openMessage, openRecording, openChat, openExport, reportContext, resize, tagLink,
+  grant, scope, sequence, lock, mediaReady, active, hit, message, recording, observation, expandTranscripts, restore,
+  openMessage, openRecording, openChat, openExport, openChanges, reportContext, resize, tagLink,
 }: {
   grant: BrowserGrant;
   scope: ChatScope;
@@ -54,12 +54,14 @@ export function Conversation({
   hit?: Hit;
   message?: number;
   recording?: number;
+  observation?: number;
   expandTranscripts: boolean;
   restore?: Anchor & { offset: number };
   openMessage: (anchor: Anchor) => void;
   openRecording: (anchor: Anchor, recording: number) => void;
   openChat: (chat: ChatScope["chat"]) => void;
   openExport: () => void;
+  openChanges: () => void;
   tagLink: TagLink;
   reportContext: (open: boolean) => void;
   resize: ReactNode;
@@ -70,7 +72,9 @@ export function Conversation({
   const [context, setContext] = useState<Context | null>(
     recording !== undefined && message !== undefined
       ? { kind: "transcript", key: { chat: scope.chat, message }, recording }
-      : hit?.deleted ? { kind: "history", key: hit.anchor, observation: hit.observation } : null,
+      : observation !== undefined && message !== undefined
+        ? { kind: "history", key: { chat: scope.chat, message }, observation }
+        : hit?.deleted ? { kind: "history", key: hit.anchor, observation: hit.observation } : null,
   );
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -194,7 +198,7 @@ export function Conversation({
   }
 
   function close() {
-    if (context?.kind === "transcript") {
+    if (context?.kind === "transcript" || (context?.kind === "history" && observation !== undefined)) {
       openMessage(context.key);
       return;
     }
@@ -386,6 +390,7 @@ export function Conversation({
           <dt>Selection revision</dt><dd>Desired {state.summary.desired_revision} · Applied {state.summary.applied_revision}</dd>
         </dl>
         <button className="quiet" type="button" onClick={openExport}>Export chat</button>
+        <button className="quiet" type="button" onClick={openChanges}>What changed in this chat</button>
       </>}
       {context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence} lock={lock} openRecording={openRecording}
         open={key => {
@@ -395,8 +400,8 @@ export function Conversation({
       {active && context.kind === "transcript" && <TranscriptPanel access={{ grant, lock, anchor: context.key }}
         account={scope.account} recording={context.recording} summary={sequence}
         renderRecording={item => <MediaList items={[item]} account={scope.account} ready={mediaReady} />} />}
-      {context.kind === "history" && <ObservationHistory key={keyOf(context.key)} grant={grant} sequence={sequence}
-        account={scope.account} anchor={context.key} highlighted={context.observation} mediaReady={mediaReady} lock={lock}
+      {active && context.kind === "history" && <ObservationHistory key={keyOf(context.key)} grant={grant} sequence={sequence}
+        account={scope.account} anchor={context.key} highlighted={context.observation} startAt={observation} mediaReady={mediaReady} lock={lock}
         tagLink={tagLink} />}
     </aside>}
   </div>;

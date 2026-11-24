@@ -22,6 +22,7 @@ const logic = build({
       export * from "./reactions";
       export * from "./transcripts";
       export * from "./chat-export";
+      export * from "./archive-changes";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -30,6 +31,18 @@ const logic = build({
   const module = { exports: {} };
   new Function("require", "module", result.outputFiles[0].text)(require, module);
   return module.exports;
+});
+
+test("Change feed groups by display day while preserving capture order and chat identity", async () => {
+  const { groupChanges, makeDisplayTime } = await logic;
+  const display = makeDisplayTime("America/New_York");
+  const midnight = Date.UTC(2024, 2, 10, 5) / 1000;
+  const rows = [[midnight, 28, 91], [midnight, 27, 92], [midnight - 1, 26, 91]].map(([observed_at, commit, chat]) => ({
+    cursor: { observed_at, commit, ordinal: 0, kind: "edit" },
+    anchor: { chat, message: 17 },
+  }));
+  assert.deepEqual(groupChanges(rows, display.day).map(group => [group.day, group.items.map(row => row.anchor.chat)]),
+    [["2024-03-10", [91, 92]], ["2024-03-09", [91]]]);
 });
 
 test("Export selections use display-zone dates and allow either end to be cleared", async () => {

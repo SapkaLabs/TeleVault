@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { loadStorage, type DashboardAccount, type DashboardSample, type Storage } from "./reader-api";
-import { dashboardPath, viewerPath } from "./reader-route";
+import { changeFeedPath, dashboardPath, viewerPath } from "./reader-route";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { WorkPanel } from "./work";
 import { useDisplayTime } from "./display-time";
@@ -108,6 +108,7 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
     {sample && selected !== null && !account && <p role="status">This archive is unavailable.</p>}
     {account && <>
       <section className="dashboard-panel account-summary" aria-label="Account status">
+        <Follow to={changeFeedPath(account.id)} navigate={navigate} className="quiet">What changed</Follow>
         <CaptureStatus account={account} />
         {account.needs_attention && <span className="error">Needs attention</span>}
         <p className="note">{account.last_capture_at ? `Last capture ${displayTime(account.last_capture_at)}` : "No capture recorded"}</p>

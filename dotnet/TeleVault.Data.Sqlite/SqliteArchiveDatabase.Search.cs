@@ -162,12 +162,18 @@ internal sealed partial class SqliteArchiveDatabase
 
     private static SqliteCommand SearchCommand(ArchiveDbContext db, AccountArchive scope, long? peer, string term)
     {
+        var command = ScopedReadCommand(db, scope, peer);
+        command.Parameters.AddWithValue("$term", term);
+        return command;
+    }
+
+    private static SqliteCommand ScopedReadCommand(ArchiveDbContext db, AccountArchive scope, long? peer)
+    {
         var command = ((SqliteConnection)db.Database.GetDbConnection()).CreateCommand();
         command.Transaction = (SqliteTransaction)db.Database.CurrentTransaction!.GetDbTransaction();
         command.Parameters.AddWithValue("$workspace", scope.WorkspaceId);
         command.Parameters.AddWithValue("$account", scope.AccountId);
         command.Parameters.AddWithValue("$peer", (object?)peer ?? DBNull.Value);
-        command.Parameters.AddWithValue("$term", term);
         return command;
     }
 }

@@ -91,6 +91,15 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderSearchResult Search(Principal principal, AccountArchive scope, ReaderSearchQuery query) =>
         AccessAdmission.InAccount(principal, scope, () => archive.SearchReader(scope, query));
 
+    internal ReaderChangePage Changes(Principal principal, AccountArchive scope, ReaderChangeQuery query) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadChanges(scope, principal.ApplicationUser, query, Now));
+
+    internal void SaveChangeFilters(Principal principal, AccountArchive scope, ReaderChangeFilters filters) =>
+        AccessAdmission.InAccount(principal, scope, () => { archive.SaveChangeFilters(scope, principal.ApplicationUser, filters); return true; });
+
+    internal void MarkChangesSeen(Principal principal, AccountArchive scope, long throughCommit) =>
+        AccessAdmission.InAccount(principal, scope, () => { archive.MarkChangesSeen(scope, principal.ApplicationUser, throughCommit); return true; });
+
     internal ReaderPreferences ReadPreferences(Principal principal, long workspace) =>
         AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderPreferences(workspace));
 

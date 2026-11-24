@@ -9,7 +9,7 @@ import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
-import { dashboardPath, readerNavigation, readRoute, recordingPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
+import { changeFeedPath, dashboardPath, readerNavigation, readRoute, recordingPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
 import { type TagSearch } from "./search-tag";
 import { PaneResize } from "./pane-resize";
 import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidths, type ViewerPane } from "./pane-widths";
@@ -18,6 +18,7 @@ import { peerKind } from "./timeline-groups";
 import { ChangedMessages } from "./changed-messages";
 import { ActionMenu } from "./action-menu";
 import { ArchiveStatistics } from "./archive-statistics";
+import { ArchiveChanges } from "./archive-changes";
 import { ChatExportDialog } from "./chat-export";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
@@ -219,7 +220,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const viewer = route.kind === "viewer";
   const workspaceClass = viewer ? "archive viewer-shell" : "archive workspace-shell";
   return <main className={workspaceClass} data-theme={preferences?.theme ?? "system"}
-    data-chat-open={viewer && (route.chat !== null || route.statistics) && account !== undefined} data-search-open={viewer && route.search !== null}>
+    data-chat-open={viewer && (route.chat !== null || route.statistics || route.changes) && account !== undefined} data-search-open={viewer && route.search !== null}>
     <header className="masthead">
       <div className="masthead-brand">
         <span className="brand-icon" aria-hidden="true">TV</span><span className="wordmark">TeleVault</span>
@@ -233,6 +234,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
         {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetry(value => value + 1)}>Refresh archive</button>}
         <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
         {viewer && account ? <ActionMenu label="Viewer menu" description="Local administrator · Original downloads allowed">
+          <Follow to={changeFeedPath(account.id)} navigate={navigate} menu>What changed</Follow>
           <Follow to="/" navigate={navigate} menu>Dashboard</Follow>
           <Follow to={viewerPath(account.id) + "?view=statistics"} navigate={navigate} menu>Statistics</Follow>
           <Follow to={dashboardPath(account.id)} navigate={navigate} menu>Archive status</Follow>
@@ -304,7 +306,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   notice: string; zoneControl: ReactNode;
 }) {
   const { dateTime } = useDisplayTime();
-  const { account, chat, search, target, folder, filter, statistics, recording } = route;
+  const { account, chat, search, target, folder, filter, statistics, recording, changes, observation } = route;
   const [page, setPage] = useState<{ folder: ChatFolder; cursor: RosterCursor | null }>({ folder, cursor: null });
   const [loaded, setLoaded] = useState<{ folder: ChatFolder; value: Roster } | null>(null);
   const [groups, setGroups] = useState<ChatGroups | null>(null);
@@ -447,11 +449,12 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
     </nav>
     <div className="reader-body" data-active-view={search ? "search" : "archive"}>
       {notice && <p className="note replay-notice" role="status">{notice}</p>}
-      {scope && <div className="reader-conversation" hidden={search !== null || filter !== null || statistics}>
+      {scope && <div className="reader-conversation" hidden={search !== null || filter !== null || statistics || changes}>
         <div className="conversation-toolbar">
           <Follow to={viewerPath(account, null, undefined, folder)} navigate={navigate} className="quiet compact-back">Back to chats</Follow>
           <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">Search this chat</Follow>
           <ActionMenu label="More actions">
+            <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>
             <Follow to={viewerQuery("show=edited")} navigate={navigate} menu>Edited messages</Follow>
             <Follow to={viewerQuery("show=deleted")} navigate={navigate} menu>Deleted messages</Follow>
             <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>
@@ -469,25 +472,28 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           <button className="quiet" onClick={() => location.reload()}>Reload and sign in</button>
         </p>}
         {target?.kind === "topics" && <p className="note replay-notice">Topic details are unavailable. Showing all messages.</p>}
-        <Conversation key={`${chat}:${message ?? ""}:${recording ?? ""}`} grant={grant} scope={scope} sequence={tick} active={!search && !filter && !statistics}
-          lock={lock} mediaReady={mediaReady} message={message} recording={recording} expandTranscripts={expandTranscripts}
+        <Conversation key={`${chat}:${message ?? ""}:${recording ?? ""}:${observation ?? ""}`} grant={grant} scope={scope} sequence={tick} active={!search && !filter && !statistics && !changes}
+          lock={lock} mediaReady={mediaReady} message={message} recording={recording} observation={observation} expandTranscripts={expandTranscripts}
           hit={hit} restore={position?.anchor}
           reportContext={setDetailsOpen}
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
             resize={width => resize("details", width)} />}
           openChat={chatId => navigate(viewerPath(account, chatId, undefined, folder))}
           openExport={() => setExportChat(scope.chat)}
+          openChanges={() => navigate(changeFeedPath(account, scope.chat, folder))}
           openRecording={(anchor, id) => navigate(recordingPath(account, anchor.chat, anchor.message, id, folder))}
           tagLink={{ path: token => tagSearchPath(path, { token, scope: "chat" }), navigate }}
           openMessage={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} />
       </div>}
-      {scope && exportChat === scope.chat && !search && !filter && !statistics &&
+      {scope && exportChat === scope.chat && !search && !filter && !statistics && !changes &&
         <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} close={() => setExportChat(null)} />}
-      {!search && !statistics && filter && scope && <ChangedMessages key={`${scope.chat}:${filter}`}
+      {!search && !statistics && !changes && filter && scope && <ChangedMessages key={`${scope.chat}:${filter}`}
         grant={grant} scope={scope} folder={folder} lock={lock} navigate={navigate} sequence={tick} kind={filter} />}
       {!search && statistics && <ArchiveStatistics key={`${account}:${chat}`}
         grant={grant} account={account} chat={chat} lock={lock} navigate={navigate} back={path} revision={tick} />}
-      {!search && !scope && !statistics && <section className="reader-welcome">
+      {!search && changes && <ArchiveChanges key={`${account}:${chat}`} grant={grant} account={account} chat={chat}
+        folder={folder} tick={tick} lock={lock} navigate={navigate} />}
+      {!search && !scope && !statistics && !changes && <section className="reader-welcome">
         <div><h1 tabIndex={-1} data-page-heading>Select a chat</h1><p className="note">Open a conversation from this account’s archive.</p>
           {roster?.chats.length === 0 && <Follow to="/configuration/capture-policy" navigate={navigate} className="quiet">Choose chats to capture</Follow>}</div>
       </section>}

@@ -55,6 +55,34 @@ internal static class ArchiveReaderEndpoints
             return Read(access, request, principal => operations.Statistics(principal, Scope(principal, account), chat, refresh == true));
         }).WithName("ReadArchiveStatistics").WithSummary("Read statistics scoped to a granted account or chat");
 
+        accountReader.MapGet("/changes", (HttpRequest request, long account, long? chat, string? kind, string? period,
+            long? at, long? before, int? ordinal, string? beforeKind) => Read(access, request, principal =>
+        {
+            if ((kind is null) != (period is null) ||
+                (at.HasValue || before.HasValue || ordinal.HasValue || beforeKind is not null) &&
+                (!at.HasValue || !before.HasValue || !ordinal.HasValue || beforeKind is null))
+                throw new ArgumentException("Supply complete change filters and page position.");
+            var filters = kind is null ? null : new ReaderChangeFilters(ReadChangeKind(kind), ReadChangePeriod(period!));
+            var cursor = at is { } time ? new ReaderChangeCursor(time, before!.Value, ordinal!.Value, ReadChangeKind(beforeKind!)) : null;
+            return operations.Changes(principal, Scope(principal, account), new(chat, filters, cursor));
+        })).WithName("ReadArchiveChanges").WithSummary("Read retained changes in one authorized account or chat");
+
+        accountReader.MapPut("/changes/filters", async (HttpRequest request, long account, CancellationToken cancellation) =>
+        {
+            var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+            var filters = await BrowserAccessEndpoints.ReadBodyAsync<ReaderChangeFilters>(request, cancellation);
+            operations.SaveChangeFilters(grant, Scope(grant, account), filters);
+            return TypedResults.NoContent();
+        }).WithName("SaveArchiveChangeFilters").WithSummary("Save a reader’s filters for the account change feed");
+
+        accountReader.MapPut("/changes/seen", async (HttpRequest request, long account, CancellationToken cancellation) =>
+        {
+            var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+            var seen = await BrowserAccessEndpoints.ReadBodyAsync<ReaderChangeSeen>(request, cancellation);
+            operations.MarkChangesSeen(grant, Scope(grant, account), seen.ThroughCommit);
+            return TypedResults.NoContent();
+        }).WithName("MarkArchiveChangesSeen").WithSummary("Mark one account’s change records seen through an admitted archive position");
+
         accountReader.MapPost("/telegram-message-link", async (HttpRequest request, long account, CancellationToken cancellation) =>
         {
             var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
@@ -199,6 +227,19 @@ internal static class ArchiveReaderEndpoints
     }
 
     private static AccountArchive Scope(Principal principal, long account) => new(principal.Workspace, account);
+
+    private static ReaderChangeKind ReadChangeKind(string kind) => kind switch
+    {
+        "all" => ReaderChangeKind.All, "edit" => ReaderChangeKind.Edit, "deletion" => ReaderChangeKind.Deletion,
+        "transcript" => ReaderChangeKind.Transcript, "reaction_withdrawal" => ReaderChangeKind.ReactionWithdrawal,
+        _ => throw new ArgumentException("Invalid change kind."),
+    };
+
+    private static ReaderChangePeriod ReadChangePeriod(string period) => period switch
+    {
+        "all" => ReaderChangePeriod.All, "week" => ReaderChangePeriod.Week, "month" => ReaderChangePeriod.Month,
+        _ => throw new ArgumentException("Invalid change period."),
+    };
 
     private static DateOnly ReadCalendarDay(string value) =>
         DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var result) &&
