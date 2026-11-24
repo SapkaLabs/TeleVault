@@ -47,6 +47,8 @@ The browser opened by the desktop lets you set the local administrator password.
 
 Sign-in opens the account dashboard. Use **Configuration → Telegram accounts** to authorize Telegram and **Configuration → Capture policy** to select chats. From the dashboard, choose **Open viewer** on an account and select a captured chat. Keep private Telegram steps in the [owner walkthrough](https://github.com/SapkaLabs/TeleVault/issues/40).
 
+The Viewer build upgrades earlier TeleVault SQLite archives to record captured folder, formatting, and media metadata. An upgraded archive requires a build that supports the new schema. Use separate data directories to run older and newer builds side by side.
+
 The directory holds `config.json`, `database\archive.sqlite3`, managed originals under `media\`, diagnostic files under `logs\` and Windows-user DPAPI-protected Telegram credentials under `secrets\`. Desktop Settings shows the active directory and saves the diagnostic level. One Windows user runs one resident desktop. A second launch reopens the resident instance.
 
 To back up or relocate the data, exit TeleVault from the tray and copy or move the entire directory. Supply a non-default path every time you start the app. Ordinary folder permissions and disk encryption are under the owner's control. DPAPI material needs the same Windows user and protection keys. Earlier split-profile archives stay with the builds that created them.

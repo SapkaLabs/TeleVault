@@ -48,6 +48,12 @@ internal static class ArchiveReaderEndpoints
             return Read(access, request, principal => operations.ChatGroups(principal, Scope(principal, account)));
         }).WithName("ReadArchiveChatGroups").WithSummary("List captured chat folders and archived-chat count");
 
+        accountReader.MapGet("/statistics", (HttpRequest request, long account, long? chat, bool? refresh, CancellationToken cancellation) =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return Read(access, request, principal => operations.Statistics(principal, Scope(principal, account), chat, refresh == true));
+        }).WithName("ReadArchiveStatistics").WithSummary("Read statistics scoped to a granted account or chat");
+
         accountReader.MapPost("/telegram-message-link", async (HttpRequest request, long account, CancellationToken cancellation) =>
         {
             var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));

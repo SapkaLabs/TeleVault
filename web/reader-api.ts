@@ -92,7 +92,15 @@ const preferences = z.object({
   account: z.nullable(accountId), chat: z.nullable(chatId), missing_target: z.boolean(),
   theme, theme_revision: z.int(),
 });
-const storage = z.object({ folder: z.string(), free_bytes: z.nullable(z.number()), low_space: z.boolean(), version: z.string() });
+const storage = z.object({
+  folder: z.string(), free_bytes: z.nullable(z.number()), low_space: z.boolean(), version: z.string(),
+  process_bytes: z.optional(z.int()),
+  sampled_at: z.optional(z.string()),
+});
+const statistics = z.object({
+  counts: z.object({ chats: z.int(), messages: z.int(), media: z.int(), originals: z.int(), original_bytes: z.int(), oldest_sent_at: timestamp }),
+  sampled_at: z.string(),
+});
 
 const sqliteRuntime = z.object({
   version: z.string(),
@@ -131,6 +139,7 @@ export type SearchResult = z.infer<typeof searchResult>;
 export type Preferences = z.infer<typeof preferences>;
 export type Theme = z.infer<typeof theme>;
 export type Storage = z.infer<typeof storage>;
+export type Statistics = z.infer<typeof statistics>;
 type PreferenceChange =
   | { kind: "location"; account: ChatScope["account"]; chat: ChatScope["chat"] | null }
   | { kind: "theme"; theme: Theme; expected_revision: number };
@@ -220,6 +229,14 @@ export const savePreference = (grant: BrowserGrant, data: PreferenceChange, sign
 
 export const loadStorage = (grant: BrowserGrant, signal?: AbortSignal) =>
   load(storage, grant, `${base}/storage`, signal);
+
+export function loadStatistics(grant: BrowserGrant, account: ChatScope["account"], chat: ChatScope["chat"] | null,
+  refresh: boolean, signal: AbortSignal) {
+  const query = new URLSearchParams();
+  if (chat !== null) query.set("chat", String(chat));
+  if (refresh) query.set("refresh", "true");
+  return load(statistics, grant, `${accountPath(account)}/statistics?${query}`, signal);
+}
 
 export function keyOf(value: Anchor) { return `${value.chat}:${value.message}`; }
 

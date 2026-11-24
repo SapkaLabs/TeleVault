@@ -291,7 +291,9 @@ export function Conversation({
         Go to newest{unseen > 0 && ` · ${unseen > 99 ? "99+" : unseen} unseen`}
       </button>}
     </section>
-    {context && <aside id="viewer-details" className="reader-context" aria-label="Conversation context">
+    {context && <aside id="viewer-details" className="reader-context" aria-label="Conversation context" onKeyDown={event => {
+      if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
+    }}>
       {resize}
       <button className="quiet" onClick={close}>Back to conversation</button>
       <h2 tabIndex={-1} ref={contextTitle}>{context.kind === "history" ? "Captured history"

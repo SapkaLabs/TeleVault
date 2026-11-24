@@ -225,6 +225,28 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ArchiveStatisticsInvalidateAfterCaptureAndStayInTheRequestedScope()
+    {
+        using var fixture = new ArchiveFixture();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var initial = fixture.Reader.Statistics(principal, scope, null, false);
+        Assert.AreEqual(fixture.DashboardTime, initial.SampledAt);
+        Assert.AreEqual(1L, initial.Counts.Chats);
+        Assert.AreEqual(1L, initial.Counts.Messages);
+        Assert.AreSame(initial, fixture.Reader.Statistics(principal, scope, null, false));
+        fixture.CaptureAlbumForwards();
+        var updated = fixture.Reader.Statistics(principal, scope, null, false);
+        Assert.AreEqual(4L, updated.Counts.Messages);
+        Assert.AreEqual(2L, updated.Counts.Media);
+        Assert.AreEqual(0L, updated.Counts.OriginalBytes);
+        Assert.AreEqual(updated.Counts, fixture.Reader.Statistics(principal, scope, fixture.FirstChat, true).Counts);
+        var other = PrincipalFixture.Local(WorkspaceB);
+        Assert.AreEqual(1L, fixture.Reader.Statistics(other, fixture.Second.Scope, null, false).Counts.Messages);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.Statistics(other, scope, null, false));
+    }
+
+    [TestMethod]
     [DataRow("Capture.Receive")]
     [DataRow("Capture.ReceiveChannel")]
     [DataRow("Media.Download")]

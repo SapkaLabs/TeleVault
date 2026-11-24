@@ -181,6 +181,36 @@ internal sealed partial class ArchiveOperations
         return new ReaderChatGroups(folders, peers.Count(peer => peer.TelegramArchived == true));
     });
 
+    public ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat) => _database.Read(db =>
+    {
+        RequireReaderAccount(db, scope);
+        var peers = ReaderPeers(db, scope);
+        var messages = db.InAccount<CurrentConversation>(scope);
+        var media = db.InAccount<MediaRevision>(scope).Where(row => peers.Any(peer => peer.Id == row.Observation.Message.PeerId));
+        if (chat is { } key)
+        {
+            RequireChat(db, scope, key);
+            var peer = new PeerId(key);
+            peers = peers.Where(row => row.Id == peer);
+            messages = messages.Where(row => row.PeerId == peer);
+            media = media.Where(row => row.Observation.Message.PeerId == peer);
+        }
+        var messageTotals = messages.GroupBy(_ => 1).Select(rows => new
+        {
+            Count = rows.LongCount(),
+            Oldest = rows.Min(row => row.SentAt),
+        }).FirstOrDefault();
+        var mediaTotals = media.GroupBy(_ => 1).Select(rows => new
+        {
+            Count = rows.LongCount(),
+            Verified = rows.LongCount(row => row.Acquisition != null && row.Acquisition.Phase == MediaRecoveryPhase.Available && !row.Acquisition.Damaged),
+            Bytes = rows.Sum(row => row.Acquisition != null && row.Acquisition.Phase == MediaRecoveryPhase.Available &&
+                !row.Acquisition.Damaged ? row.Acquisition.Received : 0),
+        }).FirstOrDefault();
+        return new ReaderArchiveCounts(peers.LongCount(), messageTotals?.Count ?? 0, mediaTotals?.Count ?? 0,
+            mediaTotals?.Verified ?? 0, mediaTotals?.Bytes ?? 0, messageTotals?.Oldest);
+    });
+
     public ReaderAnchor ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link) => _database.Read(db =>
     {
         IQueryable<PeerId> peers = link switch

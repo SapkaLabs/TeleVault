@@ -6,6 +6,9 @@ namespace TeleVault.Application;
 internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore store, string version, string dataFolder,
     TimeProvider? clock = null)
 {
+    private readonly Lock _statisticsLock = new();
+    private readonly Dictionary<(AccountArchive, long?), (ArchiveCursor Cursor, ReaderArchiveStatistics Sample)> _statistics = [];
+
     internal ReaderDashboard Dashboard(Principal principal, long workspace) =>
         AccessAdmission.InWorkspace(principal, workspace, () => new ReaderDashboard(
             archive.ReadDashboardAccounts(workspace, principal.ApplicationUser), (clock ?? TimeProvider.System).GetUtcNow()));
@@ -25,6 +28,26 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
 
     internal ReaderChatGroups ChatGroups(Principal principal, AccountArchive scope) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderChatGroups(scope));
+
+    internal ReaderArchiveStatistics Statistics(Principal principal, AccountArchive scope, long? chat, bool refresh) =>
+        AccessAdmission.InAccount(principal, scope, () =>
+        {
+            var current = archive.ReadArchiveCursor(scope.WorkspaceId);
+            var key = (scope, chat);
+            lock (_statisticsLock)
+            {
+                if (!refresh && _statistics.TryGetValue(key, out var saved) && saved.Cursor == current &&
+                    Now - saved.Sample.SampledAt <= TimeSpan.FromMinutes(5))
+                    return saved.Sample;
+                var sample = new ReaderArchiveStatistics(archive.ReadReaderArchiveCounts(scope, chat), Now);
+                if (_statistics.Count >= 128 && !_statistics.ContainsKey(key))
+                    _statistics.Remove(_statistics.MinBy(item => item.Value.Sample.SampledAt).Key);
+                _statistics[key] = (current, sample);
+                return sample;
+            }
+        });
+
+    private DateTimeOffset Now => (clock ?? TimeProvider.System).GetUtcNow();
 
     internal ReaderAnchor ResolveMessageLink(Principal principal, AccountArchive scope, TelegramMessageLink link) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ResolveTelegramMessageLink(scope, link));
@@ -69,7 +92,7 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         try { free = store.AvailableBytes; }
         catch (IOException) { free = null; }
         return AccessAdmission.InWorkspace(principal, workspace,
-            () => new ReaderStorage(dataFolder, free, free is < ArchiveStorageFacts.VolumeReserve, version));
+            () => new ReaderStorage(dataFolder, free, free is < ArchiveStorageFacts.VolumeReserve, version, Environment.WorkingSet, Now));
     }
 
     internal SqliteRuntime ReadRuntime(Principal principal, long workspace) =>
@@ -79,4 +102,4 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadArchiveReplay(workspace, cursor));
 }
 
-internal sealed record ReaderStorage(string Folder, long? FreeBytes, bool LowSpace, string Version);
+internal sealed record ReaderStorage(string Folder, long? FreeBytes, bool LowSpace, string Version, long ProcessBytes, DateTimeOffset SampledAt);

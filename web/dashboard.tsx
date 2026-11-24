@@ -1,7 +1,7 @@
-import { useState, type MouseEvent } from "react";
-import { type DashboardAccount, type DashboardSample } from "./reader-api";
+import { useEffect, useState, type MouseEvent } from "react";
+import { loadStorage, type DashboardAccount, type DashboardSample, type Storage } from "./reader-api";
 import { dashboardPath, viewerPath } from "./reader-route";
-import { type BrowserGrant, type ChatScope } from "./protocol";
+import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { WorkPanel } from "./work";
 import { useDisplayTime } from "./display-time";
 
@@ -18,17 +18,49 @@ const connectionLabels: Record<DashboardAccount["connection"], string> = {
 };
 const active = (account: DashboardAccount) => account.capture === "receiving" || account.capture === "backfilling";
 
-export function Follow({ to, navigate, children, className, current, focusKey }: {
+export function Follow({ to, navigate, children, className, current, focusKey, menu }: {
   to: string; navigate: Navigate; children: React.ReactNode; className?: string;
-  current?: boolean; focusKey?: string;
+  current?: boolean; focusKey?: string; menu?: boolean;
 }) {
   function follow(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented) return;
     event.preventDefault();
     navigate(to);
   }
-  return <a href={to} onClick={follow} className={className} aria-current={current ? "page" : undefined}
+  return <a href={to} onClick={follow} role={menu ? "menuitem" : undefined}
+    className={className} aria-current={current ? "page" : undefined}
     data-route-focus={focusKey}>{children}</a>;
+}
+
+function WorkerFootprint({ grant, sequence, stale, lock }: {
+  grant: BrowserGrant; sequence: number | undefined; stale: boolean; lock: () => void;
+}) {
+  const { dateTime } = useDisplayTime();
+  const [sample, setSample] = useState<Storage | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadStorage(grant, controller.signal).then(result => {
+      if (!controller.signal.aborted) { setSample(result); setFailed(false); }
+    }).catch((failure: unknown) => {
+      if (controller.signal.aborted) return;
+      if (failure instanceof HttpError && failure.status === 401) lock();
+      else setFailed(true);
+    });
+    return () => controller.abort();
+  }, [grant, sequence, lock]);
+  return <section className="dashboard-panel worker-footprint" aria-label="Shared archive worker">
+    <div className="panel-heading"><h2>Archive worker</h2><span className="note">Shared across accounts</span></div>
+    {!sample && <p className="panel-empty note">{failed ? "Resource sample unavailable" : "Loading resource sample…"}</p>}
+    {sample && <dl className="worker-metrics">
+      <div><dt>Process memory</dt><dd>{sample.process_bytes === undefined ? "Unknown" : `${(sample.process_bytes / 2 ** 20).toFixed(0)} MiB`}</dd></div>
+      <div><dt>Free space on archive volume</dt><dd>{sample.free_bytes === null ? "Unknown" : `${(sample.free_bytes / 2 ** 30).toFixed(1)} GiB`}</dd></div>
+    </dl>}
+    {sample && (stale || failed) && <p className="panel-empty note">{sample.sampled_at
+      ? `Showing the resource sample from ${dateTime(Date.parse(sample.sampled_at) / 1000)}.`
+      : "Showing the last resource sample."}</p>}
+    {sample?.low_space && <p className="panel-empty error">Original downloads may wait for free space.</p>}
+  </section>;
 }
 
 export function CaptureStatus({ account }: { account: DashboardAccount }) {
@@ -90,7 +122,7 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
         <div><dt>Paused</dt><dd>{accounts.filter(item => item.capture === "paused").length}</dd></div>
         <div><dt>Needs attention</dt><dd>{accounts.filter(item => item.needs_attention).length}</dd></div>
       </dl>
-      <section className="dashboard-panel" aria-labelledby="accounts-heading">
+      <section className="dashboard-panel accounts-panel" aria-labelledby="accounts-heading">
         <div className="panel-heading">
           <h2 id="accounts-heading">Telegram accounts</h2>
           {accounts.length > 0 && <div className="account-filters" aria-label="Filter accounts">
@@ -117,6 +149,7 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
             </tr>)}</tbody>
           </table></div>}
       </section>
+      <WorkerFootprint grant={grant} sequence={sequence} stale={stale} lock={lock} />
       <section className="dashboard-panel" aria-labelledby="activity-heading">
         <div className="panel-heading"><h2 id="activity-heading">Recent capture</h2></div>
         {recent.length === 0 ? <p className="note panel-empty">No capture recorded.</p>

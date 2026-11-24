@@ -27,6 +27,8 @@ internal sealed record ReaderRosterCursor(long Time, long Chat);
 internal sealed record ReaderRoster(IReadOnlyList<ReaderRosterChat> Chats, ReaderRosterCursor? Next);
 internal sealed record ReaderFolder(int Id, string Name, string? Emoji, int ChatCount);
 internal sealed record ReaderChatGroups(IReadOnlyList<ReaderFolder> Folders, int ArchivedCount);
+internal sealed record ReaderArchiveCounts(long Chats, long Messages, long Media, long Originals, long OriginalBytes, long? OldestSentAt);
+internal sealed record ReaderArchiveStatistics(ReaderArchiveCounts Counts, DateTimeOffset SampledAt);
 
 internal enum ReaderMigrationState { Verified, Inherited, KeptUnselected, Unverified, NeedsSelection }
 
