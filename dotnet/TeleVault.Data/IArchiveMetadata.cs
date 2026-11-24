@@ -39,6 +39,8 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after);
     ReaderDeletedPage ReadDeletedMessages(AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after);
     ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query);
+    ReaderCalendar ReadReaderCalendar(AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone);
+    ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone);
     ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after);
     ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation);
     ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after);

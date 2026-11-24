@@ -70,6 +70,8 @@ internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, stri
 
 internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summary, IReadOnlyList<ReaderMessage> Rows,
     bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration, int Arrivals = 0);
+internal sealed record ReaderCalendar(IReadOnlyList<int> ActiveDays);
+internal sealed record ReaderCalendarJump(ReaderAnchor? Anchor, long? SentAt, bool FollowingDay);
 
 internal enum ReaderProvenance { Legacy = 0, Live = 1, Backfill = 2, Reconciliation = 3 }
 internal enum ReaderResolution { Confirmed, Historical, Unresolved }

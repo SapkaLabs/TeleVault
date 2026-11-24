@@ -17,6 +17,7 @@ const logic = build({
       export * from "./edit-marker";
       export * from "./inline-media";
       export * from "./message-card";
+      export * from "./chat-calendar";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -25,6 +26,28 @@ const logic = build({
   const module = { exports: {} };
   new Function("require", "module", result.outputFiles[0].text)(require, module);
   return module.exports;
+});
+
+test("Calendar keyboard traversal crosses months and years and retains a valid day", async () => {
+  const { shiftCalendarDay } = await logic;
+  assert.equal(shiftCalendarDay("2024-12-31", "ArrowRight"), "2025-01-01");
+  assert.equal(shiftCalendarDay("2025-01-01", "ArrowLeft"), "2024-12-31");
+  assert.equal(shiftCalendarDay("2024-01-31", "PageDown"), "2024-02-29");
+  assert.equal(shiftCalendarDay("2024-02-29", "PageDown", true), "2025-02-28");
+  assert.equal(shiftCalendarDay("2024-03-10", "ArrowUp"), "2024-03-03");
+  assert.equal(shiftCalendarDay("2024-01-01", "Home"), "2023-12-31");
+  assert.equal(shiftCalendarDay("2024-01-01", "Enter"), null);
+});
+
+test("The chat calendar starts on today from the injected clock", async () => {
+  const { ChatCalendar } = await logic;
+  const markup = renderToStaticMarkup(createElement(ChatCalendar, {
+    initialDay: null, scope: { account: 2, chat: 5 }, grant: {}, lock: () => {}, cancel: () => {}, jump: () => {},
+    now: () => Date.UTC(2024, 1, 29, 23, 0),
+  }));
+  assert.match(markup, /February 2024/);
+  assert.match(markup, /data-day="2024-02-29"[^>]*aria-current="date"[^>]*tabindex="0"/);
+  assert.match(markup, /Oldest captured message/);
 });
 
 test("Captured map and phone actions validate destinations without loading remote content", async () => {

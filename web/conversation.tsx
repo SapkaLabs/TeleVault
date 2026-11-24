@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode 
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import {
   keyOf, loadTimeline,
-  type Anchor, type Hit, type Message, type Timeline, type TimelinePage,
+  type Anchor, type CalendarJump, type Hit, type Message, type Timeline, type TimelinePage,
 } from "./reader-api";
 import { ChatMedia, contentLabel, MediaList, ObservationHistory } from "./reader-context";
 import { useDisplayTime } from "./display-time";
@@ -11,6 +11,7 @@ import { CopyMessageLink } from "./message-link";
 import { RichText, type TagLink } from "./rich-text";
 import { EditMarker } from "./edit-marker";
 import { MessageCard } from "./message-card";
+import { ChatCalendar } from "./chat-calendar";
 
 type Context =
   | { kind: "details" | "media" }
@@ -18,14 +19,16 @@ type Context =
   | { kind: "actor"; name: string; identity: string | null }
   | { kind: "history"; key: Anchor; observation?: number };
 
-type Scroll = { kind: "bottom" } | { kind: "focus"; key: string } | { kind: "keep"; key: string; offset: number };
+type Scroll = { kind: "bottom" } | { kind: "focus"; key: string } | { kind: "keep"; key: string; offset: number; sent?: number };
 
-function readingPosition(list: HTMLElement): Scroll | null {
+function readingPosition(list: HTMLElement): Extract<Scroll, { kind: "keep" }> | null {
   const frame = list.getBoundingClientRect();
   const row = Array.from(list.querySelectorAll<HTMLElement>("[data-message]"))
     .find(element => element.getBoundingClientRect().bottom > frame.top);
   const key = row?.dataset.message;
-  return row && key ? { kind: "keep", key, offset: row.getBoundingClientRect().top - frame.top } : null;
+  const stamp = row?.dataset.sent;
+  return row && key ? { kind: "keep", key, offset: row.getBoundingClientRect().top - frame.top,
+    sent: stamp === undefined ? undefined : Number(stamp) } : null;
 }
 
 function orderedRows(prior: Message[], received: Message[], direction: "before" | "after") {
@@ -71,6 +74,9 @@ export function Conversation({
   const contextTitle = useRef<HTMLHeadingElement>(null);
   const [unseen, setUnseen] = useState(0);
   const [away, setAway] = useState(false);
+  const [visibleTime, setVisibleTime] = useState<number | null>(null);
+  const [calendar, setCalendar] = useState<{ day: string | null; trigger: HTMLElement } | null>(null);
+  const [calendarNotice, setCalendarNotice] = useState("");
   const seen = useRef<Anchor | null>(null);
   const action = useRef<((page: TimelinePage, mode: "replace" | "before" | "after" | "refresh") => void) | null>(null);
 
@@ -159,6 +165,7 @@ export function Conversation({
     if (!frame) return;
     const scrolledUp = frame.scrollHeight - frame.clientHeight - frame.scrollTop >= 36;
     setAway(scrolledUp);
+    setVisibleTime(readingPosition(frame)?.sent ?? null);
     if (!scrolledUp && !stateRef.current?.newer) {
       seen.current = stateRef.current?.newest ?? null;
       setUnseen(0);
@@ -196,6 +203,24 @@ export function Conversation({
     action.current?.(page, mode);
   }
 
+  function openCalendar(stamp: number | null, trigger: HTMLElement) {
+    setCalendar({ day: stamp === null ? null : day(stamp), trigger });
+  }
+
+  function cancelCalendar() {
+    setCalendar(null);
+    window.requestAnimationFrame(() => calendar?.trigger.focus({ preventScroll: true }));
+  }
+
+  function jumpToCalendarResult({ anchor, following_day, sent_at }: CalendarJump) {
+    if (!anchor) return;
+    setCalendar(null);
+    setCalendarNotice(following_day && sent_at !== null
+      ? `No captured messages on that date. Showing the next captured day, ${label(sent_at)}.` : "");
+    setExpanded(current => new Set([...current, keyOf(anchor)]));
+    go({ page: "around", anchor });
+  }
+
   const first = state?.rows[0];
   const last = state?.rows.at(-1);
   const migration = state?.migration;
@@ -213,8 +238,9 @@ export function Conversation({
     const forward = row.forward;
     const service = row.detail?.kind === "service";
     return <Fragment key={key}>
-      {separator && !albumTile && <li className="message-day"><span>{separator}</span></li>}
-      <li data-message={key} data-outgoing={row.outgoing === true} data-run-start={starts} data-service={service} tabIndex={-1}>
+      {separator && !albumTile && <li className="message-day"><button onClick={event => openCalendar(row.sent_at, event.currentTarget)}>
+        {separator}</button></li>}
+      <li data-message={key} data-sent={row.sent_at ?? undefined} data-outgoing={row.outgoing === true} data-run-start={starts} data-service={service} tabIndex={-1}>
         {boundary && sourceName && !albumTile && <p className="note">{sourceName}</p>}
         <div className="message-meta">{service && row.sender
           ? <button className="message-time" onClick={event => open({
@@ -270,6 +296,7 @@ export function Conversation({
         </div>}
       </header>
       {error && <p className="error" role="alert">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry conversation</button></p>}
+      {calendarNotice && <p className="note calendar-notice" role="status">{calendarNotice}</p>}
       {verifiedMigration && <div className="note migration">
         <span>{verifiedMigration.predecessor_name} moved to {verifiedMigration.successor_name}.</span>
         {verifiedMigration.state === "kept_unselected" && <span>Successor capture is unselected.</span>}
@@ -278,6 +305,11 @@ export function Conversation({
         {scope.chat !== verifiedMigration.successor && <button className="quiet" onClick={() => {
           if (verifiedMigration.successor !== null) openChat(verifiedMigration.successor);
         }}>Open successor</button>}
+      </div>}
+      {state && <div className="floating-date">
+        <button aria-label="Open chat calendar" className="quiet" onClick={event => openCalendar(visibleTime, event.currentTarget)}>
+          {visibleTime === null ? "Jump to date" : label(visibleTime)}
+        </button>
       </div>}
       <div className="timeline" ref={list} tabIndex={0} aria-label="Message timeline" aria-busy={loading} onScroll={followReadingPosition}>
         {state?.older && first && <button className="quiet page-messages" disabled={loading}
@@ -293,7 +325,8 @@ export function Conversation({
             const prior = state.rows[group.start - 1];
             const newDay = top.sent_at !== null && (prior?.sent_at == null || day(top.sent_at) !== day(prior.sent_at));
             return <Fragment key={keyOf(top.anchor)}>
-              {newDay && top.sent_at !== null && <li className="message-day"><span>{label(top.sent_at)}</span></li>}
+              {newDay && top.sent_at !== null && <li className="message-day">
+                <button onClick={event => openCalendar(top.sent_at, event.currentTarget)}>{label(top.sent_at)}</button></li>}
               <li className="media-album" data-outgoing={top.outgoing === true} aria-label={`Album, ${group.rows.length} messages`}>
                 <ol className="album-tiles" data-size={Math.min(group.rows.length, 5)}>
                   {group.rows.map((row, index) => renderMessage(row, group.start + index, state.rows, true))}
@@ -308,6 +341,8 @@ export function Conversation({
       {(away || state?.newer || unseen > 0) && <button className="primary newest" onClick={() => go({ page: "latest" })}>
         Go to newest{unseen > 0 && ` · ${unseen > 99 ? "99+" : unseen} unseen`}
       </button>}
+      {calendar && active && <ChatCalendar initialDay={calendar.day} grant={grant} scope={scope} revision={sequence} lock={lock}
+        cancel={cancelCalendar} jump={jumpToCalendarResult} />}
     </section>
     {context && <aside id="viewer-details" className="reader-context" aria-label="Conversation context" onKeyDown={event => {
       if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }

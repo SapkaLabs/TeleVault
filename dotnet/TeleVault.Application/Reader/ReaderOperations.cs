@@ -67,6 +67,12 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderTimeline(scope, chat, query));
 
+    internal ReaderCalendar Calendar(Principal principal, AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderCalendar(scope, chat, month, zone));
+
+    internal ReaderCalendarJump CalendarAnchor(Principal principal, AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.FindReaderCalendarAnchor(scope, chat, day, zone));
+
     internal ReaderSharedMedia Media(Principal principal, AccountArchive scope, long chat, long? after) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadSharedMedia(scope, chat, after));
 

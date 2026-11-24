@@ -1,3 +1,4 @@
+using System.Globalization;
 using TeleVault.Application;
 using TeleVault.Contracts;
 using Microsoft.AspNetCore.Builder;
@@ -71,6 +72,16 @@ internal static class ArchiveReaderEndpoints
             var timeline = operations.Timeline(grant, Scope(grant, account), chat, query);
             return grant.Admit(() => TypedResults.Ok(timeline));
         }).WithName("ReadConversationTimeline").WithSummary("Read a bounded conversation page or stable anchor");
+
+        chatReader.MapGet("/calendar", (HttpRequest request, long account, long chat, string month, string zone) =>
+            Read(access, request, principal => operations.Calendar(principal, Scope(principal, account), chat,
+                ReadCalendarDay(month + "-01"), ReadCalendarZone(zone))))
+            .WithName("ReadConversationCalendar").WithSummary("Mark days with captured messages in the display time zone");
+
+        chatReader.MapGet("/calendar/jump", (HttpRequest request, long account, long chat, string? day, string zone) =>
+            Read(access, request, principal => operations.CalendarAnchor(principal, Scope(principal, account), chat,
+                day is null ? null : ReadCalendarDay(day), ReadCalendarZone(zone))))
+            .WithName("FindConversationCalendarAnchor").WithSummary("Find the oldest captured message or the first on or after a display day");
 
         chatReader.MapGet("/media", (HttpRequest request, long account, long chat, long? after) =>
             Read(access, request, principal => operations.Media(principal, Scope(principal, account), chat, after)))
@@ -169,6 +180,14 @@ internal static class ArchiveReaderEndpoints
     }
 
     private static AccountArchive Scope(Principal principal, long account) => new(principal.Workspace, account);
+
+    private static DateOnly ReadCalendarDay(string value) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var result) &&
+        result.Year is >= 2 and <= 9998 ? result : throw new ArgumentException("Enter a valid calendar date.");
+
+    private static TimeZoneInfo ReadCalendarZone(string value) =>
+        value.Length is > 0 and <= 128 && TimeZoneInfo.TryFindSystemTimeZoneById(value, out var zone)
+            ? zone : throw new ArgumentException("Enter a valid display time zone.");
 
     /// <summary>A Telegram message URL to look up in the local archive.</summary>
     private sealed record TelegramLinkRequest(string Link);

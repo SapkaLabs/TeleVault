@@ -124,6 +124,34 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void CalendarFindsCapturedAndFollowingDaysWithinTheCurrentAccount()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.CaptureCalendarDays();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var other = PrincipalFixture.Local(WorkspaceB);
+        var month = new DateOnly(2024, 3, 1);
+        var utc = TimeZoneInfo.Utc;
+        var newYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var scope = fixture.First.Scope;
+        long chat = fixture.FirstChat;
+        CollectionAssert.AreEqual(new[] { 10, 12 }, fixture.Reader.Calendar(principal, scope, chat, month, utc).ActiveDays.ToArray());
+        CollectionAssert.AreEqual(new[] { 9, 12 }, fixture.Reader.Calendar(principal, scope, chat, month, newYork).ActiveDays.ToArray());
+        var reader = fixture.Reader;
+        var onDay = reader.CalendarAnchor(principal, scope, chat, month.AddDays(8), newYork);
+        Assert.AreEqual(18L, onDay.Anchor?.Message);
+        Assert.IsFalse(onDay.FollowingDay);
+        var emptyDay = reader.CalendarAnchor(principal, scope, chat, month.AddDays(9), newYork);
+        Assert.AreEqual(19L, emptyDay.Anchor?.Message);
+        Assert.IsTrue(emptyDay.FollowingDay);
+        Assert.AreEqual(Message, reader.CalendarAnchor(principal, scope, chat, null, utc).Anchor?.Message);
+        Assert.IsNull(reader.CalendarAnchor(principal, scope, chat, month.AddDays(12), utc).Anchor);
+        Assert.HasCount(0, reader.Calendar(other, fixture.Second.Scope, fixture.SecondChat, month, utc).ActiveDays);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reader.Calendar(other, scope, chat, month, utc));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reader.CalendarAnchor(principal, scope, 999, month, utc));
+    }
+
+    [TestMethod]
     public void TagSearchKeepsLiteralTokensScopesAndCursorsSeparate()
     {
         using var fixture = new ArchiveFixture();
@@ -449,6 +477,16 @@ public sealed class ApplicationIsolationTests
                 Archived: !removeFolder, Folders: removeFolder ? [] : [8]);
             IReadOnlyList<DiscoveredTelegramFolder> folders = removeFolder ? [] : [new(8, "Proofs", "🖨")];
             Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [chat], folders));
+        }
+
+        internal void CaptureCalendarDays()
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var first = new DateTimeOffset(2024, 3, 10, 4, 30, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+            var second = new DateTimeOffset(2024, 3, 12, 4, 30, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null,
+                [new MessageObservation(peer, 18, new SourceTransition(0, 3), [2], new PresentMessage("Before the clock change", [], SentAt: first)),
+                 new MessageObservation(peer, 19, new SourceTransition(0, 4), [3], new PresentMessage("After the clock change", [], SentAt: second))])));
         }
 
         internal void CaptureTags()

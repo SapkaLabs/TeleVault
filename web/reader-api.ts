@@ -218,6 +218,19 @@ export const resolveTelegramLink = (grant: BrowserGrant, account: ChatScope["acc
 export const loadTimeline = (grant: BrowserGrant, scope: ChatScope, page: TimelinePage, signal: AbortSignal, seen?: Anchor) =>
   load(timeline, grant, chatPath(scope), signal, { method: "POST", data: seen ? { ...page, seen_through: seen } : page });
 
+const calendar = z.object({ active_days: z.array(z.int()) });
+const calendarJump = z.object({ anchor: z.nullable(anchor), sent_at: z.nullable(z.int()), following_day: z.boolean() });
+export type CalendarJump = z.infer<typeof calendarJump>;
+
+export const loadCalendar = (grant: BrowserGrant, scope: ChatScope, month: string, zone: string, signal: AbortSignal) =>
+  load(calendar, grant, `${chatPath(scope)}/calendar?${new URLSearchParams({ month, zone })}`, signal);
+
+export function jumpInCalendar(grant: BrowserGrant, scope: ChatScope, day: string | null, zone: string, signal: AbortSignal) {
+  const query = new URLSearchParams({ zone });
+  if (day !== null) query.set("day", day);
+  return load(calendarJump, grant, `${chatPath(scope)}/calendar/jump?${query}`, signal);
+}
+
 export const loadSharedMedia = (grant: BrowserGrant, scope: ChatScope, after: number | null, signal: AbortSignal) =>
   load(sharedMedia, grant, `${chatPath(scope)}/media${after === null ? "" : `?after=${after}`}`, signal);
 
