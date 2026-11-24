@@ -102,7 +102,8 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
 }
 
 function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock: () => void; zoneControl: ReactNode }) {
-  const mediaReady = useMediaClient(grant);
+  const mediaClient = useMediaClient(grant);
+  const mediaReady = mediaClient === "ready";
   const { route, position, navigate } = useNavigation();
   const [dashboard, setDashboard] = useState<DashboardSample | null>(null);
   const [dashboardError, setDashboardError] = useState("");
@@ -279,7 +280,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
     </div>}
     {viewer && (account
       ? <Viewer key={route.account} route={route} position={position} navigate={navigate} grant={grant} tick={viewerTick} lock={lock} zoneControl={zoneControl}
-        mediaReady={mediaReady} notice={error || notice} />
+        mediaReady={mediaReady} mediaUnavailable={mediaClient === "unavailable"} notice={error || notice} />
       : <div className="unavailable-viewer">
         {dashboard ? <MissingArchive navigate={navigate} /> : dashboardError
           ? <p role="alert">{dashboardError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>
@@ -295,10 +296,11 @@ function MissingArchive({ navigate }: { navigate: Navigate }) {
   </section>;
 }
 
-function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, notice, zoneControl }: {
+function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl }: {
   route: Extract<ReturnType<typeof readRoute>, { kind: "viewer" }>;
   position: EntryPosition | undefined;
-  navigate: Navigate; grant: BrowserGrant; tick: number; lock: () => void; mediaReady: boolean; notice: string; zoneControl: ReactNode;
+  navigate: Navigate; grant: BrowserGrant; tick: number; lock: () => void; mediaReady: boolean; mediaUnavailable: boolean;
+  notice: string; zoneControl: ReactNode;
 }) {
   const { dateTime } = useDisplayTime();
   const { account, chat, search, target, folder, filter, statistics } = route;
@@ -450,6 +452,10 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
             <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>
           </ActionMenu>
         </div>
+        {mediaUnavailable && <p className="note replay-notice" role="status">
+          Media previews and downloads are unavailable in this tab.{" "}
+          <button className="quiet" onClick={() => location.reload()}>Reload and sign in</button>
+        </p>}
         {target?.kind === "topics" && <p className="note replay-notice">Topic details are unavailable. Showing all messages.</p>}
         <Conversation key={`${chat}:${message ?? ""}`} grant={grant} scope={scope} sequence={tick} active={!search && !filter && !statistics}
           lock={lock} mediaReady={mediaReady} message={message} hit={hit} restore={position?.anchor}

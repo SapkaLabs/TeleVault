@@ -1,5 +1,6 @@
 const mediaPath = /^\/api\/v1\/accounts\/[1-9]\d{0,18}\/media\/[1-9]\d{0,18}$/;
 const launchPath = /^\/open\/[a-f0-9]{32}$/;
+const viewerPath = /^\/[1-9]\d{0,18}(?:\/[1-9]\d{0,18}(?:\/(?:messages|topics)\/[1-9]\d{0,18})?)?\/?$/;
 
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
@@ -15,7 +16,8 @@ async function authorize(event, target) {
   const client = await self.clients.get(event.clientId);
   if (!client || client.type !== "window") return denied();
   const opening = new URL(client.url);
-  if (opening.origin !== self.location.origin || (opening.pathname !== "/" && !launchPath.test(opening.pathname))) {
+  if (opening.origin !== self.location.origin ||
+      (opening.pathname !== "/" && !viewerPath.test(opening.pathname) && !launchPath.test(opening.pathname))) {
     return denied();
   }
 

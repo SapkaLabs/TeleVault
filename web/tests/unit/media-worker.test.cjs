@@ -1,0 +1,75 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const vm = require("node:vm");
+const { MessageChannel } = require("node:worker_threads");
+
+const script = fs.readFileSync(path.join(__dirname, "../../media-worker.js"), "utf8");
+const origin = "http://synthetic.localhost:32100";
+const media = origin + "/api/v1/accounts/2/media/17?preview=1";
+const grant = "a".repeat(64);
+
+function worker(clientUrl, bearer = grant) {
+  const events = new Map();
+  const network = [];
+  const client = { type: "window", url: clientUrl, postMessage(message, [port]) {
+    assert.equal(message, "media-grant");
+    port.postMessage(bearer);
+    port.close();
+  } };
+  const self = {
+    location: { origin },
+    clients: { get: async id => id === "viewer" ? client : undefined },
+    addEventListener: (name, handle) => events.set(name, handle),
+  };
+  vm.runInNewContext(script, {
+    self, URL, Headers, Response, MessageChannel, setTimeout, clearTimeout,
+    fetch: async (target, options) => {
+      network.push({ target, options });
+      return new Response("synthetic bytes", { status: 206 });
+    },
+  });
+  return {
+    network,
+    request(url = media, clientId = "viewer", method = "GET") {
+      let response;
+      const request = { url, method, headers: new Headers({ Range: "bytes=0-14", "If-Range": '"test"' }) };
+      events.get("fetch")({ request, clientId, respondWith: value => { response = value; } });
+      return response;
+    },
+  };
+}
+
+test("The media worker obtains the signed-in tab grant on all scoped Viewer routes", async () => {
+  for (const page of ["/", "/2", "/2/91", "/2/91/messages/17?folder=8", "/2/91/topics/13"]) {
+    const service = worker(origin + page);
+    assert.equal((await service.request()).status, 206, page);
+    assert.equal(service.network.length, 1);
+    const { target, options } = service.network[0];
+    assert.equal(target.href, media);
+    assert.equal(options.headers.get("Authorization"), "Bearer " + grant);
+    assert.equal(options.headers.get("Range"), "bytes=0-14");
+    assert.equal(options.headers.get("If-Range"), '"test"');
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.redirect, "error");
+  }
+});
+
+test("Unknown routes, other origins, and missing tab grants cannot use the media worker", async () => {
+  for (const url of [origin + "/2/91/unknown/17", origin + "/configuration/storage", "http://other.localhost/2/91"]) {
+    const service = worker(url);
+    assert.equal((await service.request()).status, 401);
+    assert.equal(service.network.length, 0);
+  }
+  const locked = worker(origin + "/2/91", null);
+  assert.equal((await locked.request()).status, 401);
+  assert.equal(locked.network.length, 0);
+  const service = worker(origin + "/2/91");
+  assert.equal((await service.request(media, "")).status, 401);
+  assert.equal((await service.request(media, "viewer", "POST")).status, 401);
+  assert.equal(service.request("http://other.localhost/api/v1/accounts/2/media/17"), undefined);
+  assert.equal(service.request(origin + "/2/91/messages/17"), undefined);
+  assert.equal(service.network.length, 0);
+});
