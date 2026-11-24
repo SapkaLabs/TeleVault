@@ -27,6 +27,7 @@ const logic = build({
       export * from "./media-lightbox";
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
+      export * from "./archive-audio";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -161,6 +162,48 @@ test("Lightbox admits scoped originals, supports arrow and Escape intent, and re
   assert.match(markup, /Caption &lt;retained&gt;/);
   assert.match(markup, />Show in chat</);
   assert.match(markup, /\/api\/v1\/accounts\/2\/media\/4/);
+});
+
+test("One audio queue keeps its original tracks, separates speeds, and releases media on scope change", async () => {
+  const { admittedAudioQueue, advanceAudio, audioQueue, chooseAudioRate, seekAudio, stopAudio, MediaList } = await logic;
+  const clips = [
+    { id: 10, kind: "voice", state: "available", preview: "audio/ogg" },
+    { id: 11, kind: "voice", state: "pending", preview: null },
+    { id: 12, kind: "audio", state: "available", preview: "audio/mpeg" },
+    { id: 13, kind: "round_video", state: "available", preview: "video/mp4" },
+  ];
+  const grant = "synthetic signed-in tab";
+  const start = audioQueue(2, grant, clips, 10);
+  assert.deepEqual(start.tracks.map(track => track.id), [10, 12]);
+  assert.equal(audioQueue(2, grant, clips, 11), null);
+  const chatAfterNavigation = { account: 2, chat: 97 };
+  assert.equal(admittedAudioQueue(start, chatAfterNavigation.account, grant, true), start);
+  const next = advanceAudio(start, 1);
+  assert.equal(next.tracks[next.index].id, 12);
+  assert.equal(advanceAudio(next, 1), next);
+  assert.equal(advanceAudio(next, -1).tracks[0].id, 10);
+  assert.equal(admittedAudioQueue(next, 3, grant, true), null);
+  assert.equal(admittedAudioQueue(next, 2, grant, false), null);
+  assert.equal(admittedAudioQueue(next, 2, "replaced tab", true), null);
+
+  const speeds = chooseAudioRate({ voice: 1, audio: 1 }, "voice", 1.5);
+  assert.deepEqual(chooseAudioRate(speeds, "audio", 0.5), { voice: 1.5, audio: 0.5 });
+  assert.equal(chooseAudioRate(speeds, "voice", 10), speeds);
+  const operations = [];
+  const clock = { currentTime: 0, duration: 30, pause: () => operations.push("pause"),
+    removeAttribute: name => operations.push(name), load: () => operations.push("load") };
+  seekAudio(clock, 12.5);
+  assert.equal(clock.currentTime, 12.5);
+  seekAudio(clock, 100);
+  assert.equal(clock.currentTime, 30);
+  seekAudio(clock, -3);
+  assert.equal(clock.currentTime, 0);
+  stopAudio(clock);
+  assert.deepEqual(operations, ["pause", "src", "load"]);
+
+  const noAccess = renderToStaticMarkup(createElement(MediaList, { items: [clips[0]], account: 2, ready: false }));
+  assert.match(noAccess, /<button[^>]*disabled=""/);
+  assert.doesNotMatch(noAccess, /<audio|Save original/);
 });
 
 test("Export selections use display-zone dates and allow either end to be cleared", async () => {

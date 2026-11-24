@@ -19,6 +19,7 @@ import { peerKind } from "./timeline-groups";
 import { ChangedMessages } from "./changed-messages";
 import { ActionMenu } from "./action-menu";
 import { ArchiveStatistics } from "./archive-statistics";
+import { ArchiveAudio } from "./archive-audio";
 import { ArchiveChanges } from "./archive-changes";
 import { ChatExportDialog } from "./chat-export";
 import { plainWallpaper, WallpaperSettings } from "./reader-wallpaper";
@@ -300,6 +301,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const workspaceClass = viewer ? "archive viewer-shell" : "archive workspace-shell";
   return <main className={workspaceClass} data-theme={preferences?.theme ?? "system"}
     data-chat-open={viewer && (route.chat !== null || route.statistics || route.changes) && account !== undefined} data-search-open={viewer && route.search !== null}>
+    <ArchiveAudio account={account?.id ?? null} grant={grant} ready={mediaReady}>
     <header className="masthead">
       <div className="masthead-brand">
         <span className="brand-icon" aria-hidden="true">TV</span><span className="wordmark">TeleVault</span>
@@ -394,6 +396,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
       </>}
       {settingsError && <p role="alert" className="error">{settingsError}</p>}
     </ReaderSettingsDialog>}
+    </ArchiveAudio>
   </main>;
 }
 

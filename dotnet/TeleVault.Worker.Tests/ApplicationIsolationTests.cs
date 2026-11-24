@@ -474,6 +474,18 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void VerifiedAudioPreviewTypesUseStoredBytes()
+    {
+        Assert.AreEqual(OriginalPreviewType.Mp3, OriginalPreviewTypes.FromPrefix(new byte[] { 0xff, 0xfb, 0x90, 0x64 }));
+        Assert.AreEqual(OriginalPreviewType.Mp3, OriginalPreviewTypes.FromPrefix(new byte[] { 73, 68, 51, 4, 0, 0, 0, 0, 0, 0 }));
+        Assert.IsNull(OriginalPreviewTypes.FromPrefix("ID3<!doctype html>"u8));
+        Assert.IsNull(OriginalPreviewTypes.FromPrefix(new byte[] { 0xff, 0xff, 0xff, 0xff }));
+        Assert.AreEqual(OriginalPreviewType.M4a, OriginalPreviewTypes.FromPrefix("\0\0\0\u0018ftypM4A "u8));
+        Assert.AreEqual("audio/mpeg", OriginalPreviewType.Mp3.Mime());
+        Assert.AreEqual("audio/mp4", OriginalPreviewType.M4a.Mime());
+    }
+
+    [TestMethod]
     public void PersonalSettingsSaveAndResetWallpaperWithoutAffectingOtherReadersOrNotificationConsent()
     {
         using var fixture = new ArchiveFixture();

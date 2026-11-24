@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import {
   keyOf, loadTimeline,
@@ -73,6 +73,7 @@ export function Conversation({
 }) {
   const { dateTime, day, label, zone } = useDisplayTime();
   const [state, setState] = useState<Timeline | null>(null);
+  const playbackQueue = useMemo(() => state?.rows.filter(row => !row.deleted).flatMap(row => row.media) ?? [], [state]);
   const [context, setContext] = useState<Context | null>(
     recording !== undefined && message !== undefined
       ? { kind: "transcript", key: { chat: scope.chat, message }, recording }
@@ -319,6 +320,7 @@ export function Conversation({
         {row.deleted && row.observed_at !== null && <p className="note">Observed deleted {dateTime(row.observed_at)}</p>}
         {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} inline={row.detail?.kind !== "web_preview"}
           zoom={(item, trigger) => zoomMessage(item.id, trigger)}
+          playbackQueue={playbackQueue}
           transcripts={{ grant, lock, anchor: row.anchor, expandAll: expandTranscripts }} />}
         {row.deleted && <button className="quiet" aria-expanded={expanded.has(key)} onClick={() => expand(row)}>
           {expanded.has(key) ? "Hide retained content" : "Show retained content"}

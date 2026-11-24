@@ -45,6 +45,7 @@ export function ChatMedia({ grant, scope, ready, sequence, lock, open, openRecor
 
   const selected = category ?? page?.category;
   const items = page && page.category === selected ? page.items : [];
+  const playbackQueue = selected === "audio" ? items.map(item => item.media) : [];
 
   return <>
     {page && <nav className="media-categories" aria-label="Shared media categories">{page.categories.map(value =>
@@ -72,7 +73,7 @@ export function ChatMedia({ grant, scope, ready, sequence, lock, open, openRecor
       : page.categories.length === 0 ? "No media in this conversation." : "No media in this category."}</p>}
     <ul className="shared-media-grid">{items.map(item => <li key={item.media.id} className="media-group">
       {item.deleted_at !== null && <p className="note">Observed deleted {dateTime(item.deleted_at)}</p>}
-      <MediaList items={[item.media]} account={scope.account} ready={ready} inline={selected === "visual"} gallery
+      <MediaList items={[item.media]} account={scope.account} ready={ready} inline={selected === "visual"} gallery playbackQueue={playbackQueue}
         zoom={(_, trigger) => zoom(items, item.media.id, trigger)} transcripts={{
           grant, lock, anchor: item.anchor, openRecording: recording => openRecording(item.anchor, recording),
         }} />

@@ -6,6 +6,7 @@ import { useDisplayTime } from "./display-time";
 import { RichText, type TagLink } from "./rich-text";
 import { GalleryThumbnail, InlineMedia } from "./inline-media";
 import { canOpenLightbox } from "./media-lightbox";
+import { audioTrack, useArchiveAudio } from "./archive-audio";
 import { MessageCard } from "./message-card";
 import { TranscriptDisclosure, type TranscriptAccess } from "./transcripts";
 
@@ -33,17 +34,19 @@ const conditionLabels: Record<NonNullable<Media["condition"]>, string> = {
   historical_bytes: "Earlier bytes unavailable from Telegram", integrity_repair: "Storage integrity needs attention",
 };
 
-export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts }: {
+export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts, playbackQueue }: {
   items: Media[]; account: ChatScope["account"]; ready: boolean; empty?: string; inline?: boolean; gallery?: boolean;
-  zoom?: (item: Media, trigger: HTMLButtonElement) => void; transcripts?: TranscriptAccess;
+  zoom?: (item: Media, trigger: HTMLButtonElement) => void; transcripts?: TranscriptAccess; playbackQueue?: Media[];
 }) {
   const [preview, setPreview] = useState<Set<number>>(() => new Set());
+  const player = useArchiveAudio();
   if (!items.length) return empty ? <p className="note">{empty}</p> : null;
   return <div className="media-list">{items.map(item => {
     const available = item.state === "available" && ready;
     const source = mediaUrl(account, item.id, true);
     const open = available && item.preview && preview.has(item.id);
-    const visual = Boolean(inline && (item.preview?.startsWith("image/") || item.preview === "video/mp4" ||
+    const audio = item.kind === "audio" || item.kind === "voice" || item.preview?.startsWith("audio/");
+    const visual = Boolean(inline && !audio && (item.preview?.startsWith("image/") || item.preview === "video/mp4" ||
       item.kind && ["photo", "video", "animation", "round_video", "sticker"].includes(item.kind)));
     const playable = visual && available && Boolean(item.preview) && !gallery;
     const openLightbox = canOpenLightbox(item) ? zoom : undefined;
@@ -58,8 +61,11 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
         {gallery && item.width != null && item.height != null && ` · ${item.width} × ${item.height}`}
         {gallery && item.duration_seconds != null && ` · ${Math.round(item.duration_seconds)} sec`}</span>
       {available && <a href={mediaUrl(account, item.id)}>Save original</a>}
+      {audio && <button type="button" className="quiet" aria-label={`Play ${label}`}
+        disabled={!available || !audioTrack(item) || player?.account !== account}
+        onClick={() => player?.play(playbackQueue ?? items, item.id)}>Play audio</button>}
       {available && openLightbox && <button className="quiet" onClick={event => openLightbox(item, event.currentTarget)}>Open full preview</button>}
-      {!openLightbox && !playable && available && item.preview && <button className="quiet" aria-expanded={Boolean(open)} onClick={() => {
+      {!audio && !openLightbox && !playable && available && item.preview && <button className="quiet" aria-expanded={Boolean(open)} onClick={() => {
         setPreview(current => {
           const next = new Set(current);
           if (next.has(item.id)) next.delete(item.id);
@@ -68,7 +74,6 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
         });
       }}>{open ? "Hide preview" : "Preview original"}</button>}
       {open && item.preview?.startsWith("image/") && <img src={source} alt={item.name ?? "Retained original"} className="original-preview" />}
-      {open && item.preview?.startsWith("audio/") && <audio src={source} controls preload="metadata" className="original-preview" />}
       {open && item.preview === "video/mp4" && <video src={source} controls preload="metadata" className="original-preview" />}
       {transcripts && item.transcript && <TranscriptDisclosure access={transcripts} account={account} recording={item.id} summary={item.transcript} />}
     </div>;
