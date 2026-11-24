@@ -51,6 +51,10 @@ internal sealed partial class WTelegramAccountClient
             var full = await ReadCaptureAsync(() => _client.Channels_GetFullChannel(channel));
             var topics = full.chats.GetValueOrDefault(peer.Id) is Channel infoChannel && infoChannel.flags.HasFlag(Channel.Flags.forum)
                 ? await ReadForumTopicsAsync(peer, accessHash) : [];
+            if (full.full_chat is ChannelFull profile)
+                topics = [new PeerProfileObservation(peer, new(ClipBio(profile.about),
+                    profile.flags.HasFlag(ChannelFull.Flags.has_participants_count) && profile.participants_count >= 0
+                        ? profile.participants_count : null)), .. topics];
             page = new TelegramDifferencePage<int>(full.full_chat is ChannelFull { pts: > 0 } info ? info.pts : null,
                 topics, false, CaptureCoverage.Unverified);
         }
@@ -99,8 +103,38 @@ internal sealed partial class WTelegramAccountClient
             limit: TelegramHistory.PageSize));
         if (_diagnostics is { } diagnostics)
             TelegramReplyDiagnostics.History(diagnostics, result);
-        return new TelegramHistory(new TelegramObservationMapper(_session.ProtectCaptureRecord)).Map(request, result);
+        var history = new TelegramHistory(new TelegramObservationMapper(_session.ProtectCaptureRecord)).Map(request, result);
+        return request.Before == 0 && input is not InputPeerChannel
+            ? history with { Profile = await ReadProfileAsync(input) } : history;
     }
+
+    private async Task<CapturedPeerProfile?> ReadProfileAsync(InputPeer peer)
+    {
+        try
+        {
+            if (peer is InputPeerChat group)
+            {
+                var result = await ReadCaptureAsync(() => _client.Messages_GetFullChat(group.chat_id));
+                return result.full_chat is ChatFull full ? new(ClipBio(full.about),
+                    full.participants is ChatParticipants participants ? participants.participants.Length : null) : null;
+            }
+            InputUserBase? user = peer switch
+            {
+                InputPeerUser direct => new InputUser(direct.user_id, direct.access_hash),
+                InputPeerSelf => new InputUserSelf(),
+                _ => null,
+            };
+            if (user is null) return null;
+            var profile = await ReadCaptureAsync(() => _client.Users_GetFullUser(user));
+            return new(ClipBio(profile.full_user.about), null);
+        }
+        catch (TelegramCaptureUnavailableException error) when (!error.FloodWait)
+        {
+            return null;
+        }
+    }
+
+    private static string? ClipBio(string? bio) => bio is { Length: > 4096 } ? bio[..4096] : bio;
 
     private InputPeer? HistoryInput(TelegramPeer peer, ImmutableArray<byte> protectedPeers) => peer.Kind switch
     {

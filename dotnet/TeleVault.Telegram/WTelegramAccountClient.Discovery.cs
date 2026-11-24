@@ -59,7 +59,16 @@ internal sealed partial class WTelegramAccountClient
             _discoveryFolders = await ReadFoldersAsync();
         CheckDiscoverySession();
         var chats = ReadDiscoveredChats(response, _discoveryFolders, DateTime.UtcNow);
-        if (!publish(chats))
+        var pictures = new Dictionary<TelegramPeer, DiscoveredPeerPhoto>();
+        foreach (var dialog in response.Dialogs.OfType<Dialog>())
+        {
+            if (ReadPeer(dialog.Peer) is not { } peer || response.UserOrChat(dialog.Peer) is not { } entity)
+                continue;
+            if (await ReadEmbeddedAvatarAsync(entity) is { } picture)
+                pictures[peer] = picture;
+        }
+        var discovered = chats.Select(chat => chat with { Photo = pictures.GetValueOrDefault(chat.Peer) }).ToArray();
+        if (!publish(discovered))
             throw new TelegramAccountConflictException();
         CachePeerAccess(response);
         // Keep a valid page even when Telegram did not supply a usable continuation.
@@ -67,6 +76,36 @@ internal sealed partial class WTelegramAccountClient
         _discoveryPosition = next;
         _discoveryComplete = next is null;
         return !_discoveryComplete;
+    }
+
+    private async Task<DiscoveredPeerPhoto?> ReadEmbeddedAvatarAsync(IPeerInfo entity)
+    {
+        long? photo = entity switch
+        {
+            User { photo: UserProfilePhoto image } => image.photo_id,
+            Channel { photo: ChatPhoto image } => image.photo_id,
+            Chat { photo: ChatPhoto image } => image.photo_id,
+            User user when !user.flags.HasFlag(User.Flags.min) => 0,
+            Channel channel when !channel.flags.HasFlag(Channel.Flags.min) => 0,
+            Chat => 0,
+            _ => null,
+        };
+        if (photo is null || photo < 0)
+            return null;
+        if (photo == 0)
+            return new DiscoveredPeerPhoto(0, null);
+        using var output = new MemoryStream();
+        try
+        {
+            await _client.DownloadProfilePhotoAsync(entity, output, miniThumb: true);
+            byte[] bytes = output.ToArray();
+            return new(photo.Value, bytes.Length is > 4 and <= 8192 && OriginalPreviewTypes.FromPrefix(bytes) == OriginalPreviewType.Jpeg
+                ? bytes : null);
+        }
+        catch (Exception failure) when (failure is IOException or ArgumentException)
+        {
+            return new DiscoveredPeerPhoto(photo.Value, null);
+        }
     }
 
     private async Task<IReadOnlyList<DialogFilterBase>?> ReadFoldersAsync()
@@ -163,7 +202,16 @@ internal sealed partial class WTelegramAccountClient
                 .Select(folder => folder.ID).ToArray();
             bool? forum = entity is Channel channelInfo && !channelInfo.flags.HasFlag(Channel.Flags.min)
                 ? channelInfo.flags.HasFlag(Channel.Flags.forum) : null;
-            chats.Add(new DiscoveredTelegramChat(peer, name, username, archived, membership, forum));
+            int? count = entity switch
+            {
+                Chat group when group.participants_count >= 0 => group.participants_count,
+                Channel channelCount when channelCount.flags.HasFlag(Channel.Flags.has_participants_count) &&
+                    channelCount.participants_count >= 0 => channelCount.participants_count,
+                _ => null,
+            };
+            bool? broadcast = entity is Channel channelKind && !channelKind.flags.HasFlag(Channel.Flags.min)
+                ? channelKind.flags.HasFlag(Channel.Flags.broadcast) : null;
+            chats.Add(new DiscoveredTelegramChat(peer, name, username, archived, membership, forum, count, broadcast));
         }
         return chats;
     }

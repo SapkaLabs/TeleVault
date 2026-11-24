@@ -180,7 +180,7 @@ internal sealed partial class ArchiveOperations
         return new ReaderChatGroups(folders, peers.Count(peer => peer.TelegramArchived == true));
     });
 
-    public ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat) => _database.Read(db =>
+    public ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat, int? topic = null) => _database.Read(db =>
     {
         RequireReaderAccount(db, scope);
         var peers = ReaderPeers(db, scope);
@@ -193,6 +193,11 @@ internal sealed partial class ArchiveOperations
             peers = peers.Where(row => row.Id == peer);
             messages = messages.Where(row => row.PeerId == peer);
             media = media.Where(row => row.Observation.Message.PeerId == peer);
+            if (topic is { } selected)
+            {
+                messages = messages.Where(row => row.TopicId == selected);
+                media = media.Where(row => row.Observation.TopicId == selected);
+            }
         }
         var messageTotals = messages.GroupBy(_ => 1).Select(rows => new
         {

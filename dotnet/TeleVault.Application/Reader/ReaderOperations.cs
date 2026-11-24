@@ -89,6 +89,16 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderForum Forum(Principal principal, AccountArchive scope, long chat) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadForum(scope, chat));
 
+    internal ReaderPeerInfo PeerInformation(Principal principal, AccountArchive scope, long chat, long? message, int? topic) =>
+        AccessAdmission.InAccount(principal, scope, () =>
+        {
+            var profile = archive.ReadPeerInformation(scope, chat, message, topic);
+            return message is null ? profile with { Counts = archive.ReadReaderArchiveCounts(scope, chat, profile.Topic) } : profile;
+        });
+
+    internal ReaderProfilePhotos ProfilePhotos(Principal principal, AccountArchive scope, long chat, long? message, long? before) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadPeerPhotos(scope, chat, message, before));
+
     internal ReaderHistory History(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderHistory(scope, anchor, after));
 

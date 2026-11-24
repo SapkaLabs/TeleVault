@@ -593,6 +593,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           openChanges={() => navigate(changeFeedPath(account, scope.chat, folder))}
           openTopic={id => navigate(viewerPath(account, scope.chat, { kind: "topics", id }, folder))}
           openAllMessages={() => navigate(viewerPath(account, scope.chat, undefined, folder))}
+          openHistoryFilter={kind => navigate(viewerPath(account, scope.chat, undefined, folder) + (folder === null ? "?" : "&") + "show=" + kind)}
           openRecording={(anchor, id, keepTopic = true) => navigate(messageInTopic(recordingPath(account, anchor.chat, anchor.message, id, folder),
             keepTopic && anchor.chat === chat ? topic : undefined))}
           tagLink={{ path: token => tagSearchPath(path, { token, scope: "chat" }), navigate }}

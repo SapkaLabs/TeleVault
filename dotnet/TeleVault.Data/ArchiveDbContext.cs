@@ -40,7 +40,8 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         foreach (var entry in ChangeTracker.Entries())
             if (entry.State is EntityState.Modified or EntityState.Deleted &&
                 entry.Entity is MessageObservationRow or ObservationResolution or MediaRevision or SecurityAuditEvent or
-                    ArchivedPollSnapshot or ArchivedReactionSnapshot or ArchivedTranscript or ArchivedPin or ArchivedForumTopic)
+                    ArchivedPollSnapshot or ArchivedReactionSnapshot or ArchivedTranscript or ArchivedPin or ArchivedForumTopic or
+                    ArchivedPeerProfile or ArchivedPeerPhoto)
                 throw new InvalidOperationException("Captured history and audit evidence are append-only.");
 
         return base.SaveChanges(acceptAllChangesOnSuccess);
@@ -188,6 +189,11 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<ArchivedForumTopic>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.Topic, row.Id });
         model.Entity<ArchivedForumTopic>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
         model.Entity<ArchivedForumTopic>().HasOne<CaptureBatch>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId });
+        Scoped<ArchivedPeerProfile>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.Id });
+        model.Entity<ArchivedPeerProfile>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        Scoped<ArchivedPeerPhoto>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.Id });
+        model.Entity<ArchivedPeerPhoto>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        model.Entity<ArchivedPeerPhoto>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SourcePhoto, row.Id });
         model.Entity<MessageObservationRow>().HasOne(row => row.Message).WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MessageId });
         model.Entity<MessageObservationRow>().HasOne(row => row.Batch).WithMany()

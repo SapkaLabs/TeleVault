@@ -158,13 +158,13 @@ public sealed class WTelegramAccountClientTests
         {
             dialogs = [new Dialog { peer = new PeerUser { user_id = 123 } }, new Dialog { peer = new PeerChat { chat_id = 123 } }],
             users = new() { [123] = new User { id = 123, first_name = "Synthetic", last_name = "Discussion" } },
-            chats = new() { [123] = new Chat { id = 123, title = "Synthetic Discussion" } },
+            chats = new() { [123] = new Chat { id = 123, title = "Synthetic Discussion", participants_count = 12 } },
         };
         var discovered = WTelegramAccountClient.ReadDiscoveredChats(response);
         CollectionAssert.AreEqual(new[]
         {
             new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.User, 123), "Synthetic Discussion", Archived: false),
-            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.Group, 123), "Synthetic Discussion", Archived: false),
+            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.Group, 123), "Synthetic Discussion", Archived: false, Participants: 12),
         }, discovered.ToArray());
     }
 

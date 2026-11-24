@@ -14,6 +14,7 @@ export function ReaderSettingsDialog({ title, close, trigger, children }: {
     if (dialog && button) return activateModal(dialog, button, trigger);
   }, [trigger]);
   return <dialog className="chat-export-dialog reader-settings-dialog" ref={frame} aria-labelledby="reader-settings-title"
+    onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}
     onCancel={event => { event.preventDefault(); close(); }}>
     <header><h2 id="reader-settings-title">{title}</h2><button ref={closer} className="quiet" type="button" onClick={close}>Close</button></header>
     {children}

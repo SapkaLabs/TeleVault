@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124222721_CapturedForumTopics";
+    public override string LastMigrationId => "20261124223823_CapturedPeerProfiles";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -198,6 +198,64 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "AccountId", "PeerId", "Topic", "Id");
 
                 b.ToTable("ArchivedForumTopic");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPeerPhoto", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("ObservedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("SourcePhoto")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("Thumbnail")
+                    .HasColumnType("BLOB");
+
+                b.HasKey("WorkspaceId", "AccountId", "PeerId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId", "SourcePhoto", "Id");
+
+                b.ToTable("ArchivedPeerPhoto");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPeerProfile", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Bio")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("ObservedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Participants")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "PeerId", "Id");
+
+                b.ToTable("ArchivedPeerProfile");
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchivedPin", b =>
@@ -1046,8 +1104,17 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool?>("TelegramArchived")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool?>("TelegramBroadcast")
+                    .HasColumnType("INTEGER");
+
                 b.Property<bool?>("TelegramForum")
                     .HasColumnType("INTEGER");
+
+                b.Property<int?>("TelegramParticipants")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("TelegramUsername")
+                    .HasColumnType("TEXT");
 
                 b.HasKey("WorkspaceId", "AccountId", "Id");
 
@@ -1540,6 +1607,36 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.CaptureBatch", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId", "BatchId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPeerPhoto", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPeerProfile", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 

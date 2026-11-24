@@ -178,6 +178,9 @@ internal sealed partial class ArchiveOperations
                 ReactionObservation when chat is not null => InputOutcome.OutsideMessageArchive,
                 PinObservation when chat is not null => InputOutcome.OutsideMessageArchive,
                 ForumTopicObservation or ForumPinOrder when chat is not null => InputOutcome.OutsideMessageArchive,
+                PeerProfileObservation profile when chat is not null && RecordPeerProfile(db, scope, chat.Id, profile.Profile, now)
+                    => InputOutcome.Captured,
+                PeerProfileObservation when chat is not null => InputOutcome.OutsideMessageArchive,
                 _ => InputOutcome.OutsidePolicy,
             };
             int? sourceMessage = input switch
@@ -336,6 +339,7 @@ internal sealed partial class ArchiveOperations
         PinObservation pin => pin.Peer,
         ForumTopicObservation topic => topic.Peer,
         ForumPinOrder order => order.Peer,
+        PeerProfileObservation profile => profile.Peer,
         _ => null,
     };
 

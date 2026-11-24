@@ -126,6 +126,9 @@ internal sealed class Peer : IAccountRow
     public bool Selected { get; set; }
     public bool? TelegramArchived { get; set; }
     public bool? TelegramForum { get; set; }
+    public string? TelegramUsername { get; set; }
+    public int? TelegramParticipants { get; set; }
+    public bool? TelegramBroadcast { get; set; }
 }
 
 internal sealed class TelegramPeerAlias : IAccountRow

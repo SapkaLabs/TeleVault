@@ -43,7 +43,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     void VisitChatExport(AccountArchive scope, long chat, ChatExportSelection selection, int maximum,
         Action<ChatExportHeader> header, Action<ChatExportMessage> message, CancellationToken cancellation,
         Action<IReadOnlyList<ReaderAnchor>>? anchors = null);
-    ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat);
+    ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat, int? topic = null);
     ReaderAnchor ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null);
     ReaderEditPreview? ReadPreviousEdit(AccountArchive scope, ReaderAnchor anchor, long current);
     ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after);
@@ -56,6 +56,8 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter);
     ReaderPinPage ReadPins(AccountArchive scope, long chat, bool current, long? before);
     ReaderForum ReadForum(AccountArchive scope, long chat);
+    ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic);
+    ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before);
     ReaderWallpaper ReadWallpaper(long workspace, long user);
     void WriteWallpaper(long workspace, long user, ReaderWallpaper value);
     bool ReadNotifications(long workspace, long user);

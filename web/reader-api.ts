@@ -157,10 +157,19 @@ const storage = z.object({
   process_bytes: z.optional(z.int()),
   sampled_at: z.optional(z.string()),
 });
+const archiveCounts = z.object({ chats: z.int(), messages: z.int(), media: z.int(), originals: z.int(), original_bytes: z.int(), oldest_sent_at: timestamp });
 const statistics = z.object({
-  counts: z.object({ chats: z.int(), messages: z.int(), media: z.int(), originals: z.int(), original_bytes: z.int(), oldest_sent_at: timestamp }),
+  counts: archiveCounts,
   sampled_at: z.string(),
 });
+const imageBytes = z.nullable(z.base64());
+const peerInformation = z.object({
+  account: z.string(), oldest: z.nullable(anchor), topic: timestamp, topic_title: text, counts: z.nullable(archiveCounts),
+  peer: z.object({ name: z.string(), kind: z.nullable(z.enum(["person", "group", "channel"])),
+    telegram_id: text, username: text, bio: text, participants: timestamp, avatar: imageBytes, has_photos: z.boolean() }),
+});
+const profilePhoto = z.object({ id: z.int(), observed_at: z.int(), thumbnail: imageBytes, current: z.boolean() });
+const profilePhotos = z.object({ total: z.int(), photos: z.array(profilePhoto), next: timestamp });
 
 const sqliteRuntime = z.object({
   version: z.string(),
@@ -208,6 +217,9 @@ export type Preferences = z.infer<typeof preferences>;
 export type Theme = z.infer<typeof theme>;
 export type Storage = z.infer<typeof storage>;
 export type Statistics = z.infer<typeof statistics>;
+export type PeerInformation = z.infer<typeof peerInformation>;
+export type ProfilePhoto = z.infer<typeof profilePhoto>;
+export type ProfilePhotos = z.infer<typeof profilePhotos>;
 type PreferenceChange =
   | { kind: "location"; account: ChatScope["account"]; chat: ChatScope["chat"] | null }
   | { kind: "theme"; theme: Theme; expected_revision: number };
@@ -321,6 +333,20 @@ export const loadTimeline = (grant: BrowserGrant, scope: ChatScope, page: Timeli
 
 export const loadForum = (grant: BrowserGrant, scope: ChatScope, signal: AbortSignal) =>
   load(forum, grant, `${chatPath(scope)}/topics`, signal);
+
+export function loadPeerInformation(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal, message?: number, topic?: number) {
+  const query = new URLSearchParams();
+  if (message !== undefined) query.set("message", String(message));
+  if (topic !== undefined) query.set("topic", String(topic));
+  return load(peerInformation, grant, `${chatPath(scope)}/information?${query}`, signal);
+}
+
+export function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal, message: number | undefined, before: number | null) {
+  const query = new URLSearchParams();
+  if (message !== undefined) query.set("message", String(message));
+  if (before !== null) query.set("before", String(before));
+  return load(profilePhotos, grant, `${chatPath(scope)}/profile-photos?${query}`, signal);
+}
 
 export type ReactionCount = z.infer<typeof reactionCount>;
 export type ReactionSnapshot = z.infer<typeof reactionSnapshot>;

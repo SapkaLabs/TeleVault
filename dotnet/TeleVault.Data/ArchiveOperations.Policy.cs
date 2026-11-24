@@ -88,7 +88,8 @@ internal sealed partial class ArchiveOperations
         IReadOnlyList<DiscoveredTelegramFolder>? folders = null)
     {
         // The requested Telegram page size does not constrain the returned vector.
-        if (chats.Any(chat => chat.Name.Length == 0 || Encoding.UTF8.GetByteCount(chat.Name) > 1024))
+        if (chats.Any(chat => chat.Name.Length == 0 || Encoding.UTF8.GetByteCount(chat.Name) > 1024 ||
+            chat.Participants is < 0 || !ValidPeerPhoto(chat.Photo)))
             throw new ArgumentException("Invalid Telegram chat discovery page.", nameof(chats));
         if (folders is not null && (folders.Any(item => item.Id <= 0 || item.Name.Length is 0 or > 256 || item.Emoji?.Length > 64) ||
             folders.Select(item => item.Id).Distinct().Count() != folders.Count))
@@ -102,6 +103,7 @@ internal sealed partial class ArchiveOperations
             var known = db.InAccount<Peer>(scope).Where(row => sourceIds.Contains(row.SourceId))
                 .ToDictionary(row => new TelegramPeer(row.Kind, row.SourceId.Value));
             bool changed = SaveFolders(db, scope, folders);
+            long now = CaptureTime;
             var folderIds = folders?.Select(item => item.Id).ToHashSet();
             var peerIds = known.Values.Select(peer => peer.Id).ToArray();
             var aliases = db.InAccount<TelegramPeerAlias>(scope).Where(row => peerIds.Contains(row.PeerId))
@@ -137,12 +139,30 @@ internal sealed partial class ArchiveOperations
                     row.TelegramForum = forum;
                     changed = true;
                 }
+                if (chat.Participants is { } count && row.TelegramParticipants != count)
+                {
+                    row.TelegramParticipants = count;
+                    changed = true;
+                }
+                if (chat.Broadcast is { } broadcast && row.TelegramBroadcast != broadcast)
+                {
+                    row.TelegramBroadcast = broadcast;
+                    changed = true;
+                }
+                string? username = TelegramAlias.Normalized(chat.Username);
+                if (row.TelegramUsername != username)
+                {
+                    row.TelegramUsername = username;
+                    changed = true;
+                }
+                if (chat.Photo is { } picture)
+                    changed |= RecordPeerPhoto(db, scope, row.Id, picture, now);
                 if (chat.Archived is { } archived && row.TelegramArchived != archived)
                 {
                     row.TelegramArchived = archived;
                     changed = true;
                 }
-                if (TelegramAlias.Normalized(chat.Username) is { } alias && aliases.Add((row.Id, alias)))
+                if (username is { } alias && aliases.Add((row.Id, alias)))
                 {
                     db.Add(new TelegramPeerAlias { WorkspaceId = row.WorkspaceId, AccountId = row.AccountId, PeerId = row.Id, Name = alias });
                     changed = true;

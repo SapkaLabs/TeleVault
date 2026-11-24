@@ -31,6 +31,7 @@ const logic = build({
       export { mediaPreview } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
+      export * from "./peer-information";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -244,6 +245,26 @@ test("Forum topics show General, counts, status and the whole-chat fallback", as
   const fallback = renderToStaticMarkup(createElement(ForumTopicList, { ...callbacks, forum: null, selected: 901, resolved: null }));
   assert.match(fallback, /Showing all messages/);
   assert.match(fallback, /View all messages/);
+});
+
+test("Peer information shows retained scope and photo history labels missing bytes", async () => {
+  const { chooseProfilePhoto, PeerSummary, ProfilePhotoCaption } = await logic;
+  const info = { account: "Synthetic Account A", topic: 71, oldest: { chat: 91, message: 17 },
+    peer: { name: "Proof studio", kind: "group", participants: 21, avatar: null, has_photos: true,
+      username: "proofs", bio: "Private <proofing>", telegram_id: "9007199254740994" },
+    counts: { messages: 2, media: 4, originals: 3, original_bytes: 27 },
+  };
+  const html = renderToStaticMarkup(createElement(PeerSummary, { info, open() {}, first() {}, media() {}, edited() {}, deleted() {} }));
+  for (const pattern of [/Synthetic Account A/, /21 members/, /Private &lt;proofing&gt;/, /9007199254740994/, /Archived topic/,
+    /Oldest captured message/, /Shared media/, /Profile photo history/, /Edited messages in chat/]) assert.match(html, pattern);
+  assert.deepEqual(chooseProfilePhoto(0, -1, 3, true), { index: 0, load: false });
+  assert.deepEqual(chooseProfilePhoto(2, 1, 3, true), { index: 3, load: true });
+  assert.deepEqual(chooseProfilePhoto(2, 1, 3, false), { index: 2, load: false });
+  const missing = renderToStaticMarkup(createElement(ProfilePhotoCaption,
+    { photo: { thumbnail: null, current: false, observed_at: 1900000000 }, name: "Proof studio", index: 1, total: 3 }));
+  assert.match(missing, /Image bytes were unavailable/);
+  assert.match(missing, /2 of 3/);
+  assert.match(missing, /Earlier photo/);
 });
 
 test("Export selections use display-zone dates and allow either end to be cleared", async () => {

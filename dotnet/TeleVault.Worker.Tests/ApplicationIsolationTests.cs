@@ -474,6 +474,48 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void CapturedPeerInformationAndEarlierPhotosStayWithTheAuthorizedAccountAndSender()
+    {
+        using var fixture = new ArchiveFixture();
+        var thumbnail = fixture.CapturePeerInformation();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var chat = fixture.Reader.PeerInformation(owner, scope, fixture.FirstChat, null, null);
+        Assert.AreEqual("Print Studio", chat.Peer.Name);
+        Assert.AreEqual("proofroom", chat.Peer.Username);
+        Assert.AreEqual("Local synthetic workshop.", chat.Peer.Bio);
+        Assert.AreEqual(ReaderPeerKind.Group, chat.Peer.Kind);
+        Assert.AreEqual("99", chat.Peer.TelegramId);
+        Assert.AreEqual(12, chat.Peer.Participants);
+        Assert.AreEqual(new ReaderAnchor(fixture.FirstChat, Message), chat.Oldest);
+        Assert.AreEqual(2L, chat.Counts!.Messages);
+        Assert.IsTrue(chat.Peer.HasPhotos);
+        Assert.IsNull(chat.Peer.Avatar);
+
+        var sender = fixture.Reader.PeerInformation(owner, scope, fixture.FirstChat, 18, null);
+        Assert.AreEqual("Captured editor", sender.Peer.Name);
+        Assert.AreEqual("9007199254740994", sender.Peer.TelegramId);
+        Assert.AreEqual("syntheticeditor", sender.Peer.Username);
+        Assert.AreEqual(ReaderPeerKind.Person, sender.Peer.Kind);
+        Assert.IsNull(sender.Counts);
+        CollectionAssert.AreEqual(thumbnail, sender.Peer.Avatar);
+
+        var photos = fixture.Reader.ProfilePhotos(owner, scope, fixture.FirstChat, null, null);
+        Assert.AreEqual(2, photos.Total);
+        Assert.IsTrue(photos.Photos.All(photo => !photo.Current));
+        Assert.IsNull(photos.Photos[0].Thumbnail);
+        CollectionAssert.AreEqual(thumbnail, photos.Photos[1].Thumbnail);
+        Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), photos.Photos[1].ObservedAt);
+        Assert.AreEqual(1, fixture.Reader.ProfilePhotos(owner, scope, fixture.FirstChat, 18, null).Total);
+
+        var foreign = PrincipalFixture.Local(WorkspaceB);
+        Assert.AreEqual("Synthetic chat B", fixture.Reader.PeerInformation(foreign, fixture.Second.Scope, fixture.SecondChat, null, null).Peer.Name);
+        Assert.AreEqual(0, fixture.Reader.ProfilePhotos(foreign, fixture.Second.Scope, fixture.SecondChat, null, null).Total);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ProfilePhotos(foreign, scope, fixture.FirstChat, null, null));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.PeerInformation(owner, scope, fixture.FirstChat, 9900, null));
+    }
+
+    [TestMethod]
     public void ForumTopicsScopeReadingSearchAndDatesWhileOldTopicsFallBackToTheWholeChat()
     {
         using var fixture = new ArchiveFixture();
@@ -494,6 +536,10 @@ public sealed class ApplicationIsolationTests
 
         var timeline = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest, Topic: 71));
         Assert.AreEqual(71, timeline.Topic);
+        var information = fixture.Reader.PeerInformation(owner, scope, chat, null, 71);
+        Assert.AreEqual(71, information.Topic);
+        Assert.AreEqual("Proofs", information.TopicTitle);
+        Assert.AreEqual(2L, information.Counts!.Messages);
         CollectionAssert.AreEqual(new long[] { 19, 20 }, timeline.Rows.Select(item => item.Anchor.Message).ToArray());
         Assert.IsTrue(timeline.Rows[0].Deleted);
         Assert.AreEqual(19L, fixture.Reader.CalendarAnchor(owner, scope, chat, null, TimeZoneInfo.Utc, 71).Anchor!.Message);
@@ -1280,6 +1326,28 @@ public sealed class ApplicationIsolationTests
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 2, Guid.NewGuid(), null,
                 [new MessageObservation(channel, 19, new(411, 23), [90], new DeletedMessage())])));
             return chat;
+        }
+
+        internal byte[] CapturePeerInformation()
+        {
+            var group = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var actor = new TelegramPeer(TelegramPeerKind.User, 9_007_199_254_740_994);
+            byte[] jpeg = [0xff, 0xd8, 0xff, 0xe0, 1, 2, 0xff, 0xd9];
+            var room = new DiscoveredTelegramChat(group, "Print Studio", "ProofRoom", Participants: 9, Photo: new(51, jpeg));
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First,
+                [room, new(actor, "Synthetic editor", "SyntheticEditor", Photo: new(75, jpeg))]));
+            _captureClock.UtcNow = DashboardTime.AddSeconds(15);
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [room]));
+            _captureClock.UtcNow = DashboardTime.AddSeconds(30);
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [room with { Photo = new(52, null) }]));
+            _captureClock.UtcNow = DashboardTime.AddSeconds(60);
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [room with { Photo = new(0, null) }]));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null,
+                [new PeerProfileObservation(group, new("Local synthetic workshop.", 12)),
+                 new MessageObservation(group, 18, new(0, 3), [8], new PresentMessage("Synthetic edits", [],
+                     Sender: actor, SenderDisplay: "Captured editor")),
+                 new MessageObservation(group, 18, new(0, 4), [9], new DeletedMessage())])));
+            return jpeg;
         }
 
         internal void LocateOriginal(Principal principal, AccountArchive scope, MediaRevisionId revision) =>

@@ -199,11 +199,13 @@ internal sealed partial class ArchiveOperations
                 return false;
             var scope = claim.Authority.Scope;
             var job = owned.Job;
-            if (!page.Inputs.IsEmpty)
+            var inputs = page.Profile is { } profile
+                ? page.Inputs.Insert(0, new PeerProfileObservation(page.Request.Peer, profile)) : page.Inputs;
+            if (!inputs.IsEmpty)
             {
                 long now = CaptureTime;
                 var record = RecordBatch(db, claim.Authority, new(Guid.NewGuid()), null, now,
-                    claim.Backfill ? ReaderProvenance.Backfill : ReaderProvenance.Reconciliation, page.Inputs);
+                    claim.Backfill ? ReaderProvenance.Backfill : ReaderProvenance.Reconciliation, inputs);
                 if (record.Ambiguous)
                     RecordCoverage(db, scope, record.Id, CaptureCoverage.Ambiguous, now);
                 if (record.Changed || record.Ambiguous)
@@ -351,6 +353,7 @@ internal sealed partial class ArchiveOperations
             page.UpperBound < 0 || expected.UpperBound != 0 && page.UpperBound != expected.UpperBound ||
             page.NextBefore < 0 || page.NextBefore > page.UpperBound ||
             (page.NextBefore == 0) != page.Inputs.IsEmpty ||
+            page.Profile is { } profile && (expected.Before != 0 || !profile.IsValid) ||
             page.NextBefore != 0 && expected.Before != 0 && page.NextBefore >= expected.Before)
             throw new InvalidDataException("Invalid Telegram history continuation.");
         foreach (var input in page.Inputs)

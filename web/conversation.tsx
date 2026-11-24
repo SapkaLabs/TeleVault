@@ -19,11 +19,12 @@ import { TranscriptPanel } from "./transcripts";
 import { WallpaperSurface } from "./reader-wallpaper";
 import { PinStrip } from "./pinned-messages";
 import { ForumTopics } from "./forum-topics";
+import { PeerInfoPanel } from "./peer-information";
 
 type Context =
   | { kind: "details" | "media" }
   | { kind: "message"; key: Anchor }
-  | { kind: "actor"; name: string; identity: string | null }
+  | { kind: "actor"; key: Anchor }
   | { kind: "transcript"; key: Anchor; recording: number }
   | { kind: "history"; key: Anchor; observation?: number };
 
@@ -49,7 +50,7 @@ function orderedRows(prior: Message[], received: Message[], direction: "before" 
 
 export function Conversation({
   grant, scope, sequence, lock, mediaReady, active, hit, message, recording, observation, expandTranscripts, restore, wallpaper, topic,
-  openMessage, openRecording, openChat, openExport, openChanges, openTopic, openAllMessages, reportContext, resize, tagLink,
+  openMessage, openRecording, openChat, openExport, openChanges, openTopic, openAllMessages, openHistoryFilter, reportContext, resize, tagLink,
 }: {
   grant: BrowserGrant;
   scope: ChatScope;
@@ -71,6 +72,7 @@ export function Conversation({
   openChanges: () => void;
   openTopic: (id: number) => void;
   openAllMessages: () => void;
+  openHistoryFilter: (kind: "edited" | "deleted") => void;
   tagLink: TagLink;
   reportContext: (open: boolean) => void;
   resize: ReactNode;
@@ -256,6 +258,11 @@ export function Conversation({
     else openMessage(anchor);
   }
 
+  function showDetails(trigger: HTMLButtonElement) {
+    if (context?.kind === "details") close();
+    else open({ kind: "details" }, trigger);
+  }
+
   function openCalendar(stamp: number | null, trigger: HTMLElement) {
     setCalendar({ day: stamp === null ? null : day(stamp), trigger });
   }
@@ -295,10 +302,8 @@ export function Conversation({
         {separator}</button></li>}
       <li data-message={key} data-sent={row.sent_at ?? undefined} data-outgoing={row.outgoing === true} data-run-start={starts} data-service={service} tabIndex={-1}>
         {boundary && sourceName && !albumTile && <p className="note">{sourceName}</p>}
-        <div className="message-meta">{service && row.sender
-          ? <button className="message-time" onClick={event => open({
-            kind: "actor", name: row.sender ?? sender, identity: row.sender_key ?? null,
-          }, event.currentTarget)}>{row.sender}</button>
+        <div className="message-meta">{(service || starts || albumTile) && (row.sender || row.sender_key)
+          ? <button className="message-time" onClick={event => open({ kind: "actor", key: row.anchor }, event.currentTarget)}>{sender}</button>
           : <strong className={starts || albumTile ? undefined : "visually-hidden"}>{sender}</strong>}
           <button className="message-time" title={zone}
             aria-label={`Message details, ${dateTime(row.sent_at)}`}
@@ -349,10 +354,12 @@ export function Conversation({
     <section className="conversation" aria-label="Conversation">
       {active && <WallpaperSurface wallpaper={wallpaper} />}
       <header className="conversation-heading">
-        <div><h1 tabIndex={-1} data-page-heading>{state?.summary.name ?? "Conversation"}</h1>
+        <div><h1 tabIndex={-1} data-page-heading>{state
+          ? <button className="conversation-name" type="button" aria-expanded={context?.kind === "details"}
+            onClick={event => showDetails(event.currentTarget)}>{state.summary.name}</button> : "Conversation"}</h1>
           {state && <p>{peerKind(state.summary.peer_kind)} · {state.summary.account_name}</p>}</div>
         {state && <div className="conversation-actions">
-          <button className="quiet" onClick={event => open({ kind: "details" }, event.currentTarget)}>Details</button>
+          <button className="quiet" aria-expanded={context?.kind === "details"} onClick={event => showDetails(event.currentTarget)}>Details</button>
           <button className="quiet" onClick={event => open({ kind: "media" }, event.currentTarget)}>Media</button>
         </div>}
       </header>
@@ -415,18 +422,17 @@ export function Conversation({
       <button className="quiet" onClick={close}>Back to conversation</button>
       <h2 tabIndex={-1} ref={contextTitle}>{context.kind === "history" ? "Captured history"
         : context.kind === "media" ? "Shared media" : context.kind === "message" ? "Message details"
-          : context.kind === "actor" ? "Captured actor" : context.kind === "transcript" ? "Recording transcript" : "Chat details"}</h2>
-      {context.kind === "actor" && <dl>
-        <dt>Actor</dt><dd>{context.name}</dd>
-        <dt>Account</dt><dd>{state?.summary.account_name}</dd>
-        {context.identity && <><dt>Captured source identity</dt><dd>{context.identity}</dd></>}
-      </dl>}
+          : context.kind === "actor" ? "Sender details" : context.kind === "transcript" ? "Recording transcript"
+            : state?.topic ? "Topic details" : "Chat details"}</h2>
+      {active && context.kind === "actor" && <PeerInfoPanel key={keyOf(context.key)} grant={grant}
+        scope={{ account: scope.account, chat: context.key.chat }} message={context.key.message} revision={sequence} lock={lock} />}
       {context.kind === "message" && <CopyMessageLink key={keyOf(context.key)}
         scope={{ account: scope.account, chat: context.key.chat }} message={context.key.message} />}
       {context.kind === "details" && state && <>
+        {active && <PeerInfoPanel grant={grant} scope={scope} topic={topic} revision={sequence} lock={lock}
+          first={anchor => { close(); go({ page: "around", anchor }); }} media={() => setContext({ kind: "media" })}
+          edited={() => openHistoryFilter("edited")} deleted={() => openHistoryFilter("deleted")} />}
         <dl>
-          <dt>Account</dt><dd>{state.summary.account_name}</dd>
-          <dt>Chat</dt><dd>{state.summary.name}</dd>
           <dt>Capture</dt><dd>{state.summary.selected ? "Selected" : "Unselected"}</dd>
           <dt>Selection revision</dt><dd>Desired {state.summary.desired_revision} · Applied {state.summary.applied_revision}</dd>
         </dl>

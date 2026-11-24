@@ -62,6 +62,8 @@ internal sealed record LiveCaptureBatch(
                     throw new ArgumentException("Invalid captured topic evidence.");
                 case ForumPinOrder order when order.Pinned.IsDefault || order.Pinned.Length > MaxInputs || order.Pinned.Any(id => id <= 0):
                     throw new ArgumentException("Invalid captured forum pin order.");
+                case PeerProfileObservation profile when !profile.Profile.IsValid:
+                    throw new ArgumentException("Invalid captured peer profile.");
             }
         }
     }
@@ -118,6 +120,11 @@ internal sealed record ReactionObservation(TelegramPeer Peer, int MessageId, Arc
 internal sealed record PinObservation(TelegramPeer Peer, int MessageId, bool Pinned, int Pts) : CaptureInput;
 internal sealed record ForumTopicObservation(TelegramPeer Peer, CapturedForumTopic Topic) : CaptureInput;
 internal sealed record ForumPinOrder(TelegramPeer Peer, ImmutableArray<int> Pinned) : CaptureInput;
+internal sealed record PeerProfileObservation(TelegramPeer Peer, CapturedPeerProfile Profile) : CaptureInput;
+internal sealed record CapturedPeerProfile(string? Bio, int? Participants)
+{
+    internal bool IsValid => Bio?.Length is not > 4096 && Participants is not < 0;
+}
 
 internal sealed record CapturedForumTopic(int Id, string? Title = null, int? IconColor = null, long? Emoji = null,
     bool? Closed = null, bool? Pinned = null)
