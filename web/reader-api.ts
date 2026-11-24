@@ -33,7 +33,8 @@ const pollDetail = z.object({
 const archiveDetail = z.discriminatedUnion("kind", [
   pollDetail,
   z.object({ kind: z.literal("location"), live: z.boolean(), latitude: z.nullable(z.number()), longitude: z.nullable(z.number()),
-    accuracy_meters: timestamp, expires_at: timestamp, venue: text, address: text }),
+    accuracy_meters: timestamp, expires_at: timestamp, venue: text, address: text,
+    map_position: z.optional(timestamp), map_position_at: z.optional(timestamp) }),
   z.object({ kind: z.literal("contact"), first: text, last: text, phone: text, vcard: text }),
   z.object({ kind: z.literal("web_preview"), site: text, title: text, description: text, url: text, image_position: timestamp }),
   z.object({ kind: z.literal("special"), media: z.enum(["dice", "invoice", "story", "giveaway", "giveaway_results", "game", "unknown"]),

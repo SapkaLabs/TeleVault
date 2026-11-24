@@ -340,7 +340,8 @@ export function Conversation({
           onClick={event => open({ kind: "message", key: row.anchor }, event.currentTarget)}>
           Observed deleted {dateTime(row.observed_at)}
         </button>}
-        {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} inline={row.detail?.kind !== "web_preview"}
+        {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady}
+          inline={row.detail?.kind !== "web_preview" && row.detail?.kind !== "location"}
           zoom={(item, trigger) => zoomMessage(item.id, trigger)}
           playbackQueue={playbackQueue}
           transcripts={{ grant, lock, anchor: row.anchor, expandAll: expandTranscripts }} />}

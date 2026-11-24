@@ -466,6 +466,18 @@ test("Captured map and phone actions validate destinations without loading remot
   assert.doesNotMatch(markup, /<img|<iframe|src=/);
 });
 
+test("Location map previews use the archive asset for that observation and report missing bytes", async () => {
+  const { MessageCard } = await logic;
+  const detail = { kind: "location", live: true, latitude: 12, longitude: -24, accuracy_meters: null,
+    expires_at: null, venue: null, address: null, map_position: 1, map_position_at: 1_700_000_000 };
+  const render = state => renderToStaticMarkup(createElement(MessageCard, { account: 3, detail, ready: true,
+    observed: 1_700_100_000, media: [{ id: 91, preview: null }, { id: 92, state, preview: "image/png" }] }));
+  assert.match(render("available"), /<img[^>]*src="\/api\/v1\/accounts\/3\/media\/92\?preview=1"/);
+  assert.match(render("available"), /Map for 12, -24.*Position at/);
+  assert.match(render("paused"), /Map preview unavailable/);
+  assert.doesNotMatch(render("paused"), /<img/);
+});
+
 test("Captured tags link to internal scoped search and preserve malformed entity text", async () => {
   const { RichText, tagSearchPath } = await logic;
   const render = (text, kind) => renderToStaticMarkup(createElement(RichText, { text,

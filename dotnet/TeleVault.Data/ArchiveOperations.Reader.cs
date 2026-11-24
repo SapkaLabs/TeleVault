@@ -654,10 +654,10 @@ internal sealed partial class ArchiveOperations
                    {
                        media.Id, media.ObservationId, media.Position, media.FileName, media.Kind, media.DisplayKind,
                        Source = compare ? media.SourceId : null, media.Mime,
-                       Length = media.Length ?? (media.Acquisition != null && media.Acquisition.Phase == MediaRecoveryPhase.Available &&
-                           !media.Acquisition.Damaged ? (long?)media.Acquisition.Received : null),
-                       Width = media.Width ?? (media.Acquisition == null ? null : media.Acquisition.VerifiedWidth),
-                       Height = media.Height ?? (media.Acquisition == null ? null : media.Acquisition.VerifiedHeight),
+                       Length = media.Length ?? (media.Acquisition != null && media.Acquisition!.Phase == MediaRecoveryPhase.Available &&
+                           !media.Acquisition!.Damaged ? (long?)media.Acquisition!.Received : null),
+                       Width = media.Width ?? (media.Acquisition == null ? null : media.Acquisition!.VerifiedWidth),
+                       Height = media.Height ?? (media.Acquisition == null ? null : media.Acquisition!.VerifiedHeight),
                        CapturedLength = media.Length, CapturedWidth = media.Width, CapturedHeight = media.Height,
                        media.DurationSeconds,
                        HasLocator = media.ProtectedLocator != null,

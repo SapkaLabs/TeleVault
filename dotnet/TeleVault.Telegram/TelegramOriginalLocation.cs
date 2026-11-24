@@ -28,6 +28,8 @@ internal sealed class TelegramOriginalLocation
             InputPhotoFileLocation { id: > 0, thumb_size.Length: > 0 and <= 8 } => dc > 0,
             InputDocumentFileLocation { id: > 0, thumb_size.Length: 0 } => dc > 0,
             InputWebFileLocation { url.Length: > 0 } => dc == 0,
+            InputWebFileGeoPointLocation { geo_point: InputGeoPoint { lat: >= -90 and <= 90, lon: >= -180 and <= 180 },
+                w: >= 16 and <= 1024, h: >= 16 and <= 1024, zoom: >= 13 and <= 20, scale: >= 1 and <= 3 } => dc == 0,
             _ => false,
         };
         if (!allowed || bytes.Position != bytes.Length)
@@ -40,6 +42,11 @@ internal sealed class TelegramOriginalLocation
         (InputPhotoFileLocation old, InputPhotoFileLocation next) => old.id == next.id && old.thumb_size == next.thumb_size,
         (InputDocumentFileLocation old, InputDocumentFileLocation next) => old.id == next.id && old.thumb_size == next.thumb_size,
         (InputWebFileLocation old, InputWebFileLocation next) => old.url == next.url,
+        (InputWebFileGeoPointLocation { geo_point: InputGeoPoint oldPoint } old,
+         InputWebFileGeoPointLocation { geo_point: InputGeoPoint nextPoint } next) =>
+            oldPoint.lat == nextPoint.lat && oldPoint.lon == nextPoint.lon &&
+            oldPoint.flags == nextPoint.flags && oldPoint.accuracy_radius == nextPoint.accuracy_radius &&
+            old.w == next.w && old.h == next.h && old.zoom == next.zoom && old.scale == next.scale,
         _ => false,
     };
 }

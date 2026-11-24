@@ -67,6 +67,9 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
         MapMedia(message.media, media, depth: 0);
         string body = message.message ?? string.Empty;
         var detail = MessageDetail(message.media, sent, media);
+        if (detail is ArchivedMessageDetail.Location location && MapPoint(message.media) is { } point &&
+            location.Latitude.HasValue && location.Longitude.HasValue)
+            detail = location with { MapPosition = AddMapPreview(point, media), MapPositionAt = edited ?? sent };
         var state = new PresentMessage(body, [.. media.Select(item => item.Media)], sent, edited,
             outgoing, replyTo, sender, message.From is { } from ? display(from) : null, TextEntities(message.entities, body.Length),
             ReadForward(message.fwd_from), message.grouped_id == 0 ? null : message.grouped_id,
@@ -84,7 +87,7 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             }).ToArray(),
         });
         // Web-page text was not part of the original fingerprint. Include it to distinguish changes to a captured preview.
-        if (detail is ArchivedMessageDetail.WebPreview)
+        if (detail is ArchivedMessageDetail.WebPreview or ArchivedMessageDetail.Location)
             identity = [.. identity, .. JsonSerializer.SerializeToUtf8Bytes(detail)];
         if (state.Topic is { } topic)
             identity = [.. identity, .. JsonSerializer.SerializeToUtf8Bytes(topic)];
@@ -276,6 +279,34 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
         var reference = protect(TelegramCaptureSecret.OriginalReference, Encode(location, 0));
         media.Add(new Attachment(new CapturedMedia(CapturedMediaKind.Other, Math.Max(source, 1), document.mime_type,
             name, document.size, reference), Convert.ToHexString(digest)));
+    }
+
+    private static GeoPoint? MapPoint(MessageMedia? media) => (media switch
+    {
+        MessageMediaGeo location => location.geo,
+        MessageMediaVenue venue => venue.geo,
+        _ => null,
+    }) as GeoPoint;
+
+    private int AddMapPreview(GeoPoint point, List<Attachment> media)
+    {
+        var coordinate = new InputGeoPoint { lat = point.lat, lon = point.lon };
+        if (point.flags.HasFlag(GeoPoint.Flags.has_accuracy_radius) && point.accuracy_radius >= 0)
+        {
+            coordinate.flags = InputGeoPoint.Flags.has_accuracy_radius;
+            coordinate.accuracy_radius = point.accuracy_radius;
+        }
+        var location = new InputWebFileGeoPointLocation
+        {
+            geo_point = coordinate, access_hash = point.access_hash, w = 480, h = 270, zoom = 15, scale = 1,
+        };
+        byte[] digest = SHA256.HashData(Encode(coordinate));
+        long source = Math.Max(1, BinaryPrimitives.ReadInt64LittleEndian(digest) & long.MaxValue);
+        var reference = protect(TelegramCaptureSecret.OriginalReference, Encode(location, 0));
+        int position = media.Count;
+        media.Add(new(new(CapturedMediaKind.Photo, source, "image/jpeg", "Telegram map preview", null,
+            reference, DisplayKind: ArchivedMediaKind.Photo), Convert.ToHexString(digest)));
+        return position;
     }
 
     private void AddOriginal(List<Attachment> items, CapturedMediaKind kind, long id, int dc, InputFileLocationBase location,

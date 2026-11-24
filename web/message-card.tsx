@@ -129,6 +129,8 @@ export function MessageCard({ detail, observed, changed, media, account, ready, 
       const href = capturedMapLink(detail.latitude, detail.longitude);
       const coordinates = href ? `${detail.latitude}, ${detail.longitude}` : null;
       const expired = detail.expires_at !== null && detail.expires_at <= now() / 1000;
+      const map = detail.map_position == null ? undefined : media[detail.map_position];
+      const positionAt = detail.map_position_at ?? observed;
       return <div className="message-card" aria-label={detail.live ? "Live location" : "Location"}>
         <span className="message-card-label">{detail.live ? "Live location" : detail.venue ? "Venue" : "Location"}</span>
         {detail.venue && <p className="message-card-title">{detail.venue}</p>}
@@ -138,6 +140,17 @@ export function MessageCard({ detail, observed, changed, media, account, ready, 
         {detail.live && <p className="note">
           {observed == null ? "Last observation time unavailable" : `Last observed ${dateTime(observed)}`}
           {detail.expires_at !== null && ` · ${expired ? "Expired" : "Expires"} ${dateTime(detail.expires_at)}`}
+        </p>}
+        {map?.state === "available" && ready && map.preview?.startsWith("image/") ? (
+          <figure className="map-snapshot">
+            <img src={mediaUrl(account, map.id, true)} loading="lazy" alt="Archived Telegram map preview"
+              width={map.width ?? 480} height={map.height ?? 270} />
+            <figcaption className="note">Map for {coordinates ?? "the archived position"}
+              {positionAt != null && ` · Position at ${dateTime(positionAt)}`}
+            </figcaption>
+          </figure>
+        ) : detail.map_position != null && <p className="note">
+          {map?.state === "pending" || map?.state === "downloading" ? "Map preview is pending" : "Map preview unavailable"}
         </p>}
         {href && coordinates && <div className="message-card-actions">
           <a href={href} target="_blank" rel="noreferrer">Open map</a>

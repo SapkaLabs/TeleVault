@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Collections.Immutable;
 using System.IO.Compression;
 using System.Text.Json;
 using TeleVault.Application;
@@ -183,7 +184,8 @@ public sealed class ApplicationIsolationTests
         public string LocalPath(string path) => Path.GetFullPath(path);
         public IDisposable PinFolder(string path, bool create) =>
             Directory.Exists(path) ? new FixturePin() : throw new DirectoryNotFoundException();
-        public IPinnedDirectory PinDirectory(string path) => throw new NotSupportedException();
+        public IPinnedDirectory PinDirectory(string path) =>
+            Directory.Exists(path) ? new FixturePin() : throw new DirectoryNotFoundException();
 
         public FileStream OpenFile(string path, FileAccess access, FileShare share, FileMode mode)
         {
@@ -199,8 +201,9 @@ public sealed class ApplicationIsolationTests
 
         public void Lock(FileStream file) => throw new NotSupportedException();
 
-        private sealed class FixturePin : IDisposable
+        private sealed class FixturePin : IPinnedDirectory
         {
+            public uint Volume => 1;
             public void Dispose() { }
         }
     }
@@ -299,6 +302,82 @@ public sealed class ApplicationIsolationTests
         Assert.IsNotNull(entry);
         using var reader = new StreamReader(entry.Open());
         return reader.ReadToEnd();
+    }
+
+    [TestMethod]
+    public async Task LocationMapDownloadsFollowSelectionAndRemainAttachedToTheirObservation()
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var anchor = new ReaderAnchor(fixture.FirstChat, 19);
+        var mapper = new TelegramObservationMapper((_, bytes) => ImmutableArray.Create(bytes));
+        var observations = Enumerable.Range(0, 3).Select(index =>
+        {
+            var message = new TL.Message
+            {
+                id = 19, peer_id = new TL.PeerChat { chat_id = 99 }, message = "Synthetic position",
+                date = DateTime.UnixEpoch.AddDays(2), edit_date = DateTime.UnixEpoch.AddDays(2).AddSeconds(index),
+                media = new TL.MessageMediaGeoLive
+                {
+                    geo = new TL.GeoPoint { lat = 12 + index, lon = -24, access_hash = 231 }, period = 900,
+                },
+            };
+            return mapper.MapMessage(message, new SourceTransition(0, 3 + index), _ => null);
+        }).ToArray();
+        fixture.CommitMapFixture(observations);
+        var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
+        var mapFile = Path.Combine(fixture.Root, "synthetic-map.png");
+        await File.WriteAllBytesAsync(mapFile, bytes);
+        var source = new FixtureTelegramMaps(mapFile);
+        var store = fixture.CreateBinaryStore();
+
+        Assert.IsFalse(await fixture.FetchMapAsync(fixture.SetMapSelection(false), source, store));
+        Assert.IsEmpty(source.RequestedCoordinates);
+        var approved = fixture.SetMapSelection(true);
+        int steps = 0;
+        while (steps < 20 && await fixture.FetchMapAsync(approved, source, store))
+            steps++;
+        Assert.IsLessThan(20, steps);
+        CollectionAssert.AreEqual(new[] { 12d, 13d, 14d }, source.RequestedCoordinates.ToArray());
+
+        var history = fixture.Reader.History(principal, scope, anchor, null).Revisions;
+        CollectionAssert.AreEqual(new[] { 12d, 13d, 14d },
+            history.Select(row => ((ArchivedMessageDetail.Location)row.Detail!).Latitude!.Value).ToArray());
+        var media = history.Select(row => row.Media[((ArchivedMessageDetail.Location)row.Detail!).MapPosition!.Value]).ToArray();
+        Assert.HasCount(3, media.Select(item => item.Id).Distinct().ToArray());
+        Assert.AreEqual(ReaderMediaAvailability.Available, media[0].State);
+        Assert.AreEqual(ReaderMediaAvailability.Available, media[1].State);
+        Assert.AreEqual(ReaderMediaAvailability.Unavailable, media[2].State);
+        var originals = fixture.MapOriginals(store);
+        var earlier = originals.Locate(principal, scope, new(media[0].Id), anchor);
+        Assert.IsNotNull(earlier);
+        using var file = originals.Open(principal, earlier);
+        byte[] retained = new byte[bytes.Length];
+        file.ReadBlock(principal, 0, retained);
+        CollectionAssert.AreEqual(bytes, retained);
+    }
+
+    private sealed class FixtureTelegramMaps(string mapFile) : ITelegramOriginalSource
+    {
+        internal List<double> RequestedCoordinates { get; } = [];
+
+        public async Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
+        {
+            Assert.AreEqual(0L, offset);
+            Assert.AreEqual(19, request.Message);
+            var location = TelegramOriginalLocation.Read(request.ProtectedReference.ToArray());
+            Assert.AreEqual(0, location.DataCenter);
+            Assert.IsInstanceOfType<TL.InputWebFileGeoPointLocation>(location.Location);
+            var map = (TL.InputWebFileGeoPointLocation)location.Location;
+            Assert.AreEqual(480, map.w);
+            Assert.AreEqual(270, map.h);
+            var coordinates = (TL.InputGeoPoint)map.geo_point;
+            RequestedCoordinates.Add(coordinates.lat);
+            if (coordinates.lat == 14)
+                throw new TelegramOriginalUnavailableException();
+            return new(await File.ReadAllBytesAsync(mapFile), true, request.ProtectedReference);
+        }
     }
 
     [TestMethod]
@@ -1312,6 +1391,29 @@ public sealed class ApplicationIsolationTests
             new(_archive, limit, originals is null ? null : new OriginalOperations(_archive, originals), zipLimit, offlinePageSize);
 
         internal OriginalRepairOperations RepairOperations(IBinaryStore store) => new(_archive, store);
+
+        internal void CommitMapFixture(IReadOnlyList<CaptureInput> observations) =>
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null, [.. observations])));
+
+        internal LiveCaptureAuthority SetMapSelection(bool selected)
+        {
+            var policy = _archive.ReadTelegramCatalog(First.Scope, 0, string.Empty).Revisions;
+            Assert.IsNotNull(_archive.TrySetTelegramSelection(First.Scope, policy.Desired, [new(FirstChat, selected)]));
+            return _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+        }
+
+        internal IBinaryStore CreateBinaryStore()
+        {
+            var identity = new ArchiveIdentity("0123456789abcdef0123456789abcdef");
+            Directory.CreateDirectory(Path.Combine(Root, "database"));
+            File.WriteAllText(Path.Combine(Root, "database", "store.id"), identity.Value);
+            return LocalMediaStore.Open(Root, identity, create: true, new FixtureArchiveFiles());
+        }
+
+        internal Task<bool> FetchMapAsync(LiveCaptureAuthority authority, ITelegramOriginalSource source, IBinaryStore store) =>
+            new ArchiveMediaDownloader(_archive, store).DownloadAsync(AccessAdmission.ResolveRuntime(authority), authority, source);
+
+        internal OriginalOperations MapOriginals(IBinaryStore store) => new(_archive, store);
 
         internal (FixtureOriginalStore Store, MediaRevisionId Recording, byte[] Bytes) CaptureOfflineExportFixture(bool unknownDisplay = false)
         {

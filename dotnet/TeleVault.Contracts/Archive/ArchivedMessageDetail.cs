@@ -17,7 +17,7 @@ internal abstract record ArchivedMessageDetail
         PollResultsSnapshot? Results) : ArchivedMessageDetail;
 
     internal sealed record Location(bool Live, double? Latitude, double? Longitude, int? AccuracyMeters, long? ExpiresAt,
-        string? Venue, string? Address) : ArchivedMessageDetail;
+        string? Venue, string? Address, int? MapPosition = null, long? MapPositionAt = null) : ArchivedMessageDetail;
 
     internal sealed record Contact(string? First, string? Last, string? Phone, string? Vcard) : ArchivedMessageDetail;
 

@@ -43,12 +43,17 @@ internal sealed partial class WTelegramAccountClient
                     return response is Upload_File { bytes: { } bytes } ? bytes : throw new TelegramOriginalUnavailableException();
                 }
 
-                var web = (InputWebFileLocation)original.Location;
+                var web = (InputWebFileLocationBase)original.Location;
                 if (offset > int.MaxValue || _client.TLConfig.webfile_dc_id <= 0)
                     throw new TelegramOriginalUnavailableException();
                 var proxy = await _client.GetClientForDC(_client.TLConfig.webfile_dc_id);
                 var returned = await proxy.Upload_GetWebFile(web, (int)offset, MediaChunk.MaximumLength);
                 if (returned is null || length is { } expected && returned.size != expected)
+                    throw new TelegramOriginalUnavailableException();
+                if (web is InputWebFileGeoPointLocation &&
+                    (offset != 0 || returned.bytes is not { Length: > 0 and < MediaChunk.MaximumLength } map ||
+                     returned.size != map.Length || OriginalPreviewTypes.FromPrefix(map) is not
+                         (OriginalPreviewType.Jpeg or OriginalPreviewType.Png or OriginalPreviewType.Webp)))
                     throw new TelegramOriginalUnavailableException();
                 return returned.bytes ?? throw new TelegramOriginalUnavailableException();
             }
