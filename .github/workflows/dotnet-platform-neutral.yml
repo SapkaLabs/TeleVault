@@ -10,6 +10,17 @@ permissions:
   contents: read
 
 jobs:
+  reader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: npm --prefix web ci --no-audit
+      - run: npm --prefix web run test:unit
+      - run: npm --prefix web run build
+
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -20,6 +20,7 @@ public sealed class ApplicationIsolationTests
     [DataRow("Reader.Snapshot")]
     [DataRow("Reader.Conversation")]
     [DataRow("Reader.Accounts")]
+    [DataRow("Reader.Dashboard")]
     [DataRow("Reader.Roster")]
     [DataRow("Reader.Timeline")]
     [DataRow("Reader.Media")]
@@ -80,6 +81,25 @@ public sealed class ApplicationIsolationTests
         var foreign = fixture.Reader.ReplayAfter(principal, WorkspaceB, fixture.FirstCursor);
         var missing = fixture.Reader.ReplayAfter(principal, WorkspaceB, fixture.FirstCursor with { Workspace = MissingWorkspace });
         Assert.AreEqual(missing, foreign);
+    }
+
+    [TestMethod]
+    public void DashboardOnlyReportsGrantedAccountsAndDistinguishesPausedAndEmptyCapture()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.PrepareDashboardAccounts();
+        var dashboard = fixture.Reader.Dashboard(fixture.DashboardPrincipal, WorkspaceA);
+
+        CollectionAssert.AreEqual(new[] { "Paused fixture", "Synthetic A" },
+            dashboard.Accounts.Select(account => account.Name).ToArray());
+        var paused = dashboard.Accounts[0];
+        Assert.AreEqual(DashboardCaptureState.Paused, paused.Capture);
+        Assert.IsNull(paused.LastCaptureAt);
+        var receiving = dashboard.Accounts[1];
+        Assert.AreEqual(DashboardCaptureState.Receiving, receiving.Capture);
+        Assert.IsNotNull(receiving.LastCaptureAt);
+        Assert.AreEqual(1, receiving.SelectedChats);
+        Assert.AreEqual(fixture.DashboardTime, dashboard.SampledAt);
     }
 
     [TestMethod]
@@ -150,7 +170,7 @@ public sealed class ApplicationIsolationTests
             (Second, SecondChat) = Seed(WorkspaceB, 102, "B");
             FirstCursor = _archive.ReadArchiveCursor(WorkspaceA);
 
-            Reader = new ReaderOperations(_archive, null!, "1.0.0", _root.FullName);
+            Reader = new ReaderOperations(_archive, null!, "1.0.0", _root.FullName, new FixedClock(DashboardTime));
             _work = new WorkOperations(_archive, null!);
             _originals = new OriginalOperations(_archive, null!);
             _telegram = new TelegramOperations(_archive, null!, new TelegramAccounts(_archive,
@@ -166,6 +186,27 @@ public sealed class ApplicationIsolationTests
         internal long SecondChat { get; }
         internal ArchiveCursor FirstCursor { get; }
         internal ReaderOperations Reader { get; }
+        internal DateTimeOffset DashboardTime { get; } = DateTimeOffset.Parse("2030-03-04T05:06:07Z");
+        internal Principal DashboardPrincipal { get; private set; } = null!;
+
+        internal void PrepareDashboardAccounts()
+        {
+            var paused = _archive.CreateTelegramAccount(WorkspaceA, "Paused fixture");
+            Assert.IsNotNull(_archive.TrySaveTelegramAuthorization(paused, paused.Authorization with
+            {
+                Generation = 1, TelegramUser = 104, Registration = _archive.ReadTelegramRegistration(WorkspaceA),
+                WasPaused = true, Phase = new TelegramAccountPhase.Connected(true),
+            }));
+            var hidden = _archive.CreateTelegramAccount(WorkspaceA, "Hidden fixture");
+            using var connection = new SqliteConnection($"Data Source={Path.Combine(_root.FullName, "archive.sqlite3")};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM TelegramAccountGrant WHERE WorkspaceId = 1 AND AccountId = $account";
+            command.Parameters.AddWithValue("$account", hidden.Scope.AccountId);
+            Assert.AreEqual(1, command.ExecuteNonQuery());
+            var access = new OwnerBrowserAccess(WorkspaceA, new FixedClock(DashboardTime), _archive.ReadWorkspaceAccess);
+            DashboardPrincipal = access.ResolvePrincipal(access.IssueGrant());
+        }
 
         private (LiveCaptureAuthority, long) Seed(long workspace, long user, string label)
         {
@@ -203,6 +244,7 @@ public sealed class ApplicationIsolationTests
                 case "Reader.Snapshot": Reader.Snapshot(principal, workspace); break;
                 case "Reader.Conversation": Reader.Conversation(principal, scope, FirstChat); break;
                 case "Reader.Accounts": Reader.Accounts(principal, workspace); break;
+                case "Reader.Dashboard": Reader.Dashboard(principal, workspace); break;
                 case "Reader.Roster": Reader.Roster(principal, scope, null); break;
                 case "Reader.Timeline": Reader.Timeline(principal, scope, FirstChat, new(ReaderTimelinePage.Latest)); break;
                 case "Reader.Media": Reader.Media(principal, scope, FirstChat, null); break;
@@ -248,6 +290,11 @@ public sealed class ApplicationIsolationTests
         {
             _archive.Dispose();
             _root.Delete(recursive: true);
+        }
+
+        internal sealed class FixedClock(DateTimeOffset value) : TimeProvider
+        {
+            public override DateTimeOffset GetUtcNow() => value;
         }
     }
 }

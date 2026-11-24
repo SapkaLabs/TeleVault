@@ -2,6 +2,14 @@ import { z } from "zod/mini";
 import { accountId, auth, chatId, chatView, migrationView, request, type BrowserGrant, type ChatScope } from "./protocol";
 
 const accounts = z.array(z.object({ id: accountId, name: z.string() }));
+const dashboardAccount = z.object({
+  id: accountId, name: z.string(),
+  connection: z.enum(["disconnected", "signing_in", "connected", "interrupted", "revoking"]),
+  capture: z.enum(["off", "paused", "waiting", "receiving", "backfilling", "interrupted"]),
+  selected_chats: z.int(), needs_attention: z.boolean(), backfill_batches: z.nullable(z.int()),
+  last_capture_at: z.nullable(z.string()),
+});
+const dashboard = z.object({ accounts: z.array(dashboardAccount), sampled_at: z.string() });
 const rosterChat = z.extend(chatView, { preview: z.nullable(z.string()), source_time: z.nullable(z.int()) });
 const rosterCursor = z.object({ time: z.int(), chat: chatId });
 const roster = z.object({ chats: z.array(rosterChat), next: z.nullable(rosterCursor) });
@@ -60,6 +68,8 @@ const sqliteRuntime = z.object({
 export type SqliteRuntime = z.infer<typeof sqliteRuntime>;
 
 export type ReaderAccount = z.infer<typeof accounts>[number];
+export type DashboardAccount = z.infer<typeof dashboardAccount>;
+export type DashboardSample = z.infer<typeof dashboard>;
 export type ReaderChat = z.infer<typeof rosterChat>;
 export type Roster = z.infer<typeof roster>;
 export type RosterCursor = z.infer<typeof rosterCursor>;
@@ -97,6 +107,9 @@ async function load<T extends z.ZodMiniType>(
 
 export const loadAccounts = (grant: BrowserGrant, signal?: AbortSignal) =>
   load(accounts, grant, `${base}/accounts`, signal);
+
+export const loadDashboard = (grant: BrowserGrant, signal?: AbortSignal) =>
+  load(dashboard, grant, `${base}/dashboard`, signal);
 
 export function loadRoster(grant: BrowserGrant, account: ChatScope["account"], after: RosterCursor | null, signal: AbortSignal) {
   const query = after ? `?time=${after.time}&chat=${after.chat}` : "";

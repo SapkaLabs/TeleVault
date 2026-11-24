@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "build": "tsc --noEmit && esbuild app.tsx --bundle --minify --legal-comments=inline --outfile=dist/app.js",
+    "test:unit": "node --test tests/unit/*.test.cjs",
     "test:browser": "node --test tests/*.test.cjs",
     "test:browser:dotnet": "node --test tests/dotnet/*.test.cjs"
   },

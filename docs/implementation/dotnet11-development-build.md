@@ -29,7 +29,7 @@ dotnet test TeleVault.PlatformNeutral.slnx -c Release --no-build
 
 ## Run
 
-Install the Windows x64 ASP.NET Core Runtime and base .NET runtime at 11.0.0 or a compatible servicing patch. Use `dotnet --list-runtimes` to check for `Microsoft.AspNetCore.App` and `Microsoft.NETCore.App`. The package carries Avalonia and its native rendering libraries.
+Install the **.NET 11 Desktop Runtime** and **ASP.NET Core Runtime**, both Windows x64, at 11.0.0 or a compatible servicing patch. The Desktop Runtime includes the base .NET runtime. Use `dotnet --list-runtimes` to check the installed frameworks. The package carries Avalonia and its native rendering libraries.
 
 Unzip the candidate and start `TeleVault.exe`. The Windows apphost reports the missing framework or installation before it loads TeleVault. If the runtimes are available only in an isolated SDK, set `DOTNET_ROOT_X64` to that SDK directory for the process you launch. A locally resolved SDK in `global.json` does not configure the runtime search for a standalone executable.
 
@@ -43,7 +43,9 @@ The default Windows folder is `%LOCALAPPDATA%\TeleVault`. The only startup optio
 .\TeleVault.exe --data-dir 'D:\TeleVault'
 ```
 
-The browser opened by the desktop lets you set the local administrator password. Save the eight recovery codes when shown and sign in. **Use a recovery code** sets a new password, invalidates existing tabs and replaces the entire code set. **Profile → Replace recovery codes** issues another set while signed in. Telegram account authorization follows separately in Settings.
+The browser opened by the desktop lets you set the local administrator password. Save the eight recovery codes when shown and sign in. **Use a recovery code** sets a new password, invalidates existing tabs and replaces the entire code set. **Profile → Replace recovery codes** issues another set while signed in.
+
+Sign-in opens the account dashboard. Use **Configuration → Telegram accounts** to authorize Telegram and **Configuration → Capture policy** to select chats. From the dashboard, choose **Open viewer** on an account and select a captured chat. Keep private Telegram steps in the [owner walkthrough](https://github.com/SapkaLabs/TeleVault/issues/40).
 
 The directory holds `config.json`, `database\archive.sqlite3`, managed originals under `media\`, diagnostic files under `logs\` and Windows-user DPAPI-protected Telegram credentials under `secrets\`. Desktop Settings shows the active directory and saves the diagnostic level. One Windows user runs one resident desktop. A second launch reopens the resident instance.
 

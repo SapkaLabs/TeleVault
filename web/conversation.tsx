@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SelectionControl } from "./discovery";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import {
   dateTime, keyOf, loadTimeline,
@@ -30,7 +29,7 @@ function orderedRows(prior: Message[], received: Message[], direction: "before" 
 }
 
 export function Conversation({
-  grant, scope, sequence, lock, mediaReady, active, hit,
+  grant, scope, sequence, lock, mediaReady, active, hit, message, restore, openMessage,
 }: {
   grant: BrowserGrant;
   scope: ChatScope;
@@ -38,6 +37,9 @@ export function Conversation({
   lock: () => void;
   mediaReady: boolean;
   hit?: Hit;
+  message?: number;
+  restore?: Anchor & { offset: number };
+  openMessage: (anchor: Anchor) => void;
   active: boolean;
 }) {
   const [state, setState] = useState<Timeline | null>(null);
@@ -46,7 +48,7 @@ export function Conversation({
   );
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(hit?.deleted ? [keyOf(hit.anchor)] : []));
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(message === undefined ? [] : [keyOf({ chat: scope.chat, message })]));
   const [retry, setRetry] = useState(0);
   const stateRef = useRef<Timeline | null>(null);
   const pending = useRef<AbortController | null>(null);
@@ -71,6 +73,7 @@ export function Conversation({
         const position = list.current && readingPosition(list.current);
         const preserve = mode !== "replace" && page.page !== "latest";
         restoration.current = preserve ? position
+          : !prior && restore && page.page === "around" ? { kind: "keep", key: keyOf(restore), offset: restore.offset }
           : page.page === "around" ? { kind: "focus", key: keyOf(page.anchor) } : { kind: "bottom" };
         if (prior && mode === "before") {
           result = { ...result, rows: orderedRows(prior.rows, result.rows, "before"), newer: prior.newer };
@@ -89,6 +92,7 @@ export function Conversation({
       }).catch((failure: unknown) => {
         if (controller.signal.aborted) return;
         if (failure instanceof HttpError && failure.status === 401) lock();
+        else if (failure instanceof HttpError && failure.status === 404) setError("This archive location is unavailable.");
         else setError("Could not load the conversation. Try again.");
       }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }
@@ -96,7 +100,11 @@ export function Conversation({
     action.current = read;
     const frame = list.current;
     const prior = stateRef.current;
-    if (!prior) read(hit ? { page: "around", anchor: hit.anchor } : { page: "latest" }, "replace");
+    if (!prior) {
+      const anchor = restore ? { chat: restore.chat, message: restore.message }
+        : message === undefined ? null : { chat: scope.chat, message };
+      read(anchor ? { page: "around", anchor } : { page: "latest" }, "replace");
+    }
     else {
       const focused = frame?.contains(document.activeElement) ?? false;
       const following = !prior.newer && !focused && (frame && frame.clientHeight > 0 && frame.scrollHeight - frame.clientHeight - frame.scrollTop < 36);
@@ -105,7 +113,7 @@ export function Conversation({
       read(following || !anchor ? { page: "latest" } : { page: "around", anchor }, "refresh");
     }
     return () => pending.current?.abort();
-  }, [grant, scope.account, scope.chat, sequence, lock, hit, retry, active]);
+  }, [grant, scope.account, scope.chat, sequence, lock, message, restore, retry, active]);
 
   useLayoutEffect(() => {
     const frame = list.current;
@@ -160,11 +168,10 @@ export function Conversation({
   return <div className="conversation-space" data-context={context !== null}>
     <section className="conversation" aria-label="Conversation">
       <header className="conversation-heading">
-        <div><h1>{state?.summary.name ?? "Conversation"}</h1><p>{state?.summary.account_name}</p></div>
+        <div><h1 tabIndex={-1} data-page-heading>{state?.summary.name ?? "Conversation"}</h1><p>{state?.summary.account_name}</p></div>
         {state && <div className="conversation-actions">
           <button className="quiet" onClick={event => open({ kind: "details" }, event.currentTarget)}>Details</button>
           <button className="quiet" onClick={event => open({ kind: "media" }, event.currentTarget)}>Media</button>
-          <SelectionControl grant={grant} item={state.summary} lock={lock} changed={() => setRetry(value => value + 1)} />
         </div>}
       </header>
       {error && <p className="error" role="alert">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry conversation</button></p>}
@@ -187,9 +194,8 @@ export function Conversation({
             return <li key={key} data-message={key} data-outgoing={row.outgoing === true} tabIndex={-1}>
               {boundary && sourceName && <p className="note">{sourceName}</p>}
               <div className="message-meta"><strong>{row.sender ?? "Unknown sender"}</strong><small>{dateTime(row.sent_at)}</small></div>
-              {row.reply_to !== null && <button className="quiet message-link" onClick={() => go({
-                page: "around", anchor: { chat: row.anchor.chat, message: row.reply_to ?? 0 },
-              })}>Go to replied-to message</button>}
+              {row.reply_to !== null && <button className="quiet message-link" onClick={() =>
+                openMessage({ chat: row.anchor.chat, message: row.reply_to ?? 0 })}>Go to replied-to message</button>}
               {row.deleted ? <strong>Deleted in Telegram</strong> : row.text && <p className="message-body">{row.text}</p>}
               {row.deleted && row.observed_at !== null && <p className="note">Observed deleted {dateTime(row.observed_at)}</p>}
               {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} />}
@@ -222,7 +228,7 @@ export function Conversation({
       {context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence} lock={lock}
         open={key => {
           setContext(null);
-          go({ page: "around", anchor: key });
+          openMessage(key);
         }} />}
       {context.kind === "history" && <ObservationHistory key={keyOf(context.key)} grant={grant} sequence={sequence}
         account={scope.account} anchor={context.key} highlighted={context.observation} mediaReady={mediaReady} lock={lock} />}

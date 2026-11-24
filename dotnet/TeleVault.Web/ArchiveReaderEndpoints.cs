@@ -20,6 +20,14 @@ internal static class ArchiveReaderEndpoints
             .WithName("SnapshotConversation").WithSummary("Read an authorized conversation and replay cursor");
 
         var reader = app.MapGroup("/api/v1/reader");
+        reader.MapGet("/dashboard", (HttpRequest request, CancellationToken cancellation) =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+            var dashboard = operations.Dashboard(principal, principal.Workspace);
+            return principal.Admit(() => TypedResults.Ok(dashboard));
+        }).WithName("ReadAccountDashboard").WithSummary("Read dashboard status for granted accounts");
+
         reader.MapGet("/accounts", (HttpRequest request) =>
             Read(access, request, principal => operations.Accounts(principal, principal.Workspace)))
             .WithName("ListReaderAccounts").WithSummary("List accounts in the authorized archive");

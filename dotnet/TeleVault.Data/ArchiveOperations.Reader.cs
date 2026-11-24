@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using TeleVault.Worker.Storage;
+using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Data;
 
@@ -14,6 +15,60 @@ internal sealed partial class ArchiveOperations
         VisibleAccounts(db, WorkspaceKey(workspace)).OrderBy(row => row.SortName).ThenBy(row => row.AccountId)
             .Select(row => new { row.AccountId, row.Name }).AsEnumerable()
             .Select(row => new ReaderAccount(row.AccountId.Value, row.Name)).ToArray());
+
+    public IReadOnlyList<DashboardAccount> ReadDashboardAccounts(long workspace, long applicationUser) => _database.Read(db =>
+    {
+        var key = WorkspaceKey(workspace);
+        var user = new ApplicationUserId(applicationUser);
+        var grants = db.InWorkspace<TelegramAccountGrant>(key).Where(row => row.UserId == user);
+        var peers = db.InWorkspace<Peer>(key).Where(row => row.Selected);
+        var jobs = db.InWorkspace<ArchiveJob>(key);
+        var checkpoints = db.InWorkspace<SourceCheckpoint>(key);
+        var captures = db.InWorkspace<CaptureBatch>(key);
+
+        return db.InWorkspace<TelegramAccount>(key).Where(account => grants.Any(grant => grant.AccountId == account.AccountId))
+            .OrderBy(account => account.SortName).ThenBy(account => account.AccountId)
+            .Select(account => new
+            {
+                account.AccountId, account.Name, account.Session.Phase,
+                Selected = peers.Count(peer => peer.AccountId == account.AccountId),
+                Connection = checkpoints.Where(checkpoint => checkpoint.AccountId == account.AccountId &&
+                    checkpoint.Generation == account.Control.Generation)
+                    .Select(checkpoint => (CaptureConnection?)checkpoint.Connection).FirstOrDefault(),
+                Attention = jobs.Any(job => job.AccountId == account.AccountId && job.Status == ArchiveJobStatus.NeedsAttention),
+                Backfill = jobs.Where(job => job.AccountId == account.AccountId && job.Kind == ArchiveJobKind.Backfill &&
+                    job.Status == ArchiveJobStatus.Running && job.Peer.Selected)
+                    .OrderByDescending(job => job.Id).Select(job => (long?)job.Progress).FirstOrDefault(),
+                LastCapture = captures.Where(batch => batch.AccountId == account.AccountId)
+                    .OrderByDescending(batch => batch.Id).Select(batch => (long?)batch.ObservedAt).FirstOrDefault(),
+            }).AsEnumerable().Select(account =>
+            {
+                var (connection, capture) = DashboardStatus(TelegramAuthorizationJson.ReadPhase(account.Phase),
+                    account.Selected, account.Connection, account.Backfill.HasValue);
+                return new DashboardAccount(account.AccountId.Value, account.Name, connection, capture, account.Selected,
+                    account.Attention || connection is DashboardConnection.Interrupted or DashboardConnection.Revoking ||
+                    capture == DashboardCaptureState.Interrupted,
+                    capture == DashboardCaptureState.Backfilling ? account.Backfill : null,
+                    account.LastCapture is { } last ? DateTimeOffset.FromUnixTimeSeconds(last) : null);
+            }).ToArray();
+    });
+
+    private static (DashboardConnection, DashboardCaptureState) DashboardStatus(TelegramAccountPhase phase,
+        int selected, CaptureConnection? connection, bool backfill) => phase switch
+    {
+        TelegramAccountPhase.Disconnected => (DashboardConnection.Disconnected, DashboardCaptureState.Off),
+        TelegramAccountPhase.Revoking => (DashboardConnection.Revoking, DashboardCaptureState.Off),
+        TelegramAccountPhase.Interrupted => (DashboardConnection.Interrupted, DashboardCaptureState.Interrupted),
+        TelegramAccountPhase.Connected { Paused: true } => (DashboardConnection.Connected, DashboardCaptureState.Paused),
+        TelegramAccountPhase.Connected when selected == 0 => (DashboardConnection.Connected, DashboardCaptureState.Off),
+        TelegramAccountPhase.Connected when backfill => (DashboardConnection.Connected, DashboardCaptureState.Backfilling),
+        TelegramAccountPhase.Connected when connection == CaptureConnection.Receiving =>
+            (DashboardConnection.Connected, DashboardCaptureState.Receiving),
+        TelegramAccountPhase.Connected when connection == CaptureConnection.Interrupted =>
+            (DashboardConnection.Connected, DashboardCaptureState.Interrupted),
+        TelegramAccountPhase.Connected => (DashboardConnection.Connected, DashboardCaptureState.Waiting),
+        _ => (DashboardConnection.SigningIn, DashboardCaptureState.Off),
+    };
 
     private static IQueryable<TelegramAccount> VisibleAccounts(ArchiveDbContext db, WorkspaceId workspace)
     {

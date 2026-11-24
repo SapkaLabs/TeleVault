@@ -43,7 +43,7 @@ function AdministratorEntry({ open }: { open: (grant: BrowserGrant) => void }) {
           : await recoverAdministrator(password, String(values.get("code") ?? ""));
         if (!form.isConnected) return;
         form.reset();
-        history.replaceState(null, "", location.pathname);
+        history.replaceState(history.state, "", location.pathname + location.search);
         setCodes(next);
       }
     } catch (failure) {

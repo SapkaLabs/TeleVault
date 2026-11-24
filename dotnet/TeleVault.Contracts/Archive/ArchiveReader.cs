@@ -4,6 +4,16 @@ using System.Text.Json.Serialization;
 namespace TeleVault.Worker.Storage;
 
 internal sealed record ReaderAccount(long Id, string Name);
+
+internal enum DashboardConnection { Disconnected, SigningIn, Connected, Interrupted, Revoking }
+internal enum DashboardCaptureState { Off, Paused, Waiting, Receiving, Backfilling, Interrupted }
+
+/// <summary>Capture and authorization status for one account the application user can read.</summary>
+internal sealed record DashboardAccount(long Id, string Name, DashboardConnection Connection, DashboardCaptureState Capture,
+    int SelectedChats, bool NeedsAttention, long? BackfillBatches, DateTimeOffset? LastCaptureAt);
+
+/// <summary>A sample of the authorized accounts in the current workspace.</summary>
+internal sealed record ReaderDashboard(IReadOnlyList<DashboardAccount> Accounts, DateTimeOffset SampledAt);
 internal enum ReaderPeerKind { Person = 1, Group = 2, Channel = 3 }
 
 internal record ReaderChat(long Account, string AccountName, long Chat, string Name, bool Selected,

@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { HttpError, accountId, auth, request, type BrowserGrant } from "./protocol";
 import { mediaUrl } from "./media";
+import { dateTime } from "./reader-api";
 
 const kinds = z.enum(["projection", "reconciliation", "media", "backfill"]);
 const states = z.enum([
@@ -24,6 +25,7 @@ const job = z.object({
   status: states,
   progress: z.int(),
   failures: z.int(),
+  eligible_at: z.int(),
   condition: z.nullable(waits),
 });
 const page = z.array(job);
@@ -80,7 +82,7 @@ export function WorkPanel({
     request(`/api/v1/work?after=${after}${account === null ? "" : `&account=${account}`}`, { headers: auth(grant), signal: controller.signal })
       .then(async response => {
         const results = page.parse(await response.json());
-        if (!controller.signal.aborted) setJobs(results);
+        if (!controller.signal.aborted) { setJobs(results); setError(""); }
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
@@ -119,6 +121,10 @@ export function WorkPanel({
             <strong>{jobLabels[item.kind]}</strong>
             <p>{item.account_name}</p>
             <p role="status">{statusLabels[item.status]}</p>
+            {item.kind === "backfill" && <p>{item.progress.toLocaleString()} batches captured · Total unknown</p>}
+            {item.kind === "media" && <p>{item.progress.toLocaleString()} bytes saved · Total unknown</p>}
+            {item.failures > 0 && <p>{item.failures} {item.failures === 1 ? "failed attempt" : "failed attempts"} in this retry episode</p>}
+            {item.status === "retry_scheduled" && item.eligible_at > 0 && <p>Eligible to retry {dateTime(item.eligible_at)}</p>}
             {item.condition && <p>{conditionLabels[item.condition]}</p>}
             {item.original && mediaReady && <>
               <a href={mediaUrl(item.account, item.original.id)}>Save original</a>

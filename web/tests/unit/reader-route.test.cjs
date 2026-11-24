@@ -1,0 +1,64 @@
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { test } = require("node:test");
+const { build } = require("esbuild");
+
+const contract = build({
+  entryPoints: [path.join(__dirname, "../../reader-route.ts")],
+  bundle: true, format: "esm", platform: "node", write: false,
+}).then(result => import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`));
+
+function memoryHistory() {
+  const entries = ["/"];
+  let position = 0;
+  const location = new URL("http://synthetic.localhost/");
+  return {
+    location,
+    history: {
+      pushState(_state, _title, url) {
+        entries.splice(++position, entries.length, url);
+        location.href = new URL(url, location.origin);
+      },
+    },
+    move(delta) {
+      position += delta;
+      location.href = new URL(entries[position], location.origin);
+    },
+  };
+}
+
+test("Dashboard, viewer, chat and message resolve on Back, Forward and reload", async () => {
+  const { readRoute, readerNavigation, viewerPath } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  assert.deepEqual(routes.current(), { kind: "dashboard", selected: null });
+  assert.equal(routes.open(viewerPath(2)).account, 2);
+  assert.equal(routes.open(viewerPath(2, 91)).chat, 91);
+  const messagePath = viewerPath(2, 91, { kind: "messages", id: 17 });
+  assert.equal(messagePath, "/2/91/messages/17");
+  assert.deepEqual(routes.open(messagePath).target, { kind: "messages", id: 17 });
+  assert.deepEqual(readRoute(messagePath), routes.current());
+  browser.move(-1);
+  assert.deepEqual(routes.current(), { kind: "viewer", account: 2, chat: 91, target: null, search: null });
+  browser.move(-1);
+  assert.equal(routes.current().chat, null);
+  browser.move(-1);
+  assert.equal(routes.current().kind, "dashboard");
+  browser.move(1);
+  assert.equal(routes.current().account, 2);
+  browser.move(1);
+  assert.equal(routes.current().chat, 91);
+  browser.move(1);
+  assert.deepEqual(routes.current().target, { kind: "messages", id: 17 });
+});
+
+test("Account work, configuration, topic and search retain their scope", async () => {
+  const { readRoute } = await contract;
+  assert.deepEqual(readRoute("/", "?account=2"), { kind: "dashboard", selected: 2 });
+  assert.deepEqual(readRoute("/configuration/telegram-accounts"), { kind: "configuration", section: "telegram-accounts" });
+  assert.deepEqual(readRoute("/2/91/topics/17", "?search=chat"),
+    { kind: "viewer", account: 2, chat: 91, target: { kind: "topics", id: 17 }, search: "chat" });
+  for (const invalid of ["/api/v1/reader/dashboard", "/2/0", "/2/91/17", "/2/91/messages", "/9007199254740993", "/2/91/messages/17/other"]) {
+    assert.equal(readRoute(invalid).kind, "missing", invalid);
+  }
+});

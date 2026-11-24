@@ -62,11 +62,7 @@ internal static class BrowserAccessEndpoints
             }
         });
 
-        app.MapGet("/", (CancellationToken _) => Asset(assets, "index.html", "text/html; charset=utf-8"))
-            .WithName("ReaderPage").WithSummary("Get the local reader shell");
-        app.MapGet("/app.js", (CancellationToken _) => Asset(assets, "app.js", "text/javascript; charset=utf-8"));
-        app.MapGet("/app.css", (CancellationToken _) => Asset(assets, "app.css", "text/css; charset=utf-8"));
-        app.MapGet("/media-worker.js", (CancellationToken _) => Asset(assets, "media-worker.js", "text/javascript; charset=utf-8"));
+        app.MapBrowserShell(assets);
 
         app.MapGet("/api/v1/access/status", () => new { configured = administrator.Configured });
         app.MapPost("/api/v1/access/setup", async (HttpRequest request, CancellationToken cancellation) =>
@@ -117,6 +113,24 @@ internal static class BrowserAccessEndpoints
         {
             throw new TimeoutException("The reader request timed out.");
         }
+    }
+
+    internal static void MapBrowserShell(this WebApplication app, string assets)
+    {
+        foreach (var path in new[]
+        {
+            "/", "/configuration/telegram-accounts", "/configuration/capture-policy", "/configuration/storage", "/profile",
+            "/{account:long:min(1)}", "/{account:long:min(1)}/{chat:long:min(1)}",
+            "/{account:long:min(1)}/{chat:long:min(1)}/messages/{message:long:min(1)}",
+            "/{account:long:min(1)}/{chat:long:min(1)}/topics/{topic:long:min(1)}",
+        })
+        {
+            app.MapGet(path, (CancellationToken _) => Asset(assets, "index.html", "text/html; charset=utf-8"))
+                .WithSummary("Get the local TeleVault browser shell");
+        }
+        app.MapGet("/app.js", (CancellationToken _) => Asset(assets, "app.js", "text/javascript; charset=utf-8"));
+        app.MapGet("/app.css", (CancellationToken _) => Asset(assets, "app.css", "text/css; charset=utf-8"));
+        app.MapGet("/media-worker.js", (CancellationToken _) => Asset(assets, "media-worker.js", "text/javascript; charset=utf-8"));
     }
 
     private static bool ExactHeader(HttpRequest request, string header, string expected) =>
