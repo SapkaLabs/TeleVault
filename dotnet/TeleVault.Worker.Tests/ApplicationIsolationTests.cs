@@ -474,6 +474,39 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void MessageInformationShowsTheLastRetainedContentAndRespectsReaderAccountGrants()
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        fixture.CaptureMessageInformation();
+        var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime),
+            (_, _) => new WorkspaceAccess(WorkspaceRole.Reader, 1, [scope.AccountId]));
+        string bearer = PrincipalFixture.Authorize(access);
+        var reader = access.ResolvePrincipal(bearer);
+        var anchor = new ReaderAnchor(fixture.FirstChat, 18);
+        var info = fixture.Reader.MessageInformation(reader, scope, anchor);
+        Assert.AreEqual("Synthetic speaker", info.Sender);
+        Assert.AreEqual("9007199254740994", info.SourceSender);
+        Assert.AreEqual(fixture.DashboardTime.AddSeconds(-50).ToUnixTimeSeconds(), info.SentAt);
+        Assert.AreEqual(fixture.DashboardTime.AddSeconds(-15).ToUnixTimeSeconds(), info.EditedAt);
+        Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), info.DeletedAt);
+        Assert.AreEqual(ReaderPinStatus.Earlier, info.Pin);
+        Assert.AreEqual(new ReaderAnchor(fixture.FirstChat, Message), info.Reply!.Anchor);
+        Assert.AreEqual(info.Reply.Anchor, info.Forward!.Anchor);
+        Assert.AreNotEqual(info.Observation, info.ContentObservation);
+        var media = info.Media.Single();
+        Assert.AreEqual("clip.ogg", media.Name);
+        Assert.AreEqual("audio/ogg", media.Mime);
+        Assert.AreEqual(128L, media.Length);
+        Assert.AreEqual(19.25, media.DurationSeconds);
+        Assert.AreEqual("Synthetic captions", media.Transcript!.Source);
+        Assert.AreEqual(ReaderMediaAvailability.Unavailable, media.State);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.MessageInformation(reader, new(WorkspaceA, scope.AccountId + 1), anchor));
+        access.Revoke(bearer);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => fixture.Reader.MessageInformation(reader, scope, anchor));
+    }
+
+    [TestMethod]
     public void CapturedPeerInformationAndEarlierPhotosStayWithTheAuthorizedAccountAndSender()
     {
         using var fixture = new ArchiveFixture();
@@ -1348,6 +1381,25 @@ public sealed class ApplicationIsolationTests
                      Sender: actor, SenderDisplay: "Captured editor")),
                  new MessageObservation(group, 18, new(0, 4), [9], new DeletedMessage())])));
             return jpeg;
+        }
+
+        internal void CaptureMessageInformation()
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var actor = new TelegramPeer(TelegramPeerKind.User, 9_007_199_254_740_994);
+            var audio = new CapturedMedia(CapturedMediaKind.Document, 100, "audio/ogg", "clip.ogg", 128,
+                DisplayKind: ArchivedMediaKind.Voice, DurationSeconds: 19.25);
+            var original = new PresentMessage("Original narration", [audio], DashboardTime.AddSeconds(-50).ToUnixTimeSeconds(),
+                ReplyTo: (int)Message, Sender: actor, SenderDisplay: "Synthetic speaker", Forward: new(peer, (int)Message), Pinned: true);
+            var edited = original with { Body = "Edited narration", EditedAt = DashboardTime.AddSeconds(-15).ToUnixTimeSeconds() };
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null,
+                [new MessageObservation(peer, 18, new(0, 3), [8], original), new MessageObservation(peer, 18, new(0, 4), [9], edited)])));
+            var saved = _archive.ReadReaderTimeline(First.Scope, FirstChat, new(ReaderTimelinePage.Latest)).Rows.Single(item => item.Anchor.Message == 18);
+            var transcripts = new RetainedTranscripts(_archive);
+            Assert.IsNotNull(transcripts.Admit(AccessAdmission.ResolveRuntime(First), First, new(saved.Media.Single().Id), Guid.NewGuid(), null,
+                new(TranscriptState.Available, "Synthetic captions", "Workshop narration.", "en")));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 2, Guid.NewGuid(), null,
+                [new MessageObservation(peer, 18, new(0, 5), [10], new DeletedMessage())])));
         }
 
         internal void LocateOriginal(Principal principal, AccountArchive scope, MediaRevisionId revision) =>

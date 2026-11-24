@@ -58,6 +58,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderForum ReadForum(AccountArchive scope, long chat);
     ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic);
     ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before);
+    ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor);
     ReaderWallpaper ReadWallpaper(long workspace, long user);
     void WriteWallpaper(long workspace, long user, ReaderWallpaper value);
     bool ReadNotifications(long workspace, long user);

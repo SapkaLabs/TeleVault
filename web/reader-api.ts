@@ -78,6 +78,7 @@ const media = z.object({
   condition: z.optional(z.nullable(z.enum(["offline", "telegram", "storage_pressure", "storage_missing",
     "authorization", "historical_bytes", "integrity_repair"]))),
   transcript: z.optional(z.nullable(transcriptSummary)),
+  mime: z.optional(text),
 });
 const transcriptRevision = z.object({ summary: transcriptSummary, text });
 const transcriptPage = z.object({ recording: media, revisions: z.array(transcriptRevision), next: z.nullable(z.int()) });
@@ -170,6 +171,15 @@ const peerInformation = z.object({
 });
 const profilePhoto = z.object({ id: z.int(), observed_at: z.int(), thumbnail: imageBytes, current: z.boolean() });
 const profilePhotos = z.object({ total: z.int(), photos: z.array(profilePhoto), next: timestamp });
+const messageInformation = z.object({
+  anchor, account: z.string(), chat: z.string(), sender: text, source_chat: z.string(), source_sender: text,
+  sent_at: timestamp, edited_at: timestamp, deleted_at: timestamp, observed_at: z.int(),
+  provenance: z.enum(["live", "backfill", "reconciliation", "legacy"]),
+  observation: z.int(), content_observation: z.int(), topic: timestamp,
+  pin: z.enum(["none", "current", "earlier"]), reply_to: timestamp,
+  reply: z.nullable(z.object({ anchor, sender: text, excerpt: text, deleted: z.boolean() })),
+  forward: z.nullable(z.object({ source_name: text, anchor: z.nullable(anchor) })), media: z.array(media),
+});
 
 const sqliteRuntime = z.object({
   version: z.string(),
@@ -220,6 +230,7 @@ export type Statistics = z.infer<typeof statistics>;
 export type PeerInformation = z.infer<typeof peerInformation>;
 export type ProfilePhoto = z.infer<typeof profilePhoto>;
 export type ProfilePhotos = z.infer<typeof profilePhotos>;
+export type MessageInformation = z.infer<typeof messageInformation>;
 type PreferenceChange =
   | { kind: "location"; account: ChatScope["account"]; chat: ChatScope["chat"] | null }
   | { kind: "theme"; theme: Theme; expected_revision: number };
@@ -347,6 +358,9 @@ export function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, signal:
   if (before !== null) query.set("before", String(before));
   return load(profilePhotos, grant, `${chatPath(scope)}/profile-photos?${query}`, signal);
 }
+
+export const loadMessageInformation = (grant: BrowserGrant, scope: ChatScope, message: number, signal: AbortSignal) =>
+  load(messageInformation, grant, `${chatPath(scope)}/messages/${message}/information`, signal);
 
 export type ReactionCount = z.infer<typeof reactionCount>;
 export type ReactionSnapshot = z.infer<typeof reactionSnapshot>;

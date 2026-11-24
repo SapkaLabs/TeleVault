@@ -99,6 +99,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderProfilePhotos ProfilePhotos(Principal principal, AccountArchive scope, long chat, long? message, long? before) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadPeerPhotos(scope, chat, message, before));
 
+    internal ReaderMessageInformation MessageInformation(Principal principal, AccountArchive scope, ReaderAnchor anchor) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadMessageInformation(scope, anchor));
+
     internal ReaderHistory History(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderHistory(scope, anchor, after));
 

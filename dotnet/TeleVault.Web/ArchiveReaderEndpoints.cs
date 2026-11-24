@@ -155,6 +155,10 @@ internal static class ArchiveReaderEndpoints
             Read(access, request, principal => operations.ProfilePhotos(principal, Scope(principal, account), chat, message, before)))
             .WithName("ReadArchiveProfilePhotos").WithSummary("Read retained profile photos for a granted chat or captured sender");
 
+        chatReader.MapGet("/messages/{message:long}/information", (HttpRequest request, long account, long chat, long message) =>
+            Read(access, request, principal => operations.MessageInformation(principal, Scope(principal, account), new(chat, message))))
+            .WithName("ReadArchiveMessageInformation").WithSummary("Read retained message provenance and authorized attachment metadata");
+
         chatReader.MapGet("/messages/{message:long}/recordings/{recording:long}/transcript",
             (HttpRequest request, long account, long chat, long message, long recording, long? after) =>
                 Read(access, request, principal => operations.Transcript(principal, Scope(principal, account), new(chat, message),

@@ -1,0 +1,45 @@
+using System.Globalization;
+using TeleVault.Worker.Storage;
+
+namespace TeleVault.Data;
+
+internal sealed partial class ArchiveOperations
+{
+    public ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(anchor.Message);
+        return _database.Read(db =>
+        {
+            var summary = RequireChat(db, scope, anchor.Chat);
+            var peer = new PeerId(anchor.Chat);
+            var source = new SourceMessageId(anchor.Message);
+            var state = (from current in db.InAccount<CurrentConversation>(scope)
+                         join document in db.InAccount<SearchDocument>(scope) on current.MessageId equals document.MessageId
+                         join content in db.InAccount<MessageObservationRow>(scope) on document.ObservationId equals content.Id
+                         where current.PeerId == peer && current.SourceId == source
+                         select new
+                         {
+                             current.ObservationId, current.SentAt, current.Observation.Deleted, current.TopicId,
+                             current.Observation.Batch.ObservedAt, Provenance = current.Observation.Batch.Origin,
+                             Content = content.Id, content.EditedAt, content.SenderId, content.SenderDisplay, content.ReplyTo,
+                             content.Forwarded, content.ForwardKind, content.ForwardPeer, content.ForwardPost,
+                         }).SingleOrDefault() ?? throw MissingTarget();
+
+            var media = ReaderMediaFor(db, scope, [state.Content], includeAll: true).GetValueOrDefault(state.Content, []);
+            var forwardSource = state.Forwarded ? new ReaderForwardSource(state.ForwardKind, state.ForwardPeer?.Value, state.ForwardPost?.Value) : null;
+            var relationships = new ReaderMessage(anchor, state.ObservationId.Value, null, state.SentAt, state.EditedAt,
+                state.ObservedAt, state.SenderDisplay, null, state.ReplyTo?.Value, state.Deleted, 0, [], ForwardSource: forwardSource);
+            var reply = state.ReplyTo is { } replyId ? ReaderReplies(db, scope, [relationships]).GetValueOrDefault(new(anchor.Chat, replyId.Value)) : null;
+            var forward = forwardSource is null ? null : ReaderForwards(db, scope, [relationships]).GetValueOrDefault(forwardSource) ?? new(null, null);
+
+            var pins = db.InAccount<ArchivedPin>(scope).Where(row => row.PeerId == peer && row.SourceId == source);
+            bool pinned = !state.Deleted && pins.OrderByDescending(row => row.Id).Select(row => row.Pinned).FirstOrDefault();
+            var pin = pinned ? ReaderPinStatus.Current : pins.Any(row => row.Pinned) ? ReaderPinStatus.Earlier : ReaderPinStatus.None;
+            var sourceChat = db.InAccount<Peer>(scope).Where(row => row.Id == peer).Select(row => row.SourceId).Single();
+            return new ReaderMessageInformation(anchor, summary.AccountName, summary.Name, state.SenderDisplay,
+                sourceChat.Value.ToString(CultureInfo.InvariantCulture), state.SenderId?.Value.ToString(CultureInfo.InvariantCulture),
+                state.SentAt, state.EditedAt, state.Deleted ? state.ObservedAt : null, state.ObservedAt, state.Provenance,
+                state.ObservationId.Value, state.Content.Value, state.TopicId, pin, state.ReplyTo?.Value, reply, forward, media);
+        });
+    }
+}

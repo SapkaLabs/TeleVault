@@ -9,7 +9,7 @@ import { ChatMedia } from "./shared-media";
 import { lightboxQueue, MediaLightbox, type LightboxSelection } from "./media-lightbox";
 import { useDisplayTime } from "./display-time";
 import { groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
-import { CopyMessageLink } from "./message-link";
+import { adjacentMessage, MessageInfoPanel } from "./message-information";
 import { RichText, type TagLink } from "./rich-text";
 import { EditMarker } from "./edit-marker";
 import { MessageCard } from "./message-card";
@@ -263,6 +263,14 @@ export function Conversation({
     else open({ kind: "details" }, trigger);
   }
 
+  const selection = context?.kind === "message" ? context.key : null;
+  const previousInfo = state && selection ? adjacentMessage(state.rows, selection, -1) : undefined;
+  const nextInfo = state && selection ? adjacentMessage(state.rows, selection, 1) : undefined;
+  function selectInfo(anchor: Anchor | undefined) {
+    if (!anchor) return;
+    setContext({ kind: "message", key: anchor });
+  }
+
   function openCalendar(stamp: number | null, trigger: HTMLElement) {
     setCalendar({ day: stamp === null ? null : day(stamp), trigger });
   }
@@ -300,7 +308,8 @@ export function Conversation({
     return <Fragment key={key}>
       {separator && !albumTile && <li className="message-day"><button onClick={event => openCalendar(row.sent_at, event.currentTarget)}>
         {separator}</button></li>}
-      <li data-message={key} data-sent={row.sent_at ?? undefined} data-outgoing={row.outgoing === true} data-run-start={starts} data-service={service} tabIndex={-1}>
+      <li data-message={key} data-sent={row.sent_at ?? undefined} data-outgoing={row.outgoing === true} data-run-start={starts}
+        data-service={service} data-info-selected={selection !== null && keyOf(selection) === key} tabIndex={-1}>
         {boundary && sourceName && !albumTile && <p className="note">{sourceName}</p>}
         <div className="message-meta">{(service || starts || albumTile) && (row.sender || row.sender_key)
           ? <button className="message-time" onClick={event => open({ kind: "actor", key: row.anchor }, event.currentTarget)}>{sender}</button>
@@ -327,7 +336,10 @@ export function Conversation({
         {!row.deleted && row.detail && <MessageCard detail={row.detail} observed={row.detail_observed_at ?? row.observed_at}
           changed={row.detail_changed} media={row.media} account={scope.account} ready={mediaReady}
           poll={{ grant, account: scope.account, anchor: row.anchor, lock, revision: sequence }} />}
-        {row.deleted && row.observed_at !== null && <p className="note">Observed deleted {dateTime(row.observed_at)}</p>}
+        {row.deleted && row.observed_at !== null && <button type="button" className="message-time"
+          onClick={event => open({ kind: "message", key: row.anchor }, event.currentTarget)}>
+          Observed deleted {dateTime(row.observed_at)}
+        </button>}
         {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} inline={row.detail?.kind !== "web_preview"}
           zoom={(item, trigger) => zoomMessage(item.id, trigger)}
           playbackQueue={playbackQueue}
@@ -417,6 +429,10 @@ export function Conversation({
     </section>
     {context && <aside id="viewer-details" className="reader-context" aria-label="Conversation context" onKeyDown={event => {
       if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
+      if (context.kind !== "message" || event.target instanceof HTMLInputElement ||
+          event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      selectInfo(event.key === "ArrowUp" ? previousInfo : nextInfo);
     }}>
       {context.kind !== "history" && resize}
       <button className="quiet" onClick={close}>Back to conversation</button>
@@ -426,8 +442,11 @@ export function Conversation({
             : state?.topic ? "Topic details" : "Chat details"}</h2>
       {active && context.kind === "actor" && <PeerInfoPanel key={keyOf(context.key)} grant={grant}
         scope={{ account: scope.account, chat: context.key.chat }} message={context.key.message} revision={sequence} lock={lock} />}
-      {context.kind === "message" && <CopyMessageLink key={keyOf(context.key)}
-        scope={{ account: scope.account, chat: context.key.chat }} message={context.key.message} />}
+      {active && context.kind === "message" && <MessageInfoPanel key={keyOf(context.key)} grant={grant} revision={sequence}
+        scope={{ account: scope.account, chat: context.key.chat }} message={context.key.message} ready={mediaReady} lock={lock}
+        show={showInChat} sender={() => setContext({ kind: "actor", key: context.key })}
+        history={id => setContext({ kind: "history", key: context.key, observation: id })}
+        previous={previousInfo && (() => selectInfo(previousInfo))} next={nextInfo && (() => selectInfo(nextInfo))} />}
       {context.kind === "details" && state && <>
         {active && <PeerInfoPanel grant={grant} scope={scope} topic={topic} revision={sequence} lock={lock}
           first={anchor => { close(); go({ page: "around", anchor }); }} media={() => setContext({ kind: "media" })}

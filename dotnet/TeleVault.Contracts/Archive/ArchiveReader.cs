@@ -57,7 +57,7 @@ internal enum ReaderMediaAvailability { Pending, Downloading, Waiting, Paused, R
 internal sealed record ReaderMedia(long Id, string? Name, string? Preview, ReaderMediaAvailability State,
     ArchivedMediaKind? Kind = null, long? Length = null, int? Width = null, int? Height = null, double? DurationSeconds = null,
     ArchiveJobCondition? Condition = null, [property: JsonIgnore] string? ComparisonKey = null,
-    ReaderTranscriptSummary? Transcript = null);
+    ReaderTranscriptSummary? Transcript = null, string? Mime = null);
 internal sealed record ReaderReply(ReaderAnchor Anchor, string? Sender, string? Excerpt, bool Deleted);
 internal sealed record ReaderForward(string? SourceName, ReaderAnchor? Anchor);
 internal sealed record ReaderForwardSource(TelegramPeerKind? Kind, long? Peer, long? Post);

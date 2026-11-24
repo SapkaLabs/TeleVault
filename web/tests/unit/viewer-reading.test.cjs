@@ -32,6 +32,7 @@ const logic = build({
       export * from "./pinned-messages";
       export * from "./forum-topics";
       export * from "./peer-information";
+      export * from "./message-information";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -265,6 +266,34 @@ test("Peer information shows retained scope and photo history labels missing byt
   assert.match(missing, /Image bytes were unavailable/);
   assert.match(missing, /2 of 3/);
   assert.match(missing, /Earlier photo/);
+});
+
+test("Message details keep deleted provenance and select adjacent scoped messages", async () => {
+  const { adjacentMessage, MessageFacts } = await logic;
+  const a = { chat: 90, message: 1 };
+  const b = { chat: 91, message: 1 };
+  const c = { chat: 91, message: 2 };
+  const rows = [a, b, c].map(anchor => ({ anchor }));
+  assert.equal(adjacentMessage(rows, b, -1), a);
+  assert.equal(adjacentMessage(rows, b, 1), c);
+  assert.equal(adjacentMessage(rows, c, 1), undefined);
+  const info = {
+    anchor: c, account: "Synthetic Account", chat: "Proofs", sender: "Synthetic <actor>",
+    source_chat: "9007199254740994", source_sender: "9007199254740997",
+    sent_at: 100, edited_at: 110, deleted_at: 160, observed_at: 160, provenance: "live", topic: 71,
+    observation: 151, content_observation: 131, pin: "earlier", reply_to: 1,
+    reply: { anchor: b, sender: "Synthetic reply", deleted: false },
+    forward: { source_name: "Synthetic Forward", anchor: a },
+    media: [{ id: 8, kind: "voice", name: "clip.ogg", mime: "audio/ogg", length: 128,
+      state: "available", duration_seconds: 19, preview: "audio/ogg", transcript: { source: "Synthetic captions" } }],
+  };
+  const props = { info, scope: { account: 2, chat: 91 }, ready: false, sender() {}, show() {}, history() {} };
+  const html = renderToStaticMarkup(createElement(MessageFacts, props));
+  for (const pattern of [/Observed deleted/, /Previously pinned/, /Synthetic &lt;actor&gt;/, /Synthetic reply/,
+    /Synthetic Forward/, /Synthetic captions/, /Retained content observation/, /audio\/ogg/, /19 sec/, /Copy message link/]) assert.match(html, pattern);
+  assert.doesNotMatch(html, /Save original/);
+  const allowed = renderToStaticMarkup(createElement(MessageFacts, { ...props, ready: true }));
+  assert.match(allowed, /\/api\/v1\/accounts\/2\/media\/8/);
 });
 
 test("Export selections use display-zone dates and allow either end to be cleared", async () => {
