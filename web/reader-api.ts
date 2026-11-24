@@ -60,6 +60,9 @@ const textEntity = z.object({
 });
 const archivedEntities = z.optional(z.nullable(z.array(textEntity)));
 const mediaKind = z.enum(["photo", "video", "animation", "round_video", "sticker", "voice", "audio", "file", "other"]);
+const transcriptSummary = z.object({
+  id: z.int(), state: z.enum(["processing", "available", "unavailable"]), source: z.string(), observed_at: z.int(), language: text,
+});
 const media = z.object({
   id: z.int(), name: text,
   preview: z.nullable(z.enum(["image/jpeg", "image/png", "image/gif", "image/webp", "audio/wav", "audio/ogg", "video/mp4"])),
@@ -69,7 +72,10 @@ const media = z.object({
   duration_seconds: z.optional(z.nullable(z.number())),
   condition: z.optional(z.nullable(z.enum(["offline", "telegram", "storage_pressure", "storage_missing",
     "authorization", "historical_bytes", "integrity_repair"]))),
+  transcript: z.optional(z.nullable(transcriptSummary)),
 });
+const transcriptRevision = z.object({ summary: transcriptSummary, text });
+const transcriptPage = z.object({ recording: media, revisions: z.array(transcriptRevision), next: z.nullable(z.int()) });
 const row = z.object({
   anchor, observation: z.int(), text, sent_at: timestamp, edited_at: timestamp, observed_at: timestamp,
   sender: text, outgoing: z.nullable(z.boolean()), reply_to: z.nullable(z.int()),
@@ -122,9 +128,13 @@ const deletedPage = z.object({
 const hit = z.object({
   key: z.int(), anchor, observation: z.int(), chat_name: z.string(), text: z.string(), sent_at: timestamp, deleted: z.boolean(),
 });
+const transcriptHit = z.object({
+  key: z.int(), anchor, recording: z.int(), chat_name: z.string(), excerpt: z.string(), source: z.string(), observed_at: z.int(),
+});
 const searchResult = z.object({
   account: accountId, chats: z.array(z.object({ id: chatId, name: z.string() })),
   messages: z.array(hit), message_count: z.int(), chat_count: z.int(), chat_next: z.nullable(chatId), next: z.nullable(z.int()),
+  transcripts: z.optional(z.nullable(z.array(transcriptHit))), transcript_count: z.optional(z.int()), transcript_next: z.optional(timestamp),
 });
 export const theme = z.enum(["system", "light", "dark"]);
 const preferences = z.object({
@@ -254,6 +264,16 @@ export function jumpInCalendar(grant: BrowserGrant, scope: ChatScope, day: strin
 export const loadSharedMedia = (grant: BrowserGrant, scope: ChatScope, after: number | null, signal: AbortSignal) =>
   load(sharedMedia, grant, `${chatPath(scope)}/media${after === null ? "" : `?after=${after}`}`, signal);
 
+export type TranscriptSummary = z.infer<typeof transcriptSummary>;
+export type TranscriptRevision = z.infer<typeof transcriptRevision>;
+export type TranscriptPage = z.infer<typeof transcriptPage>;
+export type TranscriptHit = z.infer<typeof transcriptHit>;
+
+export const loadTranscript = (grant: BrowserGrant, account: ChatScope["account"], key: Anchor, recording: number,
+  after: number | null, signal: AbortSignal) => load(transcriptPage, grant,
+    `${chatPath({ account, chat: key.chat })}/messages/${key.message}/recordings/${recording}/transcript${after === null ? "" : `?after=${after}`}`,
+    signal);
+
 export const loadHistory = (grant: BrowserGrant, account: ChatScope["account"], key: Anchor, after: number | null, signal: AbortSignal) =>
   load(history, grant, `${chatPath({ account, chat: key.chat })}/messages/${key.message}/history${after === null ? "" : `?after=${after}`}`, signal);
 
@@ -288,9 +308,9 @@ export async function loadChanged(grant: BrowserGrant, scope: ChatScope, kind: "
 
 export const searchArchive = (
   grant: BrowserGrant, account: ChatScope["account"], text: string, chat: ChatScope["chat"] | null,
-  after: number | null, chatAfter: ChatScope["chat"] | null, signal: AbortSignal, tagScope?: TagScope,
+  after: number | null, chatAfter: ChatScope["chat"] | null, signal: AbortSignal, tagScope?: TagScope, transcriptAfter?: number | null,
 ) => load(searchResult, grant, `${accountPath(account)}/search`, signal, {
-  method: "POST", data: { text, chat, after, chat_after: chatAfter, tag_scope: tagScope },
+  method: "POST", data: { text, chat, after, chat_after: chatAfter, tag_scope: tagScope, transcript_after: transcriptAfter },
 });
 
 export const loadPreferences = (grant: BrowserGrant, signal?: AbortSignal) =>

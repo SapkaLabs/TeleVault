@@ -88,3 +88,24 @@ test("Tag scopes and message results use reversible account routes", async () =>
   assert.equal(readRoute("/2", "?search=chat&tag=%24USD").search, null);
   assert.equal(readRoute("/2/91", "?search=all&tag=%23Invalid%20OR%20*").search, null);
 });
+
+test("Recording links reopen the scoped message, recording revision, and folder", async () => {
+  const { readRoute, readerNavigation, recordingPath, viewerPath } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  routes.open(viewerPath(2, 91, undefined, 8));
+  const path = recordingPath(2, 91, 17, 801, 8);
+  assert.equal(path, "/2/91/messages/17?folder=8&recording=801");
+  const opened = routes.open(path);
+  assert.equal(opened.account, 2);
+  assert.equal(opened.chat, 91);
+  assert.equal(opened.recording, 801);
+  assert.equal(opened.folder, 8);
+  assert.deepEqual(opened.target, { kind: "messages", id: 17 });
+  browser.move(-1);
+  assert.equal(routes.current().recording, undefined);
+  browser.move(1);
+  assert.deepEqual(routes.current(), opened);
+  assert.equal(readRoute("/2/91/topics/17", "?recording=801").recording, undefined);
+  assert.equal(readRoute("/2/91/messages/17", "?recording=NaN").recording, undefined);
+});

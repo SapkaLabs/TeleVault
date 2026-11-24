@@ -9,7 +9,7 @@ import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
-import { dashboardPath, readerNavigation, readRoute, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
+import { dashboardPath, readerNavigation, readRoute, recordingPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
 import { type TagSearch } from "./search-tag";
 import { PaneResize } from "./pane-resize";
 import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidths, type ViewerPane } from "./pane-widths";
@@ -303,7 +303,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   notice: string; zoneControl: ReactNode;
 }) {
   const { dateTime } = useDisplayTime();
-  const { account, chat, search, target, folder, filter, statistics } = route;
+  const { account, chat, search, target, folder, filter, statistics, recording } = route;
   const [page, setPage] = useState<{ folder: ChatFolder; cursor: RosterCursor | null }>({ folder, cursor: null });
   const [loaded, setLoaded] = useState<{ folder: ChatFolder; value: Roster } | null>(null);
   const [groups, setGroups] = useState<ChatGroups | null>(null);
@@ -313,6 +313,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   const [retry, setRetry] = useState(0);
   const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; search: NonNullable<typeof search> } | null>(null);
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
+  const [expandedTranscripts, setExpandedTranscripts] = useState(new Set<ChatScope["chat"]>());
   const list = useRef<HTMLElement>(null);
   const nextPage = useRef<HTMLButtonElement>(null);
   const layout = useRef<HTMLDivElement>(null);
@@ -395,6 +396,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   const viewerQuery = (entry: string) => path + (folder === null ? "?" : "&") + entry;
   const searchPath = (kind: "account" | "chat") => path + (folder === null ? "?" : "&") + "search=" + kind;
   const scope = chat === null ? null : { account, chat };
+  const expandTranscripts = chat !== null && expandedTranscripts.has(chat);
   const openedSearch = search ? { chat, search } : searchOpened;
   const openedTag = openedSearch && typeof openedSearch.search === "object" ? openedSearch.search : undefined;
   const openTagSearch = (value: TagSearch) => navigate(tagSearchPath(path, value));
@@ -450,6 +452,12 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
             <Follow to={viewerQuery("show=edited")} navigate={navigate} menu>Edited messages</Follow>
             <Follow to={viewerQuery("show=deleted")} navigate={navigate} menu>Deleted messages</Follow>
             <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>
+            <button type="button" role="menuitem" onClick={() => setExpandedTranscripts(current => {
+              const next = new Set(current);
+              if (next.has(scope.chat)) next.delete(scope.chat);
+              else next.add(scope.chat);
+              return next;
+            })}>{expandTranscripts ? "Collapse all transcripts" : "Expand all transcripts"}</button>
           </ActionMenu>
         </div>
         {mediaUnavailable && <p className="note replay-notice" role="status">
@@ -457,12 +465,14 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           <button className="quiet" onClick={() => location.reload()}>Reload and sign in</button>
         </p>}
         {target?.kind === "topics" && <p className="note replay-notice">Topic details are unavailable. Showing all messages.</p>}
-        <Conversation key={`${chat}:${message ?? ""}`} grant={grant} scope={scope} sequence={tick} active={!search && !filter && !statistics}
-          lock={lock} mediaReady={mediaReady} message={message} hit={hit} restore={position?.anchor}
+        <Conversation key={`${chat}:${message ?? ""}:${recording ?? ""}`} grant={grant} scope={scope} sequence={tick} active={!search && !filter && !statistics}
+          lock={lock} mediaReady={mediaReady} message={message} recording={recording} expandTranscripts={expandTranscripts}
+          hit={hit} restore={position?.anchor}
           reportContext={setDetailsOpen}
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
             resize={width => resize("details", width)} />}
           openChat={chatId => navigate(viewerPath(account, chatId, undefined, folder))}
+          openRecording={(anchor, id) => navigate(recordingPath(account, anchor.chat, anchor.message, id, folder))}
           tagLink={{ path: token => tagSearchPath(path, { token, scope: "chat" }), navigate }}
           openMessage={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} />
       </div>}
@@ -480,6 +490,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           chat={openedSearch.chat} initialScope={openedSearch.search === "chat"} tag={openedTag} openTag={openTagSearch}
           tick={tick} lock={lock} active={Boolean(search)}
           openChat={id => navigate(viewerPath(account, id, undefined, folder))} back={() => navigate(path)}
+          openRecording={item => navigate(recordingPath(account, item.anchor.chat, item.anchor.message, item.recording, folder))}
           openAnchor={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} open={result => {
             setSelectedHit(result);
             navigate(viewerPath(account, result.anchor.chat, { kind: "messages", id: result.anchor.message }, folder));

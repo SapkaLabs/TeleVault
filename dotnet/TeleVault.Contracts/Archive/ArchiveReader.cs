@@ -55,7 +55,8 @@ internal sealed record ReaderTimelineQuery(ReaderTimelinePage Page, ReaderAnchor
 internal enum ReaderMediaAvailability { Pending, Downloading, Waiting, Paused, Repair, Unavailable, Available }
 internal sealed record ReaderMedia(long Id, string? Name, string? Preview, ReaderMediaAvailability State,
     ArchivedMediaKind? Kind = null, long? Length = null, int? Width = null, int? Height = null, double? DurationSeconds = null,
-    ArchiveJobCondition? Condition = null, [property: JsonIgnore] string? ComparisonKey = null);
+    ArchiveJobCondition? Condition = null, [property: JsonIgnore] string? ComparisonKey = null,
+    ReaderTranscriptSummary? Transcript = null);
 internal sealed record ReaderReply(ReaderAnchor Anchor, string? Sender, string? Excerpt, bool Deleted);
 internal sealed record ReaderForward(string? SourceName, ReaderAnchor? Anchor);
 internal sealed record ReaderForwardSource(TelegramPeerKind? Kind, long? Peer, long? Post);
@@ -100,11 +101,12 @@ internal sealed record ReaderSharedMedia(IReadOnlyList<ReaderMediaGroup> Groups,
 
 internal enum ReaderTagScope { Chat = 1, Mine, All }
 internal sealed record ReaderSearchQuery(string Text, long? Chat = null, long? After = null, long? ChatAfter = null,
-    ReaderTagScope? TagScope = null);
+    ReaderTagScope? TagScope = null, long? TranscriptAfter = null);
 internal sealed record ReaderChatHit(long Id, string Name);
 internal sealed record ReaderSearchHit(long Key, ReaderAnchor Anchor, long Observation, string ChatName, string Text, long? SentAt, bool Deleted);
 internal sealed record ReaderSearchResult(long Account, IReadOnlyList<ReaderChatHit> Chats, IReadOnlyList<ReaderSearchHit> Messages,
-    long MessageCount, long ChatCount, long? ChatNext, long? Next);
+    long MessageCount, long ChatCount, long? ChatNext, long? Next, IReadOnlyList<ReaderTranscriptHit>? Transcripts = null,
+    long TranscriptCount = 0, long? TranscriptNext = null);
 
 internal enum ReaderTheme { System = 1, Light = 2, Dark = 3 }
 internal sealed record ReaderPreferences(long? Account, long? Chat, bool MissingTarget, ReaderTheme Theme, long ThemeRevision);

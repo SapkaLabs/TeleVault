@@ -39,7 +39,8 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
     {
         foreach (var entry in ChangeTracker.Entries())
             if (entry.State is EntityState.Modified or EntityState.Deleted &&
-                entry.Entity is MessageObservationRow or ObservationResolution or MediaRevision or SecurityAuditEvent or ArchivedPollSnapshot or ArchivedReactionSnapshot)
+                entry.Entity is MessageObservationRow or ObservationResolution or MediaRevision or SecurityAuditEvent or
+                    ArchivedPollSnapshot or ArchivedReactionSnapshot or ArchivedTranscript)
                 throw new InvalidOperationException("Captured history and audit evidence are append-only.");
 
         return base.SaveChanges(acceptAllChangesOnSuccess);
@@ -204,6 +205,11 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<MediaRevision>().HasOne(row => row.Observation).WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.ObservationId });
         model.Entity<MediaRevision>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.ObservationId, row.Position }).IsUnique();
+        Scoped<ArchivedTranscript>(model).HasKey(row => row.Id);
+        model.Entity<ArchivedTranscript>().HasOne(row => row.Media).WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
+        model.Entity<ArchivedTranscript>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.MediaId, row.Id });
+        model.Entity<ArchivedTranscript>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.MediaId, row.Delivery }).IsUnique();
         Scoped<Blob>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
         model.Entity<Blob>().HasIndex(row => row.StorageKey).IsUnique();
         Scoped<MediaAcquisition>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });

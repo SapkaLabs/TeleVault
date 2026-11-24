@@ -648,7 +648,7 @@ internal sealed partial class ArchiveOperations
     }
 
     private static Dictionary<ObservationId, IReadOnlyList<ReaderMedia>> ReaderMediaFor(ArchiveDbContext db, AccountArchive scope,
-        ObservationId[] observations, bool compare = false)
+        ObservationId[] observations, bool compare = false, MediaRevisionId? only = null)
     {
         if (observations.Length == 0)
             return [];
@@ -656,7 +656,7 @@ internal sealed partial class ArchiveOperations
         var peers = db.InAccount<Peer>(scope);
         var owners = db.InAccount<AccountControl>(scope);
         var rows = from media in db.InAccount<MediaRevision>(scope)
-                   where observations.Contains(media.ObservationId) && media.Position < 256
+                   where observations.Contains(media.ObservationId) && (only == null ? media.Position < 256 : media.Id == only)
                    join peer in peers on media.Observation.Message.PeerId equals peer.Id
                    join control in owners on media.AccountId equals control.AccountId
                    join job in jobs on (MediaRevisionId?)media.Id equals job.MediaId into matches
@@ -665,7 +665,7 @@ internal sealed partial class ArchiveOperations
                    select new
                    {
                        media.Id, media.ObservationId, media.Position, media.FileName, media.Kind, media.DisplayKind,
-                       Source = compare ? media.SourceId : null, Mime = compare ? media.Mime : null,
+                       Source = compare ? media.SourceId : null, media.Mime,
                        media.Length, media.Width, media.Height, media.DurationSeconds,
                        HasLocator = media.ProtectedLocator != null,
                        Damaged = media.Acquisition != null && media.Acquisition!.Damaged,
@@ -675,7 +675,10 @@ internal sealed partial class ArchiveOperations
                        Condition = job == null ? null : job.Condition,
                        peer.Selected, control.Paused, control.SourceEnabled,
                    };
-        return rows.AsEnumerable().GroupBy(row => row.ObservationId).ToDictionary(group => group.Key,
+        var found = rows.ToArray();
+        var transcripts = ReadTranscriptHeads(db, scope, found.Where(row => SupportsTranscript(row.DisplayKind, row.Mime))
+            .Select(row => row.Id).ToArray());
+        return found.GroupBy(row => row.ObservationId).ToDictionary(group => group.Key,
             group => (IReadOnlyList<ReaderMedia>)group.Select(row => new ReaderMedia(row.Id.Value, row.FileName,
                 row.Preview?.Mime(), MediaAvailability(row.Status, row.Damaged, row.Phase, row.HasLocator,
                     row.Selected, row.Paused, row.SourceEnabled), row.DisplayKind ?? (row.Kind == CapturedMediaKind.Photo
@@ -683,7 +686,7 @@ internal sealed partial class ArchiveOperations
                 row.Length, row.Width, row.Height, row.DurationSeconds, row.Condition, compare
                     ? JsonSerializer.Serialize(new { row.Position, row.Kind, row.Source, row.Mime, row.Length, row.Width,
                         row.Height, row.DurationSeconds, row.FileName })
-                    : null)).ToArray());
+                    : null, transcripts.GetValueOrDefault(row.Id))).ToArray());
     }
 
     private static string MediaSignature(AccountArchive scope, IReadOnlyList<ReaderMedia> media) => Convert.ToHexString(
@@ -713,15 +716,15 @@ internal sealed partial class ArchiveOperations
         if (query.Text is null)
             throw new ArgumentException("Enter an archive search term.");
         string[] words = query.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        int cursors = (query.After.HasValue ? 1 : 0) + (query.ChatAfter.HasValue ? 1 : 0) + (query.TranscriptAfter.HasValue ? 1 : 0);
         if (words.Length is 0 or > 16 || Encoding.UTF8.GetByteCount(query.Text.Trim()) > 256 ||
-            query.Chat is <= 0 || query.After is <= 0 || query.ChatAfter is <= 0 ||
-            query.After.HasValue && query.ChatAfter.HasValue)
+            query.Chat is <= 0 || query.After is <= 0 || query.ChatAfter is <= 0 || query.TranscriptAfter is <= 0 || cursors > 1)
             throw new ArgumentException("Invalid archive search.");
         var terms = words.Where(word => word.EnumerateRunes().Any(rune => Rune.IsLetter(rune) || Rune.IsNumber(rune))).ToArray();
         if (query.TagScope is { } tagScope)
         {
             if (!Enum.IsDefined(tagScope) || query.Chat.HasValue != (tagScope == ReaderTagScope.Chat) ||
-                query.ChatAfter.HasValue || ReaderTag.SearchPrefix(query.Text) is not { } prefix)
+                query.ChatAfter.HasValue || query.TranscriptAfter.HasValue || ReaderTag.SearchPrefix(query.Text) is not { } prefix)
                 throw new ArgumentException("Invalid archive tag or tag scope.");
             terms = [prefix];
         }

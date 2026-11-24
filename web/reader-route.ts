@@ -11,7 +11,7 @@ export type ReaderRoute =
   | { kind: "configuration"; section: "telegram-accounts" | "capture-policy" | "storage" }
   | { kind: "profile" }
   | { kind: "viewer"; account: Account; chat: Chat | null; target: Target | null; search: "account" | "chat" | TagSearch | null;
-      folder: ChatFolder; filter: "edited" | "deleted" | null; statistics: boolean }
+      folder: ChatFolder; filter: "edited" | "deleted" | null; statistics: boolean; recording?: number }
   | { kind: "missing" };
 
 function positiveInteger(segment: string | undefined): number | null {
@@ -45,6 +45,7 @@ export function readRoute(path: string, query = ""): ReaderRoute {
       (search === "mine" || search === "all" || (search === "chat" && chat !== null)) ? { token, scope: search } : null;
   const folder = params.get("folder");
   const filter = params.get("show");
+  const recording = third === "messages" ? positiveInteger(params.get("recording") ?? undefined) : null;
   return {
     kind: "viewer", account: accountId.parse(account), chat: chat === null ? null : chatId.parse(chat),
     target: target !== null && (third === "messages" || third === "topics") ? { kind: third, id: target } : null,
@@ -52,6 +53,7 @@ export function readRoute(path: string, query = ""): ReaderRoute {
     folder: folder === "archived" ? "archived" : positiveInteger(folder ?? undefined),
     filter: chat !== null && (filter === "edited" || filter === "deleted") ? filter : null,
     statistics: params.get("view") === "statistics",
+    ...(recording === null ? {} : { recording }),
   };
 }
 
@@ -64,6 +66,11 @@ export function viewerPath(account: Account, chat: Chat | null = null, target?: 
 export function tagSearchPath(viewer: string, search: TagSearch) {
   const query = new URLSearchParams({ search: search.scope, tag: search.token });
   return viewer + (viewer.includes("?") ? "&" : "?") + query.toString();
+}
+
+export function recordingPath(account: Account, chat: Chat, message: number, recording: number, folder: ChatFolder = null) {
+  const path = viewerPath(account, chat, { kind: "messages", id: message }, folder);
+  return path + (folder === null ? "?" : "&") + "recording=" + recording;
 }
 
 export function dashboardPath(account: Account | null) {

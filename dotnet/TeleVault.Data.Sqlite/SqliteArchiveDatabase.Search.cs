@@ -17,13 +17,17 @@ internal sealed partial class SqliteArchiveDatabase
         string prefixes = string.Join(" AND ", quoted.Select(term => term + "*"));
         var messages = SearchMessages(db, scope, query, prefixes);
         var chats = query.TagScope is null ? SearchChats(db, scope, query, prefixes) : (Hits: Array.Empty<ReaderChatHit>(), Count: 0L, Next: (long?)null);
-        return new(scope.AccountId, chats.Hits, messages.Hits, messages.Count, chats.Count, chats.Next, messages.Next);
+        var transcripts = query.TagScope is null ? SearchTranscripts(db, scope, query, prefixes)
+            : (Hits: Array.Empty<ReaderTranscriptHit>(), Count: 0L, Next: (long?)null);
+        return new(scope.AccountId, chats.Hits, messages.Hits, messages.Count, chats.Count, chats.Next, messages.Next,
+            transcripts.Hits, transcripts.Count, transcripts.Next);
     }
 
     public void RebuildSearch(ArchiveDbContext db)
     {
         db.Database.ExecuteSqlRaw("INSERT INTO SearchDocumentIndex(SearchDocumentIndex) VALUES ('rebuild')");
         db.Database.ExecuteSqlRaw("INSERT INTO PeerNameIndex(PeerNameIndex) VALUES ('rebuild')");
+        db.Database.ExecuteSqlRaw("INSERT INTO ArchivedTranscriptIndex(ArchivedTranscriptIndex) VALUES ('rebuild')");
     }
 
     private static (IReadOnlyList<ReaderSearchHit> Hits, long Count, long? Next) SearchMessages(ArchiveDbContext db,
@@ -55,7 +59,7 @@ internal sealed partial class SqliteArchiveDatabase
         command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 {matches} LIMIT $count_limit)";
         long count = (long)command.ExecuteScalar()!;
         command.Parameters.AddWithValue("$after", (object?)query.After ?? DBNull.Value);
-        if (query.ChatAfter.HasValue)
+        if (query.ChatAfter.HasValue || query.TranscriptAfter.HasValue)
             return ([], count, null);
         command.Parameters.AddWithValue("$limit", MessagePageSize + 1);
         command.CommandText = $"""
@@ -99,7 +103,7 @@ internal sealed partial class SqliteArchiveDatabase
         command.Parameters.AddWithValue("$count_limit", CountLimit);
         command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 {matches} LIMIT $count_limit)";
         long count = (long)command.ExecuteScalar()!;
-        if (query.After.HasValue)
+        if (query.After.HasValue || query.TranscriptAfter.HasValue)
             return ([], count, null);
         command.Parameters.AddWithValue("$after", (object?)query.ChatAfter ?? DBNull.Value);
         command.Parameters.AddWithValue("$limit", ChatPageSize + 1);
@@ -113,6 +117,47 @@ internal sealed partial class SqliteArchiveDatabase
         while (reader.Read())
             rows.Add(new(reader.GetInt64(0), reader.GetString(1)));
         return (rows.Take(ChatPageSize).ToArray(), count, rows.Count > ChatPageSize ? rows[ChatPageSize - 1].Id : null);
+    }
+
+    private static (IReadOnlyList<ReaderTranscriptHit> Hits, long Count, long? Next) SearchTranscripts(ArchiveDbContext db,
+        AccountArchive scope, ReaderSearchQuery query, string term)
+    {
+        const string matches = """
+            FROM ArchivedTranscriptIndex
+            JOIN ArchivedTranscript AS transcript ON transcript.Id = ArchivedTranscriptIndex.rowid
+            JOIN MediaRevision AS media ON media.WorkspaceId = transcript.WorkspaceId
+                AND media.AccountId = transcript.AccountId AND media.Id = transcript.MediaId
+            JOIN MessageObservationRow AS observation ON observation.WorkspaceId = media.WorkspaceId
+                AND observation.AccountId = media.AccountId AND observation.Id = media.ObservationId
+            JOIN Message AS message ON message.WorkspaceId = observation.WorkspaceId
+                AND message.AccountId = observation.AccountId AND message.Id = observation.MessageId
+            JOIN Peer AS peer ON peer.WorkspaceId = message.WorkspaceId AND peer.AccountId = message.AccountId AND peer.Id = message.PeerId
+            WHERE ArchivedTranscriptIndex MATCH $term AND transcript.WorkspaceId = $workspace AND transcript.AccountId = $account
+                AND ($peer IS NULL OR peer.Id = $peer)
+                AND NOT EXISTS (SELECT 1 FROM ArchivedTranscript AS newer WHERE newer.WorkspaceId = transcript.WorkspaceId
+                    AND newer.AccountId = transcript.AccountId AND newer.MediaId = transcript.MediaId AND newer.Id > transcript.Id)
+            """;
+        using var command = SearchCommand(db, scope, query.Chat, term);
+        command.Parameters.AddWithValue("$count_limit", CountLimit);
+        command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 {matches} LIMIT $count_limit)";
+        long count = (long)command.ExecuteScalar()!;
+        if (query.After.HasValue || query.ChatAfter.HasValue)
+            return ([], count, null);
+        command.Parameters.AddWithValue("$after", (object?)query.TranscriptAfter ?? DBNull.Value);
+        command.Parameters.AddWithValue("$limit", MessagePageSize + 1);
+        command.CommandText = $"""
+            SELECT transcript.Id, peer.Id, message.SourceId, media.Id, peer.Name,
+                snippet(ArchivedTranscriptIndex, 0, '', '', ' … ', 20), transcript.Source, transcript.ObservedAt
+            {matches}
+                AND ($after IS NULL OR transcript.Id < $after)
+            ORDER BY transcript.Id DESC LIMIT $limit
+            """;
+        var rows = new List<ReaderTranscriptHit>(MessagePageSize + 1);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            rows.Add(new(reader.GetInt64(0), new(reader.GetInt64(1), reader.GetInt64(2)), reader.GetInt64(3), reader.GetString(4),
+                reader.GetString(5), reader.GetString(6), reader.GetInt64(7)));
+        return (rows.Take(MessagePageSize).ToArray(), count, rows.Count > MessagePageSize ? rows[MessagePageSize - 1].Key : null);
     }
 
     private static SqliteCommand SearchCommand(ArchiveDbContext db, AccountArchive scope, long? peer, string term)

@@ -20,6 +20,7 @@ const logic = build({
       export * from "./chat-calendar";
       export * from "./reader-context";
       export * from "./reactions";
+      export * from "./transcripts";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -28,6 +29,28 @@ const logic = build({
   const module = { exports: {} };
   new Function("require", "module", result.outputFiles[0].text)(require, module);
   return module.exports;
+});
+
+test("Retained transcript disclosure reports processing, expansion and escaped provenance", async () => {
+  const { TranscriptDisclosure, TranscriptVersions } = await logic;
+  const current = { id: 12, state: "available", source: "Synthetic connector", observed_at: 1_900_000_000, language: "en" };
+  const earlier = { ...current, id: 11, state: "processing", language: null };
+  const markup = renderToStaticMarkup(createElement(TranscriptVersions, {
+    revisions: [{ summary: current, text: "Words <b>from</b> a recording." }, { summary: earlier, text: null }],
+  }));
+  assert.match(markup, /Latest observation · Available · Synthetic connector/);
+  assert.match(markup, /Earlier observation · Processing · Synthetic connector/);
+  assert.match(markup, /Words &lt;b&gt;from&lt;\/b&gt; a recording/);
+  assert.match(markup, /<time dateTime="[^"]+"/);
+  const access = { grant: {}, lock: () => {}, anchor: { chat: 91, message: 17 }, openRecording: () => {} };
+  const props = { account: 2, recording: 11, summary: earlier, access };
+  const closed = renderToStaticMarkup(createElement(TranscriptDisclosure, props));
+  assert.match(closed, /aria-expanded="false"/);
+  assert.match(closed, /Show transcript · Processing/);
+  assert.match(closed, /Open recording/);
+  const opened = renderToStaticMarkup(createElement(TranscriptDisclosure, { ...props, access: { ...access, expandAll: true } }));
+  assert.match(opened, /aria-expanded="true"/);
+  assert.match(opened, /Hide transcript · Processing/);
 });
 
 test("Reaction counts distinguish partial withdrawal, full withdrawal and a later return", async () => {

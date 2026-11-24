@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { resolveTelegramLink, searchArchive, type Anchor, type Hit, type SearchResult } from "./reader-api";
+import { resolveTelegramLink, searchArchive, type Anchor, type Hit, type SearchResult, type TranscriptHit } from "./reader-api";
 import { useDisplayTime } from "./display-time";
 import { isSearchTag, type TagScope, type TagSearch } from "./search-tag";
 
@@ -9,13 +9,14 @@ const looksLikeLink = (value: string) => /^(?:https?:\/\/)?(?:t\.me|telegram\.me
 const tagScopes: ReadonlyArray<{ scope: TagScope; label: string }> = [
   { scope: "chat", label: "This chat" }, { scope: "mine", label: "My messages" }, { scope: "all", label: "All chats" },
 ];
-type Query = { text: string; chat: ChatScope["chat"] | null; after: number | null; chatAfter: ChatScope["chat"] | null };
+type Query = { text: string; chat: ChatScope["chat"] | null; after: number | null; chatAfter: ChatScope["chat"] | null; transcriptAfter?: number };
 
-export function ArchiveSearch({ grant, account, chat, initialScope, tick, active, lock, open, openChat, openAnchor, back, tag, openTag }: {
+export function ArchiveSearch({ grant, account, chat, initialScope, tick, active, lock, open, openChat, openAnchor, openRecording, back, tag, openTag }: {
   grant: BrowserGrant; account: ChatScope["account"]; chat: ChatScope["chat"] | null; initialScope: boolean;
   tick: number; active: boolean; lock: () => void; open: (hit: Hit, source: HTMLButtonElement) => void;
   openChat: (chat: ChatScope["chat"]) => void; back: () => void;
   openAnchor: (anchor: Anchor) => void;
+  openRecording: (item: TranscriptHit) => void;
   tag?: TagSearch;
   openTag: (tag: TagSearch) => void;
 }) {
@@ -71,18 +72,28 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
       }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
       return () => controller.abort();
     }
-    void searchArchive(grant, account, query.text, query.chat, query.after, query.chatAfter, controller.signal, tag?.scope).then(result => {
+    void searchArchive(grant, account, query.text, query.chat, query.after, query.chatAfter, controller.signal, tag?.scope, query.transcriptAfter).then(result => {
       if (controller.signal.aborted || result.account !== account) return;
       setResults(current => {
         if (!current) return result;
         if (query.after !== null) return {
           ...result, chats: current.chats, chat_next: current.chat_next,
+          transcripts: current.transcripts, transcript_next: current.transcript_next,
           messages: [...current.messages.filter(hit => !result.messages.some(item => item.key === hit.key)), ...result.messages],
         };
         if (query.chatAfter !== null) return {
           ...result, messages: current.messages, next: current.next,
+          transcripts: current.transcripts, transcript_next: current.transcript_next,
           chats: [...current.chats.filter(chat => !result.chats.some(item => item.id === chat.id)), ...result.chats],
         };
+        if (query.transcriptAfter !== undefined) {
+          const next = result.transcripts ?? [];
+          const keys = new Set(next.map(item => item.key));
+          return {
+            ...result, messages: current.messages, next: current.next, chats: current.chats, chat_next: current.chat_next,
+            transcripts: [...(current.transcripts ?? []).filter(item => !keys.has(item.key)), ...next],
+          };
+        }
         return result;
       });
     }).catch((failure: unknown) => {
@@ -146,7 +157,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
             onClick={() => openChat(item.id)}>{item.name}</button>
         </li>)}</ul>
         {results.chat_next !== null && query && <button className="quiet" disabled={busy}
-          onClick={() => setQuery({ ...query, after: null, chatAfter: results.chat_next })}>More chat names</button>}
+          onClick={() => setQuery({ text: query.text, chat: query.chat, after: null, chatAfter: results.chat_next })}>More chat names</button>}
       </>}
       <h2>Messages <small>{matchCount(results.message_count)}</small></h2>
       {results.message_count === 0 && <p className="note">No matching messages.</p>}
@@ -159,7 +170,20 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
         </button>
       </li>)}</ul>
       {results.next !== null && query && <button className="quiet" disabled={busy}
-        onClick={() => setQuery({ ...query, after: results.next, chatAfter: null })}>More message results</button>}
+        onClick={() => setQuery({ text: query.text, chat: query.chat, after: results.next, chatAfter: null })}>More message results</button>}
+      {!tag && <>
+        <h2>Transcripts <small>{matchCount(results.transcript_count ?? 0)}</small></h2>
+        {!results.transcript_count && <p className="note">No matching transcripts.</p>}
+        <ul className="search-list">{results.transcripts?.map(item => <li key={item.key}>
+          <button className="search-hit" data-search-result data-route-focus={`search-transcript-${item.key}`} onClick={() => openRecording(item)}>
+            <strong>{item.chat_name}</strong> <small>Observed {dateTime(item.observed_at)} · {item.source}</small>
+            <span>{item.excerpt}</span>
+          </button>
+        </li>)}</ul>
+        {query && results.transcript_next != null && <button className="quiet" disabled={busy} onClick={() => setQuery({
+          text: query.text, chat: query.chat, after: null, chatAfter: null, transcriptAfter: results.transcript_next ?? undefined,
+        })}>More transcript results</button>}
+      </>}
     </>}
   </section>;
 }

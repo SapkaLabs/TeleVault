@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124210040_ViewerReactions";
+    public override string LastMigrationId => "20261124211251_ViewerTranscripts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -216,6 +216,49 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "AccountId", "BatchId");
 
                 b.ToTable("ArchivedReactionSnapshot");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedTranscript", b =>
+            {
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Body")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("Delivery")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Language")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("MediaId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("ObservedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("State")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "MediaId", "Delivery")
+                    .IsUnique();
+
+                b.HasIndex("WorkspaceId", "AccountId", "MediaId", "Id");
+
+                b.ToTable("ArchivedTranscript");
             });
 
         modelBuilder.Entity("TeleVault.Data.BackfillCursor", b =>
@@ -1366,6 +1409,23 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Batch");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedTranscript", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.MediaRevision", "Media")
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "MediaId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Media");
             });
 
         modelBuilder.Entity("TeleVault.Data.BackfillCursor", b =>

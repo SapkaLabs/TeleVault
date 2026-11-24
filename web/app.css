@@ -446,6 +446,14 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .reaction-history > ol { display: grid; gap: .5rem; list-style: none; padding: 0; }
 .reaction-history > ol > li { border-top: 1px solid var(--line); padding: .4rem 0 0; }
 .reaction-changes { margin-top: .25rem; padding-inline-start: 1rem; font-size: .8rem; }
+.transcript-disclosure { min-width: 0; }
+.transcript-disclosure > button { padding: .2rem .35rem; font-size: .8rem; }
+.transcript-slot { min-height: 1px; }
+.transcript-panel { margin-top: .45rem; max-width: 100%; overflow-wrap: anywhere; }
+.transcript-versions { margin: .35rem 0; padding: 0; list-style: none; }
+.transcript-versions > li { padding: .45rem .6rem; border-inline-start: 2px solid var(--line); background: var(--raised); }
+.transcript-versions > li + li { margin-top: .35rem; }
+.transcript-text { white-space: pre-wrap; padding-top: .25rem; }
 .message-quote { display: grid; gap: .2rem; width: 100%; text-align: start; border: 0; border-inline-start: 3px solid var(--pine);
   border-radius: .2rem; padding: .45rem .6rem; background: var(--raised); color: var(--muted); overflow-wrap: anywhere; }
 .message-quote strong { color: var(--pine); font-size: .82rem; }

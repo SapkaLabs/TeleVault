@@ -35,6 +35,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderReactionHistory ReactionHistory(Principal principal, AccountArchive scope, ReaderAnchor anchor, ReaderReactionCursor? after) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderReactionHistory(scope, anchor, after));
 
+    internal ReaderTranscriptPage Transcript(Principal principal, AccountArchive scope, ReaderAnchor anchor, MediaRevisionId revision, long? after) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadTranscript(scope, anchor, revision, after));
+
     internal ReaderArchiveStatistics Statistics(Principal principal, AccountArchive scope, long? chat, bool refresh) =>
         AccessAdmission.InAccount(principal, scope, () =>
         {

@@ -124,6 +124,39 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void TranscriptReadsAndSearchRespectRecordingRevisionsAndAccountGrants()
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var foreign = PrincipalFixture.Local(WorkspaceB);
+        var anchor = new ReaderAnchor(fixture.FirstChat, 18);
+        var recording = fixture.CaptureTranscriptRevisions();
+        var page = fixture.Reader.Transcript(principal, scope, anchor, recording, null);
+        CollectionAssert.AreEqual(new[] { TranscriptState.Available, TranscriptState.Available, TranscriptState.Processing },
+            page.Revisions.Select(item => item.Summary.State).ToArray());
+        Assert.AreEqual("Acoustic packing list.", page.Revisions[0].Text);
+        Assert.AreEqual("Early workshop audio.", page.Revisions[1].Text);
+        Assert.AreEqual("Synthetic connector", page.Recording.Transcript!.Source);
+        Assert.AreEqual("en", page.Revisions[0].Summary.Language);
+        Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), page.Revisions[0].Summary.ObservedAt);
+        var hits = fixture.Reader.Search(principal, scope, new("acoustic", fixture.FirstChat));
+        var hit = hits.Transcripts!.Single();
+        Assert.AreEqual(anchor, hit.Anchor);
+        Assert.AreEqual(recording.Value, hit.Recording);
+        Assert.AreEqual(0, fixture.Reader.Search(principal, scope, new("workshop")).TranscriptCount);
+        Assert.AreEqual(0, fixture.Reader.Search(foreign, fixture.Second.Scope, new("acoustic")).TranscriptCount);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.Transcript(foreign, scope, anchor, recording, null));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.Transcript(principal, scope, anchor with { Message = Message }, recording, null));
+        var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime));
+        string bearer = PrincipalFixture.Authorize(access);
+        var grant = access.ResolvePrincipal(bearer);
+        access.Revoke(bearer);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => fixture.Reader.Transcript(grant, scope, anchor, recording, null));
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => fixture.Reader.Search(grant, scope, new("acoustic")));
+    }
+
+    [TestMethod]
     public void ReactionTimelineRetainsDropsAndReturnsAtObservationTimeWithinTheSelectedAccount()
     {
         using var fixture = new ArchiveFixture();
@@ -532,6 +565,34 @@ public sealed class ApplicationIsolationTests
                 Archived: !removeFolder, Folders: removeFolder ? [] : [8]);
             IReadOnlyList<DiscoveredTelegramFolder> folders = removeFolder ? [] : [new(8, "Proofs", "🖨")];
             Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [chat], folders));
+        }
+
+        internal MediaRevisionId CaptureTranscriptRevisions()
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var audio = new CapturedMedia(CapturedMediaKind.Document, 87, "audio/ogg", "demo.ogg", 128, DisplayKind: ArchivedMediaKind.Voice);
+            var message = new MessageObservation(peer, 18, new SourceTransition(0, 3), [2], new PresentMessage("Synthetic recording", [audio]));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null, [message])));
+            var scope = First.Scope;
+            var recording = new MediaRevisionId(_archive.ReadReaderTimeline(scope, FirstChat, new(ReaderTimelinePage.Latest))
+                .Rows.Single(row => row.Anchor.Message == 18).Media.Single().Id);
+            var connector = new RetainedTranscripts(_archive);
+            var runtime = AccessAdmission.ResolveRuntime(First);
+            var processing = new TranscriptResult(TranscriptState.Processing, "Synthetic connector");
+            var firstResult = new TranscriptResult(TranscriptState.Available, "Synthetic connector", "Early workshop audio.", "en");
+            var secondResult = firstResult with { Text = "Acoustic packing list." };
+            Guid firstDelivery = Guid.NewGuid();
+            long? initial = connector.Admit(runtime, First, recording, firstDelivery, null, processing);
+            Assert.IsNotNull(initial);
+            Assert.AreEqual(initial, connector.Admit(runtime, First, recording, firstDelivery, null, processing));
+            Assert.IsNull(connector.Admit(runtime, First, recording, firstDelivery, initial, firstResult));
+            long? ready = connector.Admit(runtime, First, recording, Guid.NewGuid(), initial, firstResult);
+            Assert.IsNotNull(ready);
+            Assert.IsNull(connector.Admit(runtime, First, recording, Guid.NewGuid(), initial, secondResult));
+            Assert.IsNotNull(connector.Admit(runtime, First, recording, Guid.NewGuid(), ready, secondResult));
+            Assert.ThrowsExactly<KeyNotFoundException>(() => connector.Admit(runtime, Second, recording, Guid.NewGuid(), null, processing));
+            Assert.IsNull(connector.Admit(AccessAdmission.ResolveRuntime(Second), Second, recording, Guid.NewGuid(), null, processing));
+            return recording;
         }
 
         internal void CaptureReactionChanges()

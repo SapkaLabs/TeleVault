@@ -13,11 +13,13 @@ import { EditMarker } from "./edit-marker";
 import { MessageCard } from "./message-card";
 import { ChatCalendar } from "./chat-calendar";
 import { ReactionCard } from "./reactions";
+import { TranscriptPanel } from "./transcripts";
 
 type Context =
   | { kind: "details" | "media" }
   | { kind: "message"; key: Anchor }
   | { kind: "actor"; name: string; identity: string | null }
+  | { kind: "transcript"; key: Anchor; recording: number }
   | { kind: "history"; key: Anchor; observation?: number };
 
 type Scroll = { kind: "bottom" } | { kind: "focus"; key: string } | { kind: "keep"; key: string; offset: number; sent?: number };
@@ -41,7 +43,8 @@ function orderedRows(prior: Message[], received: Message[], direction: "before" 
 }
 
 export function Conversation({
-  grant, scope, sequence, lock, mediaReady, active, hit, message, restore, openMessage, openChat, reportContext, resize, tagLink,
+  grant, scope, sequence, lock, mediaReady, active, hit, message, recording, expandTranscripts, restore,
+  openMessage, openRecording, openChat, reportContext, resize, tagLink,
 }: {
   grant: BrowserGrant;
   scope: ChatScope;
@@ -50,8 +53,11 @@ export function Conversation({
   mediaReady: boolean;
   hit?: Hit;
   message?: number;
+  recording?: number;
+  expandTranscripts: boolean;
   restore?: Anchor & { offset: number };
   openMessage: (anchor: Anchor) => void;
+  openRecording: (anchor: Anchor, recording: number) => void;
   openChat: (chat: ChatScope["chat"]) => void;
   tagLink: TagLink;
   reportContext: (open: boolean) => void;
@@ -61,7 +67,9 @@ export function Conversation({
   const { dateTime, day, label, zone } = useDisplayTime();
   const [state, setState] = useState<Timeline | null>(null);
   const [context, setContext] = useState<Context | null>(
-    hit?.deleted ? { kind: "history", key: hit.anchor, observation: hit.observation } : null,
+    recording !== undefined && message !== undefined
+      ? { kind: "transcript", key: { chat: scope.chat, message }, recording }
+      : hit?.deleted ? { kind: "history", key: hit.anchor, observation: hit.observation } : null,
   );
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -185,6 +193,10 @@ export function Conversation({
   }
 
   function close() {
+    if (context?.kind === "transcript") {
+      openMessage(context.key);
+      return;
+    }
     setContext(null);
     const trigger = returnFocus.current;
     window.requestAnimationFrame(() => (trigger?.isConnected ? trigger : list.current)?.focus({ preventScroll: true }));
@@ -271,7 +283,8 @@ export function Conversation({
           changed={row.detail_changed} media={row.media} account={scope.account} ready={mediaReady}
           poll={{ grant, account: scope.account, anchor: row.anchor, lock, revision: sequence }} />}
         {row.deleted && row.observed_at !== null && <p className="note">Observed deleted {dateTime(row.observed_at)}</p>}
-        {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} inline={row.detail?.kind !== "web_preview"} />}
+        {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} inline={row.detail?.kind !== "web_preview"}
+          transcripts={{ grant, lock, anchor: row.anchor, expandAll: expandTranscripts }} />}
         {row.deleted && <button className="quiet" aria-expanded={expanded.has(key)} onClick={() => expand(row)}>
           {expanded.has(key) ? "Hide retained content" : "Show retained content"}
         </button>}
@@ -356,7 +369,7 @@ export function Conversation({
       <button className="quiet" onClick={close}>Back to conversation</button>
       <h2 tabIndex={-1} ref={contextTitle}>{context.kind === "history" ? "Captured history"
         : context.kind === "media" ? "Shared media" : context.kind === "message" ? "Message details"
-          : context.kind === "actor" ? "Captured actor" : "Chat details"}</h2>
+          : context.kind === "actor" ? "Captured actor" : context.kind === "transcript" ? "Recording transcript" : "Chat details"}</h2>
       {context.kind === "actor" && <dl>
         <dt>Actor</dt><dd>{context.name}</dd>
         <dt>Account</dt><dd>{state?.summary.account_name}</dd>
@@ -370,11 +383,14 @@ export function Conversation({
         <dt>Capture</dt><dd>{state.summary.selected ? "Selected" : "Unselected"}</dd>
         <dt>Selection revision</dt><dd>Desired {state.summary.desired_revision} · Applied {state.summary.applied_revision}</dd>
       </dl>}
-      {context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence} lock={lock}
+      {context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence} lock={lock} openRecording={openRecording}
         open={key => {
           setContext(null);
           openMessage(key);
         }} />}
+      {active && context.kind === "transcript" && <TranscriptPanel access={{ grant, lock, anchor: context.key }}
+        account={scope.account} recording={context.recording} summary={sequence}
+        renderRecording={item => <MediaList items={[item]} account={scope.account} ready={mediaReady} />} />}
       {context.kind === "history" && <ObservationHistory key={keyOf(context.key)} grant={grant} sequence={sequence}
         account={scope.account} anchor={context.key} highlighted={context.observation} mediaReady={mediaReady} lock={lock}
         tagLink={tagLink} />}

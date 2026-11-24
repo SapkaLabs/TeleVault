@@ -102,6 +102,21 @@ internal sealed class ArchivedReactionSnapshot : IAccountRow
     public CaptureBatch Batch { get; init; } = null!;
 }
 
+internal sealed class ArchivedTranscript : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public long Id { get; init; }
+    public MediaRevisionId MediaId { get; init; }
+    public Guid Delivery { get; init; }
+    public TranscriptState State { get; init; }
+    public string Source { get; init; } = "";
+    public string? Body { get; init; }
+    public string? Language { get; init; }
+    public long ObservedAt { get; init; }
+    public MediaRevision Media { get; init; } = null!;
+}
+
 internal sealed class ObservationResolution : IAccountRow
 {
     public WorkspaceId WorkspaceId { get; init; }

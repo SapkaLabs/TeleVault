@@ -6,6 +6,7 @@ import { useDisplayTime } from "./display-time";
 import { RichText, type TagLink } from "./rich-text";
 import { InlineMedia } from "./inline-media";
 import { MessageCard } from "./message-card";
+import { TranscriptDisclosure, type TranscriptAccess } from "./transcripts";
 
 const mediaLabels: Record<Media["state"], string> = {
   pending: "Waiting to download",
@@ -31,8 +32,8 @@ const conditionLabels: Record<NonNullable<Media["condition"]>, string> = {
   historical_bytes: "Earlier bytes unavailable from Telegram", integrity_repair: "Storage integrity needs attention",
 };
 
-export function MediaList({ items, account, ready, empty, inline }: {
-  items: Media[]; account: ChatScope["account"]; ready: boolean; empty?: string; inline?: boolean;
+export function MediaList({ items, account, ready, empty, inline, transcripts }: {
+  items: Media[]; account: ChatScope["account"]; ready: boolean; empty?: string; inline?: boolean; transcripts?: TranscriptAccess;
 }) {
   const [preview, setPreview] = useState<Set<number>>(() => new Set());
   if (!items.length) return empty ? <p className="note">{empty}</p> : null;
@@ -62,6 +63,7 @@ export function MediaList({ items, account, ready, empty, inline }: {
       {open && item.preview?.startsWith("image/") && <img src={source} alt={item.name ?? "Retained original"} className="original-preview" />}
       {open && item.preview?.startsWith("audio/") && <audio src={source} controls preload="metadata" className="original-preview" />}
       {open && item.preview === "video/mp4" && <video src={source} controls preload="metadata" className="original-preview" />}
+      {transcripts && item.transcript && <TranscriptDisclosure access={transcripts} account={account} recording={item.id} summary={item.transcript} />}
     </div>;
   })}</div>;
 }
@@ -209,8 +211,9 @@ export function ObservationHistory({ grant, account, anchor, highlighted, latest
   </>;
 }
 
-export function ChatMedia({ grant, scope, ready, sequence, lock, open }: {
+export function ChatMedia({ grant, scope, ready, sequence, lock, open, openRecording }: {
   grant: BrowserGrant; scope: ChatScope; ready: boolean; sequence?: number; lock: () => void; open: (key: Anchor) => void;
+  openRecording: (key: Anchor, recording: number) => void;
 }) {
   const [page, setPage] = useState<SharedMedia | null>(null);
   const [after, setAfter] = useState<number | null>(null);
@@ -236,7 +239,9 @@ export function ChatMedia({ grant, scope, ready, sequence, lock, open }: {
     {page?.groups.length === 0 && <p className="note">No media in this conversation.</p>}
     {page?.groups.map(group => <div key={group.observation} className="media-group">
       <button className="quiet" onClick={() => open(group.anchor)}>Go to message</button>
-      <MediaList items={group.media} account={scope.account} ready={ready} />
+      <MediaList items={group.media} account={scope.account} ready={ready} transcripts={{
+        grant, lock, anchor: group.anchor, openRecording: recording => openRecording(group.anchor, recording),
+      }} />
     </div>)}
     {after !== null && <button className="quiet" onClick={() => setAfter(null)}>Newest media</button>}
     {page?.next != null && <button className="quiet" onClick={() => setAfter(page.next)}>Earlier media</button>}
