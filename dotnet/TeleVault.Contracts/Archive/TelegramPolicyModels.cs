@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 namespace TeleVault.Worker.Storage;
 
 internal sealed record DiscoveredTelegramChat(TelegramPeer Peer, string Name, string? Username = null,
-    bool? Archived = null, IReadOnlyList<int>? Folders = null);
+    bool? Archived = null, IReadOnlyList<int>? Folders = null, bool? Forum = null);
 internal sealed record DiscoveredTelegramFolder(int Id, string Name, string? Emoji);
 internal sealed record TelegramPolicyRevisions(long Desired, long Applied);
 internal sealed record TelegramCatalogChat(long Id, string Name, bool Selected, TelegramPeer? Peer);

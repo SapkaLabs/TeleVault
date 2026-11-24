@@ -34,9 +34,9 @@ export function shiftCalendarDay(day: string, key: string, shift = false): strin
   return date.getUTCFullYear() >= 2 && date.getUTCFullYear() <= 9998 ? dayKey(date) : day;
 }
 
-export function ChatCalendar({ initialDay, grant, scope, revision, lock, cancel, jump, now = Date.now }: {
+export function ChatCalendar({ initialDay, grant, scope, revision, lock, cancel, jump, now = Date.now, topic }: {
   initialDay: string | null; grant: BrowserGrant; scope: ChatScope; revision?: number; lock: () => void;
-  cancel: () => void; jump: (result: CalendarJump) => void; now?: () => number;
+  cancel: () => void; jump: (result: CalendarJump) => void; now?: () => number; topic?: number;
 }) {
   const { day, zone } = useDisplayTime();
   const today = day(now() / 1000);
@@ -71,7 +71,7 @@ export function ChatCalendar({ initialDay, grant, scope, revision, lock, cancel,
   useEffect(() => {
     const controller = new AbortController();
     setMonthError("");
-    void loadCalendar(grant, scope, month, zone, controller.signal).then(result => {
+    void loadCalendar(grant, scope, month, zone, controller.signal, topic).then(result => {
       if (!controller.signal.aborted) setMarked({ month, zone, days: new Set(result.active_days) });
     }).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
@@ -79,7 +79,7 @@ export function ChatCalendar({ initialDay, grant, scope, revision, lock, cancel,
       else setMonthError("Could not check this month for messages.");
     });
     return () => controller.abort();
-  }, [grant, scope.account, scope.chat, month, zone, lock, retry, revision]);
+  }, [grant, scope.account, scope.chat, month, zone, lock, retry, revision, topic]);
 
   useEffect(() => () => pendingJump.current?.abort(), []);
 
@@ -89,7 +89,7 @@ export function ChatCalendar({ initialDay, grant, scope, revision, lock, cancel,
     pendingJump.current = controller;
     setJumping(true);
     setJumpError("");
-    void jumpInCalendar(grant, scope, value, zone, controller.signal).then(result => {
+    void jumpInCalendar(grant, scope, value, zone, controller.signal, topic).then(result => {
       if (controller.signal.aborted) return;
       if (result.anchor) jump(result);
       else setJumpError(value ? "No captured messages on or after this date." : "This chat has no captured messages.");

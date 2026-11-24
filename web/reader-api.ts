@@ -100,7 +100,10 @@ const timeline = z.object({
   account: accountId, chat: chatId, summary: chatView, rows: z.array(row), older: z.boolean(),
   newer: z.boolean(), newest: z.nullable(anchor), migration: z.nullable(migrationView),
   arrivals: z.optional(z.int()),
+  topic: z.optional(z.nullable(z.int())),
 });
+const forum = z.object({ forum: z.boolean(), topics: z.array(z.object({ id: z.int(), title: z.string(), icon_color: timestamp,
+  icon_emoji: text, pinned: z.boolean(), closed: z.boolean(), messages: z.int() })) });
 export const mediaCategory = z.enum(["visual", "audio", "files"]);
 const galleryItem = z.object({ anchor, sender: text, sent_at: timestamp, deleted_at: timestamp, caption: text,
   entities: archivedEntities, media });
@@ -179,6 +182,7 @@ export type RosterCursor = z.infer<typeof rosterCursor>;
 export type ChatGroups = z.infer<typeof chatGroups>;
 export type Anchor = z.infer<typeof anchor>;
 export type Timeline = z.infer<typeof timeline>;
+export type Forum = z.infer<typeof forum>;
 export type TimelinePage = { page: "latest" } | { page: "before" | "after" | "around"; anchor: Anchor };
 export type Message = z.infer<typeof row>;
 export type Media = z.infer<typeof media>;
@@ -308,11 +312,15 @@ export function loadRoster(grant: BrowserGrant, account: ChatScope["account"], a
 export const loadChatGroups = (grant: BrowserGrant, account: ChatScope["account"], signal: AbortSignal) =>
   load(chatGroups, grant, `${accountPath(account)}/chat-groups`, signal);
 
-export const resolveTelegramLink = (grant: BrowserGrant, account: ChatScope["account"], link: string, signal: AbortSignal) =>
-  load(anchor, grant, `${accountPath(account)}/telegram-message-link`, signal, { method: "POST", data: { link } });
+export const resolveTelegramLink = (grant: BrowserGrant, account: ChatScope["account"], link: string, signal: AbortSignal,
+  chat?: ChatScope["chat"], topic?: number) =>
+  load(anchor, grant, `${accountPath(account)}/telegram-message-link`, signal, { method: "POST", data: { link, chat, topic } });
 
-export const loadTimeline = (grant: BrowserGrant, scope: ChatScope, page: TimelinePage, signal: AbortSignal, seen?: Anchor) =>
-  load(timeline, grant, chatPath(scope), signal, { method: "POST", data: seen ? { ...page, seen_through: seen } : page });
+export const loadTimeline = (grant: BrowserGrant, scope: ChatScope, page: TimelinePage, signal: AbortSignal, seen?: Anchor, topic?: number) =>
+  load(timeline, grant, chatPath(scope), signal, { method: "POST", data: { ...page, seen_through: seen, topic } });
+
+export const loadForum = (grant: BrowserGrant, scope: ChatScope, signal: AbortSignal) =>
+  load(forum, grant, `${chatPath(scope)}/topics`, signal);
 
 export type ReactionCount = z.infer<typeof reactionCount>;
 export type ReactionSnapshot = z.infer<typeof reactionSnapshot>;
@@ -328,12 +336,16 @@ const calendar = z.object({ active_days: z.array(z.int()) });
 const calendarJump = z.object({ anchor: z.nullable(anchor), sent_at: z.nullable(z.int()), following_day: z.boolean() });
 export type CalendarJump = z.infer<typeof calendarJump>;
 
-export const loadCalendar = (grant: BrowserGrant, scope: ChatScope, month: string, zone: string, signal: AbortSignal) =>
-  load(calendar, grant, `${chatPath(scope)}/calendar?${new URLSearchParams({ month, zone })}`, signal);
+export function loadCalendar(grant: BrowserGrant, scope: ChatScope, month: string, zone: string, signal: AbortSignal, topic?: number) {
+  const query = new URLSearchParams({ month, zone });
+  if (topic !== undefined) query.set("topic", String(topic));
+  return load(calendar, grant, `${chatPath(scope)}/calendar?${query}`, signal);
+}
 
-export function jumpInCalendar(grant: BrowserGrant, scope: ChatScope, day: string | null, zone: string, signal: AbortSignal) {
+export function jumpInCalendar(grant: BrowserGrant, scope: ChatScope, day: string | null, zone: string, signal: AbortSignal, topic?: number) {
   const query = new URLSearchParams({ zone });
   if (day !== null) query.set("day", day);
+  if (topic !== undefined) query.set("topic", String(topic));
   return load(calendarJump, grant, `${chatPath(scope)}/calendar/jump?${query}`, signal);
 }
 
@@ -397,8 +409,9 @@ export async function loadChanged(grant: BrowserGrant, scope: ChatScope, kind: "
 export const searchArchive = (
   grant: BrowserGrant, account: ChatScope["account"], text: string, chat: ChatScope["chat"] | null,
   after: number | null, chatAfter: ChatScope["chat"] | null, signal: AbortSignal, tagScope?: TagScope, transcriptAfter?: number | null,
+  topic?: number,
 ) => load(searchResult, grant, `${accountPath(account)}/search`, signal, {
-  method: "POST", data: { text, chat, after, chat_after: chatAfter, tag_scope: tagScope, transcript_after: transcriptAfter },
+  method: "POST", data: { text, chat, after, chat_after: chatAfter, tag_scope: tagScope, transcript_after: transcriptAfter, topic },
 });
 
 export const loadPreferences = (grant: BrowserGrant, signal?: AbortSignal) =>

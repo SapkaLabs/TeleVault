@@ -40,7 +40,7 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         foreach (var entry in ChangeTracker.Entries())
             if (entry.State is EntityState.Modified or EntityState.Deleted &&
                 entry.Entity is MessageObservationRow or ObservationResolution or MediaRevision or SecurityAuditEvent or
-                    ArchivedPollSnapshot or ArchivedReactionSnapshot or ArchivedTranscript or ArchivedPin)
+                    ArchivedPollSnapshot or ArchivedReactionSnapshot or ArchivedTranscript or ArchivedPin or ArchivedForumTopic)
                 throw new InvalidOperationException("Captured history and audit evidence are append-only.");
 
         return base.SaveChanges(acceptAllChangesOnSuccess);
@@ -184,6 +184,10 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<ArchivedPin>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SourceId, row.Id });
         model.Entity<ArchivedPin>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
         model.Entity<ArchivedPin>().HasOne(row => row.Batch).WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId });
+        Scoped<ArchivedForumTopic>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        model.Entity<ArchivedForumTopic>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.Topic, row.Id });
+        model.Entity<ArchivedForumTopic>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        model.Entity<ArchivedForumTopic>().HasOne<CaptureBatch>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId });
         model.Entity<MessageObservationRow>().HasOne(row => row.Message).WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MessageId });
         model.Entity<MessageObservationRow>().HasOne(row => row.Batch).WithMany()
@@ -203,6 +207,7 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.ObservationId });
         model.Entity<CurrentConversation>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
         model.Entity<CurrentConversation>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SourceId });
+        model.Entity<CurrentConversation>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.TopicId, row.SourceId });
         model.Entity<CurrentConversation>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SentAt });
         Scoped<SearchDocument>(model).HasKey(row => row.Id);
         model.Entity<SearchDocument>().HasOne<Message>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MessageId });

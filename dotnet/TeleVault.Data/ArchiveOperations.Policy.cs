@@ -132,6 +132,11 @@ internal sealed partial class ArchiveOperations
                     row.SortName = SortName(chat.Name);
                     changed = true;
                 }
+                if (chat.Forum is { } forum && row.TelegramForum != forum)
+                {
+                    row.TelegramForum = forum;
+                    changed = true;
+                }
                 if (chat.Archived is { } archived && row.TelegramArchived != archived)
                 {
                     row.TelegramArchived = archived;

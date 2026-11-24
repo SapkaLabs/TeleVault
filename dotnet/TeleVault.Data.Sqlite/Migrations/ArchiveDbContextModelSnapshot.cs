@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124221800_CapturedPins";
+    public override string LastMigrationId => "20261124222721_CapturedForumTopics";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -154,6 +154,50 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("ArchiveStore");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedForumTopic", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("BatchId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool?>("Closed")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("Emoji")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("IconColor")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool?>("Pinned")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Title")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Topic")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "BatchId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId", "Topic", "Id");
+
+                b.ToTable("ArchivedForumTopic");
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchivedPin", b =>
@@ -638,6 +682,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("SourceId")
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("TopicId")
+                    .HasColumnType("INTEGER");
+
                 b.HasKey("WorkspaceId", "AccountId", "MessageId");
 
                 b.HasIndex("WorkspaceId", "AccountId", "ObservationId");
@@ -645,6 +692,8 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "AccountId", "PeerId", "SentAt");
 
                 b.HasIndex("WorkspaceId", "AccountId", "PeerId", "SourceId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId", "TopicId", "SourceId");
 
                 b.ToTable("CurrentConversation");
             });
@@ -914,6 +963,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("TextEntities")
                     .HasColumnType("TEXT");
 
+                b.Property<int?>("TopicId")
+                    .HasColumnType("INTEGER");
+
                 b.HasKey("WorkspaceId", "AccountId", "Id");
 
                 b.HasIndex("WorkspaceId", "AccountId", "PollId");
@@ -992,6 +1044,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<bool?>("TelegramArchived")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool?>("TelegramForum")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("WorkspaceId", "AccountId", "Id");
@@ -1114,6 +1169,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<long>("SourceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("TopicId")
                     .HasColumnType("INTEGER");
 
                 b.Property<long>("WorkspaceId")
@@ -1469,6 +1527,27 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Media");
 
                 b.Navigation("Peer");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedForumTopic", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.CaptureBatch", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "BatchId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchivedPin", b =>

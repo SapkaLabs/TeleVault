@@ -14,6 +14,30 @@ public sealed class TelegramDifferenceTests
     private static readonly TelegramObservationMapper Mapper = new((purpose, _) => [(byte)purpose]);
 
     [TestMethod]
+    public void ForumTopicMappingUsesForumTopMessageInsteadOfAnOrdinaryReply()
+    {
+        var peer = new PeerChannel { channel_id = Channel.Id };
+        var message = MakeMessage("Synthetic forum proof", 19, peer);
+        message.reply_to = new MessageReplyHeader
+        {
+            flags = MessageReplyHeader.Flags.forum_topic | MessageReplyHeader.Flags.has_reply_to_top_id,
+            reply_to_msg_id = 18, reply_to_top_id = 11,
+        };
+        var content = (PresentMessage)((MessageObservation)Mapper.MapMessage(message, null, _ => null)).State;
+        Assert.AreEqual(11, content.Topic);
+        Assert.AreEqual(18, content.ReplyTo);
+        ((MessageReplyHeader)message.reply_to).flags = MessageReplyHeader.Flags.has_reply_to_top_id;
+        Assert.IsNull(((PresentMessage)((MessageObservation)Mapper.MapMessage(message, null, _ => null)).State).Topic);
+
+        var created = new MessageService { peer_id = peer, id = 11, action = new MessageActionTopicCreate
+        {
+            title = "Synthetic proof station", icon_color = 0xABCDEF, icon_emoji_id = 100,
+        } };
+        var state = (PresentMessage)((MessageObservation)Mapper.MapMessage(created, null, _ => null)).State;
+        Assert.AreEqual(new CapturedForumTopic(11, "Synthetic proof station", 0xABCDEF, 100), state.TopicDetails);
+    }
+
+    [TestMethod]
     public void PinUpdatesKeepTheSourcePeerAndDistinguishUnpinsFromPinnedMessageFlags()
     {
         var peer = new PeerChat { chat_id = 30 };

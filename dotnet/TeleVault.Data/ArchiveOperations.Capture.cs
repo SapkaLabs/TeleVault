@@ -157,6 +157,10 @@ internal sealed partial class ArchiveOperations
         var reactions = reactionKeys.Count == 0 ? null : new ReactionCapture(db, batch,
             ReadReactionHeads(db, scope, reactionKeys).ToDictionary(row => new ReaderAnchor(row.Peer, row.Message), row => row.Counts));
         var pins = LoadPinHeads(db, scope, inputs, peers);
+        var forumPeers = inputs.Where(input => input is ForumTopicObservation or ForumPinOrder or
+                MessageObservation { State: PresentMessage { TopicDetails: not null } }).Select(InputPeer).OfType<TelegramPeer>()
+            .Distinct().Where(peers.ContainsKey).Select(peer => peers[peer].Id).ToArray();
+        var forums = forumPeers.Length == 0 ? null : new ForumCapture(db, scope, batch, forumPeers);
         bool changed = false, ambiguous = false;
 
         for (int ordinal = 0; ordinal < inputs.Length; ordinal++)
@@ -173,6 +177,7 @@ internal sealed partial class ArchiveOperations
                     ? InputOutcome.Captured : InputOutcome.OutsideMessageArchive,
                 ReactionObservation when chat is not null => InputOutcome.OutsideMessageArchive,
                 PinObservation when chat is not null => InputOutcome.OutsideMessageArchive,
+                ForumTopicObservation or ForumPinOrder when chat is not null => InputOutcome.OutsideMessageArchive,
                 _ => InputOutcome.OutsidePolicy,
             };
             int? sourceMessage = input switch
@@ -185,8 +190,18 @@ internal sealed partial class ArchiveOperations
                 _ => null,
             };
             ObservationId? repeated = null;
+            if (chat is not null && forums?.Record(chat, input) == true)
+            {
+                if (input is ForumTopicObservation or ForumPinOrder)
+                    outcome = InputOutcome.Captured;
+                changed = true;
+            }
             if (chat is not null && input is MessageObservation incoming)
+            {
+                if (incoming.State is PresentMessage { Topic: not null } && (chat.TelegramForum is null || origin == ReaderProvenance.Live))
+                    chat.TelegramForum = true;
                 (outcome, repeated) = ObserveMessage(chat, incoming, ordinal);
+            }
             if (chat is not null && reactions is not null && ReactionEvidence(input) is { } evidence &&
                 reactions.Record(chat.Id, evidence.Message, evidence.Set, ordinal))
             {
@@ -267,6 +282,7 @@ internal sealed partial class ArchiveOperations
                 TextEntities = present is { } content && !content.Entities.IsDefaultOrEmpty ? JsonSerializer.Serialize(content.Entities) : null,
                 Detail = present?.Detail is { } detail ? ArchivedDetailJson.Write(detail) : null,
                 PollId = present?.PollId,
+                TopicId = present is null ? null : present.Topic ?? (chat.TelegramForum == true ? 1 : null),
                 Album = present?.Album, Forwarded = present?.Forward is not null, ForwardKind = present?.Forward?.Peer?.Kind,
                 ForwardPeer = present?.Forward?.Peer is { } forward ? new(forward.Id) : null,
                 ForwardPost = present?.Forward?.Post is > 0 and { } post ? new(post) : null,
@@ -318,6 +334,8 @@ internal sealed partial class ArchiveOperations
         PollObservation poll => poll.Peer,
         ReactionObservation reaction => reaction.Peer,
         PinObservation pin => pin.Peer,
+        ForumTopicObservation topic => topic.Peer,
+        ForumPinOrder order => order.Peer,
         _ => null,
     };
 
@@ -384,6 +402,7 @@ internal sealed partial class ArchiveOperations
                 WorkspaceId = message.WorkspaceId, AccountId = message.AccountId, MessageId = message.Id,
                 PeerId = message.PeerId, SourceId = message.SourceId,
                 ObservationId = observation.Id, Observation = observation, SentAt = observation.SentAt,
+                TopicId = observation.TopicId,
             };
             db.Add(current);
             message.Current = current;
@@ -393,6 +412,7 @@ internal sealed partial class ArchiveOperations
             current.ObservationId = observation.Id;
             current.Observation = observation;
             current.SentAt = observation.SentAt ?? (observation.Deleted ? current.SentAt : null);
+            current.TopicId = observation.TopicId ?? current.TopicId;
         }
 
         document ??= db.Add(new SearchDocument
@@ -407,6 +427,7 @@ internal sealed partial class ArchiveOperations
         }
         document.Deleted = observation.Deleted;
         document.SentAt = current.SentAt;
+        document.TopicId = current.TopicId;
         return document;
     }
 

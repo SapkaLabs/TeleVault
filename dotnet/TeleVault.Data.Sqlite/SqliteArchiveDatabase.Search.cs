@@ -16,7 +16,8 @@ internal sealed partial class SqliteArchiveDatabase
         string[] quoted = terms.Select(term => "\"" + term.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"").ToArray();
         string prefixes = string.Join(" AND ", quoted.Select(term => term + "*"));
         var messages = SearchMessages(db, scope, query, prefixes);
-        var chats = query.TagScope is null ? SearchChats(db, scope, query, prefixes) : (Hits: Array.Empty<ReaderChatHit>(), Count: 0L, Next: (long?)null);
+        var chats = query.TagScope is null && query.Topic is null ? SearchChats(db, scope, query, prefixes)
+            : (Hits: Array.Empty<ReaderChatHit>(), Count: 0L, Next: (long?)null);
         var transcripts = query.TagScope is null ? SearchTranscripts(db, scope, query, prefixes)
             : (Hits: Array.Empty<ReaderTranscriptHit>(), Count: 0L, Next: (long?)null);
         return new(scope.AccountId, chats.Hits, messages.Hits, messages.Count, chats.Count, chats.Next, messages.Next,
@@ -39,6 +40,7 @@ internal sealed partial class SqliteArchiveDatabase
             JOIN Peer AS peer ON peer.WorkspaceId = document.WorkspaceId AND peer.AccountId = document.AccountId AND peer.Id = document.PeerId
             WHERE SearchDocumentIndex MATCH $term AND document.WorkspaceId = $workspace AND document.AccountId = $account
                 AND ($peer IS NULL OR document.PeerId = $peer)
+                AND ($topic IS NULL OR document.TopicId = $topic)
             """;
         string matches = query.TagScope is null ? scoped : scoped + "\n AND reader_has_tag(document.Body, $tag)";
         if (query.TagScope == ReaderTagScope.Mine)
@@ -50,6 +52,7 @@ internal sealed partial class SqliteArchiveDatabase
                         AND observation.Id = document.ObservationId AND observation.Outgoing = 1)
                 """;
         using var command = SearchCommand(db, scope, query.Chat, term);
+        command.Parameters.AddWithValue("$topic", (object?)query.Topic ?? DBNull.Value);
         if (query.TagScope is not null)
         {
             ((SqliteConnection)command.Connection!).CreateFunction<string, string, bool>("reader_has_tag", ReaderTag.Contains, isDeterministic: true);
@@ -67,6 +70,7 @@ internal sealed partial class SqliteArchiveDatabase
                 SELECT COALESCE(SentAt, -9223372036854775808) AS SentAt
                 FROM SearchDocument WHERE WorkspaceId = $workspace AND AccountId = $account AND Id = $after
                     AND ($peer IS NULL OR PeerId = $peer)
+                    AND ($topic IS NULL OR TopicId = $topic)
             )
             SELECT document.Id, document.PeerId, document.SourceId, document.ObservationId, peer.Name,
                 snippet(SearchDocumentIndex, 0, '', '', ' … ', 16), document.SentAt, document.Deleted
@@ -134,10 +138,12 @@ internal sealed partial class SqliteArchiveDatabase
             JOIN Peer AS peer ON peer.WorkspaceId = message.WorkspaceId AND peer.AccountId = message.AccountId AND peer.Id = message.PeerId
             WHERE ArchivedTranscriptIndex MATCH $term AND transcript.WorkspaceId = $workspace AND transcript.AccountId = $account
                 AND ($peer IS NULL OR peer.Id = $peer)
+                AND ($topic IS NULL OR observation.TopicId = $topic)
                 AND NOT EXISTS (SELECT 1 FROM ArchivedTranscript AS newer WHERE newer.WorkspaceId = transcript.WorkspaceId
                     AND newer.AccountId = transcript.AccountId AND newer.MediaId = transcript.MediaId AND newer.Id > transcript.Id)
             """;
         using var command = SearchCommand(db, scope, query.Chat, term);
+        command.Parameters.AddWithValue("$topic", (object?)query.Topic ?? DBNull.Value);
         command.Parameters.AddWithValue("$count_limit", CountLimit);
         command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 {matches} LIMIT $count_limit)";
         long count = (long)command.ExecuteScalar()!;

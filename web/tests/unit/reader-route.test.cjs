@@ -93,6 +93,28 @@ test("Account work, configuration, topic and search retain their scope", async (
   }
 });
 
+test("Forum search and message links preserve the topic and folder through Back and Forward", async () => {
+  const { messageInTopic, readerNavigation, viewerPath } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  const topicPath = viewerPath(2, 91, { kind: "topics", id: 71 }, 8);
+  const topic = routes.open(topicPath);
+  const search = routes.open(topicPath + "&search=chat");
+  assert.deepEqual(topic.target, { kind: "topics", id: 71 });
+  assert.equal(search.search, "chat");
+  const message = routes.open(messageInTopic(viewerPath(2, 91, { kind: "messages", id: 17 }, 8), 71));
+  assert.equal(message.topic, 71);
+  assert.equal(message.folder, 8);
+  browser.move(-1);
+  assert.deepEqual(routes.current(), search);
+  browser.move(-1);
+  assert.deepEqual(routes.current(), topic);
+  browser.move(1);
+  assert.deepEqual(routes.current(), search);
+  browser.move(1);
+  assert.deepEqual(routes.current(), message);
+});
+
 test("Tag scopes and message results use reversible account routes", async () => {
   const { readRoute, readerNavigation, tagSearchPath, viewerPath } = await contract;
   const browser = memoryHistory();

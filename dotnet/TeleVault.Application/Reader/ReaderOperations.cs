@@ -58,8 +58,8 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
 
     private DateTimeOffset Now => (clock ?? TimeProvider.System).GetUtcNow();
 
-    internal ReaderAnchor ResolveMessageLink(Principal principal, AccountArchive scope, TelegramMessageLink link) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ResolveTelegramMessageLink(scope, link));
+    internal ReaderAnchor ResolveMessageLink(Principal principal, AccountArchive scope, TelegramMessageLink link, long? chat = null,
+        int? topic = null) => AccessAdmission.InAccount(principal, scope, () => archive.ResolveTelegramMessageLink(scope, link, chat, topic));
 
     internal ReaderEditPreview? PreviousEdit(Principal principal, AccountArchive scope, ReaderAnchor anchor, long current) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadPreviousEdit(scope, anchor, current));
@@ -73,11 +73,11 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderTimeline(scope, chat, query));
 
-    internal ReaderCalendar Calendar(Principal principal, AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderCalendar(scope, chat, month, zone));
+    internal ReaderCalendar Calendar(Principal principal, AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic = null) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderCalendar(scope, chat, month, zone, topic));
 
-    internal ReaderCalendarJump CalendarAnchor(Principal principal, AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.FindReaderCalendarAnchor(scope, chat, day, zone));
+    internal ReaderCalendarJump CalendarAnchor(Principal principal, AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone, int? topic = null) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.FindReaderCalendarAnchor(scope, chat, day, zone, topic));
 
     internal ReaderSharedMedia Media(Principal principal, AccountArchive scope, long chat, long? after,
         ReaderMediaCategory? category = null, string? filter = null) =>
@@ -85,6 +85,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
 
     internal ReaderPinPage Pins(Principal principal, AccountArchive scope, long chat, bool current, long? before) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadPins(scope, chat, current, before));
+
+    internal ReaderForum Forum(Principal principal, AccountArchive scope, long chat) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadForum(scope, chat));
 
     internal ReaderHistory History(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderHistory(scope, anchor, after));

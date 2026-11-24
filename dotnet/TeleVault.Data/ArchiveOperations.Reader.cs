@@ -210,8 +210,10 @@ internal sealed partial class ArchiveOperations
             mediaTotals?.Verified ?? 0, mediaTotals?.Bytes ?? 0, messageTotals?.Oldest);
     });
 
-    public ReaderAnchor ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link) => _database.Read(db =>
+    public ReaderAnchor ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null) => _database.Read(db =>
     {
+        if (chat is <= 0 || topic.HasValue && chat is null)
+            throw new ArgumentException("Invalid Telegram link scope.");
         IQueryable<PeerId> peers = link switch
         {
             TelegramMessageLink.Public target => db.InAccount<TelegramPeerAlias>(scope)
@@ -222,10 +224,12 @@ internal sealed partial class ArchiveOperations
             _ => throw new ArgumentException("Unsupported Telegram link."),
         };
         var matches = peers.Distinct().Take(2).ToArray();
-        if (matches.Length != 1)
+        if (matches.Length != 1 || chat.HasValue && matches[0].Value != chat)
             throw MissingTarget();
         var message = new SourceMessageId(link.Message);
-        if (!db.InAccount<CurrentConversation>(scope).Any(row => row.PeerId == matches[0] && row.SourceId == message))
+        int? selected = ResolveTopic(db, scope, matches[0].Value, topic);
+        if (!db.InAccount<CurrentConversation>(scope).Any(row => row.PeerId == matches[0] && row.SourceId == message &&
+            (!selected.HasValue || row.TopicId == selected.Value)))
             throw MissingTarget();
         return new ReaderAnchor(matches[0].Value, link.Message);
     });
@@ -266,7 +270,8 @@ internal sealed partial class ArchiveOperations
             var summary = RequireChat(db, scope, chat);
             var route = ReadRoute(db, scope, chat);
             var boundary = query.Anchor is { } anchor ? route.Key(anchor) : null;
-            var conversation = Conversation(db, route);
+            int? topic = ResolveTopic(db, scope, chat, query.Topic);
+            var conversation = InTopic(Conversation(db, route), chat, topic);
             var rows = query.Page switch
             {
                 ReaderTimelinePage.Latest or ReaderTimelinePage.Before => TimelineRows(db, route, conversation, boundary, older: true, TimelineSize),
@@ -297,7 +302,7 @@ internal sealed partial class ArchiveOperations
                     ? result.ObservedAt : row.ObservedAt,
                 Reactions = reactions.GetValueOrDefault(row.Anchor),
             }).ToArray(),
-                older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals);
+                older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals, topic);
         });
     }
 
@@ -696,7 +701,8 @@ internal sealed partial class ArchiveOperations
         string[] words = query.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         int cursors = (query.After.HasValue ? 1 : 0) + (query.ChatAfter.HasValue ? 1 : 0) + (query.TranscriptAfter.HasValue ? 1 : 0);
         if (words.Length is 0 or > 16 || Encoding.UTF8.GetByteCount(query.Text.Trim()) > 256 ||
-            query.Chat is <= 0 || query.After is <= 0 || query.ChatAfter is <= 0 || query.TranscriptAfter is <= 0 || cursors > 1)
+            query.Chat is <= 0 || query.After is <= 0 || query.ChatAfter is <= 0 || query.TranscriptAfter is <= 0 || cursors > 1 ||
+            query.Topic.HasValue && query.Chat is null)
             throw new ArgumentException("Invalid archive search.");
         var terms = words.Where(word => word.EnumerateRunes().Any(rune => Rune.IsLetter(rune) || Rune.IsNumber(rune))).ToArray();
         if (query.TagScope is { } tagScope)
@@ -708,13 +714,17 @@ internal sealed partial class ArchiveOperations
         }
         return _database.Read(db =>
         {
+            var effective = query;
             if (query.Chat is { } chat)
+            {
                 RequireChat(db, scope, chat);
+                effective = query with { Topic = ResolveTopic(db, scope, chat, query.Topic) };
+            }
             else
                 RequireReaderAccount(db, scope);
             return terms.Length == 0
                 ? new ReaderSearchResult(scope.AccountId, [], [], 0, 0, null, null)
-                : _database.Search(db, scope, query, terms);
+                : _database.Search(db, scope, effective, terms);
         });
     }
 

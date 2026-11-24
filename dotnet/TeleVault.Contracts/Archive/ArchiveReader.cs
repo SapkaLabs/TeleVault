@@ -50,7 +50,8 @@ internal sealed record ReaderAnchor(long Chat, long Message);
 
 internal enum ReaderTimelinePage { Latest, Before, After, Around }
 
-internal sealed record ReaderTimelineQuery(ReaderTimelinePage Page, ReaderAnchor? Anchor = null, ReaderAnchor? SeenThrough = null);
+internal sealed record ReaderTimelineQuery(ReaderTimelinePage Page, ReaderAnchor? Anchor = null, ReaderAnchor? SeenThrough = null,
+    int? Topic = null);
 
 internal enum ReaderMediaAvailability { Pending, Downloading, Waiting, Paused, Repair, Unavailable, Available }
 internal sealed record ReaderMedia(long Id, string? Name, string? Preview, ReaderMediaAvailability State,
@@ -70,7 +71,9 @@ internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, stri
     [property: JsonIgnore] long? PollId = null, ReaderReactionSnapshot? Reactions = null);
 
 internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summary, IReadOnlyList<ReaderMessage> Rows,
-    bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration, int Arrivals = 0);
+    bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration, int Arrivals = 0, int? Topic = null);
+internal sealed record ReaderForumTopic(int Id, string Title, int? IconColor, string? IconEmoji, bool Pinned, bool Closed, int Messages);
+internal sealed record ReaderForum(bool Forum, IReadOnlyList<ReaderForumTopic> Topics);
 internal sealed record ReaderCalendar(IReadOnlyList<int> ActiveDays);
 internal sealed record ReaderCalendarJump(ReaderAnchor? Anchor, long? SentAt, bool FollowingDay);
 
@@ -104,7 +107,7 @@ internal sealed record ReaderSharedMedia(IReadOnlyList<ReaderMediaCategory> Cate
 
 internal enum ReaderTagScope { Chat = 1, Mine, All }
 internal sealed record ReaderSearchQuery(string Text, long? Chat = null, long? After = null, long? ChatAfter = null,
-    ReaderTagScope? TagScope = null, long? TranscriptAfter = null);
+    ReaderTagScope? TagScope = null, long? TranscriptAfter = null, int? Topic = null);
 internal sealed record ReaderChatHit(long Id, string Name);
 internal sealed record ReaderSearchHit(long Key, ReaderAnchor Anchor, long Observation, string ChatName, string Text, long? SentAt, bool Deleted);
 internal sealed record ReaderSearchResult(long Account, IReadOnlyList<ReaderChatHit> Chats, IReadOnlyList<ReaderSearchHit> Messages,

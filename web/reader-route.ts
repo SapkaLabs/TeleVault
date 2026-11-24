@@ -12,7 +12,7 @@ export type ReaderRoute =
   | { kind: "profile" }
   | { kind: "viewer"; account: Account; chat: Chat | null; target: Target | null; search: "account" | "chat" | TagSearch | null;
       folder: ChatFolder; filter: "edited" | "deleted" | null; statistics: boolean; recording?: number;
-      changes?: true; observation?: number }
+      changes?: true; observation?: number; topic?: number }
   | { kind: "missing" };
 
 function positiveInteger(segment: string | undefined): number | null {
@@ -50,6 +50,7 @@ export function readRoute(path: string, query = ""): ReaderRoute {
   const recording = third === "messages" ? positiveInteger(params.get("recording") ?? undefined) : null;
   const observation = third === "messages" && recording === null
     ? positiveInteger(params.get("history") ?? undefined) : null;
+  const topic = third === "messages" ? positiveInteger(params.get("topic") ?? undefined) : null;
   return {
     kind: "viewer", account: accountId.parse(account), chat: chat === null ? null : chatId.parse(chat),
     target: target !== null && (third === "messages" || third === "topics") ? { kind: third, id: target } : null,
@@ -60,6 +61,7 @@ export function readRoute(path: string, query = ""): ReaderRoute {
     ...(recording === null ? {} : { recording }),
     ...(observation === null ? {} : { observation }),
     ...(changes ? { changes: true } : {}),
+    ...(topic === null ? {} : { topic }),
   };
 }
 
@@ -77,6 +79,10 @@ export function tagSearchPath(viewer: string, search: TagSearch) {
 export function recordingPath(account: Account, chat: Chat, message: number, recording: number, folder: ChatFolder = null) {
   const path = viewerPath(account, chat, { kind: "messages", id: message }, folder);
   return path + (folder === null ? "?" : "&") + "recording=" + recording;
+}
+
+export function messageInTopic(path: string, topic: number | undefined) {
+  return topic === undefined ? path : path + (path.includes("?") ? "&" : "?") + "topic=" + topic;
 }
 
 export function changeFeedPath(account: Account, chat: Chat | null = null, folder: ChatFolder = null) {

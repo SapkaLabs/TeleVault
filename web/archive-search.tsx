@@ -11,13 +11,14 @@ const tagScopes: ReadonlyArray<{ scope: TagScope; label: string }> = [
 ];
 type Query = { text: string; chat: ChatScope["chat"] | null; after: number | null; chatAfter: ChatScope["chat"] | null; transcriptAfter?: number };
 
-export function ArchiveSearch({ grant, account, chat, initialScope, tick, active, lock, open, openChat, openAnchor, openRecording, back, tag, openTag }: {
+export function ArchiveSearch({ grant, account, chat, initialScope, tick, active, lock, open, openChat, openAnchor, openRecording, back, tag, openTag, topic }: {
   grant: BrowserGrant; account: ChatScope["account"]; chat: ChatScope["chat"] | null; initialScope: boolean;
   tick: number; active: boolean; lock: () => void; open: (hit: Hit, source: HTMLButtonElement) => void;
   openChat: (chat: ChatScope["chat"]) => void; back: () => void;
   openAnchor: (anchor: Anchor) => void;
   openRecording: (item: TranscriptHit) => void;
   tag?: TagSearch;
+  topic?: number;
   openTag: (tag: TagSearch) => void;
 }) {
   const { dateTime } = useDisplayTime();
@@ -59,10 +60,10 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     setError("");
     setLinked(null);
     if (looksLikeLink(query.text)) {
-      void resolveTelegramLink(grant, account, query.text, controller.signal).then(anchor => {
+      void resolveTelegramLink(grant, account, query.text, controller.signal, query.chat ?? undefined,
+        query.chat === null ? undefined : topic).then(anchor => {
         if (controller.signal.aborted) return;
-        if (query.chat !== null && anchor.chat !== query.chat) setError("This message is unavailable in the current archive.");
-        else setLinked(anchor);
+        setLinked(anchor);
       }).catch((failure: unknown) => {
         if (controller.signal.aborted) return;
         if (failure instanceof HttpError && failure.status === 401) lock();
@@ -72,7 +73,8 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
       }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
       return () => controller.abort();
     }
-    void searchArchive(grant, account, query.text, query.chat, query.after, query.chatAfter, controller.signal, tag?.scope, query.transcriptAfter).then(result => {
+    void searchArchive(grant, account, query.text, query.chat, query.after, query.chatAfter, controller.signal, tag?.scope,
+      query.transcriptAfter, query.chat === null ? undefined : topic).then(result => {
       if (controller.signal.aborted || result.account !== account) return;
       setResults(current => {
         if (!current) return result;
@@ -103,7 +105,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
       else setError("Search failed. Try again.");
     }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
-  }, [account, grant, lock, query, tick, active, tag?.scope]);
+  }, [account, grant, lock, query, tick, active, tag?.scope, topic]);
 
   return <section className="search-panel" aria-label="Search results" ref={resultsPanel} onKeyDown={event => {
     if (event.key === "Escape") {
@@ -121,10 +123,10 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     }
   }}>
     <button className="quiet" onClick={back}>Close search</button>
-    <h1 ref={heading} tabIndex={-1} data-page-heading>{tag?.token ?? (initialScope ? "Search this chat" : "Search archive")}</h1>
+    <h1 ref={heading} tabIndex={-1} data-page-heading>{tag?.token ?? (initialScope ? topic ? "Search this topic" : "Search this chat" : "Search archive")}</h1>
     {tag ? <div className="tag-scope" role="group" aria-label="Tag search scope">{tagScopes.map(({ scope, label }) =>
       <button key={scope} className="quiet" disabled={scope === "chat" && chat === null} aria-pressed={scope === tag.scope}
-        onClick={() => openTag({ token: tag.token, scope })}>{label}</button>
+        onClick={() => openTag({ token: tag.token, scope })}>{scope === "chat" && topic ? "This topic" : label}</button>
     )}</div> : <form className="settings-form" onSubmit={event => {
       event.preventDefault();
       const term = text.trim();

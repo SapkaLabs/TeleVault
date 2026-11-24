@@ -46,7 +46,8 @@ internal sealed record LiveCaptureBatch(
                         throw new ArgumentException("Invalid source message evidence.");
                     if (message.State is PresentMessage present &&
                         (Encoding.UTF8.GetByteCount(present.Body) > 16 * 1024 ||
-                         present.ReplyTo is <= 0 || present.Media.IsDefault || present.Media.Length > MaxInputs))
+                         present.ReplyTo is <= 0 || present.Media.IsDefault || present.Media.Length > MaxInputs ||
+                         present.Topic is <= 0 || present.TopicDetails is { } details && !details.IsValid))
                         throw new ArgumentException("Invalid captured message state.");
                     break;
                 case UnresolvedCapture unresolved when unresolved.MessageId is <= 0 ||
@@ -57,6 +58,10 @@ internal sealed record LiveCaptureBatch(
                     throw new ArgumentException("Invalid reaction observation anchor.");
                 case PinObservation { MessageId: <= 0 } or PinObservation { Pts: <= 0 }:
                     throw new ArgumentException("Invalid captured pin evidence.");
+                case ForumTopicObservation topic when !topic.Topic.IsValid:
+                    throw new ArgumentException("Invalid captured topic evidence.");
+                case ForumPinOrder order when order.Pinned.IsDefault || order.Pinned.Length > MaxInputs || order.Pinned.Any(id => id <= 0):
+                    throw new ArgumentException("Invalid captured forum pin order.");
             }
         }
     }
@@ -111,6 +116,14 @@ internal sealed record OutsideMessageArchive : CaptureInput;
 internal sealed record PollObservation(long Poll, TelegramPeer? Peer, int? MessageId, ArchivedMessageDetail.Poll Details) : CaptureInput;
 internal sealed record ReactionObservation(TelegramPeer Peer, int MessageId, ArchiveReactionSet Reactions) : CaptureInput;
 internal sealed record PinObservation(TelegramPeer Peer, int MessageId, bool Pinned, int Pts) : CaptureInput;
+internal sealed record ForumTopicObservation(TelegramPeer Peer, CapturedForumTopic Topic) : CaptureInput;
+internal sealed record ForumPinOrder(TelegramPeer Peer, ImmutableArray<int> Pinned) : CaptureInput;
+
+internal sealed record CapturedForumTopic(int Id, string? Title = null, int? IconColor = null, long? Emoji = null,
+    bool? Closed = null, bool? Pinned = null)
+{
+    internal bool IsValid => Id > 0 && Title?.Length is not > 512 && IconColor is not (< 0 or > 0xFFFFFF) && Emoji is not < 0;
+}
 
 internal abstract record CapturedMessageState;
 
@@ -118,7 +131,8 @@ internal sealed record PresentMessage(
     string Body, ImmutableArray<CapturedMedia> Media, long? SentAt = null, long? EditedAt = null,
     bool? Outgoing = null, int? ReplyTo = null, TelegramPeer? Sender = null, string? SenderDisplay = null,
     ImmutableArray<ArchivedTextEntity> Entities = default, CapturedForward? Forward = null, long? Album = null,
-    ArchivedMessageDetail? Detail = null, long? PollId = null, ArchiveReactionSet? Reactions = null, bool Pinned = false)
+    ArchivedMessageDetail? Detail = null, long? PollId = null, ArchiveReactionSet? Reactions = null, bool Pinned = false,
+    int? Topic = null, CapturedForumTopic? TopicDetails = null)
     : CapturedMessageState;
 
 internal sealed record CapturedForward(TelegramPeer? Peer, int? Post);

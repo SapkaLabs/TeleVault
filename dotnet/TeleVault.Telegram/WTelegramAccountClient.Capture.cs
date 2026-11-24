@@ -49,8 +49,10 @@ internal sealed partial class WTelegramAccountClient
         else
         {
             var full = await ReadCaptureAsync(() => _client.Channels_GetFullChannel(channel));
+            var topics = full.chats.GetValueOrDefault(peer.Id) is Channel infoChannel && infoChannel.flags.HasFlag(Channel.Flags.forum)
+                ? await ReadForumTopicsAsync(peer, accessHash) : [];
             page = new TelegramDifferencePage<int>(full.full_chat is ChannelFull { pts: > 0 } info ? info.pts : null,
-                [], false, CaptureCoverage.Unverified);
+                topics, false, CaptureCoverage.Unverified);
         }
 
         if (!known.TryGetValue(peer.Id, out long stored) || stored != accessHash)
@@ -60,6 +62,25 @@ internal sealed partial class WTelegramAccountClient
             peers = [.. "TVP1"u8, .. data];
         }
         return new TelegramChannelRead(page, peers);
+    }
+
+    private async Task<ImmutableArray<CaptureInput>> ReadForumTopicsAsync(TelegramPeer peer, long accessHash)
+    {
+        try
+        {
+            var reply = await ReadCaptureAsync(() => _client.Messages_GetForumTopics(new InputPeerChannel(peer.Id, accessHash), limit: 100));
+            return [.. reply.topics.OfType<ForumTopic>().Where(topic => topic.id > 0 &&
+                    (topic.peer is null || TelegramObservationMapper.ReadPeer(topic.peer) == peer)).Take(100).Select(topic => (CaptureInput)new ForumTopicObservation(peer,
+                new CapturedForumTopic(topic.id, topic.title?.Length > 512 ? topic.title[..512] : topic.title,
+                    topic.icon_color is >= 0 and <= 0xFFFFFF ? topic.icon_color : null,
+                    topic.icon_emoji_id > 0 ? topic.icon_emoji_id : 0,
+                    topic.flags.HasFlag(ForumTopic.Flags.closed), topic.flags.HasFlag(ForumTopic.Flags.pinned))))];
+        }
+        catch (TelegramCaptureUnavailableException error) when (!error.FloodWait)
+        {
+            // Missing catalog metadata must not stop message capture.
+            return [];
+        }
     }
 
     public async Task<TelegramHistoryPage> ReadHistoryAsync(TelegramHistoryRequest request, ImmutableArray<byte> peers)

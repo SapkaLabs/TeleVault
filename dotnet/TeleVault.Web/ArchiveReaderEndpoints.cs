@@ -108,7 +108,7 @@ internal static class ArchiveReaderEndpoints
             var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
             var query = await BrowserAccessEndpoints.ReadBodyAsync<TelegramLinkRequest>(request, cancellation, 1024);
             var link = TelegramMessageLink.Parse(query.Link) ?? throw new ArgumentException("This is not a supported Telegram message link.");
-            var anchor = operations.ResolveMessageLink(principal, Scope(principal, account), link);
+            var anchor = operations.ResolveMessageLink(principal, Scope(principal, account), link, query.Chat, query.Topic);
             return principal.Admit(() => TypedResults.Ok(anchor));
         }).WithName("ResolveArchiveTelegramMessageLink").WithSummary("Resolve a Telegram message link against the granted archive");
 
@@ -121,14 +121,14 @@ internal static class ArchiveReaderEndpoints
             return grant.Admit(() => TypedResults.Ok(timeline));
         }).WithName("ReadConversationTimeline").WithSummary("Read a bounded conversation page or stable anchor");
 
-        chatReader.MapGet("/calendar", (HttpRequest request, long account, long chat, string month, string zone) =>
+        chatReader.MapGet("/calendar", (HttpRequest request, long account, long chat, string month, string zone, int? topic) =>
             Read(access, request, principal => operations.Calendar(principal, Scope(principal, account), chat,
-                ReadCalendarDay(month + "-01"), ReadCalendarZone(zone))))
+                ReadCalendarDay(month + "-01"), ReadCalendarZone(zone), topic)))
             .WithName("ReadConversationCalendar").WithSummary("Mark days with captured messages in the display time zone");
 
-        chatReader.MapGet("/calendar/jump", (HttpRequest request, long account, long chat, string? day, string zone) =>
+        chatReader.MapGet("/calendar/jump", (HttpRequest request, long account, long chat, string? day, string zone, int? topic) =>
             Read(access, request, principal => operations.CalendarAnchor(principal, Scope(principal, account), chat,
-                day is null ? null : ReadCalendarDay(day), ReadCalendarZone(zone))))
+                day is null ? null : ReadCalendarDay(day), ReadCalendarZone(zone), topic)))
             .WithName("FindConversationCalendarAnchor").WithSummary("Find the oldest captured message or the first on or after a display day");
 
         chatReader.MapGet("/media", (HttpRequest request, long account, long chat, long? after, string? category, string? filter) =>
@@ -142,6 +142,10 @@ internal static class ArchiveReaderEndpoints
         chatReader.MapGet("/pins", (HttpRequest request, long account, long chat, bool? current, long? before) =>
             Read(access, request, principal => operations.Pins(principal, Scope(principal, account), chat, current == true, before)))
             .WithName("ReadCapturedPins").WithSummary("Read current and older captured pins for an authorized chat");
+
+        chatReader.MapGet("/topics", (HttpRequest request, long account, long chat) =>
+            Read(access, request, principal => operations.Forum(principal, Scope(principal, account), chat)))
+            .WithName("ReadCapturedForumTopics").WithSummary("Read captured forum topics and message counts for an authorized chat");
 
         chatReader.MapGet("/messages/{message:long}/recordings/{recording:long}/transcript",
             (HttpRequest request, long account, long chat, long message, long recording, long? after) =>
@@ -278,5 +282,5 @@ internal static class ArchiveReaderEndpoints
             ? zone : throw new ArgumentException("Enter a valid display time zone.");
 
     /// <summary>A Telegram message URL to look up in the local archive.</summary>
-    private sealed record TelegramLinkRequest(string Link);
+    private sealed record TelegramLinkRequest(string Link, long? Chat = null, int? Topic = null);
 }

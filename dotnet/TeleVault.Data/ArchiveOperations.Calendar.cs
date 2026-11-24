@@ -6,7 +6,7 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
-    public ReaderCalendar ReadReaderCalendar(AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone)
+    public ReaderCalendar ReadReaderCalendar(AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic)
     {
         var first = new DateOnly(month.Year, month.Month, 1);
         int count = DateTime.DaysInMonth(first.Year, first.Month);
@@ -19,7 +19,8 @@ internal sealed partial class ArchiveOperations
         {
             RequireChat(db, scope, chat);
             var route = ReadRoute(db, scope, chat);
-            long nearby = route.Other?.Value ?? chat;
+            int? selected = ResolveTopic(db, scope, chat, topic);
+            long nearby = selected is null ? route.Other?.Value ?? chat : chat;
             // Probe the scoped timestamp index once per day in a single read transaction.
             var captured = db.Database.SqlQuery<int>($"""
                 SELECT day.key + 1 AS Value
@@ -28,6 +29,7 @@ internal sealed partial class ArchiveOperations
                     SELECT 1 FROM CurrentConversation AS row
                     WHERE row.WorkspaceId = {scope.WorkspaceId} AND row.AccountId = {scope.AccountId}
                         AND row.PeerId IN ({chat}, {nearby})
+                        AND ({selected} IS NULL OR row.TopicId = {selected})
                         AND row.SentAt >= json_extract(day.value, '$[0]')
                         AND row.SentAt < json_extract(day.value, '$[1]'))
                 ORDER BY day.key
@@ -36,12 +38,12 @@ internal sealed partial class ArchiveOperations
         });
     }
 
-    public ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone) =>
+    public ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone, int? topic) =>
         _database.Read(db =>
         {
             RequireChat(db, scope, chat);
             var route = ReadRoute(db, scope, chat);
-            var conversation = Conversation(db, route);
+            var conversation = InTopic(Conversation(db, route), chat, ResolveTopic(db, scope, chat, topic));
             var rows = day is { } date
                 ? conversation.Where(row => row.SentAt >= DayStart(date, zone)).OrderBy(row => row.SentAt)
                     .ThenBy(row => row.PeerId != route.First).ThenBy(row => row.SourceId)

@@ -474,6 +474,48 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ForumTopicsScopeReadingSearchAndDatesWhileOldTopicsFallBackToTheWholeChat()
+    {
+        using var fixture = new ArchiveFixture();
+        long chat = fixture.CaptureForum();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var list = fixture.Reader.Forum(owner, scope, chat);
+        Assert.IsTrue(list.Forum);
+        Assert.AreEqual("General", list.Topics[0].Title);
+        var proofs = list.Topics[1];
+        Assert.AreEqual(71, proofs.Id);
+        Assert.IsTrue(proofs.Pinned);
+        Assert.AreEqual("9223372036854775807", proofs.IconEmoji);
+        Assert.AreEqual(2, proofs.Messages);
+        Assert.IsTrue(list.Topics.Single(topic => topic.Id == 72).Closed);
+        Assert.AreEqual("Topic 73", list.Topics.Single(topic => topic.Id == 73).Title);
+        Assert.IsFalse(fixture.Reader.Forum(owner, scope, fixture.FirstChat).Forum);
+
+        var timeline = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest, Topic: 71));
+        Assert.AreEqual(71, timeline.Topic);
+        CollectionAssert.AreEqual(new long[] { 19, 20 }, timeline.Rows.Select(item => item.Anchor.Message).ToArray());
+        Assert.IsTrue(timeline.Rows[0].Deleted);
+        Assert.AreEqual(19L, fixture.Reader.CalendarAnchor(owner, scope, chat, null, TimeZoneInfo.Utc, 71).Anchor!.Message);
+        var calendar = fixture.Reader.Calendar(owner, scope, chat, new(2030, 3, 1), TimeZoneInfo.Utc, 71);
+        CollectionAssert.AreEqual(new[] { 2 }, calendar.ActiveDays.ToArray());
+        var fallback = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest, Topic: 901));
+        Assert.IsNull(fallback.Topic);
+        Assert.AreEqual(5, fallback.Rows.Count);
+
+        var search = fixture.Reader.Search(owner, scope, new("proof", chat, Topic: 71));
+        Assert.AreEqual(2, search.MessageCount);
+        Assert.AreEqual(0, search.ChatCount);
+        Assert.IsTrue(search.Messages.Any(hit => hit.Deleted && hit.Anchor.Message == 19));
+        Assert.AreEqual(1, fixture.Reader.Search(owner, scope, new("proof", chat, Topic: 1)).MessageCount);
+        var link = new TelegramMessageLink.Channel(411, 19);
+        Assert.AreEqual(new ReaderAnchor(chat, 19), fixture.Reader.ResolveMessageLink(owner, scope, link, chat, 71));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ResolveMessageLink(owner, scope, link, chat, 72));
+        var foreign = PrincipalFixture.Local(WorkspaceB);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.Forum(foreign, scope, chat));
+    }
+
+    [TestMethod]
     public void PinnedMessagesKeepCurrentStateAndPageOlderScopedAnchors()
     {
         using var fixture = new ArchiveFixture();
@@ -1216,6 +1258,28 @@ public sealed class ApplicationIsolationTests
             var other = new MessageObservation(peer, 19, new SourceTransition(0, 3), [42],
                 new PresentMessage("Foreign pinned post", [], Pinned: true));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(Second, 1, Guid.NewGuid(), null, [other])));
+        }
+
+        internal long CaptureForum()
+        {
+            var channel = new TelegramPeer(TelegramPeerKind.Channel, 411);
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [new(channel, "Synthetic forum", Forum: true)]));
+            var catalog = _archive.ReadTelegramCatalog(First.Scope, 0, "forum");
+            long chat = catalog.Chats.Single().Id;
+            Assert.IsNotNull(_archive.TrySetTelegramSelection(First.Scope, catalog.Revisions.Desired, [new(chat, true)]));
+            var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+            long march2 = DashboardTime.AddDays(-2).ToUnixTimeSeconds();
+            long march3 = DashboardTime.AddDays(-1).ToUnixTimeSeconds();
+            MessageObservation Post(int id, int? topic, long date) =>
+                new(channel, id, new(411, id), [(byte)id], new PresentMessage($"Proof {id}", [], SentAt: date, Topic: topic));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 1, Guid.NewGuid(), null,
+                [new ForumTopicObservation(channel, new(71, "Proofs", 0xAABBCC, long.MaxValue)),
+                 new ForumTopicObservation(channel, new(72, "Orders", Closed: true)),
+                 new ForumPinOrder(channel, [71]), Post(18, null, march3), Post(19, 71, march2), Post(20, 71, march2),
+                 Post(21, 72, march3), Post(22, 73, march3)])));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 2, Guid.NewGuid(), null,
+                [new MessageObservation(channel, 19, new(411, 23), [90], new DeletedMessage())])));
+            return chat;
         }
 
         internal void LocateOriginal(Principal principal, AccountArchive scope, MediaRevisionId revision) =>

@@ -161,7 +161,9 @@ internal sealed partial class WTelegramAccountClient
             bool archived = dialog.folder_id == 1;
             var membership = folders?.Where(folder => InFolder(folder, peer, dialog, entity, archived, now))
                 .Select(folder => folder.ID).ToArray();
-            chats.Add(new DiscoveredTelegramChat(peer, name, username, archived, membership));
+            bool? forum = entity is Channel channelInfo && !channelInfo.flags.HasFlag(Channel.Flags.min)
+                ? channelInfo.flags.HasFlag(Channel.Flags.forum) : null;
+            chats.Add(new DiscoveredTelegramChat(peer, name, username, archived, membership, forum));
         }
         return chats;
     }

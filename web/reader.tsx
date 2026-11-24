@@ -10,7 +10,7 @@ import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
-import { changeFeedPath, dashboardPath, readerNavigation, readRoute, recordingPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
+import { changeFeedPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
 import { type TagSearch } from "./search-tag";
 import { PaneResize } from "./pane-resize";
 import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidths, type ViewerPane } from "./pane-widths";
@@ -415,6 +415,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
 }) {
   const { dateTime } = useDisplayTime();
   const { account, chat, search, target, folder, filter, statistics, recording, changes, observation } = route;
+  const topic = target?.kind === "topics" ? target.id : route.topic;
   const [page, setPage] = useState<{ folder: ChatFolder; cursor: RosterCursor | null }>({ folder, cursor: null });
   const [loaded, setLoaded] = useState<{ folder: ChatFolder; value: Roster } | null>(null);
   const [groups, setGroups] = useState<ChatGroups | null>(null);
@@ -505,9 +506,9 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
     return () => controller.abort();
   }, [account, grant, lock, after, tick, retry, folder]);
 
-  const path = viewerPath(account, chat, target ?? undefined, folder);
-  const viewerQuery = (entry: string) => path + (folder === null ? "?" : "&") + entry;
-  const searchPath = (kind: "account" | "chat") => path + (folder === null ? "?" : "&") + "search=" + kind;
+  const path = messageInTopic(viewerPath(account, chat, target ?? undefined, folder), route.topic);
+  const viewerQuery = (entry: string) => path + (path.includes("?") ? "&" : "?") + entry;
+  const searchPath = (kind: "account" | "chat") => viewerQuery("search=" + kind);
   const scope = chat === null ? null : { account, chat };
   const expandTranscripts = chat !== null && expandedTranscripts.has(chat);
   const openedSearch = search ? { chat, search } : searchOpened;
@@ -560,7 +561,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
       {scope && <div className="reader-conversation" hidden={search !== null || filter !== null || statistics || changes}>
         <div className="conversation-toolbar">
           <Follow to={viewerPath(account, null, undefined, folder)} navigate={navigate} className="quiet compact-back">Back to chats</Follow>
-          <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">Search this chat</Follow>
+          <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">{topic ? "Search this topic" : "Search this chat"}</Follow>
           <ActionMenu label="More actions">
             <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>
             <Follow to={viewerQuery("show=edited")} navigate={navigate} menu>Edited messages</Follow>
@@ -579,9 +580,10 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           Media previews and downloads are unavailable in this tab.{" "}
           <button className="quiet" onClick={() => location.reload()}>Reload and sign in</button>
         </p>}
-        {target?.kind === "topics" && <p className="note replay-notice">Topic details are unavailable. Showing all messages.</p>}
-        <Conversation key={`${chat}:${message ?? ""}:${recording ?? ""}:${observation ?? ""}`} grant={grant} scope={scope} sequence={tick} active={!search && !filter && !statistics && !changes}
-          lock={lock} mediaReady={mediaReady} wallpaper={wallpaper} message={message} recording={recording} observation={observation} expandTranscripts={expandTranscripts}
+        <Conversation key={`${chat}:${topic ?? ""}:${message ?? ""}:${recording ?? ""}:${observation ?? ""}`}
+          grant={grant} scope={scope} sequence={tick} active={!search && !filter && !statistics && !changes}
+          lock={lock} mediaReady={mediaReady} wallpaper={wallpaper} message={message} recording={recording} observation={observation}
+          topic={topic} expandTranscripts={expandTranscripts}
           hit={hit} restore={position?.anchor}
           reportContext={setDetailsOpen}
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
@@ -589,9 +591,13 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           openChat={chatId => navigate(viewerPath(account, chatId, undefined, folder))}
           openExport={() => setExportChat(scope.chat)}
           openChanges={() => navigate(changeFeedPath(account, scope.chat, folder))}
-          openRecording={(anchor, id) => navigate(recordingPath(account, anchor.chat, anchor.message, id, folder))}
+          openTopic={id => navigate(viewerPath(account, scope.chat, { kind: "topics", id }, folder))}
+          openAllMessages={() => navigate(viewerPath(account, scope.chat, undefined, folder))}
+          openRecording={(anchor, id, keepTopic = true) => navigate(messageInTopic(recordingPath(account, anchor.chat, anchor.message, id, folder),
+            keepTopic && anchor.chat === chat ? topic : undefined))}
           tagLink={{ path: token => tagSearchPath(path, { token, scope: "chat" }), navigate }}
-          openMessage={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} />
+          openMessage={(anchor, keepTopic) => navigate(messageInTopic(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder),
+            keepTopic && anchor.chat === chat ? topic : undefined))} />
       </div>}
       {scope && exportChat === scope.chat && !search && !filter && !statistics && !changes &&
         <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} close={() => setExportChat(null)} />}
@@ -606,15 +612,19 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           {roster?.chats.length === 0 && <Follow to="/configuration/capture-policy" navigate={navigate} className="quiet">Choose chats to capture</Follow>}</div>
       </section>}
       {openedSearch && <div className="search-space" hidden={!search}>
-        <ArchiveSearch key={openedTag ? `${openedSearch.chat}:${openedTag.scope}:${openedTag.token}`
-          : openedSearch.search === "chat" ? openedSearch.chat ?? "chat" : "account"} grant={grant} account={account}
+        <ArchiveSearch key={openedTag ? `${openedSearch.chat}:${topic}:${openedTag.scope}:${openedTag.token}`
+          : openedSearch.search === "chat" ? `${openedSearch.chat}:${topic}` : "account"} grant={grant} account={account}
           chat={openedSearch.chat} initialScope={openedSearch.search === "chat"} tag={openedTag} openTag={openTagSearch}
+          topic={topic}
           tick={tick} lock={lock} active={Boolean(search)}
           openChat={id => navigate(viewerPath(account, id, undefined, folder))} back={() => navigate(path)}
-          openRecording={item => navigate(recordingPath(account, item.anchor.chat, item.anchor.message, item.recording, folder))}
-          openAnchor={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} open={result => {
+          openRecording={item => navigate(messageInTopic(recordingPath(account, item.anchor.chat, item.anchor.message, item.recording, folder),
+            (openedSearch.search === "chat" || openedTag?.scope === "chat") && item.anchor.chat === chat ? topic : undefined))}
+          openAnchor={anchor => navigate(messageInTopic(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder),
+            openedSearch.search === "chat" && anchor.chat === chat ? topic : undefined))} open={result => {
             setSelectedHit(result);
-            navigate(viewerPath(account, result.anchor.chat, { kind: "messages", id: result.anchor.message }, folder));
+            navigate(messageInTopic(viewerPath(account, result.anchor.chat, { kind: "messages", id: result.anchor.message }, folder),
+              (openedSearch.search === "chat" || openedTag?.scope === "chat") && result.anchor.chat === chat ? topic : undefined));
           }} />
       </div>}
     </div>

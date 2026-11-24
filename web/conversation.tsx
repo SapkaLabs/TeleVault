@@ -18,6 +18,7 @@ import { ReactionCard } from "./reactions";
 import { TranscriptPanel } from "./transcripts";
 import { WallpaperSurface } from "./reader-wallpaper";
 import { PinStrip } from "./pinned-messages";
+import { ForumTopics } from "./forum-topics";
 
 type Context =
   | { kind: "details" | "media" }
@@ -47,8 +48,8 @@ function orderedRows(prior: Message[], received: Message[], direction: "before" 
 }
 
 export function Conversation({
-  grant, scope, sequence, lock, mediaReady, active, hit, message, recording, observation, expandTranscripts, restore, wallpaper,
-  openMessage, openRecording, openChat, openExport, openChanges, reportContext, resize, tagLink,
+  grant, scope, sequence, lock, mediaReady, active, hit, message, recording, observation, expandTranscripts, restore, wallpaper, topic,
+  openMessage, openRecording, openChat, openExport, openChanges, openTopic, openAllMessages, reportContext, resize, tagLink,
 }: {
   grant: BrowserGrant;
   scope: ChatScope;
@@ -60,13 +61,16 @@ export function Conversation({
   message?: number;
   recording?: number;
   observation?: number;
+  topic?: number;
   expandTranscripts: boolean;
   restore?: Anchor & { offset: number };
-  openMessage: (anchor: Anchor) => void;
-  openRecording: (anchor: Anchor, recording: number) => void;
+  openMessage: (anchor: Anchor, keepTopic?: boolean) => void;
+  openRecording: (anchor: Anchor, recording: number, keepTopic?: boolean) => void;
   openChat: (chat: ChatScope["chat"]) => void;
   openExport: () => void;
   openChanges: () => void;
+  openTopic: (id: number) => void;
+  openAllMessages: () => void;
   tagLink: TagLink;
   reportContext: (open: boolean) => void;
   resize: ReactNode;
@@ -126,7 +130,7 @@ export function Conversation({
       pending.current = controller;
       setError("");
       if (mode !== "refresh") setLoading(true);
-      void loadTimeline(grant, scope, page, controller.signal, seen.current ?? undefined).then(result => {
+      void loadTimeline(grant, scope, page, controller.signal, seen.current ?? undefined, topic).then(result => {
         if (controller.signal.aborted || result.account !== scope.account || result.chat !== scope.chat) return;
         const prior = stateRef.current;
         const position = list.current && readingPosition(list.current);
@@ -175,7 +179,7 @@ export function Conversation({
       read(following || !anchor ? { page: "latest" } : { page: "around", anchor }, "refresh");
     }
     return () => pending.current?.abort();
-  }, [grant, scope.account, scope.chat, sequence, lock, message, restore, retry, active]);
+  }, [grant, scope.account, scope.chat, sequence, lock, message, restore, retry, active, topic]);
 
   useLayoutEffect(() => {
     const frame = list.current;
@@ -223,7 +227,7 @@ export function Conversation({
 
   function close() {
     if (context?.kind === "transcript" || (context?.kind === "history" && observation !== undefined)) {
-      openMessage(context.key);
+      openMessage(context.key, true);
       return;
     }
     setContext(null);
@@ -352,6 +356,8 @@ export function Conversation({
           <button className="quiet" onClick={event => open({ kind: "media" }, event.currentTarget)}>Media</button>
         </div>}
       </header>
+      {active && <ForumTopics grant={grant} scope={scope} selected={topic} resolved={state ? state.topic ?? null : undefined}
+        revision={sequence} lock={lock} open={openTopic} all={openAllMessages} />}
       {active && <PinStrip grant={grant} scope={scope} revision={sequence} lock={lock} jump={showInChat} />}
       {error && <p className="error" role="alert">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry conversation</button></p>}
       {calendarNotice && <p className="note calendar-notice" role="status">{calendarNotice}</p>}
@@ -399,7 +405,7 @@ export function Conversation({
       {(away || state?.newer || unseen > 0) && <button className="primary newest" onClick={() => go({ page: "latest" })}>
         Go to newest{unseen > 0 && ` · ${unseen > 99 ? "99+" : unseen} unseen`}
       </button>}
-      {calendar && active && <ChatCalendar initialDay={calendar.day} grant={grant} scope={scope} revision={sequence} lock={lock}
+      {calendar && active && <ChatCalendar initialDay={calendar.day} grant={grant} scope={scope} revision={sequence} lock={lock} topic={topic}
         cancel={cancelCalendar} jump={jumpToCalendarResult} />}
     </section>
     {context && <aside id="viewer-details" className="reader-context" aria-label="Conversation context" onKeyDown={event => {
@@ -428,7 +434,7 @@ export function Conversation({
         <button className="quiet" type="button" onClick={openChanges}>What changed in this chat</button>
       </>}
       {active && context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence}
-        lock={lock} openRecording={openRecording} zoom={zoom} open={showInChat} />}
+        lock={lock} openRecording={(anchor, recording) => openRecording(anchor, recording, false)} zoom={zoom} open={showInChat} />}
       {active && context.kind === "transcript" && <TranscriptPanel access={{ grant, lock, anchor: context.key }}
         account={scope.account} recording={context.recording} summary={sequence}
         renderRecording={item => <MediaList items={[item]} account={scope.account} ready={mediaReady} />} />}

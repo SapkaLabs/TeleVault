@@ -29,6 +29,8 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             Pins(peer, pins.messages, pins.pts, pins.flags.HasFlag(UpdatePinnedMessages.Flags.pinned)),
         UpdatePinnedChannelMessages { channel_id: > 0, pts: > 0, messages.Length: > 0 } pins =>
             Pins(new(TelegramPeerKind.Channel, pins.channel_id), pins.messages, pins.pts, pins.flags.HasFlag(UpdatePinnedChannelMessages.Flags.pinned)),
+        UpdatePinnedForumTopics { order: not null } pins when ReadPeer(pins.peer) is { } peer =>
+            [new ForumPinOrder(peer, [.. pins.order.Where(id => id > 0).Distinct()])],
         _ => [new OutsideMessageArchive()],
     };
 
@@ -69,7 +71,7 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             outgoing, replyTo, sender, message.From is { } from ? display(from) : null, TextEntities(message.entities, body.Length),
             ReadForward(message.fwd_from), message.grouped_id == 0 ? null : message.grouped_id,
             detail, message.media is MessageMediaPoll { poll.id: not 0 } poll ? poll.poll.id : null,
-            ReadReactions(message.reactions), message.flags.HasFlag(Message.Flags.pinned));
+            ReadReactions(message.reactions), message.flags.HasFlag(Message.Flags.pinned), TopicId(message.reply_to, peer));
 
         byte[] identity = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -84,8 +86,16 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
         // Web-page text was not part of the original fingerprint. Include it to distinguish changes to a captured preview.
         if (detail is ArchivedMessageDetail.WebPreview)
             identity = [.. identity, .. JsonSerializer.SerializeToUtf8Bytes(detail)];
+        if (state.Topic is { } topic)
+            identity = [.. identity, .. JsonSerializer.SerializeToUtf8Bytes(topic)];
         return new MessageObservation(peer, message.id, position, ImmutableArray.Create(SHA256.HashData(identity)), state);
     }
+
+    private static int? TopicId(MessageReplyHeaderBase? header, TelegramPeer peer) =>
+        header is MessageReplyHeader reply && reply.flags.HasFlag(MessageReplyHeader.Flags.forum_topic) &&
+        (reply.reply_to_peer_id is null || ReadPeer(reply.reply_to_peer_id) == peer)
+            ? reply.reply_to_top_id > 0 ? reply.reply_to_top_id : reply.reply_to_msg_id > 0 ? reply.reply_to_msg_id : null
+            : null;
 
     private static CapturedForward? ReadForward(MessageFwdHeader? header)
     {

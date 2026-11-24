@@ -84,6 +84,16 @@ internal sealed partial class TelegramObservationMapper
         };
         var sent = SourceTime(message.date);
         TelegramPeer? sender = ReadPeer(message.from_id);
+        int? topic = message.action is MessageActionTopicCreate ? message.id : TopicId(message.reply_to, peer);
+        var topicDetails = (message.action, topic) switch
+        {
+            (MessageActionTopicCreate create, int id) => new CapturedForumTopic(id, Clip(create.title, 512),
+                create.icon_color is >= 0 and <= 0xFFFFFF ? create.icon_color : null, create.icon_emoji_id > 0 ? create.icon_emoji_id : null),
+            (MessageActionTopicEdit edit, int id) => new CapturedForumTopic(id, Clip(edit.title, 512),
+                Emoji: edit.flags.HasFlag(MessageActionTopicEdit.Flags.has_icon_emoji_id) ? Math.Max(0, edit.icon_emoji_id) : null,
+                Closed: edit.flags.HasFlag(MessageActionTopicEdit.Flags.has_closed) ? edit.closed : null),
+            _ => null,
+        };
         string? related = message.action switch
         {
             MessageActionChatMigrateTo { channel_id: > 0 } moved => moved.channel_id.ToString(CultureInfo.InvariantCulture),
@@ -91,12 +101,15 @@ internal sealed partial class TelegramObservationMapper
             _ => null,
         };
         var state = new PresentMessage(text, [], sent, Sender: sender,
-            SenderDisplay: message.from_id is { } actor ? display(actor) : null, Detail: new ArchivedMessageDetail.Service(kind, title, related));
+            SenderDisplay: message.from_id is { } actor ? display(actor) : null, Detail: new ArchivedMessageDetail.Service(kind, title, related),
+            Topic: topic, TopicDetails: topicDetails);
         var identity = JsonSerializer.SerializeToUtf8Bytes(new
         {
             sent, sender = sender?.Id, kind = sender?.Kind,
             action = message.action is { } action ? Convert.ToHexString(SHA256.HashData(Encode(action))) : null,
         });
+        if (topic.HasValue)
+            identity = [.. identity, .. JsonSerializer.SerializeToUtf8Bytes(topic)];
         return new MessageObservation(peer, message.id, position, ImmutableArray.Create(SHA256.HashData(identity)), state);
     }
 

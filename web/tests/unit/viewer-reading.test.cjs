@@ -30,6 +30,7 @@ const logic = build({
       export * from "./archive-audio";
       export { mediaPreview } from "./reader-api";
       export * from "./pinned-messages";
+      export * from "./forum-topics";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -226,6 +227,23 @@ test("Pin navigation cycles or pages and the full view labels unavailable and ol
   assert.match(view, /Content unavailable/);
   assert.equal(view.match(/>Show in chat</g).length, 2);
   assert.equal(viewerPath(2, old.anchor.chat, { kind: "messages", id: old.anchor.message }), "/2/91/messages/3");
+});
+
+test("Forum topics show General, counts, status and the whole-chat fallback", async () => {
+  const { ForumTopicList } = await logic;
+  const info = { forum: true, topics: [
+    { id: 1, title: "General", icon_color: null, icon_emoji: null, pinned: false, closed: false, messages: 4 },
+    { id: 71, title: "Design proofs", icon_color: 0xAABBCC, icon_emoji: "100", pinned: true, closed: true, messages: 2 },
+  ] };
+  const callbacks = { open() {}, all() {} };
+  const markup = renderToStaticMarkup(createElement(ForumTopicList, { ...callbacks, forum: info, selected: 71, resolved: 71 }));
+  assert.match(markup, /General/);
+  assert.match(markup, /aria-current="page"/);
+  assert.match(markup, /2 messages · Pinned · Closed/);
+  assert.match(markup, /background-color:#aabbcc/);
+  const fallback = renderToStaticMarkup(createElement(ForumTopicList, { ...callbacks, forum: null, selected: 901, resolved: null }));
+  assert.match(fallback, /Showing all messages/);
+  assert.match(fallback, /View all messages/);
 });
 
 test("Export selections use display-zone dates and allow either end to be cleared", async () => {

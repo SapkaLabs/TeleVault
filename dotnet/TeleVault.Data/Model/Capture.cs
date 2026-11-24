@@ -74,6 +74,7 @@ internal sealed class MessageObservationRow : IAccountRow
     public string? SenderDisplay { get; init; }
     public bool? Outgoing { get; init; }
     public SourceMessageId? ReplyTo { get; init; }
+    public int? TopicId { get; init; }
     public CaptureBatch Batch { get; init; } = null!;
     public Message Message { get; init; } = null!;
 }
@@ -137,6 +138,7 @@ internal sealed class CurrentConversation : IAccountRow
     public SourceMessageId SourceId { get; init; }
     public ObservationId ObservationId { get; set; }
     public long? SentAt { get; set; }
+    public int? TopicId { get; set; }
     public MessageObservationRow Observation { get; set; } = null!;
 }
 
@@ -152,6 +154,7 @@ internal sealed class SearchDocument : IAccountRow
     public string Body { get; set; } = "";
     public bool Deleted { get; set; }
     public long? SentAt { get; set; }
+    public int? TopicId { get; set; }
 }
 
 internal sealed class MediaRevision : IAccountRow
