@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -11,7 +12,7 @@ internal static class BrowserAccessEndpoints
 {
     internal const int BodyLimit = 16 * 1024;
     private const string Policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self'; " +
-        "img-src 'self' blob:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+        "img-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
     internal static void MapBrowserAccess(this WebApplication app, OwnerBrowserAccess access, LocalAdministrator administrator, OwnerLoopback loopback, string assets)
     {
@@ -131,6 +132,21 @@ internal static class BrowserAccessEndpoints
         app.MapGet("/app.js", (CancellationToken _) => Asset(assets, "app.js", "text/javascript; charset=utf-8"));
         app.MapGet("/app.css", (CancellationToken _) => Asset(assets, "app.css", "text/css; charset=utf-8"));
         app.MapGet("/media-worker.js", (CancellationToken _) => Asset(assets, "media-worker.js", "text/javascript; charset=utf-8"));
+        app.MapGet("/manifest.webmanifest", (CancellationToken _) => Asset(assets, "manifest.webmanifest", "application/manifest+json"));
+        app.MapGet("/viewer-192.png", (CancellationToken _) => Asset(assets, "viewer-192.png", "image/png"));
+        app.MapGet("/viewer-512.png", (CancellationToken _) => Asset(assets, "viewer-512.png", "image/png"));
+        var revision = new Lazy<string>(() =>
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            foreach (string name in new[] { "index.html", "app.js", "app.css", "media-worker.js" })
+            {
+                using var file = File.OpenRead(Path.Combine(assets, name));
+                hash.AppendData(SHA256.HashData(file));
+            }
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        });
+        app.MapGet("/viewer-version", () => TypedResults.Text(revision.Value, "text/plain"))
+            .WithSummary("Read the public revision of the installed Viewer shell");
     }
 
     private static bool ExactHeader(HttpRequest request, string header, string expected) =>

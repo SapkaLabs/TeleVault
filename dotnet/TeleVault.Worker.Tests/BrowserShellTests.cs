@@ -17,6 +17,8 @@ public sealed class BrowserShellTests
         try
         {
             await File.WriteAllTextAsync(Path.Combine(assets.FullName, "index.html"), shell);
+            foreach (string asset in new[] { "app.js", "app.css", "media-worker.js", "manifest.webmanifest" })
+                await File.WriteAllTextAsync(Path.Combine(assets.FullName, asset), "synthetic " + asset);
             await using var app = WebApplication.CreateSlimBuilder().Build();
             app.UseRouting();
             app.MapBrowserShell(assets.FullName);
@@ -35,6 +37,13 @@ public sealed class BrowserShellTests
                 var (status, _) = await ReadAsync(path);
                 Assert.AreEqual(StatusCodes.Status404NotFound, status, path);
             }
+            var (manifestStatus, manifest) = await ReadAsync("/manifest.webmanifest");
+            Assert.AreEqual(StatusCodes.Status200OK, manifestStatus);
+            Assert.AreEqual("synthetic manifest.webmanifest", manifest);
+            var (versionStatus, version) = await ReadAsync("/viewer-version");
+            Assert.AreEqual(StatusCodes.Status200OK, versionStatus);
+            Assert.MatchesRegex("^[0-9a-f]{64}$", version);
+            Assert.AreEqual(version, (await ReadAsync("/viewer-version")).Body);
 
             async Task<(int Status, string Body)> ReadAsync(string path)
             {

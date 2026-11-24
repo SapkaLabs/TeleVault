@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import { administratorConfigured, configureAdministrator, recoverAdministrator, signIn, HttpError, type BrowserGrant } from "./protocol";
 import { RecoveryCodes } from "./administrator-profile";
 import { Reader } from "./reader";
+import { registerViewerWorker } from "./media";
+import { useViewerVersion } from "./viewer-version";
 
 type Entry = "loading" | "setup" | "login" | "recover" | "unavailable" | "desktop";
 
@@ -81,13 +83,20 @@ function AdministratorEntry({ open }: { open: (grant: BrowserGrant) => void }) {
 function App() {
   const [grant, setGrant] = useState<BrowserGrant | null>(null);
   const [visit, setVisit] = useState(0);
+  const updateAvailable = useViewerVersion();
   const lock = useCallback(() => setGrant(null), []);
   useEffect(() => {
+    void registerViewerWorker()?.catch(() => undefined);
     const leave = () => flushSync(() => { lock(); setVisit(value => value + 1); });
     addEventListener("pagehide", leave);
     return () => removeEventListener("pagehide", leave);
   }, [lock]);
-  return grant ? <Reader grant={grant} lock={lock} /> : <AdministratorEntry key={visit} open={setGrant} />;
+  return <>
+    {updateAvailable && <div className="viewer-update" role="status">A new Viewer version is ready.
+      <button className="quiet" type="button" onClick={() => location.reload()}>Reload Viewer</button>
+    </div>}
+    {grant ? <Reader grant={grant} lock={lock} /> : <AdministratorEntry key={visit} open={setGrant} />}
+  </>;
 }
 
 const container = document.getElementById("app");

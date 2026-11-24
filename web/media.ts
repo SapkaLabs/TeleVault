@@ -5,6 +5,10 @@ import type { BrowserGrant } from "./protocol";
 const workerPath = "/media-worker.js";
 type MediaClientState = "connecting" | "ready" | "unavailable";
 
+export function registerViewerWorker() {
+  return navigator.serviceWorker?.register(workerPath, { scope: "/", updateViaCache: "none" });
+}
+
 export function useMediaClient(grant: BrowserGrant) {
   const [state, setState] = useState<MediaClientState>(() => navigator.serviceWorker ? "connecting" : "unavailable");
 
@@ -28,7 +32,7 @@ export function useMediaClient(grant: BrowserGrant) {
     const activation = window.setTimeout(() => {
       if (active && service.controller?.scriptURL !== workerUrl) setState("unavailable");
     }, 5_000);
-    void service.register(workerPath, { scope: "/", updateViaCache: "none" }).then(() => {
+    void registerViewerWorker()?.then(() => {
       if (service.controller?.scriptURL === workerUrl) controllerChanged();
     }, () => {
       if (active) setState("unavailable");

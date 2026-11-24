@@ -599,6 +599,9 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
   background: var(--raised); border-radius: .35rem; }
 .map-snapshot { margin: .25rem 0; }
 .map-snapshot figcaption { margin-top: .3rem; }
+.viewer-update { position: fixed; z-index: 30; inset: auto 1rem 1rem auto; display: flex; flex-wrap: wrap;
+  align-items: center; gap: .7rem; padding: .65rem .9rem; color: var(--ink); background: var(--raised);
+  border: 1px solid var(--line); border-radius: .55rem; }
 .poll-choices, .poll-history > ol { list-style: none; display: grid; gap: .55rem; padding: 0; margin: 0; }
 .poll-choices li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; }
 .poll-choices progress { width: 100%; height: .42rem; vertical-align: top; accent-color: var(--pine); }

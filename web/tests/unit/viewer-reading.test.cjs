@@ -36,6 +36,7 @@ const logic = build({
       export * from "./message-information";
       export * from "./sticker-animation";
       export * from "./detail-recovery";
+      export { viewerVersionChanged } from "./viewer-version";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -489,6 +490,15 @@ test("Detail recovery reports missing sources and preserves uncertainty about an
   assert.match(complete, /3 checked · 1 with recovered details/);
   assert.match(complete, /Message 19 · Source unavailable/);
   assert.match(complete, /Message 20 · Edit classification could not be confirmed/);
+});
+
+test("Viewer version refresh waits for a different verified shell revision", async () => {
+  const { viewerVersionChanged } = await logic;
+  const revision = "a".repeat(64);
+  assert.equal(viewerVersionChanged(undefined, revision), false);
+  assert.equal(viewerVersionChanged(revision, revision), false);
+  assert.equal(viewerVersionChanged(revision, "unavailable"), false);
+  assert.equal(viewerVersionChanged(revision, "b".repeat(64)), true);
 });
 
 test("Captured tags link to internal scoped search and preserve malformed entity text", async () => {
