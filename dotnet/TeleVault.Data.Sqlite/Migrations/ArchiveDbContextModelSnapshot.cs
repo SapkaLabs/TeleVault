@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124201341_ViewerMediaContext";
+    public override string LastMigrationId => "20261124203136_ViewerMessageDetails";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -154,6 +154,34 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("ArchiveStore");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPollSnapshot", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PollId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("BatchId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Ordinal")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Detail")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "AccountId", "PollId", "BatchId", "Ordinal");
+
+                b.HasIndex("WorkspaceId", "AccountId", "BatchId");
+
+                b.ToTable("ArchivedPollSnapshot");
             });
 
         modelBuilder.Entity("TeleVault.Data.BackfillCursor", b =>
@@ -700,6 +728,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("Deleted")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("Detail")
+                    .HasColumnType("TEXT");
+
                 b.Property<int>("Disposition")
                     .HasColumnType("INTEGER");
 
@@ -725,6 +756,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<bool?>("Outgoing")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("PollId")
                     .HasColumnType("INTEGER");
 
                 b.Property<int?>("Pts")
@@ -759,6 +793,8 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PollId");
 
                 b.HasIndex("WorkspaceId", "AccountId", "BatchId", "Ordinal")
                     .IsUnique();
@@ -1256,6 +1292,23 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Media");
 
                 b.Navigation("Peer");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPollSnapshot", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.CaptureBatch", "Batch")
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "BatchId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Batch");
             });
 
         modelBuilder.Entity("TeleVault.Data.BackfillCursor", b =>

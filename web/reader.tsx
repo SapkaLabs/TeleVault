@@ -453,6 +453,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
           reportContext={setDetailsOpen}
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
             resize={width => resize("details", width)} />}
+          openChat={chatId => navigate(viewerPath(account, chatId, undefined, folder))}
           openMessage={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} />
       </div>}
       {!search && !statistics && filter && scope && <ChangedMessages key={`${scope.chat}:${filter}`}

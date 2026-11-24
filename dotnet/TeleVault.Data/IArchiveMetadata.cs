@@ -32,6 +32,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderSnapshot ReadReaderSnapshot(long workspace, (long Account, long Chat)? conversation = null);
     ReaderRoster ReadReaderRoster(AccountArchive scope, ReaderRosterCursor? after, int? folder = null, bool archived = false);
     ReaderChatGroups ReadReaderChatGroups(AccountArchive scope);
+    ReaderPollHistory ReadReaderPollHistory(AccountArchive scope, ReaderAnchor anchor, ReaderPollCursor? after);
     ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat);
     ReaderAnchor ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link);
     ReaderEditPreview? ReadPreviousEdit(AccountArchive scope, ReaderAnchor anchor, long current);

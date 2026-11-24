@@ -10,10 +10,12 @@ import { groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
 import { CopyMessageLink } from "./message-link";
 import { RichText } from "./rich-text";
 import { EditMarker } from "./edit-marker";
+import { MessageCard } from "./message-card";
 
 type Context =
   | { kind: "details" | "media" }
   | { kind: "message"; key: Anchor }
+  | { kind: "actor"; name: string; identity: string | null }
   | { kind: "history"; key: Anchor; observation?: number };
 
 type Scroll = { kind: "bottom" } | { kind: "focus"; key: string } | { kind: "keep"; key: string; offset: number };
@@ -35,7 +37,7 @@ function orderedRows(prior: Message[], received: Message[], direction: "before" 
 }
 
 export function Conversation({
-  grant, scope, sequence, lock, mediaReady, active, hit, message, restore, openMessage, reportContext, resize,
+  grant, scope, sequence, lock, mediaReady, active, hit, message, restore, openMessage, openChat, reportContext, resize,
 }: {
   grant: BrowserGrant;
   scope: ChatScope;
@@ -46,6 +48,7 @@ export function Conversation({
   message?: number;
   restore?: Anchor & { offset: number };
   openMessage: (anchor: Anchor) => void;
+  openChat: (chat: ChatScope["chat"]) => void;
   reportContext: (open: boolean) => void;
   resize: ReactNode;
   active: boolean;
@@ -195,6 +198,8 @@ export function Conversation({
   const first = state?.rows[0];
   const last = state?.rows.at(-1);
   const migration = state?.migration;
+  const verifiedMigration = migration && migration.successor !== null && migration.state !== "unverified" && migration.state !== "needs_selection"
+    ? migration : null;
   function renderMessage(row: Message, index: number, rows: Message[], albumTile = false) {
     const key = keyOf(row.anchor);
     const prior = rows[index - 1];
@@ -202,19 +207,24 @@ export function Conversation({
     const ends = !sameSenderRun(row, rows[index + 1], day);
     const separator = row.sent_at !== null && (!prior || prior.sent_at === null || day(prior.sent_at) !== day(row.sent_at)) ? label(row.sent_at) : null;
     const boundary = migration?.successor !== null && row.anchor.chat !== prior?.anchor.chat;
-    const sourceName = row.anchor.chat === migration?.predecessor ? migration.predecessor_name : migration?.successor_name;
+    const sourceName = row.anchor.chat === verifiedMigration?.predecessor ? verifiedMigration.predecessor_name : verifiedMigration?.successor_name;
     const sender = row.outgoing === true ? "You" : row.sender ?? "Unknown sender";
     const forward = row.forward;
+    const service = row.detail?.kind === "service";
     return <Fragment key={key}>
       {separator && !albumTile && <li className="message-day"><span>{separator}</span></li>}
-      <li data-message={key} data-outgoing={row.outgoing === true} data-run-start={starts} tabIndex={-1}>
+      <li data-message={key} data-outgoing={row.outgoing === true} data-run-start={starts} data-service={service} tabIndex={-1}>
         {boundary && sourceName && !albumTile && <p className="note">{sourceName}</p>}
-        <div className="message-meta"><strong className={starts || albumTile ? undefined : "visually-hidden"}>{sender}</strong>
+        <div className="message-meta">{service && row.sender
+          ? <button className="message-time" onClick={event => open({
+            kind: "actor", name: row.sender ?? sender, identity: row.sender_key ?? null,
+          }, event.currentTarget)}>{row.sender}</button>
+          : <strong className={starts || albumTile ? undefined : "visually-hidden"}>{sender}</strong>}
           <button className="message-time" title={zone}
             aria-label={`Message details, ${dateTime(row.sent_at)}`}
             onClick={event => open({ kind: "message", key: row.anchor }, event.currentTarget)}>{dateTime(row.sent_at)}</button>
         </div>
-        {!albumTile && ends && row.outgoing !== true && state?.summary.peer_kind === "group" &&
+        {!service && !albumTile && ends && row.outgoing !== true && state?.summary.peer_kind === "group" &&
           <span className="avatar message-avatar" aria-hidden="true">{sender.trim().slice(0, 2).toLocaleUpperCase()}</span>}
         {row.reply && <button className="message-quote" onClick={() => row.reply && openMessage(row.reply.anchor)}>
           <strong>{row.reply.sender ?? "Replied-to message"}{row.reply.deleted ? " · Deleted in Telegram" : ""}</strong>
@@ -226,10 +236,14 @@ export function Conversation({
             Forwarded from {forward.source_name}
           </button>
           : <p className="note">{forward.source_name ? `Forwarded from ${forward.source_name} · Original unavailable` : "Forwarded message"}</p>)}
-        {row.deleted ? <strong>{row.deleted_media_kind ? `Deleted ${contentLabel(row.deleted_media_kind).toLowerCase()}` : "Deleted in Telegram"}</strong>
-          : row.text && <RichText text={row.text} entities={row.entities} />}
+        {row.deleted ? <strong>{service ? "Service event deleted in Telegram"
+          : row.deleted_media_kind ? `Deleted ${contentLabel(row.deleted_media_kind).toLowerCase()}` : "Deleted in Telegram"}</strong>
+          : !service && row.text && <RichText text={row.text} entities={row.entities} />}
+        {!row.deleted && row.detail && <MessageCard detail={row.detail} observed={row.detail_observed_at ?? row.observed_at}
+          changed={row.detail_changed} media={row.media} account={scope.account} ready={mediaReady}
+          poll={{ grant, account: scope.account, anchor: row.anchor, lock, revision: sequence }} />}
         {row.deleted && row.observed_at !== null && <p className="note">Observed deleted {dateTime(row.observed_at)}</p>}
-        {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} inline />}
+        {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} inline={row.detail?.kind !== "web_preview"} />}
         {row.deleted && <button className="quiet" aria-expanded={expanded.has(key)} onClick={() => expand(row)}>
           {expanded.has(key) ? "Hide retained content" : "Show retained content"}
         </button>}
@@ -255,12 +269,15 @@ export function Conversation({
         </div>}
       </header>
       {error && <p className="error" role="alert">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry conversation</button></p>}
-      {migration && <p className="note migration">
-        {migration.successor_name ? `${migration.predecessor_name} moved to ${migration.successor_name}.`
-          : "TeleVault could not verify the chat migration."}
-        {migration.state === "kept_unselected" && " The successor is unselected."}
-        {migration.state === "needs_selection" && " Review chat selection before continuing capture."}
-      </p>}
+      {verifiedMigration && <div className="note migration">
+        <span>{verifiedMigration.predecessor_name} moved to {verifiedMigration.successor_name}.</span>
+        {verifiedMigration.state === "kept_unselected" && <span>Successor capture is unselected.</span>}
+        {scope.chat !== verifiedMigration.predecessor && <button className="quiet"
+          onClick={() => openChat(verifiedMigration.predecessor)}>Open predecessor</button>}
+        {scope.chat !== verifiedMigration.successor && <button className="quiet" onClick={() => {
+          if (verifiedMigration.successor !== null) openChat(verifiedMigration.successor);
+        }}>Open successor</button>}
+      </div>}
       <div className="timeline" ref={list} tabIndex={0} aria-label="Message timeline" aria-busy={loading} onScroll={followReadingPosition}>
         {state?.older && first && <button className="quiet page-messages" disabled={loading}
           onClick={() => go({ page: "before", anchor: first.anchor }, "before")}>Load earlier messages</button>}
@@ -297,7 +314,13 @@ export function Conversation({
       {resize}
       <button className="quiet" onClick={close}>Back to conversation</button>
       <h2 tabIndex={-1} ref={contextTitle}>{context.kind === "history" ? "Captured history"
-        : context.kind === "media" ? "Shared media" : context.kind === "message" ? "Message details" : "Chat details"}</h2>
+        : context.kind === "media" ? "Shared media" : context.kind === "message" ? "Message details"
+          : context.kind === "actor" ? "Captured actor" : "Chat details"}</h2>
+      {context.kind === "actor" && <dl>
+        <dt>Actor</dt><dd>{context.name}</dd>
+        <dt>Account</dt><dd>{state?.summary.account_name}</dd>
+        {context.identity && <><dt>Captured source identity</dt><dd>{context.identity}</dd></>}
+      </dl>}
       {context.kind === "message" && <CopyMessageLink key={keyOf(context.key)}
         scope={{ account: scope.account, chat: context.key.chat }} message={context.key.message} />}
       {context.kind === "details" && state && <dl>

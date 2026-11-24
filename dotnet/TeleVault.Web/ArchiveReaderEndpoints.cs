@@ -85,6 +85,19 @@ internal static class ArchiveReaderEndpoints
                 new ReaderAnchor(chat, message), observation)))
             .WithName("ReadRetainedObservation").WithSummary("Read an authorized retained message body");
 
+        chatReader.MapGet("/messages/{message:long}/poll-history", (HttpRequest request, long account, long chat, long message,
+            long? batch, int? ordinal, CancellationToken cancellation) =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return Read(access, request, principal =>
+            {
+                if (batch.HasValue != ordinal.HasValue)
+                    throw new ArgumentException("Supply both poll history cursor fields.");
+                var cursor = batch is { } commit && ordinal is { } position ? new ReaderPollCursor(commit, position) : null;
+                return operations.PollHistory(principal, Scope(principal, account), new ReaderAnchor(chat, message), cursor);
+            });
+        }).WithName("ReadPollHistory").WithSummary("Read the retained observations for an authorized message poll");
+
         chatReader.MapGet("/messages/{message:long}/previous-edit", (HttpRequest request, long account, long chat, long message, long current,
             CancellationToken cancellation) =>
         {

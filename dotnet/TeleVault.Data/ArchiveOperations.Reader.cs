@@ -149,13 +149,13 @@ internal sealed partial class ArchiveOperations
                         select new
                         {
                             row.Peer.Id, row.Peer.Name, row.Peer.Selected, row.Peer.Kind, row.Time,
-                            observed.Body, observed.Outgoing, observed.SenderDisplay,
+                            observed.Body, observed.Outgoing, observed.SenderDisplay, observed.Detail,
                             MediaType = media.Where(item => (ObservationId?)item.ObservationId == row.Latest)
                                 .OrderBy(item => item.Id).Select(item => (CapturedMediaKind?)item.Kind).FirstOrDefault(),
                         }).AsEnumerable().Select(row =>
             {
                 var kind = (ReaderPeerKind)row.Kind;
-                var preview = ChatPreview(row.Body, row.Outgoing, row.SenderDisplay, row.MediaType, kind);
+                var preview = ChatPreview(row.Body, row.Outgoing, row.SenderDisplay, row.MediaType, kind, row.Detail);
                 return new ReaderRosterChat(scope.AccountId, account.Name, row.Id.Value, row.Name, row.Selected,
                     policy.Desired.Value, policy.Applied.Value, kind, preview, row.Time);
             }).ToList();
@@ -231,15 +231,23 @@ internal sealed partial class ArchiveOperations
         return new ReaderAnchor(matches[0].Value, link.Message);
     });
 
-    private static string? ChatPreview(string? body, bool? outgoing, string? sender, CapturedMediaKind? media, ReaderPeerKind kind)
+    private static string? ChatPreview(string? body, bool? outgoing, string? sender, CapturedMediaKind? media, ReaderPeerKind kind, string? detail)
     {
-        var text = !string.IsNullOrWhiteSpace(body) ? body : media switch
-        {
-            CapturedMediaKind.Photo => "Photo",
-            CapturedMediaKind.Document => "File",
-            CapturedMediaKind.Other => "Attachment",
-            _ => null,
-        };
+        var text = !string.IsNullOrWhiteSpace(body) ? body
+            : ArchivedDetailJson.Read(detail) switch
+            {
+                ArchivedMessageDetail.Poll poll => poll.Question ?? "Poll",
+                ArchivedMessageDetail.Location location => location.Venue ?? "Location",
+                ArchivedMessageDetail.Contact => "Contact",
+                ArchivedMessageDetail.WebPreview page => page.Title ?? page.Site ?? "Link preview",
+                _ => media switch
+                {
+                    CapturedMediaKind.Photo => "Photo",
+                    CapturedMediaKind.Document => "File",
+                    CapturedMediaKind.Other => "Attachment",
+                    _ => null,
+                },
+            };
         if (text is null)
             return null;
         var prefix = outgoing == true ? "You" : kind == ReaderPeerKind.Group ? sender : null;
@@ -277,14 +285,32 @@ internal sealed partial class ArchiveOperations
             var media = ReaderMediaFor(db, scope, rows.Select(row => new ObservationId(row.Observation)).ToArray());
             var replies = ReaderReplies(db, scope, rows);
             var forwards = ReaderForwards(db, scope, rows);
+            var pollDetails = LatestPollDetails(db, scope, rows);
             return new ReaderTimeline(scope.AccountId, chat, summary, rows.Select(row => row with
             {
                 Media = media.GetValueOrDefault(new(row.Observation), []),
                 Reply = row.ReplyTo is { } reply ? replies.GetValueOrDefault(new(row.Anchor.Chat, reply)) : null,
                 Forward = row.ForwardSource is { } forward ? forwards.GetValueOrDefault(forward) ?? new(null, null) : null,
+                Detail = row.PollId is { } poll && pollDetails.TryGetValue(poll, out var snapshot)
+                    ? snapshot.Detail : row.Detail,
+                DetailObservedAt = row.PollId is { } id && pollDetails.TryGetValue(id, out var result)
+                    ? result.ObservedAt : row.ObservedAt,
             }).ToArray(),
                 older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals);
         });
+    }
+
+    private static Dictionary<long, ReaderPollObservation> LatestPollDetails(ArchiveDbContext db, AccountArchive scope, List<ReaderMessage> rows)
+    {
+        var polls = rows.Where(row => row.PollId.HasValue).Select(row => row.PollId!.Value).Distinct().ToArray();
+        if (polls.Length == 0)
+            return [];
+        var snapshots = db.InAccount<ArchivedPollSnapshot>(scope).Where(row => polls.Contains(row.PollId))
+            .Select(row => new { row.PollId, row.BatchId, row.Ordinal, row.Batch.ObservedAt, row.Detail });
+        return snapshots.GroupBy(row => row.PollId)
+            .Select(group => group.OrderByDescending(row => row.BatchId).ThenByDescending(row => row.Ordinal).First())
+            .AsEnumerable().ToDictionary(row => row.PollId,
+                row => new ReaderPollObservation(new(row.BatchId.Value, row.Ordinal), row.ObservedAt, ArchivedDetailJson.Read(row.Detail)!));
     }
 
     private static Dictionary<ReaderForwardSource, ReaderForward> ReaderForwards(ArchiveDbContext db, AccountArchive scope, List<ReaderMessage> rows)
@@ -364,6 +390,7 @@ internal sealed partial class ArchiveOperations
             row.PeerId, row.SourceId, row.ObservationId, row.SentAt, row.Observation.Body, row.Observation.EditedAt,
             row.Observation.Batch.ObservedAt, row.Observation.SenderDisplay, row.Observation.Outgoing, row.Observation.ReplyTo,
             row.Observation.SenderKind, row.Observation.SenderId, row.Observation.TextEntities, row.Observation.Album,
+            row.Observation.Detail, row.Observation.PollId,
             row.Observation.Forwarded, row.Observation.ForwardKind, row.Observation.ForwardPeer, row.Observation.ForwardPost,
             row.Observation.Deleted, Versions = versions.Count(version => version.MessageId == row.MessageId),
             PriorSender = row.Observation.Deleted
@@ -381,6 +408,11 @@ internal sealed partial class ArchiveOperations
                     !v.Deleted && v.Disposition == ObservationDisposition.Current).OrderByDescending(v => v.Id)
                     .Select(v => v.Album).FirstOrDefault()
                 : null,
+            PriorDetail = row.Observation.Deleted || row.Observation.Detail != null
+                ? versions.Where(v => v.MessageId == row.MessageId && v.Id < row.ObservationId &&
+                    !v.Deleted && v.Disposition == ObservationDisposition.Current).OrderByDescending(v => v.Id)
+                    .Select(v => v.Detail).FirstOrDefault()
+                : null,
             PriorMediaKind = row.Observation.Deleted
                 ? (from version in versions
                    join attachment in media on version.Id equals attachment.ObservationId
@@ -397,7 +429,9 @@ internal sealed partial class ArchiveOperations
             row.SenderKind is { } kind && row.SenderId is { } id ? $"{(int)kind}:{id.Value}" : null,
             ReadTextEntities(row.TextEntities), Album: (row.Album ?? row.PriorAlbum)?.ToString(CultureInfo.InvariantCulture),
             DeletedMediaKind: row.PriorMediaKind,
-            ForwardSource: row.Forwarded ? new(row.ForwardKind, row.ForwardPeer?.Value, row.ForwardPost?.Value) : null)).ToList();
+            ForwardSource: row.Forwarded ? new(row.ForwardKind, row.ForwardPeer?.Value, row.ForwardPost?.Value) : null,
+            Detail: row.Deleted ? ArchivedDetailJson.Read(row.PriorDetail) as ArchivedMessageDetail.Service : ArchivedDetailJson.Read(row.Detail),
+            DetailChanged: row.Detail != null && row.PriorDetail != null && row.Detail != row.PriorDetail, PollId: row.PollId)).ToList();
         if (older)
             results.Reverse();
         return results;
@@ -414,6 +448,35 @@ internal sealed partial class ArchiveOperations
 
     public ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after) =>
         History(scope, anchor, after, false, null);
+
+    public ReaderPollHistory ReadReaderPollHistory(AccountArchive scope, ReaderAnchor anchor, ReaderPollCursor? after)
+    {
+        const int pageSize = 20;
+        if (anchor.Message <= 0 || after is { Batch: <= 0 } or { Ordinal: < 0 })
+            throw new ArgumentException("Invalid poll history position.");
+        return _database.Read(db =>
+        {
+            RequireChat(db, scope, anchor.Chat);
+            var peer = new PeerId(anchor.Chat);
+            var message = new SourceMessageId(anchor.Message);
+            long? poll = db.InAccount<MessageObservationRow>(scope)
+                .Where(row => row.Message.PeerId == peer && row.Message.SourceId == message && row.PollId != null)
+                .OrderByDescending(row => row.Id).Select(row => row.PollId).FirstOrDefault();
+            if (poll is null)
+                throw MissingTarget();
+            var query = db.InAccount<ArchivedPollSnapshot>(scope).Where(row => row.PollId == poll.Value);
+            if (after is { } start)
+            {
+                var batch = new CaptureBatchId(start.Batch);
+                query = query.Where(row => row.BatchId < batch || row.BatchId == batch && row.Ordinal < start.Ordinal);
+            }
+            var rows = query.OrderByDescending(row => row.BatchId).ThenByDescending(row => row.Ordinal).Take(pageSize + 1)
+                .Select(row => new { row.BatchId, row.Ordinal, row.Batch.ObservedAt, row.Detail }).AsEnumerable()
+                .Select(row => new ReaderPollObservation(new(row.BatchId.Value, row.Ordinal), row.ObservedAt, ArchivedDetailJson.Read(row.Detail)!))
+                .ToArray();
+            return new ReaderPollHistory(rows.Take(pageSize).ToArray(), rows.Length > pageSize ? rows[pageSize - 1].Cursor : null);
+        });
+    }
 
     public ReaderEditPreview? ReadPreviousEdit(AccountArchive scope, ReaderAnchor anchor, long current) => _database.Read(db =>
     {
@@ -532,7 +595,7 @@ internal sealed partial class ArchiveOperations
 
             var rows = query.OrderBy(row => row.Id).Take(HistorySize + 1)
                 .Select(row => new { row.Id, row.Body, row.SentAt, row.EditedAt, row.Batch.ObservedAt, row.SenderDisplay,
-                    row.Batch.Origin, row.Disposition, row.Deleted, row.TextEntities }).ToList();
+                    row.Batch.Origin, row.Disposition, row.Deleted, row.TextEntities, row.Detail }).ToList();
             if (rows.Count == 0 && after is null)
                 throw MissingTarget();
             var media = ReaderMediaFor(db, scope, rows.Take(HistorySize).Select(row => row.Id).ToArray());
@@ -543,7 +606,7 @@ internal sealed partial class ArchiveOperations
                     ObservationDisposition.Historical => ReaderResolution.Historical,
                     ObservationDisposition.Unresolved => ReaderResolution.Unresolved,
                     _ => ReaderResolution.Confirmed,
-                }, row.Deleted, media.GetValueOrDefault(row.Id, []), ReadTextEntities(row.TextEntities))).ToArray(),
+                }, row.Deleted, media.GetValueOrDefault(row.Id, []), ReadTextEntities(row.TextEntities), ArchivedDetailJson.Read(row.Detail))).ToArray(),
                 rows.Count > HistorySize ? rows[HistorySize - 1].Id.Value : null);
         });
     }

@@ -2,6 +2,8 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { test } = require("node:test");
 const { build } = require("esbuild");
+const { createElement } = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
 
 const logic = build({
   stdin: {
@@ -14,6 +16,7 @@ const logic = build({
       export * from "./rich-text";
       export * from "./edit-marker";
       export * from "./inline-media";
+      export * from "./message-card";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -22,6 +25,51 @@ const logic = build({
   const module = { exports: {} };
   new Function("require", "module", result.outputFiles[0].text)(require, module);
   return module.exports;
+});
+
+test("Captured map and phone actions validate destinations without loading remote content", async () => {
+  const { capturedMapLink, capturedTelephone, MessageCard } = await logic;
+  assert.equal(capturedMapLink(91, 22), null);
+  assert.equal(capturedTelephone("javascript:alert(1)"), null);
+  assert.equal(capturedTelephone("+1 (555) 010-0042"), "tel:+15550100042");
+  const markup = renderToStaticMarkup(createElement(MessageCard, { account: 3, media: [], ready: true,
+    observed: 1_700_000_000, detail: { kind: "location", live: true, latitude: 12, longitude: -24,
+      accuracy_meters: 10, expires_at: 1_700_000_120, venue: "Paper shop", address: null } }));
+  assert.match(markup, /Open map/);
+  assert.match(markup, /Last observed/);
+  assert.match(markup, /Expired/);
+  assert.doesNotMatch(markup, /<img|<iframe|src=/);
+});
+
+test("Polls and special attachment cards show captured values with no remote controls", async () => {
+  const { observedVoteShare, MessageCard } = await logic;
+  assert.equal(observedVoteShare(2, 3), 67);
+  assert.equal(observedVoteShare(null, 3), null);
+  const draw = detail => renderToStaticMarkup(createElement(MessageCard, { account: 3, media: [], ready: true, detail }));
+  const poll = draw({ kind: "poll", question: "Which proof?", closed: true, quiz: true,
+    choices: [{ key: "a", text: "Blue" }], results: { total: 3, votes: [{ key: "a", count: 2, correct: true }] } });
+  assert.match(poll, /<progress value="67"/);
+  assert.match(poll, /3 voters · Closed/);
+  assert.doesNotMatch(poll, /<button|<input/);
+  for (const [media, label] of [["dice", "Dice"], ["invoice", "Invoice"], ["story", "Story"], ["giveaway", "Giveaway"],
+    ["giveaway_results", "Giveaway results"], ["game", "Game"], ["unknown", "Unsupported attachment"]]) {
+    assert.match(draw({ kind: "special", media, title: "<script>", amount: null, description: null, unit: null, ends_at: null }),
+      new RegExp(`aria-label="${label}"`));
+    assert.doesNotMatch(draw({ kind: "special", media, title: "<script>", amount: null, description: null, unit: null, ends_at: null }), /<script>|<a /);
+  }
+});
+
+test("Link preview HTML uses only an authorized archive image and escapes stored text", async () => {
+  const { MessageCard } = await logic;
+  const detail = { kind: "web_preview", site: "Example", title: "<img src=https://remote.test/unsafe>", description: "Proof",
+    url: "https://example.test/story", image_position: 0 };
+  const draw = ready => renderToStaticMarkup(createElement(MessageCard, { account: 5, ready, detail, changed: true,
+    observed: 1_700_000_000, media: [{ id: 42, preview: "image/jpeg", state: "available" }] }));
+  assert.match(draw(true), /src="\/api\/v1\/accounts\/5\/media\/42\?preview=1"/);
+  assert.match(draw(true), /Preview change observed/);
+  assert.doesNotMatch(draw(true), /<img src="?https:\/\/remote.test/);
+  assert.match(draw(false), /Preview image unavailable/);
+  assert.doesNotMatch(draw(false), /<img/);
 });
 
 test("A message link points to its account even when message numbers overlap, and clipboard denial returns selectable text", async () => {

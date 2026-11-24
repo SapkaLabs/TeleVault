@@ -418,6 +418,24 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .inline-media[data-round="true"] video { object-fit: cover; }
 .round-sound { position: absolute; inset-block-start: .5rem; }
 .media-placeholder { aspect-ratio: 4 / 3; color: var(--muted); }
+.message-card { display: grid; gap: .45rem; max-width: 27rem; margin-block: .45rem; padding: .7rem .8rem;
+  border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); overflow-wrap: anywhere; }
+.message-card-label { justify-self: start; padding: .1rem .42rem; border-radius: .3rem;
+  color: var(--pine); background: var(--selection); font-size: .76rem; font-weight: 600; }
+.message-card-title { color: var(--ink); font-weight: 650; }
+.message-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.message-card .quiet { justify-self: start; font-size: .82rem; }
+.message-card pre { margin: .4rem 0; font-size: .79rem; white-space: pre-wrap; }
+.message-card .detail-copy-text { width: 100%; border: 1px solid var(--line); border-radius: .35rem; padding: .35rem; }
+.link-preview img { display: block; width: 100%; height: auto; max-height: 13rem; object-fit: contain;
+  background: var(--raised); border-radius: .35rem; }
+.poll-choices, .poll-history > ol { list-style: none; display: grid; gap: .55rem; padding: 0; margin: 0; }
+.poll-choices li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; }
+.poll-choices progress { width: 100%; height: .42rem; vertical-align: top; accent-color: var(--pine); }
+.poll-history > ol > li { border-top: 1px solid var(--line); padding-block: .55rem; }
+.messages > li[data-service="true"] { justify-self: center; text-align: center; background: transparent; color: var(--muted); }
+.messages > li[data-service="true"] .message-meta { justify-content: center; }
+.migration { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; background: var(--raised); padding: .45rem .65rem; border-radius: .35rem; }
 .messages > li.media-album { max-width: min(100%, 42rem); }
 .album-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; list-style: none; padding: 0; }
 .album-tiles[data-size="3"] > li:first-child { grid-column: 1 / -1; }

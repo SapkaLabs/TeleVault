@@ -104,13 +104,15 @@ internal sealed record UnresolvedCapture(
     TelegramPeer? Peer, int? MessageId, ImmutableArray<byte> ProtectedEvidence) : CaptureInput;
 
 internal sealed record OutsideMessageArchive : CaptureInput;
+internal sealed record PollObservation(long Poll, TelegramPeer? Peer, int? MessageId, ArchivedMessageDetail.Poll Details) : CaptureInput;
 
 internal abstract record CapturedMessageState;
 
 internal sealed record PresentMessage(
     string Body, ImmutableArray<CapturedMedia> Media, long? SentAt = null, long? EditedAt = null,
     bool? Outgoing = null, int? ReplyTo = null, TelegramPeer? Sender = null, string? SenderDisplay = null,
-    ImmutableArray<ArchivedTextEntity> Entities = default, CapturedForward? Forward = null, long? Album = null)
+    ImmutableArray<ArchivedTextEntity> Entities = default, CapturedForward? Forward = null, long? Album = null,
+    ArchivedMessageDetail? Detail = null, long? PollId = null)
     : CapturedMessageState;
 
 internal sealed record CapturedForward(TelegramPeer? Peer, int? Post);

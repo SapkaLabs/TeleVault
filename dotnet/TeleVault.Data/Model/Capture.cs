@@ -60,6 +60,8 @@ internal sealed class MessageObservationRow : IAccountRow
     public bool Deleted { get; init; }
     public string? Body { get; init; }
     public string? TextEntities { get; init; }
+    public string? Detail { get; init; }
+    public long? PollId { get; init; }
     public long? Album { get; init; }
     public bool Forwarded { get; init; }
     public TelegramPeerKind? ForwardKind { get; init; }
@@ -74,6 +76,17 @@ internal sealed class MessageObservationRow : IAccountRow
     public SourceMessageId? ReplyTo { get; init; }
     public CaptureBatch Batch { get; init; } = null!;
     public Message Message { get; init; } = null!;
+}
+
+internal sealed class ArchivedPollSnapshot : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public long PollId { get; init; }
+    public CaptureBatchId BatchId { get; init; }
+    public int Ordinal { get; init; }
+    public string Detail { get; init; } = "";
+    public CaptureBatch Batch { get; init; } = null!;
 }
 
 internal sealed class ObservationResolution : IAccountRow

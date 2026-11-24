@@ -21,6 +21,30 @@ const chatGroups = z.object({
 const anchor = z.object({ chat: chatId, message: z.int() });
 const text = z.nullable(z.string());
 const timestamp = z.nullable(z.int());
+const pollDetail = z.object({
+  kind: z.literal("poll"), question: text, quiz: z.nullable(z.boolean()), closed: z.nullable(z.boolean()),
+  choices: z.array(z.object({ key: z.string(), text: z.string() })),
+  results: z.nullable(z.object({
+    total: timestamp,
+    votes: z.array(z.object({ key: z.string(), count: timestamp, correct: z.nullable(z.boolean()) })),
+  })),
+});
+const archiveDetail = z.discriminatedUnion("kind", [
+  pollDetail,
+  z.object({ kind: z.literal("location"), live: z.boolean(), latitude: z.nullable(z.number()), longitude: z.nullable(z.number()),
+    accuracy_meters: timestamp, expires_at: timestamp, venue: text, address: text }),
+  z.object({ kind: z.literal("contact"), first: text, last: text, phone: text, vcard: text }),
+  z.object({ kind: z.literal("web_preview"), site: text, title: text, description: text, url: text, image_position: timestamp }),
+  z.object({ kind: z.literal("special"), media: z.enum(["dice", "invoice", "story", "giveaway", "giveaway_results", "game", "unknown"]),
+    title: text, description: text, amount: timestamp, unit: text, ends_at: timestamp }),
+  z.object({ kind: z.literal("service"), event: z.enum(["created", "title_changed", "joined", "left", "photo_changed", "photo_removed", "pinned", "migration", "other"]),
+    title: text, related_id: z.optional(text) }),
+]);
+const pollCursor = z.object({ batch: z.int(), ordinal: z.int() });
+const pollHistory = z.object({
+  observations: z.array(z.object({ cursor: pollCursor, observed_at: z.int(), detail: pollDetail })),
+  next: z.nullable(pollCursor),
+});
 const textEntity = z.object({
   kind: z.enum(["bold", "italic", "underline", "strike", "code", "pre", "quote", "mention", "email",
     "url", "text_url", "spoiler", "hashtag", "cashtag"]),
@@ -48,6 +72,9 @@ const row = z.object({
   album: z.optional(text),
   forward: z.optional(z.nullable(z.object({ source_name: text, anchor: z.nullable(anchor) }))),
   deleted_media_kind: z.optional(z.nullable(mediaKind)),
+  detail: z.optional(z.nullable(archiveDetail)),
+  detail_changed: z.optional(z.boolean()),
+  detail_observed_at: z.optional(timestamp),
 });
 const timeline = z.object({
   account: accountId, chat: chatId, summary: chatView, rows: z.array(row), older: z.boolean(),
@@ -63,6 +90,7 @@ const revision = z.object({
   provenance: z.enum(["live", "backfill", "reconciliation", "legacy"]),
   resolution: z.enum(["confirmed", "historical", "unresolved"]), deleted: z.boolean(), media: z.array(media),
   entities: archivedEntities,
+  detail: z.optional(z.nullable(archiveDetail)),
 });
 const history = z.object({
   account: accountId, anchor, revisions: z.array(revision), next: z.nullable(z.int()),
@@ -126,6 +154,9 @@ export type TimelinePage = { page: "latest" } | { page: "before" | "after" | "ar
 export type Message = z.infer<typeof row>;
 export type Media = z.infer<typeof media>;
 export type TextEntity = z.infer<typeof textEntity>;
+export type ArchivedDetail = z.infer<typeof archiveDetail>;
+export type PollDetail = z.infer<typeof pollDetail>;
+export type PollHistoryPage = z.infer<typeof pollHistory>;
 type ChangeCursor = { time: number; observation: number };
 export type ChangedPage = {
   count: number;
@@ -194,6 +225,11 @@ export const loadHistory = (grant: BrowserGrant, account: ChatScope["account"], 
 
 export const loadRetained = (grant: BrowserGrant, account: ChatScope["account"], key: Anchor, observation: number | undefined, signal: AbortSignal) =>
   load(history, grant, `${chatPath({ account, chat: key.chat })}/messages/${key.message}/retained${observation === undefined ? "" : `?observation=${observation}`}`, signal);
+
+export function loadPollHistory(grant: BrowserGrant, account: ChatScope["account"], key: Anchor, cursor: PollHistoryPage["next"], signal: AbortSignal) {
+  const search = cursor ? `?batch=${cursor.batch}&ordinal=${cursor.ordinal}` : "";
+  return load(pollHistory, grant, `${chatPath({ account, chat: key.chat })}/messages/${key.message}/poll-history${search}`, signal);
+}
 
 export const loadPreviousEdit = (grant: BrowserGrant, account: ChatScope["account"], key: Anchor, current: number, signal: AbortSignal) =>
   load(editPreview, grant, `${chatPath({ account, chat: key.chat })}/messages/${key.message}/previous-edit?current=${current}`, signal);

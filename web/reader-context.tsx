@@ -5,6 +5,7 @@ import { loadHistory, loadRetained, loadSharedMedia, type Anchor, type History, 
 import { useDisplayTime } from "./display-time";
 import { RichText } from "./rich-text";
 import { InlineMedia } from "./inline-media";
+import { MessageCard } from "./message-card";
 
 const mediaLabels: Record<Media["state"], string> = {
   pending: "Waiting to download",
@@ -113,7 +114,8 @@ export function ObservationHistory({ grant, account, anchor, highlighted, latest
         <p className="note">{item.sender ?? "Unknown sender"} · Source {dateTime(item.sent_at)}</p>
         {item.edited_at !== null && <p className="note">Edited {dateTime(item.edited_at)}</p>}
         <p className="note">Observed {dateTime(item.seen_at)}</p>
-        {item.text && <RichText text={item.text} entities={item.entities} />}
+        {item.detail?.kind !== "service" && item.text && <RichText text={item.text} entities={item.entities} />}
+        {item.detail && <MessageCard detail={item.detail} observed={item.seen_at} media={item.media} account={account} ready={mediaReady} />}
         <MediaList items={item.media} account={account} ready={mediaReady} />
       </li>)}
     </ol>

@@ -29,6 +29,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderChatGroups ChatGroups(Principal principal, AccountArchive scope) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderChatGroups(scope));
 
+    internal ReaderPollHistory PollHistory(Principal principal, AccountArchive scope, ReaderAnchor anchor, ReaderPollCursor? after) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderPollHistory(scope, anchor, after));
+
     internal ReaderArchiveStatistics Statistics(Principal principal, AccountArchive scope, long? chat, bool refresh) =>
         AccessAdmission.InAccount(principal, scope, () =>
         {

@@ -247,6 +247,53 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void PollTimelineKeepsObservedResultsWithoutAdmittingUnknownPeers()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.CapturePollChanges();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var anchor = new ReaderAnchor(fixture.FirstChat, 18);
+        var current = fixture.Reader.Timeline(principal, scope, fixture.FirstChat, new(ReaderTimelinePage.Around, anchor))
+            .Rows.Single(row => row.Anchor == anchor);
+        var latest = (ArchivedMessageDetail.Poll)current.Detail!;
+        Assert.AreEqual("Which proof?", latest.Question);
+        Assert.IsTrue(latest.Closed);
+        Assert.AreEqual(3, latest.Results?.Total);
+        var history = fixture.Reader.PollHistory(principal, scope, anchor, null);
+        Assert.AreEqual(2, history.Observations.Count);
+        Assert.AreEqual(current.DetailObservedAt, history.Observations[0].ObservedAt);
+        Assert.AreEqual(1, ((ArchivedMessageDetail.Poll)history.Observations[^1].Detail).Results?.Total);
+        var isolated = PrincipalFixture.Local(WorkspaceB);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.PollHistory(isolated, fixture.Second.Scope,
+            new(fixture.SecondChat, 18), null));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.PollHistory(isolated, scope, anchor, null));
+    }
+
+    [TestMethod]
+    public void ArchivedCardsKeepPreviewVersionsAndMigrationLinksUseKnownSourcePeers()
+    {
+        using var fixture = new ArchiveFixture();
+        var successor = fixture.CaptureCardChangesAndMigration();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var timeline = fixture.Reader.Timeline(principal, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest));
+        Assert.AreEqual(successor, timeline.Migration!.Successor);
+        Assert.AreEqual(ReaderMigrationState.Verified, timeline.Migration.State);
+        Assert.IsTrue(timeline.Rows.Any(row => row.Anchor == new ReaderAnchor(successor, 17)));
+        var preview = timeline.Rows.Single(row => row.Anchor == new ReaderAnchor(fixture.FirstChat, 18));
+        Assert.IsTrue(preview.DetailChanged);
+        Assert.AreEqual("Second proof", ((ArchivedMessageDetail.WebPreview)preview.Detail!).Title);
+        var history = fixture.Reader.History(principal, scope, preview.Anchor, null);
+        Assert.AreEqual("First proof", ((ArchivedMessageDetail.WebPreview)history.Revisions[0].Detail!).Title);
+        var moved = timeline.Rows.Single(row => row.Anchor == new ReaderAnchor(fixture.FirstChat, 20));
+        Assert.AreEqual("Synthetic actor", moved.Sender);
+        Assert.AreEqual("411", ((ArchivedMessageDetail.Service)moved.Detail!).RelatedId);
+        var unrelated = PrincipalFixture.Local(WorkspaceB);
+        Assert.IsNull(fixture.Reader.Timeline(unrelated, fixture.Second.Scope, fixture.SecondChat, new(ReaderTimelinePage.Latest)).Migration);
+    }
+
+    [TestMethod]
     [DataRow("Capture.Receive")]
     [DataRow("Capture.ReceiveChannel")]
     [DataRow("Media.Download")]
@@ -415,6 +462,48 @@ public sealed class ApplicationIsolationTests
                 new PresentMessage("Forward", [], Forward: new(new TelegramPeer(TelegramPeerKind.Channel, 12345), 17)));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null,
                 [first, second, removed, hidden])));
+        }
+
+        internal void CapturePollChanges()
+        {
+            const long pollId = 4817;
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var initial = new ArchivedMessageDetail.Poll("Which proof?", true, false, [new("61", "Blue"), new("62", "Green")],
+                new(1, [new("61", 1, null), new("62", 0, null)]));
+            var message = new MessageObservation(peer, 18, new SourceTransition(0, 3), [2],
+                new PresentMessage("", [], Detail: initial, PollId: pollId));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null, [message])));
+            var partial = new ArchivedMessageDetail.Poll(null, null, true, [], new(3, [new("61", 2, true), new("62", 1, null)]));
+            var update = new PollObservation(pollId, peer, 18, partial);
+            var other = update with { Peer = new(TelegramPeerKind.Group, 805), Details = partial with { Results = new(99, []) } };
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 2, Guid.NewGuid(), null, [other, update, update])));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(Second, 1, Guid.NewGuid(), null, [update])));
+        }
+
+        internal long CaptureCardChangesAndMigration()
+        {
+            var scope = First.Scope;
+            var group = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var channel = new TelegramPeer(TelegramPeerKind.Channel, 411);
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [new(channel, "Synthetic new studio")]));
+            var catalog = _archive.ReadTelegramCatalog(scope, 0, "new");
+            var next = catalog.Chats.Single();
+            Assert.IsNotNull(_archive.TrySetTelegramSelection(scope, catalog.Revisions.Desired, [new(next.Id, true)]));
+            var authority = _archive.ReadTelegramLivePlan(scope)!.Authority;
+            var first = new ArchivedMessageDetail.WebPreview("Example", "First proof", "Earlier caption", "https://example.test", null);
+            var second = first with { Title = "Second proof" };
+            var unknown = new PresentMessage("Chat migration event", [], Detail: new ArchivedMessageDetail.Service(ArchivedServiceKind.Migration, RelatedId: "9999"));
+            var move = new PresentMessage("Chat migration event", [], Sender: new(TelegramPeerKind.User, 50), SenderDisplay: "Synthetic actor",
+                Detail: new ArchivedMessageDetail.Service(ArchivedServiceKind.Migration, RelatedId: "411"));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 1, Guid.NewGuid(), null,
+                [new MessageObservation(group, 18, new SourceTransition(0, 3), [2], new PresentMessage("Proof", [], Detail: first)),
+                 new MessageObservation(group, 18, new SourceTransition(0, 4), [3], new PresentMessage("Proof", [], Detail: second)),
+                 new MessageObservation(group, 19, new SourceTransition(0, 5), [4], unknown)])));
+            Assert.IsNull(_archive.ReadReaderTimeline(scope, FirstChat, new(ReaderTimelinePage.Latest)).Migration);
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 2, Guid.NewGuid(), null,
+                [new MessageObservation(group, 20, new SourceTransition(0, 6), [5], move),
+                 new MessageObservation(channel, 17, new SourceTransition(411, 7), [6], new PresentMessage("Successor proof", []))])));
+            return next.Id;
         }
 
         private (LiveCaptureAuthority, long) Seed(long workspace, long user, string label)

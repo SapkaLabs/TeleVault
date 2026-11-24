@@ -35,7 +35,9 @@ internal enum ReaderMigrationState { Verified, Inherited, KeptUnselected, Unveri
 internal sealed record ReaderMigration(long Predecessor, string PredecessorName, long? Successor, string? SuccessorName,
     ReaderMigrationState State)
 {
-    internal long? RelatedChat(long chat) => Successor is { } successor ? chat == Predecessor ? successor : Predecessor : null;
+    internal long? RelatedChat(long chat) =>
+        State is ReaderMigrationState.Verified or ReaderMigrationState.Inherited or ReaderMigrationState.KeptUnselected &&
+        Successor is { } successor ? chat == Predecessor ? successor : Predecessor : null;
 }
 
 internal sealed record ReaderSnapshotMessage(long Id, string Text,
@@ -62,7 +64,9 @@ internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, stri
     long? ObservedAt, string? Sender, bool? Outgoing, long? ReplyTo, bool Deleted, long Revisions, IReadOnlyList<ReaderMedia> Media,
     string? SenderKey = null, IReadOnlyList<ArchivedTextEntity>? Entities = null, ReaderReply? Reply = null,
     string? Album = null, ReaderForward? Forward = null, ArchivedMediaKind? DeletedMediaKind = null,
-    [property: JsonIgnore] ReaderForwardSource? ForwardSource = null);
+    [property: JsonIgnore] ReaderForwardSource? ForwardSource = null,
+    ArchivedMessageDetail? Detail = null, bool DetailChanged = false, long? DetailObservedAt = null,
+    [property: JsonIgnore] long? PollId = null);
 
 internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summary, IReadOnlyList<ReaderMessage> Rows,
     bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration, int Arrivals = 0);
@@ -71,8 +75,11 @@ internal enum ReaderProvenance { Legacy = 0, Live = 1, Backfill = 2, Reconciliat
 internal enum ReaderResolution { Confirmed, Historical, Unresolved }
 internal sealed record ReaderRevision(long Id, string? Text, long? SentAt, long? EditedAt, long? SeenAt, string? Sender,
     ReaderProvenance Provenance, ReaderResolution Resolution, bool Deleted, IReadOnlyList<ReaderMedia> Media,
-    IReadOnlyList<ArchivedTextEntity>? Entities = null);
+    IReadOnlyList<ArchivedTextEntity>? Entities = null, ArchivedMessageDetail? Detail = null);
 internal sealed record ReaderHistory(long Account, ReaderAnchor Anchor, IReadOnlyList<ReaderRevision> Revisions, long? Next);
+internal sealed record ReaderPollCursor(long Batch, int Ordinal);
+internal sealed record ReaderPollObservation(ReaderPollCursor Cursor, long ObservedAt, ArchivedMessageDetail Detail);
+internal sealed record ReaderPollHistory(IReadOnlyList<ReaderPollObservation> Observations, ReaderPollCursor? Next);
 internal sealed record ReaderEditPreview(string? Text, long? ObservedAt);
 internal sealed record ReaderEditedCursor(long EditedAt, long Observation);
 internal sealed record ReaderEditedMessage(ReaderAnchor Anchor, long Observation, string? Text, long EditedAt);

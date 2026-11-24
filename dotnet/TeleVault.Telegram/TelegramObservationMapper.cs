@@ -10,7 +10,7 @@ namespace TeleVault.Worker.Telegram;
 internal enum TelegramCaptureSecret { Evidence = 1, OriginalReference = 2, PeerCache = 3 }
 
 /// <summary>Turns public Telegram replies into archive observations without changing the receive position.</summary>
-internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte[], ImmutableArray<byte>> protect)
+internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecret, byte[], ImmutableArray<byte>> protect)
 {
     internal IEnumerable<CaptureInput> MapUpdate(Update update, Func<Peer, string?> display) => update switch
     {
@@ -21,6 +21,7 @@ internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte
         UpdateDeleteChannelMessages { channel_id: > 0, messages.Length: > 0 } deleted
             when deleted.messages.All(id => id > 0) => ChannelDeletions(deleted),
         UpdateDeleteMessages or UpdateDeleteChannelMessages => [Unresolved(update)],
+        UpdateMessagePoll { poll_id: not 0 } poll when poll.peer is null || ReadPeer(poll.peer) is not null => [ReadPollUpdate(poll)],
         _ => [new OutsideMessageArchive()],
     };
 
@@ -37,8 +38,12 @@ internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte
         TelegramPeer? requested = null)
     {
         TelegramPeer? peer = ReadPeer(input.Peer);
-        if (input is not Message message || input.ID <= 0 || peer is null || requested is not null && peer != requested)
+        if (input.ID <= 0 || peer is null || requested is not null && peer != requested)
             return Unresolved(input, requested ?? peer, input.ID > 0 ? input.ID : null);
+        if (input is MessageService service)
+            return ServiceObservation(service, peer, position, display);
+        if (input is not Message message)
+            return Unresolved(input, peer, input.ID);
 
         TelegramPeer? sender = ReadPeer(message.From);
         long? sent = SourceTime(message.date);
@@ -49,9 +54,11 @@ internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte
         var media = new List<Attachment>();
         MapMedia(message.media, media, depth: 0);
         string body = message.message ?? string.Empty;
+        var detail = MessageDetail(message.media, sent, media);
         var state = new PresentMessage(body, [.. media.Select(item => item.Media)], sent, edited,
             outgoing, replyTo, sender, message.From is { } from ? display(from) : null, TextEntities(message.entities, body.Length),
-            ReadForward(message.fwd_from), message.grouped_id == 0 ? null : message.grouped_id);
+            ReadForward(message.fwd_from), message.grouped_id == 0 ? null : message.grouped_id,
+            detail, message.media is MessageMediaPoll { poll.id: not 0 } poll ? poll.poll.id : null);
 
         byte[] identity = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -63,6 +70,9 @@ internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte
                 item.Media.Kind, item.Media.SourceId, item.Media.Mime, item.Media.FileName, item.Media.Length, item.Digest,
             }).ToArray(),
         });
+        // Web-page text was not part of the original fingerprint. Include it to distinguish changes to a captured preview.
+        if (detail is ArchivedMessageDetail.WebPreview)
+            identity = [.. identity, .. JsonSerializer.SerializeToUtf8Bytes(detail)];
         return new MessageObservation(peer, message.id, position, ImmutableArray.Create(SHA256.HashData(identity)), state);
     }
 
