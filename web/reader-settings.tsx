@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { activateModal } from "./media-lightbox";
 import { HttpError, type BrowserGrant } from "./protocol";
-import { loadPreferences, loadSqliteRuntime, loadStorage, savePreference, theme, type Preferences, type SqliteRuntime, type Storage } from "./reader-api";
+import { loadPreferences, loadSqliteRuntime, loadStorage, savePreference, theme, writeReaderPersonalSetting, type Preferences, type SqliteRuntime, type Storage } from "./reader-api";
+import { formattedBytes } from "./archive-statistics";
 
 export function ReaderSettingsDialog({ title, close, trigger, children }: {
   title: string; close: () => void; trigger: HTMLButtonElement | null; children: ReactNode;
@@ -58,13 +59,15 @@ export function ThemeControl({ grant, preferences, onPreference, lock }: {
 }
 
 
-export function ArchiveStorage({ grant, sequence, lock }: { grant: BrowserGrant; sequence?: number; lock: () => void }) {
+export function ArchiveStorage({ grant, sequence, lock, hideStatistics, onStatisticsPreference }: {
+  grant: BrowserGrant; sequence?: number; lock: () => void; hideStatistics: boolean | null; onStatisticsPreference: (hidden: boolean) => void;
+}) {
   const [storage, setStorage] = useState<Storage | null>(null);
   const [storageError, setStorageError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadStorage(grant, controller.signal).then(result => {
+    void loadStorage(grant, controller.signal, true).then(result => {
       if (!controller.signal.aborted) setStorage(result);
     }).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
@@ -77,6 +80,20 @@ export function ArchiveStorage({ grant, sequence, lock }: { grant: BrowserGrant;
   const [showRuntime, setShowRuntime] = useState(false);
   const [runtime, setRuntime] = useState<SqliteRuntime | null>(null);
   const [runtimeError, setRuntimeError] = useState(false);
+  const [preferenceSaving, setPreferenceSaving] = useState(false);
+  const [preferenceError, setPreferenceError] = useState(false);
+
+  async function changeStatisticsPreference(hidden: boolean) {
+    setPreferenceError(false);
+    setPreferenceSaving(true);
+    try {
+      await writeReaderPersonalSetting(grant, { kind: "statistics-preference", value: { hide_menu: hidden } });
+      onStatisticsPreference(hidden);
+    } catch (failure: unknown) {
+      if (failure instanceof HttpError && failure.status === 401) lock();
+      else setPreferenceError(true);
+    } finally { setPreferenceSaving(false); }
+  }
 
   useEffect(() => {
     if (!showRuntime) return;
@@ -97,13 +114,22 @@ export function ArchiveStorage({ grant, sequence, lock }: { grant: BrowserGrant;
     <h1>Archive storage</h1>
     {storageError && <p role="alert">{storageError}</p>}
     {storage ? <>
-      <p>Data folder <code>{storage.folder}</code></p>
+      {storage.folder !== null && <p>Data folder <code>{storage.folder}</code></p>}
       <p>{storage.free_bytes === null ? "Archive drive unavailable" : `${(storage.free_bytes / 2 ** 30).toFixed(1)} GiB free`}</p>
       {storage.low_space && <p role="status">Storage pressure. Original downloads may wait for free space.</p>}
-      <p>To move your data, exit TeleVault, move the entire folder, then start TeleVault with <code>--data-dir</code> and its new path.</p>
+      {storage.folder !== null && <>
+        <p>SQLite database and journal {storage.database_bytes == null ? "Unknown" : formattedBytes(storage.database_bytes)}</p>
+        <p>Verified media {storage.verified_media_bytes == null ? "Unknown" : formattedBytes(storage.verified_media_bytes)}</p>
+        <p>To move your data, exit TeleVault, move the entire folder, then start TeleVault with <code>--data-dir</code> and its new path.</p>
+      </>}
       <p>TeleVault version {storage.version}</p>
     </> : !storageError && <p role="status">Checking archive storage…</p>}
-    <details onToggle={event => setShowRuntime(event.currentTarget.open)}>
+    <div className="reader-options">
+      <label><input type="checkbox" checked={hideStatistics === true} disabled={preferenceSaving}
+        onChange={event => void changeStatisticsPreference(event.currentTarget.checked)} /> Hide statistics in Viewer menus</label>
+      {preferenceError && <p className="error" role="alert">Could not save the statistics preference.</p>}
+    </div>
+    {storage?.folder != null && <details onToggle={event => setShowRuntime(event.currentTarget.open)}>
       <summary>SQLite runtime</summary>
       {runtimeError && <p role="alert">Could not read SQLite runtime settings.</p>}
       {showRuntime && !runtime && !runtimeError && <p role="status">Checking SQLite…</p>}
@@ -117,6 +143,6 @@ export function ArchiveStorage({ grant, sequence, lock }: { grant: BrowserGrant;
           {runtime.compile_options.map(option => <li key={option}><code>{option}</code></li>)}
         </ul>
       </>}
-    </details>
+    </details>}
   </section>;
 }

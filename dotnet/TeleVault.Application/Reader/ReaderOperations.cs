@@ -7,11 +7,21 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     TimeProvider? clock = null)
 {
     private readonly Lock _statisticsLock = new();
-    private readonly Dictionary<(AccountArchive, long?), (ArchiveCursor Cursor, ReaderArchiveStatistics Sample)> _statistics = [];
+    private readonly Dictionary<(AccountArchive, long?),
+        (ArchiveCursor Cursor, ReaderArchiveStatistics Sample, ReaderArchiveStatistics OwnerSample)> _statistics = [];
 
     internal ReaderDashboard Dashboard(Principal principal, long workspace) =>
-        AccessAdmission.InWorkspace(principal, workspace, () => new ReaderDashboard(
-            archive.ReadDashboardAccounts(workspace, principal.ApplicationUser), (clock ?? TimeProvider.System).GetUtcNow()));
+        AccessAdmission.InWorkspace(principal, workspace, () =>
+        {
+            var accounts = archive.ReadDashboardAccounts(workspace, principal.ApplicationUser);
+            lock (_statisticsLock)
+                return new ReaderDashboard(accounts.Select(account =>
+                {
+                    var key = (new AccountArchive(workspace, account.Id), (long?)null);
+                    return _statistics.TryGetValue(key, out var saved)
+                        ? account with { LastStatisticsAt = saved.Sample.SampledAt } : account;
+                }).ToArray(), Now);
+        });
 
     internal ReaderSnapshot Snapshot(Principal principal, long workspace) =>
         AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderSnapshot(workspace));
@@ -41,18 +51,20 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderArchiveStatistics Statistics(Principal principal, AccountArchive scope, long? chat, bool refresh) =>
         AccessAdmission.InAccount(principal, scope, () =>
         {
+            bool canViewStorage = CanSeeStorage(principal, scope.WorkspaceId);
             var current = archive.ReadArchiveCursor(scope.WorkspaceId);
             var key = (scope, chat);
             lock (_statisticsLock)
             {
                 if (!refresh && _statistics.TryGetValue(key, out var saved) && saved.Cursor == current &&
                     Now - saved.Sample.SampledAt <= TimeSpan.FromMinutes(5))
-                    return saved.Sample;
+                    return canViewStorage ? saved.OwnerSample : saved.Sample;
                 var sample = new ReaderArchiveStatistics(archive.ReadReaderArchiveCounts(scope, chat), Now);
+                var ownerSample = sample with { CanViewStorage = true };
                 if (_statistics.Count >= 128 && !_statistics.ContainsKey(key))
                     _statistics.Remove(_statistics.MinBy(item => item.Value.Sample.SampledAt).Key);
-                _statistics[key] = (current, sample);
-                return sample;
+                _statistics[key] = (current, sample, ownerSample);
+                return canViewStorage ? ownerSample : sample;
             }
         });
 
@@ -141,6 +153,17 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
             return true;
         });
 
+    internal ReaderStatisticsPreference ReadStatisticsPreference(Principal principal) =>
+        AccessAdmission.InWorkspace(principal, principal.Workspace, () => new ReaderStatisticsPreference(
+            archive.ReadStatisticsMenuHidden(principal.Workspace, principal.ApplicationUser)));
+
+    internal void SetStatisticsPreference(Principal principal, ReaderStatisticsPreference value) =>
+        AccessAdmission.InWorkspace(principal, principal.Workspace, () =>
+        {
+            archive.WriteStatisticsMenuHidden(principal.Workspace, principal.ApplicationUser, value.HideMenu);
+            return true;
+        });
+
     internal ReaderPreferences ReadPreferences(Principal principal, long workspace) =>
         AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderPreferences(workspace));
 
@@ -150,21 +173,43 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
                 () => archive.SaveReaderPreferences(workspace, change))
             : AccessAdmission.InWorkspace(principal, workspace, () => archive.SaveReaderPreferences(workspace, change));
 
-    internal ReaderStorage Storage(Principal principal, long workspace)
+    internal ReaderStorage Storage(Principal principal, long workspace, bool details = false)
     {
         AccessAdmission.InWorkspace(principal, workspace, () => true);
         long? free;
         try { free = store.AvailableBytes; }
-        catch (IOException) { free = null; }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { free = null; }
         return AccessAdmission.InWorkspace(principal, workspace,
-            () => new ReaderStorage(dataFolder, free, free is < ArchiveStorageFacts.VolumeReserve, version, Environment.WorkingSet, Now));
+            () => details && CanSeeStorage(principal, workspace)
+                ? new ReaderStorage(dataFolder, free, free is < ArchiveStorageFacts.VolumeReserve, version, Environment.WorkingSet, Now,
+                    DatabaseFileBytes(), archive.ReadVerifiedMediaBytes(workspace))
+                : new ReaderStorage(null, free, free is < ArchiveStorageFacts.VolumeReserve, version, Environment.WorkingSet, Now));
+    }
+
+    private static bool CanSeeStorage(Principal principal, long workspace)
+    {
+        try { return AccessAdmission.InWorkspace(principal, workspace, () => true, WorkspaceRole.Owner); }
+        catch (KeyNotFoundException) { return false; }
+    }
+
+    private long? DatabaseFileBytes()
+    {
+        string path = Path.Combine(dataFolder, "database", "archive.sqlite3");
+        try
+        {
+            long bytes = new FileInfo(path).Length;
+            var wal = new FileInfo(path + "-wal");
+            return bytes + (wal.Exists ? wal.Length : 0);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
     internal SqliteRuntime ReadRuntime(Principal principal, long workspace) =>
-        AccessAdmission.InWorkspace(principal, workspace, archive.ReadRuntime);
+        AccessAdmission.InWorkspace(principal, workspace, archive.ReadRuntime, WorkspaceRole.Owner);
 
     internal ArchiveReplay ReplayAfter(Principal principal, long workspace, ArchiveCursor cursor) =>
         AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadArchiveReplay(workspace, cursor));
 }
 
-internal sealed record ReaderStorage(string Folder, long? FreeBytes, bool LowSpace, string Version, long ProcessBytes, DateTimeOffset SampledAt);
+internal sealed record ReaderStorage(string? Folder, long? FreeBytes, bool LowSpace, string Version, long ProcessBytes,
+    DateTimeOffset SampledAt, long? DatabaseBytes = null, long? VerifiedMediaBytes = null);

@@ -63,6 +63,9 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     void WriteWallpaper(long workspace, long user, ReaderWallpaper value);
     bool ReadNotifications(long workspace, long user);
     void WriteNotifications(long workspace, long user, bool enabled);
+    bool ReadStatisticsMenuHidden(long workspace, long user);
+    void WriteStatisticsMenuHidden(long workspace, long user, bool hidden);
+    long ReadVerifiedMediaBytes(long workspace);
     ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null);
     MediaManifest? FindOriginalForRepair(AccountArchive scope, ReaderAnchor attachment, MediaRevisionId revision);
     bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest, VerifiedDisplayMetadata? verified);

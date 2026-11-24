@@ -42,6 +42,16 @@ internal static class ArchiveReaderEndpoints
             return TypedResults.NoContent();
         }).WithName("SetReaderNotifications").WithSummary("Change opt-in for browser archive notifications");
 
+        reader.MapGet("/statistics-preference", (HttpRequest request) => Read(access, request, operations.ReadStatisticsPreference))
+            .WithName("ReadStatisticsMenuPreference").WithSummary("Read personal visibility of the Viewer statistics menu");
+        reader.MapPut("/statistics-preference", async (HttpRequest request, CancellationToken cancellation) =>
+        {
+            var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+            var value = await BrowserAccessEndpoints.ReadBodyAsync<ReaderStatisticsPreference>(request, cancellation);
+            operations.SetStatisticsPreference(principal, value);
+            return TypedResults.NoContent();
+        }).WithName("SetStatisticsMenuPreference").WithSummary("Show or hide the Viewer statistics menu for this reader");
+
         reader.MapGet("/dashboard", (HttpRequest request, CancellationToken cancellation) =>
         {
             cancellation.ThrowIfCancellationRequested();
@@ -297,8 +307,9 @@ internal static class ArchiveReaderEndpoints
             return TypedResults.Ok(operations.SavePreferences(grant, grant.Workspace, input));
         }).WithName("SaveReaderPreferences").WithSummary("Save the authorized reader location or revision-checked theme");
 
-        reader.MapGet("/storage", (HttpRequest request) =>
-            Read(access, request, principal => operations.Storage(principal, principal.Workspace))).WithName("ReadArchiveStorage").WithSummary("Read the selected archive location and media storage health");
+        reader.MapGet("/storage", (HttpRequest request, bool? details) =>
+            Read(access, request, principal => operations.Storage(principal, principal.Workspace, details == true)))
+            .WithName("ReadArchiveStorage").WithSummary("Sample shared archive storage and optional owner diagnostics");
 
         reader.MapGet("/storage/runtime", (HttpRequest request) =>
             Read(access, request, principal => operations.ReadRuntime(principal, principal.Workspace)))

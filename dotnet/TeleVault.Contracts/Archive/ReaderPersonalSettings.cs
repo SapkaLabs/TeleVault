@@ -30,3 +30,4 @@ internal sealed record ReaderWallpaper(ReaderWallpaperKind Kind, string? Mime, b
 }
 
 internal sealed record ReaderNotificationPreference(bool Enabled);
+internal sealed record ReaderStatisticsPreference(bool HideMenu);

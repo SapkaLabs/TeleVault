@@ -13,6 +13,9 @@ internal sealed partial class ArchiveOperations
     private const int RosterSize = 50;
     private const int HistorySize = 32;
 
+    public long ReadVerifiedMediaBytes(long workspace) => _database.Read(db => db.InWorkspace<MediaAcquisition>(new(workspace))
+        .Where(row => row.Phase == MediaRecoveryPhase.Available && !row.Damaged).Sum(row => row.Received));
+
     public IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace) => _database.Read(db =>
         VisibleAccounts(db, WorkspaceKey(workspace)).OrderBy(row => row.SortName).ThenBy(row => row.AccountId)
             .Select(row => new { row.AccountId, row.Name }).AsEnumerable()
@@ -27,6 +30,19 @@ internal sealed partial class ArchiveOperations
         var jobs = db.InWorkspace<ArchiveJob>(key);
         var checkpoints = db.InWorkspace<SourceCheckpoint>(key);
         var captures = db.InWorkspace<CaptureBatch>(key);
+        var mediaWork = jobs.Where(job => job.Kind == ArchiveJobKind.Media &&
+                grants.Any(grant => grant.AccountId == job.AccountId))
+            .GroupBy(job => job.AccountId).Select(items => new
+            {
+                Account = items.Key,
+                Queued = items.Count(job => job.Status == ArchiveJobStatus.Ready || job.Status == ArchiveJobStatus.Waiting ||
+                    job.Status == ArchiveJobStatus.RetryScheduled || job.Status == ArchiveJobStatus.Paused),
+                Running = items.Count(job => job.Status == ArchiveJobStatus.Running),
+                Verified = items.Count(job => job.Status == ArchiveJobStatus.Complete),
+                Unavailable = items.Count(job => job.Status == ArchiveJobStatus.SourceUnavailable),
+                Attention = items.Count(job => job.Status == ArchiveJobStatus.NeedsAttention),
+            }).AsEnumerable().ToDictionary(row => row.Account, row =>
+                new DashboardMediaWork(row.Queued, row.Running, row.Verified, row.Unavailable, row.Attention));
 
         return db.InWorkspace<TelegramAccount>(key).Where(account => grants.Any(grant => grant.AccountId == account.AccountId))
             .OrderBy(account => account.SortName).ThenBy(account => account.AccountId)
@@ -42,7 +58,7 @@ internal sealed partial class ArchiveOperations
                     job.Status == ArchiveJobStatus.Running && job.Peer.Selected)
                     .OrderByDescending(job => job.Id).Select(job => (long?)job.Progress).FirstOrDefault(),
                 LastCapture = captures.Where(batch => batch.AccountId == account.AccountId)
-                    .OrderByDescending(batch => batch.Id).Select(batch => (long?)batch.ObservedAt).FirstOrDefault(),
+                    .OrderByDescending(batch => batch.Id).Select(batch => new { batch.ObservedAt, batch.Origin }).FirstOrDefault(),
             }).AsEnumerable().Select(account =>
             {
                 var (connection, capture) = DashboardStatus(TelegramAuthorizationJson.ReadPhase(account.Phase),
@@ -51,7 +67,8 @@ internal sealed partial class ArchiveOperations
                     account.Attention || connection is DashboardConnection.Interrupted or DashboardConnection.Revoking ||
                     capture == DashboardCaptureState.Interrupted,
                     capture == DashboardCaptureState.Backfilling ? account.Backfill : null,
-                    account.LastCapture is { } last ? DateTimeOffset.FromUnixTimeSeconds(last) : null);
+                    account.LastCapture is { } last ? DateTimeOffset.FromUnixTimeSeconds(last.ObservedAt) : null,
+                    account.LastCapture?.Origin, mediaWork.GetValueOrDefault(account.AccountId) ?? new(0, 0, 0, 0, 0));
             }).ToArray();
     });
 

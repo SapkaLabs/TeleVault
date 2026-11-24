@@ -44,7 +44,7 @@ export function ArchiveStatistics({ grant, account, chat, lock, navigate, back, 
     <h1 tabIndex={-1} data-page-heading>{chat === null ? "Account statistics" : "Chat statistics"}</h1>
     <div className="statistics-controls">
       <button className="quiet" disabled={loading} onClick={() => setRefresh(value => value + 1)}>Refresh statistics</button>
-      <Follow to="/configuration/storage" className="quiet" navigate={navigate}>Storage details</Follow>
+      {sample?.can_view_storage && <Follow to="/configuration/storage" className="quiet" navigate={navigate}>Storage details</Follow>}
     </div>
     {loading && <p role="status">{sample ? "Refreshing statistics…" : "Calculating statistics…"}</p>}
     {error && <p role="alert" className="error">Current archive statistics are unavailable.</p>}

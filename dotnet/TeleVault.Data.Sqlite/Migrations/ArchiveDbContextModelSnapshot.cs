@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124232655_RetainedCustomEmoji";
+    public override string LastMigrationId => "20261124233503_StatisticsMenuPreference";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1227,6 +1227,11 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<bool>("Notifications")
                     .HasColumnType("INTEGER");
+
+                b.Property<bool>("StatisticsMenuHidden")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
 
                 b.Property<int>("Wallpaper")
                     .HasColumnType("INTEGER");

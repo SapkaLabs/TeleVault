@@ -10,10 +10,12 @@ internal enum DashboardCaptureState { Off, Paused, Waiting, Receiving, Backfilli
 
 /// <summary>Capture and authorization status for one account the application user can read.</summary>
 internal sealed record DashboardAccount(long Id, string Name, DashboardConnection Connection, DashboardCaptureState Capture,
-    int SelectedChats, bool NeedsAttention, long? BackfillBatches, DateTimeOffset? LastCaptureAt);
+    int SelectedChats, bool NeedsAttention, long? BackfillBatches, DateTimeOffset? LastCaptureAt,
+    ReaderProvenance? LastCaptureKind = null, DashboardMediaWork? Media = null, DateTimeOffset? LastStatisticsAt = null);
+internal sealed record DashboardMediaWork(int Queued, int Running, int Verified, int SourceUnavailable, int Attention);
 
 /// <summary>A sample of the authorized accounts in the current workspace.</summary>
-internal sealed record ReaderDashboard(IReadOnlyList<DashboardAccount> Accounts, DateTimeOffset SampledAt);
+internal sealed record ReaderDashboard(IReadOnlyList<DashboardAccount> Accounts, DateTimeOffset SampledAt, bool TranscriptConnectorReady = false);
 internal enum ReaderPeerKind { Person = 1, Group = 2, Channel = 3 }
 
 internal record ReaderChat(long Account, string AccountName, long Chat, string Name, bool Selected,
@@ -28,7 +30,7 @@ internal sealed record ReaderRoster(IReadOnlyList<ReaderRosterChat> Chats, Reade
 internal sealed record ReaderFolder(int Id, string Name, string? Emoji, int ChatCount);
 internal sealed record ReaderChatGroups(IReadOnlyList<ReaderFolder> Folders, int ArchivedCount);
 internal sealed record ReaderArchiveCounts(long Chats, long Messages, long Media, long Originals, long OriginalBytes, long? OldestSentAt);
-internal sealed record ReaderArchiveStatistics(ReaderArchiveCounts Counts, DateTimeOffset SampledAt);
+internal sealed record ReaderArchiveStatistics(ReaderArchiveCounts Counts, DateTimeOffset SampledAt, bool CanViewStorage = false);
 
 internal enum ReaderMigrationState { Verified, Inherited, KeptUnselected, Unverified, NeedsSelection }
 

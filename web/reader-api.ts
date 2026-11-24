@@ -10,8 +10,12 @@ const dashboardAccount = z.object({
   capture: z.enum(["off", "paused", "waiting", "receiving", "backfilling", "interrupted"]),
   selected_chats: z.int(), needs_attention: z.boolean(), backfill_batches: z.nullable(z.int()),
   last_capture_at: z.nullable(z.string()),
+  last_capture_kind: z.optional(z.nullable(z.enum(["legacy", "live", "backfill", "reconciliation"]))),
+  last_statistics_at: z.optional(z.nullable(z.string())),
+  media: z.optional(z.nullable(z.object({ queued: z.int(), running: z.int(), verified: z.int(),
+    source_unavailable: z.int(), attention: z.int() }))),
 });
-const dashboard = z.object({ accounts: z.array(dashboardAccount), sampled_at: z.string() });
+const dashboard = z.object({ accounts: z.array(dashboardAccount), sampled_at: z.string(), transcript_connector_ready: z.optional(z.boolean()) });
 const rosterChat = z.extend(chatView, { preview: z.nullable(z.string()), source_time: z.nullable(z.int()) });
 const rosterCursor = z.object({ time: z.int(), chat: chatId });
 const roster = z.object({ chats: z.array(rosterChat), next: z.nullable(rosterCursor) });
@@ -162,14 +166,16 @@ const preferences = z.object({
   theme, theme_revision: z.int(),
 });
 const storage = z.object({
-  folder: z.string(), free_bytes: z.nullable(z.number()), low_space: z.boolean(), version: z.string(),
+  folder: text, free_bytes: z.nullable(z.number()), low_space: z.boolean(), version: z.string(),
   process_bytes: z.optional(z.int()),
   sampled_at: z.optional(z.string()),
+  database_bytes: z.optional(timestamp), verified_media_bytes: z.optional(timestamp),
 });
 const archiveCounts = z.object({ chats: z.int(), messages: z.int(), media: z.int(), originals: z.int(), original_bytes: z.int(), oldest_sent_at: timestamp });
 const statistics = z.object({
   counts: archiveCounts,
   sampled_at: z.string(),
+  can_view_storage: z.optional(z.boolean()),
 });
 const imageBytes = z.nullable(z.base64());
 const peerInformation = z.object({
@@ -283,8 +289,13 @@ export const loadWallpaper = (grant: BrowserGrant, signal?: AbortSignal) =>
 export const loadNotifications = (grant: BrowserGrant, signal?: AbortSignal) =>
   load(notificationPreference, grant, `${base}/notifications`, signal);
 
+const statisticsPreference = z.object({ hide_menu: z.boolean() });
+export const loadStatisticsPreference = (grant: BrowserGrant, signal: AbortSignal) =>
+  load(statisticsPreference, grant, `${base}/statistics-preference`, signal);
+
 export function writeReaderPersonalSetting(grant: BrowserGrant,
-  change: { kind: "wallpaper"; value: Wallpaper } | { kind: "notifications"; value: NotificationPreference }) {
+  change: { kind: "wallpaper"; value: Wallpaper } | { kind: "notifications"; value: NotificationPreference } |
+    { kind: "statistics-preference"; value: z.infer<typeof statisticsPreference> }) {
   return request(`${base}/${change.kind}`, {
     method: "PUT", headers: { ...auth(grant), "Content-Type": "application/json" }, body: JSON.stringify(change.value),
   });
@@ -501,8 +512,8 @@ export const loadPreferences = (grant: BrowserGrant, signal?: AbortSignal) =>
 export const savePreference = (grant: BrowserGrant, data: PreferenceChange, signal?: AbortSignal) =>
   load(preferences, grant, `${base}/preferences`, signal, { method: "PUT", data });
 
-export const loadStorage = (grant: BrowserGrant, signal?: AbortSignal) =>
-  load(storage, grant, `${base}/storage`, signal);
+export const loadStorage = (grant: BrowserGrant, signal?: AbortSignal, details = false) =>
+  load(storage, grant, `${base}/storage${details ? "?details=true" : ""}`, signal);
 
 export function loadStatistics(grant: BrowserGrant, account: ChatScope["account"], chat: ChatScope["chat"] | null,
   refresh: boolean, signal: AbortSignal) {

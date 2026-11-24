@@ -4,7 +4,7 @@ import { Conversation } from "./conversation";
 import { Discovery } from "./discovery";
 import { useMediaClient } from "./media";
 import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke, type BrowserGrant, type ChatScope, type ReplayCursor } from "./protocol";
-import { loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadWallpaper, writeReaderPersonalSetting,
+import { loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadStatisticsPreference, loadWallpaper, writeReaderPersonalSetting,
   type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor, type Wallpaper } from "./reader-api";
 import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
@@ -125,6 +125,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const [error, setError] = useState("");
   const [wallpaper, setWallpaper] = useState<Wallpaper | null>(null);
   const [notifications, setNotifications] = useState<boolean | null>(null);
+  const [hideStatistics, setHideStatistics] = useState<boolean | null>(null);
   const [settings, setSettings] = useState<"wallpaper" | "notifications" | null>(null);
   const [settingsSave, setSettingsSave] = useState(false);
   const [settingsLoadError, setSettingsLoadError] = useState("");
@@ -133,6 +134,16 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const [notificationService] = useState(browserNotificationService);
   const notificationDelivery = useMemo(() => readerNotifications(notificationService, () => setNotificationUnavailable(true)), [notificationService]);
   const settingsTrigger = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const operation = new AbortController();
+    void loadStatisticsPreference(grant, operation.signal).then(value => {
+      if (!operation.signal.aborted) setHideStatistics(value.hide_menu);
+    }).catch((failure: unknown) => {
+      if (!operation.signal.aborted && failure instanceof HttpError && failure.status === 401) lock();
+    });
+    return () => operation.abort();
+  }, [grant, lock, retry]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -319,7 +330,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
           <button type="button" role="menuitem" onClick={event => openSettings("wallpaper", event.currentTarget)}>Themes and wallpaper</button>
           <button type="button" role="menuitem" onClick={event => openSettings("notifications", event.currentTarget)}>Notifications</button>
           <Follow to="/" navigate={navigate} menu>Dashboard</Follow>
-          <Follow to={viewerPath(account.id) + "?view=statistics"} navigate={navigate} menu>Statistics</Follow>
+          {hideStatistics !== true && <Follow to={viewerPath(account.id) + "?view=statistics"} navigate={navigate} menu>Statistics</Follow>}
           <Follow to={dashboardPath(account.id)} navigate={navigate} menu>Archive status</Follow>
           <Follow to="/configuration/telegram-accounts" navigate={navigate} menu>Configuration</Follow>
           <Follow to="/profile" navigate={navigate} menu>Profile</Follow>
@@ -355,7 +366,8 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
               <Follow to="/configuration/capture-policy" navigate={navigate} className="quiet">Review chat selection</Follow>
             </>}
             {route.section === "capture-policy" && <Discovery grant={grant} sequence={sequence} lock={lock} initialAccount={null} />}
-            {route.section === "storage" && <ArchiveStorage grant={grant} sequence={sequence} lock={lock} />}
+            {route.section === "storage" && <ArchiveStorage grant={grant} sequence={sequence} lock={lock}
+              hideStatistics={hideStatistics} onStatisticsPreference={setHideStatistics} />}
           </div>
         </div>
       </div>}
@@ -366,7 +378,8 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
     </div>}
     {viewer && (account
       ? <Viewer key={route.account} route={route} position={position} navigate={navigate} grant={grant} tick={viewerTick} lock={lock} zoneControl={zoneControl}
-        wallpaper={wallpaper ?? plainWallpaper} mediaReady={mediaReady} mediaUnavailable={mediaClient === "unavailable"} notice={error || notice} />
+        wallpaper={wallpaper ?? plainWallpaper} mediaReady={mediaReady} mediaUnavailable={mediaClient === "unavailable"}
+        hideStatistics={hideStatistics === true} notice={error || notice} />
       : <div className="unavailable-viewer">
         {dashboard ? <MissingArchive navigate={navigate} /> : dashboardError
           ? <p role="alert">{dashboardError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>
@@ -407,11 +420,11 @@ function MissingArchive({ navigate }: { navigate: Navigate }) {
   </section>;
 }
 
-function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl, wallpaper }: {
+function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl, wallpaper, hideStatistics }: {
   route: Extract<ReturnType<typeof readRoute>, { kind: "viewer" }>;
   position: EntryPosition | undefined;
   navigate: Navigate; grant: BrowserGrant; tick: number; lock: () => void; mediaReady: boolean; mediaUnavailable: boolean;
-  notice: string; zoneControl: ReactNode; wallpaper: Wallpaper;
+  notice: string; zoneControl: ReactNode; wallpaper: Wallpaper; hideStatistics: boolean;
 }) {
   const { dateTime } = useDisplayTime();
   const { account, chat, search, target, folder, filter, statistics, recording, changes, observation } = route;
@@ -566,7 +579,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
             <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>
             <Follow to={viewerQuery("show=edited")} navigate={navigate} menu>Edited messages</Follow>
             <Follow to={viewerQuery("show=deleted")} navigate={navigate} menu>Deleted messages</Follow>
-            <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>
+            {!hideStatistics && <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>}
             <button type="button" role="menuitem" onClick={() => setExportChat(scope.chat)}>Export chat</button>
             <button type="button" role="menuitem" onClick={() => setExpandedTranscripts(current => {
               const next = new Set(current);

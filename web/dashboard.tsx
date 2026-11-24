@@ -16,6 +16,9 @@ const connectionLabels: Record<DashboardAccount["connection"], string> = {
   connected: "Authorized", disconnected: "Disconnected", signing_in: "Signing in",
   interrupted: "Authorization interrupted", revoking: "Revocation pending",
 };
+const captureKinds: Record<NonNullable<DashboardAccount["last_capture_kind"]>, string> = {
+  legacy: "Imported archive", live: "Live capture", backfill: "History capture", reconciliation: "Reconciliation",
+};
 const active = (account: DashboardAccount) => account.capture === "receiving" || account.capture === "backfilling";
 
 export function Follow({ to, navigate, children, className, current, focusKey, menu }: {
@@ -59,6 +62,7 @@ function WorkerFootprint({ grant, sequence, stale, lock }: {
     {sample && (stale || failed) && <p className="panel-empty note">{sample.sampled_at
       ? `Showing the resource sample from ${dateTime(Date.parse(sample.sampled_at) / 1000)}.`
       : "Showing the last resource sample."}</p>}
+    {sample?.sampled_at && !stale && !failed && <p className="panel-empty note">Sampled {dateTime(Date.parse(sample.sampled_at) / 1000)}</p>}
     {sample?.low_space && <p className="panel-empty error">Original downloads may wait for free space.</p>}
   </section>;
 }
@@ -111,7 +115,20 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
         <Follow to={changeFeedPath(account.id)} navigate={navigate} className="quiet">What changed</Follow>
         <CaptureStatus account={account} />
         {account.needs_attention && <span className="error">Needs attention</span>}
-        <p className="note">{account.last_capture_at ? `Last capture ${displayTime(account.last_capture_at)}` : "No capture recorded"}</p>
+        <p className="note">{account.last_capture_at ? `Last capture ${displayTime(account.last_capture_at)}` : "No capture recorded"}
+          {account.last_capture_kind && ` · ${captureKinds[account.last_capture_kind]}`}</p>
+      </section>
+      <section className="dashboard-panel account-summary" aria-label="Processing summary">
+        <h2>Processing</h2>
+        {account.media && <dl className="worker-metrics">
+          <div><dt>Queued or waiting</dt><dd>{account.media.queued.toLocaleString()}</dd></div>
+          <div><dt>Running</dt><dd>{account.media.running.toLocaleString()}</dd></div>
+          <div><dt>Verified</dt><dd>{account.media.verified.toLocaleString()}</dd></div>
+          <div><dt>Source unavailable</dt><dd>{account.media.source_unavailable.toLocaleString()}</dd></div>
+          <div><dt>Needs attention</dt><dd>{account.media.attention.toLocaleString()}</dd></div>
+        </dl>}
+        <p className="note">{sample?.transcript_connector_ready ? "Transcript connector ready" : "No transcript connector configured"}</p>
+        <p className="note">{account.last_statistics_at ? `Statistics calculated ${displayTime(account.last_statistics_at)}` : "Statistics have not been calculated yet."}</p>
       </section>
       <WorkPanel key={account.id} grant={grant} sequence={sequence} lock={lock} mediaReady={mediaReady}
         backendKnown={!stale && !error} account={account.id} />

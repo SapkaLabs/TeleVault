@@ -585,6 +585,37 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(ReaderMediaAvailability.Available, ReadMedia().State);
     }
 
+    [TestMethod]
+    public void StatisticsPreferencePersistsAndStorageDetailsStayOwnerOnlyOnACachedSample()
+    {
+        using var fixture = new ArchiveFixture();
+        var original = fixture.CaptureOfflineExportFixture();
+        var reader = fixture.ReaderWithStorage(original.Store);
+        var scope = fixture.First.Scope;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var accountReader = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime),
+            (_, _) => new WorkspaceAccess(WorkspaceRole.Reader, 1, [scope.AccountId]));
+        var limited = accountReader.ResolvePrincipal(PrincipalFixture.Authorize(accountReader));
+        Assert.IsFalse(reader.ReadStatisticsPreference(owner).HideMenu);
+        reader.SetStatisticsPreference(owner, new(true));
+        Assert.IsTrue(fixture.Reader.ReadStatisticsPreference(owner).HideMenu);
+        Assert.IsFalse(reader.ReadStatisticsPreference(PrincipalFixture.Local(WorkspaceB)).HideMenu);
+        Assert.IsTrue(reader.Statistics(owner, scope, null, false).CanViewStorage);
+        Assert.IsFalse(reader.Statistics(limited, scope, null, false).CanViewStorage);
+        Assert.IsNull(reader.Storage(owner, WorkspaceA).Folder);
+        Assert.AreEqual(fixture.Root, reader.Storage(owner, WorkspaceA, details: true).Folder);
+        Assert.AreEqual((long)original.Bytes.Length, reader.Storage(owner, WorkspaceA, details: true).VerifiedMediaBytes);
+        Assert.IsNull(reader.Storage(limited, WorkspaceA, details: true).Folder);
+        Assert.IsNull(reader.Storage(limited, WorkspaceA, details: true).VerifiedMediaBytes);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reader.ReadRuntime(limited, WorkspaceA));
+        var dashboard = reader.Dashboard(owner, WorkspaceA);
+        var account = dashboard.Accounts.Single();
+        Assert.AreEqual(fixture.DashboardTime, account.LastStatisticsAt);
+        Assert.AreEqual(ReaderProvenance.Live, account.LastCaptureKind);
+        Assert.AreEqual(new DashboardMediaWork(0, 0, 1, 0, 0), account.Media);
+        Assert.IsFalse(dashboard.TranscriptConnectorReady);
+    }
+
     private sealed class FixtureOriginalStore(MediaObjectKey key, byte[] bytes) : IBinaryStore
     {
         public bool Missing { get; set; }
@@ -1560,6 +1591,8 @@ public sealed class ApplicationIsolationTests
         internal OriginalOperations MapOriginals(IBinaryStore store) => new(_archive, store);
 
         internal DetailRecoveryOperations DetailRecovery() => new(_archive, _captureClock);
+
+        internal ReaderOperations ReaderWithStorage(IBinaryStore store) => new(_archive, store, "1.0.0", Root, _captureClock);
 
         internal (FixtureOriginalStore Store, MediaRevisionId Recording, byte[] Bytes) CaptureOfflineExportFixture(bool unknownDisplay = false)
         {
