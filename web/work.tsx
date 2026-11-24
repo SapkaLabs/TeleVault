@@ -5,7 +5,7 @@ import { HttpError, accountId, auth, request, type BrowserGrant } from "./protoc
 import { mediaUrl } from "./media";
 import { useDisplayTime } from "./display-time";
 
-const kinds = z.enum(["projection", "reconciliation", "media", "backfill"]);
+const kinds = z.enum(["projection", "reconciliation", "media", "backfill", "recover_details"]);
 const states = z.enum([
   "ready", "running", "retry_scheduled", "waiting", "paused", "needs_attention",
   "source_unavailable", "complete", "cancelled",
@@ -18,7 +18,8 @@ const job = z.object({
   account: accountId,
   original: z.nullable(z.object({
     id: z.int(),
-    mime: z.nullable(z.enum(["image/jpeg", "image/png", "image/gif", "image/webp", "audio/wav", "audio/ogg", "video/mp4"])),
+    mime: z.nullable(z.enum(["image/jpeg", "image/png", "image/gif", "image/webp", "audio/wav", "audio/ogg", "audio/mpeg",
+      "audio/mp4", "video/mp4", "video/webm"])),
   })),
   account_name: z.string(),
   kind: kinds,
@@ -36,6 +37,7 @@ const jobLabels: Record<Job["kind"], string> = {
   reconciliation: "Check capture coverage",
   media: "Save original media",
   backfill: "Capture earlier messages",
+  recover_details: "Recover older message details",
 };
 
 const statusLabels: Record<Job["status"], string> = {

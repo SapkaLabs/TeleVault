@@ -381,6 +381,81 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public async Task RecoveringOlderDetailsAddsVerifiedContextAndReportsMissingOrChangedSourceRecords()
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var chat = fixture.FirstChat;
+        var placeholder = new CapturedMedia(CapturedMediaKind.Other, null, null, null, null);
+        var initial = new PresentMessage("Synthetic previous content", [placeholder], SentAt: 110);
+        var edited = initial with { EditedAt = 120 };
+        MessageObservation Capture(int id, PresentMessage value) =>
+            new(peer, id, new SourceTransition(0, id - 16), [(byte)id], value);
+        fixture.CommitMapFixture([Capture(19, initial), Capture(20, initial), Capture(21, initial), Capture(22, edited)]);
+        var recovery = fixture.DetailRecovery();
+        var historyBefore = fixture.Reader.History(principal, scope, new(chat, 19), null);
+        var source = new FixtureDetailSource(peer,
+        [
+            Capture(19, initial with { Detail = new ArchivedMessageDetail.Poll("Recovered question", false, false, [new("yes", "Yes")], null) }),
+            Capture(21, initial with { Body = "Changed by source" }),
+            Capture(22, edited),
+        ]);
+
+        Assert.ThrowsExactly<KeyNotFoundException>(() => recovery.Queue(PrincipalFixture.Local(WorkspaceB), scope, chat, new()));
+        var queued = recovery.Queue(principal, scope, chat, new());
+        Assert.AreEqual(4, queued.Requested);
+        Assert.AreEqual(queued.Job, recovery.Queue(principal, scope, chat, new()).Job);
+        Assert.IsTrue(await recovery.ReceiveAsync(AccessAdmission.ResolveRuntime(fixture.First), fixture.First, source));
+        CollectionAssert.AreEqual(new[] { 22, 21, 20, 19 }, source.Requested.ToArray());
+        var report = recovery.Status(principal, scope, chat).Report!;
+        Assert.AreEqual(ArchiveJobStatus.Complete, report.Status);
+        CollectionAssert.AreEqual(new[]
+        {
+            new DetailRecoveryItem(22, DetailRecoveryOutcome.EditUnverified),
+            new DetailRecoveryItem(21, DetailRecoveryOutcome.SourceChanged),
+            new DetailRecoveryItem(20, DetailRecoveryOutcome.Unavailable),
+            new DetailRecoveryItem(19, DetailRecoveryOutcome.Recovered),
+        }, report.Items.ToArray());
+        var timeline = fixture.Reader.Timeline(principal, scope, chat, new(ReaderTimelinePage.Latest));
+        var row = timeline.Rows.Single(row => row.Anchor.Message == 19);
+        Assert.IsTrue(row.DetailRecovered);
+        Assert.AreEqual("Recovered question", ((ArchivedMessageDetail.Poll)row.Detail!).Question);
+        Assert.IsEmpty(row.Media);
+        Assert.AreEqual(120L, timeline.Rows.Single(row => row.Anchor.Message == 22).EditedAt);
+        var historyAfter = fixture.Reader.History(principal, scope, new(chat, 19), null);
+        Assert.AreEqual(JsonSerializer.Serialize(historyBefore), JsonSerializer.Serialize(historyAfter));
+    }
+
+    [TestMethod]
+    public void OlderDetailRecoveryBoundsAndPagesTheOriginalChatsCandidates()
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var older = new PresentMessage("Synthetic marked edit", [], SentAt: 110, EditedAt: 120);
+        fixture.CommitMapFixture(Enumerable.Range(100, 68).Select((message, offset) =>
+            (CaptureInput)new MessageObservation(peer, message, new SourceTransition(0, 3 + offset), [(byte)message], older)).ToArray());
+        var plan = fixture.DetailRecovery().Queue(principal, scope, fixture.FirstChat, new());
+        Assert.AreEqual(64, plan.Requested);
+        Assert.AreEqual(104, plan.NextBefore);
+    }
+
+    private sealed class FixtureDetailSource(TelegramPeer peer, IReadOnlyList<MessageObservation> response) : ITelegramDetailSource
+    {
+        internal ImmutableArray<int> Requested { get; private set; }
+
+        public Task<IReadOnlyList<MessageObservation>> ReadDetailsAsync(DetailRecoveryRequest request, ImmutableArray<byte> peers)
+        {
+            Assert.AreEqual(peer, request.Peer);
+            Requested = request.Messages;
+            return Task.FromResult(response);
+        }
+    }
+
+    [TestMethod]
     public async Task OriginalVerificationRepairsUnknownDisplayMetadataAndPreservesCapturedHistory()
     {
         using var fixture = new ArchiveFixture();
@@ -1414,6 +1489,8 @@ public sealed class ApplicationIsolationTests
             new ArchiveMediaDownloader(_archive, store).DownloadAsync(AccessAdmission.ResolveRuntime(authority), authority, source);
 
         internal OriginalOperations MapOriginals(IBinaryStore store) => new(_archive, store);
+
+        internal DetailRecoveryOperations DetailRecovery() => new(_archive, _captureClock);
 
         internal (FixtureOriginalStore Store, MediaRevisionId Recording, byte[] Bytes) CaptureOfflineExportFixture(bool unknownDisplay = false)
         {

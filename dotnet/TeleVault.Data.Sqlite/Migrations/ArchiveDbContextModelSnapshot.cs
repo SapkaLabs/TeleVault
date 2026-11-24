@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124230530_VerifiedMediaDisplay";
+    public override string LastMigrationId => "20261124231641_RecoverOlderDetails";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -754,6 +754,55 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "AccountId", "PeerId", "TopicId", "SourceId");
 
                 b.ToTable("CurrentConversation");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.DetailRecoveryRun", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("JobId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("NextBefore")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "JobId");
+
+                b.ToTable("DetailRecoveryRun");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.DetailRecoveryTarget", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("JobId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("ObservationId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("CheckedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Detail")
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("Outcome")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "JobId", "ObservationId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "ObservationId", "Outcome");
+
+                b.ToTable("DetailRecoveryTarget");
             });
 
         modelBuilder.Entity("TeleVault.Data.JobAttempt", b =>
@@ -1914,6 +1963,46 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.Peer", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Observation");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.DetailRecoveryRun", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.ArchiveJob", "Job")
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "JobId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Job");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.DetailRecoveryTarget", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.DetailRecoveryRun", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "JobId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.MessageObservationRow", "Observation")
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "ObservationId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 

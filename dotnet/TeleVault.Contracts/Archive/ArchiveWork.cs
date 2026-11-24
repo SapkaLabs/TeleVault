@@ -1,6 +1,6 @@
 namespace TeleVault.Worker.Storage;
 
-internal enum ArchiveJobKind { Projection = 1, Reconciliation = 2, Media = 3, Backfill = 4 }
+internal enum ArchiveJobKind { Projection = 1, Reconciliation = 2, Media = 3, Backfill = 4, RecoverDetails = 5 }
 
 internal enum ArchiveJobStatus
 {

@@ -20,6 +20,7 @@ import { WallpaperSurface } from "./reader-wallpaper";
 import { PinStrip } from "./pinned-messages";
 import { ForumTopics } from "./forum-topics";
 import { PeerInfoPanel } from "./peer-information";
+import { DetailRecovery } from "./detail-recovery";
 
 type Context =
   | { kind: "details" | "media" }
@@ -335,7 +336,9 @@ export function Conversation({
           : !service && row.text && <RichText text={row.text} entities={row.entities} tagLink={tagLink} />}
         {!row.deleted && row.detail && <MessageCard detail={row.detail} observed={row.detail_observed_at ?? row.observed_at}
           changed={row.detail_changed} media={row.media} account={scope.account} ready={mediaReady}
-          poll={{ grant, account: scope.account, anchor: row.anchor, lock, revision: sequence }} />}
+          poll={row.detail_recovered ? undefined : { grant, account: scope.account, anchor: row.anchor, lock, revision: sequence }} />}
+        {!row.deleted && row.detail_recovered && row.detail_observed_at != null &&
+          <p className="note">Details recovered {dateTime(row.detail_observed_at)}</p>}
         {row.deleted && row.observed_at !== null && <button type="button" className="message-time"
           onClick={event => open({ kind: "message", key: row.anchor }, event.currentTarget)}>
           Observed deleted {dateTime(row.observed_at)}
@@ -456,6 +459,7 @@ export function Conversation({
           <dt>Capture</dt><dd>{state.summary.selected ? "Selected" : "Unselected"}</dd>
           <dt>Selection revision</dt><dd>Desired {state.summary.desired_revision} · Applied {state.summary.applied_revision}</dd>
         </dl>
+        {active && state.summary.selected && <DetailRecovery key={`${scope.account}/${scope.chat}`} grant={grant} scope={scope} lock={lock} />}
         <button className="quiet" type="button" onClick={openExport}>Export chat</button>
         <button className="quiet" type="button" onClick={openChanges}>What changed in this chat</button>
       </>}

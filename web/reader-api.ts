@@ -96,6 +96,7 @@ const row = z.object({
   detail: z.optional(z.nullable(archiveDetail)),
   detail_changed: z.optional(z.boolean()),
   detail_observed_at: z.optional(timestamp),
+  detail_recovered: z.optional(z.boolean()),
   reactions: z.optional(z.nullable(reactionSnapshot)),
 });
 const timeline = z.object({
@@ -380,6 +381,21 @@ const originalCheck = z.object({
 export type OriginalCheck = z.infer<typeof originalCheck>;
 export const verifyOriginal = (grant: BrowserGrant, scope: ChatScope, message: number, media: number, signal: AbortSignal) =>
   load(originalCheck, grant, `${chatPath(scope)}/messages/${message}/media/${media}/verify`, signal, { method: "POST", data: {} });
+
+const recoveryOutcome = z.enum(["recovered", "no_additional_details", "unavailable", "source_changed", "edit_unverified"]);
+const recoveryReport = z.object({
+  job: z.int(),
+  status: z.enum(["ready", "running", "retry_scheduled", "waiting", "paused", "needs_attention", "source_unavailable", "complete", "cancelled"]),
+  requested: z.int(),
+  next_before: z.nullable(z.int()),
+  items: z.array(z.object({ message: z.int(), outcome: recoveryOutcome })),
+});
+const recoveryStatus = z.object({ can_run: z.boolean(), report: z.nullable(recoveryReport) });
+export type RecoveryReport = z.infer<typeof recoveryReport>;
+export const loadDetailRecovery = (grant: BrowserGrant, scope: ChatScope, signal: AbortSignal) =>
+  load(recoveryStatus, grant, `${chatPath(scope)}/detail-recovery`, signal);
+export const queueDetailRecovery = (grant: BrowserGrant, scope: ChatScope, before: number | null, signal: AbortSignal) =>
+  load(recoveryReport, grant, `${chatPath(scope)}/detail-recovery`, signal, { method: "POST", data: { before } });
 
 export type ReactionCount = z.infer<typeof reactionCount>;
 export type ReactionSnapshot = z.infer<typeof reactionSnapshot>;

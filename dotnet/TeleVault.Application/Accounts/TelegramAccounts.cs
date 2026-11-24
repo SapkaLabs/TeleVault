@@ -32,6 +32,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
     private readonly Dictionary<AccountArchive, AccountRuntime> _accounts = [];
     private readonly CancellationTokenSource _captureStop = new();
     private readonly TelegramLiveCapture _capture = new(archive, diagnostics);
+    private readonly DetailRecoveryOperations _details = new(archive);
     private static readonly TimeSpan ReconciliationInterval = TimeSpan.FromMinutes(5);
     private Task? _captureLoop;
     private bool _stopping;
@@ -385,6 +386,8 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
         var principal = AccessAdmission.ResolveRuntime(authority);
         try
         {
+            if (client is ITelegramDetailSource details && await _details.ReceiveAsync(principal, authority, details))
+                return;
             bool historyTurn = runtime.ForegroundTurns == 4;
             var history = client as ITelegramHistorySource;
             if (historyTurn && history is not null && await ReceiveHistoryAsync(principal, authority, history, runtime))

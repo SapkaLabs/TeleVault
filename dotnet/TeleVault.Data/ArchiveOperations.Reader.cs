@@ -296,15 +296,21 @@ internal sealed partial class ArchiveOperations
             var forwards = ReaderForwards(db, scope, rows);
             var pollDetails = LatestPollDetails(db, scope, rows);
             var reactions = LatestReactions(db, scope, rows);
+            var recoveryIds = rows.Where(row => !row.Deleted && row.Detail is null).Select(row => new ObservationId(row.Observation)).ToArray();
+            var recovered = recoveryIds.Length == 0 ? [] : RecoveredDetails(db, scope)
+                .Where(row => recoveryIds.Contains(row.ObservationId))
+                .Select(row => new { row.ObservationId, row.JobId, row.Detail, row.CheckedAt }).ToArray()
+                .GroupBy(row => row.ObservationId).ToDictionary(group => group.Key, group => group.MaxBy(row => row.JobId.Value)!);
             return new ReaderTimeline(scope.AccountId, chat, summary, rows.Select(row => row with
             {
                 Media = media.GetValueOrDefault(new(row.Observation), []),
                 Reply = row.ReplyTo is { } reply ? replies.GetValueOrDefault(new(row.Anchor.Chat, reply)) : null,
                 Forward = row.ForwardSource is { } forward ? forwards.GetValueOrDefault(forward) ?? new(null, null) : null,
                 Detail = row.PollId is { } poll && pollDetails.TryGetValue(poll, out var snapshot)
-                    ? snapshot.Detail : row.Detail,
+                    ? snapshot.Detail : row.Detail ?? ArchivedDetailJson.Read(recovered.GetValueOrDefault(new(row.Observation))?.Detail),
                 DetailObservedAt = row.PollId is { } id && pollDetails.TryGetValue(id, out var result)
-                    ? result.ObservedAt : row.ObservedAt,
+                    ? result.ObservedAt : recovered.GetValueOrDefault(new(row.Observation))?.CheckedAt ?? row.ObservedAt,
+                DetailRecovered = recovered.ContainsKey(new(row.Observation)),
                 Reactions = reactions.GetValueOrDefault(row.Anchor),
             }).ToArray(),
                 older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals, topic);
@@ -640,7 +646,12 @@ internal sealed partial class ArchiveOperations
         var jobs = db.InAccount<ArchiveJob>(scope).Where(job => job.Kind == ArchiveJobKind.Media);
         var peers = db.InAccount<Peer>(scope);
         var owners = db.InAccount<AccountControl>(scope);
+        var recovered = RecoveredDetails(db, scope);
         var mediaQuery = db.InAccount<MediaRevision>(scope);
+        if (!compare)
+            mediaQuery = mediaQuery.Where(item => item.Kind != CapturedMediaKind.Other || item.SourceId != null ||
+                item.Mime != null || item.FileName != null || item.Length != null || item.ProtectedLocator != null ||
+                item.ProtectedMetadata != null || !recovered.Any(row => row.ObservationId == item.ObservationId));
         if (selected is not null)
             mediaQuery = mediaQuery.Where(item => selected.Contains(item.Id));
         var rows = from media in mediaQuery

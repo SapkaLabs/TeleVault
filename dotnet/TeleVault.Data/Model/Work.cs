@@ -33,6 +33,27 @@ internal sealed class BackfillCursor : IAccountRow
     public int UpperBound { get; set; }
 }
 
+internal sealed class DetailRecoveryRun : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public ArchiveJobId JobId { get; init; }
+    public int? NextBefore { get; init; }
+    public ArchiveJob Job { get; init; } = null!;
+}
+
+internal sealed class DetailRecoveryTarget : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public ArchiveJobId JobId { get; init; }
+    public ObservationId ObservationId { get; init; }
+    public MessageObservationRow Observation { get; init; } = null!;
+    public DetailRecoveryOutcome? Outcome { get; set; }
+    public string? Detail { get; set; }
+    public long? CheckedAt { get; set; }
+}
+
 internal enum AttemptOutcome { Complete = 1, Progress, Failed, Waiting, Unavailable, Damaged, Interrupted, Cancelled }
 
 internal sealed class JobAttempt : IAccountRow

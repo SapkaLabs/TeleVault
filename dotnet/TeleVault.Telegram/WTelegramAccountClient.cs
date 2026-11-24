@@ -8,7 +8,8 @@ using static TeleVault.Worker.Telegram.TelegramLoginReply;
 namespace TeleVault.Worker.Telegram;
 
 /// <summary>The qualified client for one authorization generation. Its owner serializes login commands.</summary>
-internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, ITelegramLiveSource, ITelegramHistorySource, ITelegramOriginalSource
+internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, ITelegramLiveSource, ITelegramHistorySource,
+    ITelegramOriginalSource, ITelegramDetailSource
 {
     private readonly Client _client;
     private readonly ProtectedTelegramSession _session;

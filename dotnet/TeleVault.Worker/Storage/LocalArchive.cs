@@ -82,12 +82,13 @@ public sealed class LocalArchive
             var originals = new OriginalOperations(archive.Metadata, archive.BinaryStore);
             var localFiles = shell is null ? null : new DesktopOriginals(originals, shell);
             var repair = new OriginalRepairOperations(archive.Metadata, archive.BinaryStore);
+            var recovery = new DetailRecoveryOperations(archive.Metadata);
             var exports = provider.GetRequiredService<PreparedChatExports>();
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
                 app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata));
                 app.MapArchiveWork(access, work);
-                app.MapArchiveReader(access, reader, localFiles, repair);
+                app.MapArchiveReader(access, reader, localFiles, repair, recovery);
                 app.MapArchiveChatExports(access, exports);
                 new ArchiveMediaEndpoint(originals, access).Map(app);
                 new BrowserEventStream(reader, access).Map(app);

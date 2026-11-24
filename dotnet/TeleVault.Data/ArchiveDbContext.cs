@@ -257,6 +257,15 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         Scoped<BackfillCursor>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.JobId });
         model.Entity<BackfillCursor>().HasOne<ArchiveJob>().WithOne(row => row.Cursor)
             .HasForeignKey<BackfillCursor>(row => new { row.WorkspaceId, row.AccountId, row.JobId });
+        Scoped<DetailRecoveryRun>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.JobId });
+        model.Entity<DetailRecoveryRun>().HasOne(row => row.Job).WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.JobId });
+        Scoped<DetailRecoveryTarget>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.JobId, row.ObservationId });
+        model.Entity<DetailRecoveryTarget>().HasOne<DetailRecoveryRun>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.JobId });
+        model.Entity<DetailRecoveryTarget>().HasOne(row => row.Observation).WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.ObservationId });
+        model.Entity<DetailRecoveryTarget>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.ObservationId, row.Outcome });
         Scoped<JobAttempt>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.JobId, row.Id });
         model.Entity<JobAttempt>().HasOne<ArchiveJob>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.JobId });
         model.Entity<JobAttempt>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.JobId }).IsUnique().HasFilter("\"Result\" IS NULL");

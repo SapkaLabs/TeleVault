@@ -10,7 +10,7 @@ namespace TeleVault.Worker.Browser;
 internal static class ArchiveReaderEndpoints
 {
     internal static void MapArchiveReader(this WebApplication app, OwnerBrowserAccess access, ReaderOperations operations,
-        DesktopOriginals? localFiles = null, OriginalRepairOperations? repair = null)
+        DesktopOriginals? localFiles = null, OriginalRepairOperations? repair = null, DetailRecoveryOperations? recovery = null)
     {
         app.MapGet("/api/v1/archive", (HttpRequest request) =>
             Read(access, request, principal => operations.Snapshot(principal, principal.Workspace)))
@@ -155,6 +155,20 @@ internal static class ArchiveReaderEndpoints
         chatReader.MapGet("/profile-photos", (HttpRequest request, long account, long chat, long? message, long? before) =>
             Read(access, request, principal => operations.ProfilePhotos(principal, Scope(principal, account), chat, message, before)))
             .WithName("ReadArchiveProfilePhotos").WithSummary("Read retained profile photos for a granted chat or captured sender");
+
+        if (recovery is not null)
+        {
+            chatReader.MapGet("/detail-recovery", (HttpRequest request, long account, long chat) =>
+                Read(access, request, principal => recovery.Status(principal, Scope(principal, account), chat)))
+                .WithName("ReadDetailRecovery").WithSummary("Read the latest bounded detail recovery report for this chat");
+            chatReader.MapPost("/detail-recovery", async (HttpRequest request, long account, long chat, CancellationToken cancellation) =>
+            {
+                var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+                var selection = await BrowserAccessEndpoints.ReadBodyAsync<DetailRecoverySelection>(request, cancellation);
+                var result = recovery.Queue(principal, Scope(principal, account), chat, selection);
+                return principal.Admit(() => TypedResults.Ok(result));
+            }).WithName("QueueDetailRecovery").WithSummary("Queue a bounded detail recovery batch in the original archive account");
+        }
 
         chatReader.MapGet("/messages/{message:long}/information", (HttpRequest request, long account, long chat, long message) =>
             Read(access, request, principal =>

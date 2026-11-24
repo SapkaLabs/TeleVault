@@ -35,6 +35,7 @@ const logic = build({
       export * from "./peer-information";
       export * from "./message-information";
       export * from "./sticker-animation";
+      export * from "./detail-recovery";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -476,6 +477,18 @@ test("Location map previews use the archive asset for that observation and repor
   assert.match(render("available"), /Map for 12, -24.*Position at/);
   assert.match(render("paused"), /Map preview unavailable/);
   assert.doesNotMatch(render("paused"), /<img/);
+});
+
+test("Detail recovery reports missing sources and preserves uncertainty about an edit", async () => {
+  const { RecoveryResult } = await logic;
+  const render = report => renderToStaticMarkup(createElement(RecoveryResult, { report }));
+  assert.match(render({ requested: 3, status: "running", items: [] }), /Waiting to finish checking 3 messages/);
+  const complete = render({ requested: 3, status: "complete", items: [
+    { message: 18, outcome: "recovered" }, { message: 19, outcome: "unavailable" }, { message: 20, outcome: "edit_unverified" },
+  ] });
+  assert.match(complete, /3 checked · 1 with recovered details/);
+  assert.match(complete, /Message 19 · Source unavailable/);
+  assert.match(complete, /Message 20 · Edit classification could not be confirmed/);
 });
 
 test("Captured tags link to internal scoped search and preserve malformed entity text", async () => {
