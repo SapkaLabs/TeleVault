@@ -53,7 +53,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone);
     ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after);
     ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation);
-    ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after);
+    ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter);
     ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision);
     MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
     ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query);

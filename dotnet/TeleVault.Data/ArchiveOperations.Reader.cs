@@ -12,7 +12,6 @@ internal sealed partial class ArchiveOperations
     private const int TimelineSize = 48;
     private const int RosterSize = 50;
     private const int HistorySize = 32;
-    private const int SharedMediaSize = 24;
 
     public IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace) => _database.Read(db =>
         VisibleAccounts(db, WorkspaceKey(workspace)).OrderBy(row => row.SortName).ThenBy(row => row.AccountId)
@@ -622,40 +621,19 @@ internal sealed partial class ArchiveOperations
     private static ArchivedTextEntity[]? ReadTextEntities(string? saved) =>
         saved is null ? null : JsonSerializer.Deserialize<ArchivedTextEntity[]>(saved);
 
-    public ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after)
-    {
-        if (after is <= 0)
-            throw new ArgumentException("Invalid shared media cursor.");
-        return _database.Read(db =>
-        {
-            RequireChat(db, scope, chat);
-            var route = ReadRoute(db, scope, chat);
-            var media = db.InAccount<MediaRevision>(scope);
-            var query = Conversation(db, route).Where(row => media.Any(item => item.ObservationId == row.ObservationId));
-            if (after is { } boundary)
-            {
-                var key = new ObservationId(boundary);
-                query = query.Where(row => row.ObservationId < key);
-            }
-            var rows = query.OrderByDescending(row => row.ObservationId).Take(SharedMediaSize + 1)
-                .Select(row => new { row.PeerId, row.SourceId, row.ObservationId }).ToList();
-            var attachments = ReaderMediaFor(db, scope, rows.Take(SharedMediaSize).Select(row => row.ObservationId).ToArray());
-            return new ReaderSharedMedia(rows.Take(SharedMediaSize).Select(row => new ReaderMediaGroup(
-                new(row.PeerId.Value, row.SourceId.Value), row.ObservationId.Value,
-                attachments.GetValueOrDefault(row.ObservationId, []))).ToArray(),
-                rows.Count > SharedMediaSize ? rows[SharedMediaSize - 1].ObservationId.Value : null);
-        });
-    }
-
     private static Dictionary<ObservationId, IReadOnlyList<ReaderMedia>> ReaderMediaFor(ArchiveDbContext db, AccountArchive scope,
-        ObservationId[] observations, bool compare = false, MediaRevisionId? only = null, bool includeAll = false)
+        ObservationId[] observations, bool compare = false, MediaRevisionId? only = null, bool includeAll = false,
+        MediaRevisionId[]? selected = null)
     {
         if (observations.Length == 0)
             return [];
         var jobs = db.InAccount<ArchiveJob>(scope).Where(job => job.Kind == ArchiveJobKind.Media);
         var peers = db.InAccount<Peer>(scope);
         var owners = db.InAccount<AccountControl>(scope);
-        var rows = from media in db.InAccount<MediaRevision>(scope)
+        var mediaQuery = db.InAccount<MediaRevision>(scope);
+        if (selected is not null)
+            mediaQuery = mediaQuery.Where(item => selected.Contains(item.Id));
+        var rows = from media in mediaQuery
                    where observations.Contains(media.ObservationId) && (only == null ? includeAll || media.Position < 256 : media.Id == only)
                    join peer in peers on media.Observation.Message.PeerId equals peer.Id
                    join control in owners on media.AccountId equals control.AccountId

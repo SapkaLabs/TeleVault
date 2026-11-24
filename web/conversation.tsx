@@ -2,9 +2,11 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode 
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import {
   keyOf, loadTimeline,
-  type Anchor, type CalendarJump, type Hit, type Message, type Timeline, type TimelinePage,
+  type Anchor, type CalendarJump, type GalleryItem, type Hit, type Message, type Timeline, type TimelinePage,
 } from "./reader-api";
-import { ChatMedia, contentLabel, MediaList, ObservationHistory } from "./reader-context";
+import { contentLabel, MediaList, ObservationHistory } from "./reader-context";
+import { ChatMedia } from "./shared-media";
+import { lightboxQueue, MediaLightbox, type LightboxSelection } from "./media-lightbox";
 import { useDisplayTime } from "./display-time";
 import { groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
 import { CopyMessageLink } from "./message-link";
@@ -91,8 +93,26 @@ export function Conversation({
   const [visibleTime, setVisibleTime] = useState<number | null>(null);
   const [calendar, setCalendar] = useState<{ day: string | null; trigger: HTMLElement } | null>(null);
   const [calendarNotice, setCalendarNotice] = useState("");
+  const [lightbox, setLightbox] = useState<LightboxSelection | null>(null);
   const seen = useRef<Anchor | null>(null);
   const action = useRef<((page: TimelinePage, mode: "replace" | "before" | "after" | "refresh") => void) | null>(null);
+
+  useEffect(() => {
+    if (!active || !mediaReady) setLightbox(null);
+  }, [active, mediaReady]);
+
+  function zoom(items: GalleryItem[], selected: number, trigger: HTMLButtonElement) {
+    const queue = mediaReady && lightboxQueue(items, selected);
+    if (queue) setLightbox({ ...queue, trigger });
+  }
+
+  function zoomMessage(selected: number, trigger: HTMLButtonElement) {
+    const items = state?.rows.filter(row => !row.deleted).flatMap(row => row.media.map(media => ({
+      anchor: row.anchor, sender: row.sender, sent_at: row.sent_at, caption: row.text, entities: row.entities,
+      deleted_at: null, media,
+    }))) ?? [];
+    zoom(items, selected, trigger);
+  }
 
   useEffect(() => {
     if (!active) return;
@@ -221,6 +241,13 @@ export function Conversation({
     action.current?.(page, mode);
   }
 
+  function showMediaMessage(anchor: Anchor) {
+    setContext(null);
+    if (anchor.chat === scope.chat && anchor.message === message && recording === undefined && observation === undefined)
+      go({ page: "around", anchor });
+    else openMessage(anchor);
+  }
+
   function openCalendar(stamp: number | null, trigger: HTMLElement) {
     setCalendar({ day: stamp === null ? null : day(stamp), trigger });
   }
@@ -289,6 +316,7 @@ export function Conversation({
           poll={{ grant, account: scope.account, anchor: row.anchor, lock, revision: sequence }} />}
         {row.deleted && row.observed_at !== null && <p className="note">Observed deleted {dateTime(row.observed_at)}</p>}
         {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} inline={row.detail?.kind !== "web_preview"}
+          zoom={(item, trigger) => zoomMessage(item.id, trigger)}
           transcripts={{ grant, lock, anchor: row.anchor, expandAll: expandTranscripts }} />}
         {row.deleted && <button className="quiet" aria-expanded={expanded.has(key)} onClick={() => expand(row)}>
           {expanded.has(key) ? "Hide retained content" : "Show retained content"}
@@ -392,11 +420,8 @@ export function Conversation({
         <button className="quiet" type="button" onClick={openExport}>Export chat</button>
         <button className="quiet" type="button" onClick={openChanges}>What changed in this chat</button>
       </>}
-      {context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence} lock={lock} openRecording={openRecording}
-        open={key => {
-          setContext(null);
-          openMessage(key);
-        }} />}
+      {active && context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence}
+        lock={lock} openRecording={openRecording} zoom={zoom} open={showMediaMessage} />}
       {active && context.kind === "transcript" && <TranscriptPanel access={{ grant, lock, anchor: context.key }}
         account={scope.account} recording={context.recording} summary={sequence}
         renderRecording={item => <MediaList items={[item]} account={scope.account} ready={mediaReady} />} />}
@@ -404,5 +429,7 @@ export function Conversation({
         account={scope.account} anchor={context.key} highlighted={context.observation} startAt={observation} mediaReady={mediaReady} lock={lock}
         tagLink={tagLink} />}
     </aside>}
+    {active && mediaReady && lightbox && <MediaLightbox account={scope.account} selection={lightbox}
+      close={() => setLightbox(null)} tagLink={tagLink} show={showMediaMessage} />}
   </div>;
 }

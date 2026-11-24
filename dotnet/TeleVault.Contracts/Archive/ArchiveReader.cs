@@ -96,8 +96,11 @@ internal sealed record ReaderDeletedCursor(long ObservedAt, long Observation);
 internal sealed record ReaderDeletedMessage(ReaderAnchor Anchor, long Observation, string? Text, long ObservedAt);
 internal sealed record ReaderDeletedPage(int Count, IReadOnlyList<ReaderDeletedMessage> Messages, ReaderDeletedCursor? Next);
 
-internal sealed record ReaderMediaGroup(ReaderAnchor Anchor, long Observation, IReadOnlyList<ReaderMedia> Media);
-internal sealed record ReaderSharedMedia(IReadOnlyList<ReaderMediaGroup> Groups, long? Next);
+internal enum ReaderMediaCategory { Visual, Audio, Files }
+internal sealed record ReaderGalleryItem(ReaderAnchor Anchor, string? Sender, long? SentAt, long? DeletedAt, string? Caption,
+    IReadOnlyList<ArchivedTextEntity>? Entities, ReaderMedia Media);
+internal sealed record ReaderSharedMedia(IReadOnlyList<ReaderMediaCategory> Categories, ReaderMediaCategory? Category,
+    IReadOnlyList<ReaderGalleryItem> Items, long? Next);
 
 internal enum ReaderTagScope { Chat = 1, Mine, All }
 internal sealed record ReaderSearchQuery(string Text, long? Chat = null, long? After = null, long? ChatAfter = null,

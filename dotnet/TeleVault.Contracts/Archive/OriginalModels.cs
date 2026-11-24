@@ -23,6 +23,9 @@ internal readonly record struct MediaRevisionId
     }
 
     internal long Value { get; }
+
+    public static bool operator <(MediaRevisionId left, MediaRevisionId right) => left.Value < right.Value;
+    public static bool operator >(MediaRevisionId left, MediaRevisionId right) => left.Value > right.Value;
 }
 
 internal sealed record MediaPublication(

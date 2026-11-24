@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { mediaUrl } from "./media";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { loadHistory, loadRetained, loadSharedMedia, type Anchor, type History, type Media, type SharedMedia } from "./reader-api";
+import { loadHistory, loadRetained, type Anchor, type History, type Media } from "./reader-api";
 import { useDisplayTime } from "./display-time";
 import { RichText, type TagLink } from "./rich-text";
-import { InlineMedia } from "./inline-media";
+import { GalleryThumbnail, InlineMedia } from "./inline-media";
+import { canOpenLightbox } from "./media-lightbox";
 import { MessageCard } from "./message-card";
 import { TranscriptDisclosure, type TranscriptAccess } from "./transcripts";
 
@@ -32,8 +33,9 @@ const conditionLabels: Record<NonNullable<Media["condition"]>, string> = {
   historical_bytes: "Earlier bytes unavailable from Telegram", integrity_repair: "Storage integrity needs attention",
 };
 
-export function MediaList({ items, account, ready, empty, inline, transcripts }: {
-  items: Media[]; account: ChatScope["account"]; ready: boolean; empty?: string; inline?: boolean; transcripts?: TranscriptAccess;
+export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts }: {
+  items: Media[]; account: ChatScope["account"]; ready: boolean; empty?: string; inline?: boolean; gallery?: boolean;
+  zoom?: (item: Media, trigger: HTMLButtonElement) => void; transcripts?: TranscriptAccess;
 }) {
   const [preview, setPreview] = useState<Set<number>>(() => new Set());
   if (!items.length) return empty ? <p className="note">{empty}</p> : null;
@@ -43,16 +45,21 @@ export function MediaList({ items, account, ready, empty, inline, transcripts }:
     const open = available && item.preview && preview.has(item.id);
     const visual = Boolean(inline && (item.preview?.startsWith("image/") || item.preview === "video/mp4" ||
       item.kind && ["photo", "video", "animation", "round_video", "sticker"].includes(item.kind)));
-    const playable = visual && available && Boolean(item.preview);
+    const playable = visual && available && Boolean(item.preview) && !gallery;
+    const openLightbox = canOpenLightbox(item) ? zoom : undefined;
     const label = item.name ?? contentLabel(item.kind);
     return <div key={item.id} className="media-item" data-state={item.state}>
       {playable && <InlineMedia item={item} label={label} source={source} />}
-      {visual && !playable && <div className="media-placeholder"><span>{label}</span></div>}
+      {visual && !playable && (gallery && available ? <GalleryThumbnail item={item} source={source} label={label} />
+        : <div className="media-placeholder"><span>{label}</span></div>)}
       {!playable && <span className="media-name">{label}</span>}
-      <span className="note">{item.condition ? conditionLabels[item.condition] : mediaLabels[item.state]}
-        {item.length != null && ` · ${item.length.toLocaleString()} bytes`}</span>
+      <span className="note">{gallery && `${contentLabel(item.kind)} · `}{item.condition ? conditionLabels[item.condition] : mediaLabels[item.state]}
+        {item.length != null && ` · ${item.length.toLocaleString()} bytes`}
+        {gallery && item.width != null && item.height != null && ` · ${item.width} × ${item.height}`}
+        {gallery && item.duration_seconds != null && ` · ${Math.round(item.duration_seconds)} sec`}</span>
       {available && <a href={mediaUrl(account, item.id)}>Save original</a>}
-      {!playable && available && item.preview && <button className="quiet" aria-expanded={Boolean(open)} onClick={() => {
+      {available && openLightbox && <button className="quiet" onClick={event => openLightbox(item, event.currentTarget)}>Open full preview</button>}
+      {!openLightbox && !playable && available && item.preview && <button className="quiet" aria-expanded={Boolean(open)} onClick={() => {
         setPreview(current => {
           const next = new Set(current);
           if (next.has(item.id)) next.delete(item.id);
@@ -67,7 +74,6 @@ export function MediaList({ items, account, ready, empty, inline, transcripts }:
     </div>;
   })}</div>;
 }
-
 const provenance = {
   live: "Live capture",
   backfill: "Earlier history capture",
@@ -212,42 +218,5 @@ export function ObservationHistory({ grant, account, anchor, highlighted, startA
       </li>; })}
     </ol>
     {history?.next != null && <button className="quiet" onClick={() => setAfter(history.next)}>More observations</button>}
-  </>;
-}
-
-export function ChatMedia({ grant, scope, ready, sequence, lock, open, openRecording }: {
-  grant: BrowserGrant; scope: ChatScope; ready: boolean; sequence?: number; lock: () => void; open: (key: Anchor) => void;
-  openRecording: (key: Anchor, recording: number) => void;
-}) {
-  const [page, setPage] = useState<SharedMedia | null>(null);
-  const [after, setAfter] = useState<number | null>(null);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setError("");
-    void loadSharedMedia(grant, scope, after, controller.signal).then(result => {
-      if (!controller.signal.aborted) setPage(result);
-    }).catch((failure: unknown) => {
-      if (controller.signal.aborted) return;
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setError("Could not load chat media.");
-    });
-    return () => controller.abort();
-  }, [grant, scope.account, scope.chat, after, sequence, retry, lock]);
-
-  return <>
-    {error && <p role="alert" className="error">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry media</button></p>}
-    {!page && !error && <p role="status">Loading chat media…</p>}
-    {page?.groups.length === 0 && <p className="note">No media in this conversation.</p>}
-    {page?.groups.map(group => <div key={group.observation} className="media-group">
-      <button className="quiet" onClick={() => open(group.anchor)}>Go to message</button>
-      <MediaList items={group.media} account={scope.account} ready={ready} transcripts={{
-        grant, lock, anchor: group.anchor, openRecording: recording => openRecording(group.anchor, recording),
-      }} />
-    </div>)}
-    {after !== null && <button className="quiet" onClick={() => setAfter(null)}>Newest media</button>}
-    {page?.next != null && <button className="quiet" onClick={() => setAfter(page.next)}>Earlier media</button>}
   </>;
 }

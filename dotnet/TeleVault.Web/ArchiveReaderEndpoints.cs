@@ -111,8 +111,12 @@ internal static class ArchiveReaderEndpoints
                 day is null ? null : ReadCalendarDay(day), ReadCalendarZone(zone))))
             .WithName("FindConversationCalendarAnchor").WithSummary("Find the oldest captured message or the first on or after a display day");
 
-        chatReader.MapGet("/media", (HttpRequest request, long account, long chat, long? after) =>
-            Read(access, request, principal => operations.Media(principal, Scope(principal, account), chat, after)))
+        chatReader.MapGet("/media", (HttpRequest request, long account, long chat, long? after, string? category, string? filter) =>
+            Read(access, request, principal => operations.Media(principal, Scope(principal, account), chat, after, category switch
+            {
+                null => null, "visual" => ReaderMediaCategory.Visual, "audio" => ReaderMediaCategory.Audio, "files" => ReaderMediaCategory.Files,
+                _ => throw new ArgumentException("Invalid shared media category."),
+            }, filter)))
             .WithName("ReadConversationMedia").WithSummary("List media revisions in the selected conversation");
 
         chatReader.MapGet("/messages/{message:long}/recordings/{recording:long}/transcript",

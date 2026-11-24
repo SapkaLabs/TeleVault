@@ -7,6 +7,34 @@ export function previewSize(width: number | null | undefined, height: number | n
     : { ratio: 4 / 3, width: undefined, height: undefined };
 }
 
+export function GalleryThumbnail({ item, source, label }: { item: Media; source: string; label: string }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const video = item.preview === "video/mp4";
+
+  useEffect(() => {
+    const element = frame.current;
+    if (!video || !element) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      setLoaded(true);
+      observer.disconnect();
+    }, { rootMargin: "100px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [video]);
+
+  return <div className="media-placeholder" ref={frame}>
+    {!failed && item.preview?.startsWith("image/") && item.preview !== "image/gif"
+      ? <img src={source} alt={label} loading="lazy" decoding="async" width={item.width ?? undefined}
+          height={item.height ?? undefined} onError={() => setFailed(true)} />
+      : !failed && video && loaded
+        ? <video src={source + "#t=0.1"} aria-label={label} muted playsInline preload="metadata" onError={() => setFailed(true)} />
+        : <span>{label}</span>}
+  </div>;
+}
+
 export function InlineMedia({ item, label, source }: { item: Media; label: string; source: string }) {
   const frame = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);

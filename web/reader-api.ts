@@ -96,8 +96,11 @@ const timeline = z.object({
   newer: z.boolean(), newest: z.nullable(anchor), migration: z.nullable(migrationView),
   arrivals: z.optional(z.int()),
 });
+export const mediaCategory = z.enum(["visual", "audio", "files"]);
+const galleryItem = z.object({ anchor, sender: text, sent_at: timestamp, deleted_at: timestamp, caption: text,
+  entities: archivedEntities, media });
 const sharedMedia = z.object({
-  groups: z.array(z.object({ anchor, observation: z.int(), media: z.array(media) })),
+  categories: z.array(mediaCategory), category: z.nullable(mediaCategory), items: z.array(galleryItem),
   next: z.nullable(z.int()),
 });
 const revision = z.object({
@@ -185,6 +188,8 @@ export type ChangedPage = {
   next: ChangeCursor | null;
 };
 export type SharedMedia = z.infer<typeof sharedMedia>;
+export type GalleryItem = z.infer<typeof galleryItem>;
+export type MediaCategory = z.infer<typeof mediaCategory>;
 export type History = z.infer<typeof history>;
 export type Hit = z.infer<typeof hit>;
 export type SearchResult = z.infer<typeof searchResult>;
@@ -304,8 +309,14 @@ export function jumpInCalendar(grant: BrowserGrant, scope: ChatScope, day: strin
   return load(calendarJump, grant, `${chatPath(scope)}/calendar/jump?${query}`, signal);
 }
 
-export const loadSharedMedia = (grant: BrowserGrant, scope: ChatScope, after: number | null, signal: AbortSignal) =>
-  load(sharedMedia, grant, `${chatPath(scope)}/media${after === null ? "" : `?after=${after}`}`, signal);
+export function loadSharedMedia(grant: BrowserGrant, scope: ChatScope, category: MediaCategory | null, filter: string,
+  after: number | null, signal: AbortSignal) {
+  const params = new URLSearchParams();
+  if (after !== null) params.set("after", String(after));
+  if (category) params.set("category", category);
+  if (filter) params.set("filter", filter);
+  return load(sharedMedia, grant, `${chatPath(scope)}/media?${params}`, signal);
+}
 
 export type TranscriptSummary = z.infer<typeof transcriptSummary>;
 export type TranscriptRevision = z.infer<typeof transcriptRevision>;

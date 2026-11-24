@@ -79,8 +79,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderCalendarJump CalendarAnchor(Principal principal, AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone) =>
         AccessAdmission.InAccount(principal, scope, () => archive.FindReaderCalendarAnchor(scope, chat, day, zone));
 
-    internal ReaderSharedMedia Media(Principal principal, AccountArchive scope, long chat, long? after) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadSharedMedia(scope, chat, after));
+    internal ReaderSharedMedia Media(Principal principal, AccountArchive scope, long chat, long? after,
+        ReaderMediaCategory? category = null, string? filter = null) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadSharedMedia(scope, chat, after, category, filter));
 
     internal ReaderHistory History(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderHistory(scope, anchor, after));

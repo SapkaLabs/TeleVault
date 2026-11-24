@@ -23,6 +23,7 @@ const logic = build({
       export * from "./transcripts";
       export * from "./chat-export";
       export * from "./archive-changes";
+      export * from "./media-lightbox";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -43,6 +44,44 @@ test("Change feed groups by display day while preserving capture order and chat 
   }));
   assert.deepEqual(groupChanges(rows, display.day).map(group => [group.day, group.items.map(row => row.anchor.chat)]),
     [["2024-03-10", [91, 92]], ["2024-03-09", [91]]]);
+});
+
+test("Lightbox admits scoped originals, supports arrow and Escape intent, and restores focus", async () => {
+  const { activateLightbox, lightboxKey, lightboxQueue, MediaLightbox, viewerPath } = await logic;
+  const item = (id, kind, state, preview) => ({
+    anchor: { chat: 91, message: id + 10 }, media: { id, kind, state, preview, name: `Proof ${id}` },
+    sender: "Archive <sender>", caption: "Caption <retained>", sent_at: 1000, deleted_at: 2000,
+  });
+  const rows = [item(1, "photo", "available", "image/jpeg"), item(2, "round_video", "available", "video/mp4"),
+    item(3, "animation", "unavailable", "image/gif"), item(4, "video", "available", "video/mp4")];
+  assert.equal(lightboxQueue(rows, 2), null);
+  assert.equal(lightboxQueue(rows, 3), null);
+  const queue = lightboxQueue(rows, 4);
+  assert.deepEqual(queue.items.map(row => row.media.id), [1, 4]);
+  assert.equal(queue.index, 1);
+  assert.deepEqual(lightboxKey("ArrowLeft", 1, 2), { kind: "select", index: 0 });
+  assert.deepEqual(lightboxKey("ArrowRight", 1, 2), { kind: "select", index: 1 });
+  assert.deepEqual(lightboxKey("Escape", 1, 2), { kind: "close" });
+  assert.equal(lightboxKey("Tab", 1, 2), null);
+
+  const calls = [];
+  const dialog = { open: false, showModal() { this.open = true; calls.push("modal"); }, close() { this.open = false; calls.push("closed"); } };
+  const trigger = { isConnected: true, focus: options => calls.push(options) };
+  activateLightbox(dialog, { focus: () => calls.push("focused close") }, trigger)();
+  assert.deepEqual(calls, ["modal", "focused close", "closed", { preventScroll: true }]);
+  trigger.isConnected = false;
+  activateLightbox(dialog, { focus: () => calls.push("focused close") }, trigger)();
+  assert.equal(calls.at(-1), "closed");
+
+  const selected = queue.items[queue.index].anchor;
+  assert.equal(viewerPath(2, selected.chat, { kind: "messages", id: selected.message }), "/2/91/messages/14");
+  const markup = renderToStaticMarkup(createElement(MediaLightbox, { account: 2, selection: { ...queue, trigger }, close() {}, show() {} }));
+  assert.match(markup, /<dialog .*aria-labelledby="media-lightbox-title"/);
+  assert.match(markup, /Archive &lt;sender&gt;/);
+  assert.match(markup, /Observed deleted/);
+  assert.match(markup, /Caption &lt;retained&gt;/);
+  assert.match(markup, />Show in chat</);
+  assert.match(markup, /\/api\/v1\/accounts\/2\/media\/4/);
 });
 
 test("Export selections use display-zone dates and allow either end to be cleared", async () => {

@@ -474,6 +474,45 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void SharedMediaKeepsCategoryPagesAndDeletedAttachmentsWithinTheGrantedArchive()
+    {
+        using var fixture = new ArchiveFixture();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var recording = fixture.CaptureGallery();
+        var page = fixture.Reader.Media(principal, scope, fixture.FirstChat, null);
+        CollectionAssert.AreEqual(new[] { ReaderMediaCategory.Visual, ReaderMediaCategory.Audio }, page.Categories.ToArray());
+        Assert.AreEqual(ReaderMediaCategory.Visual, page.Category);
+        Assert.AreEqual(50, page.Items.Count);
+        Assert.IsNotNull(page.Next);
+        var earlier = fixture.Reader.Media(principal, scope, fixture.FirstChat, page.Next, ReaderMediaCategory.Visual);
+        Assert.IsNull(earlier.Next);
+        var visual = page.Items.Concat(earlier.Items).ToArray();
+        Assert.AreEqual(52, visual.Length);
+        Assert.AreEqual(visual.Length, visual.Select(item => item.Media.Id).Distinct().Count());
+        CollectionAssert.AreEqual(visual.Select(item => item.Media.Id).OrderDescending().ToArray(),
+            visual.Select(item => item.Media.Id).ToArray());
+        var deleted = visual.Single(item => item.DeletedAt.HasValue);
+        Assert.AreEqual(19L, deleted.Anchor.Message);
+        Assert.AreEqual("Synthetic retained photo", deleted.Caption);
+        Assert.AreEqual("Synthetic photographer", deleted.Sender);
+        Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), deleted.DeletedAt);
+        Assert.AreNotEqual(ReaderMediaAvailability.Available, deleted.Media.State);
+
+        var audio = fixture.Reader.Media(principal, scope, fixture.FirstChat, null, ReaderMediaCategory.Audio, "packing list");
+        Assert.AreEqual(recording.Value, audio.Items.Single().Media.Id);
+        Assert.AreEqual(recording.Value,
+            fixture.Reader.Media(principal, scope, fixture.FirstChat, null, ReaderMediaCategory.Audio, "DEMO.OGG").Items.Single().Media.Id);
+        Assert.AreEqual(0, fixture.Reader.Media(principal, scope, fixture.FirstChat, null, ReaderMediaCategory.Audio, "workshop").Items.Count);
+        var foreign = PrincipalFixture.Local(WorkspaceB);
+        var outside = fixture.Reader.Media(foreign, fixture.Second.Scope, fixture.SecondChat, null);
+        CollectionAssert.AreEqual(new[] { ReaderMediaCategory.Files }, outside.Categories.ToArray());
+        Assert.AreEqual("other-account.txt", outside.Items.Single().Media.Name);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.Media(foreign, scope, fixture.FirstChat, null));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.LocateOriginal(foreign, scope, new(deleted.Media.Id)));
+    }
+
+    [TestMethod]
     public void ChangeFeedPagesMixedCapturedHistoryAndTracksUnseenIndependentlyOfItsFilters()
     {
         using var fixture = new ArchiveFixture();
@@ -1050,6 +1089,28 @@ public sealed class ApplicationIsolationTests
             var reaction = new ReactionObservation(peer, 18, new ArchiveReactionSet([new(ArchivedReactionKind.Emoji, "👍", 1)]));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 2, Guid.NewGuid(), null, [edit, added, deleted, reaction])));
         }
+
+        internal MediaRevisionId CaptureGallery()
+        {
+            var recording = CaptureTranscriptRevisions(DashboardTime.ToUnixTimeSeconds());
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var photo = new CapturedMedia(CapturedMediaKind.Photo, 90, "image/jpeg", "proof.jpg", 128,
+                Width: 640, Height: 480, DisplayKind: ArchivedMediaKind.Photo);
+            var photos = Enumerable.Range(0, 52).Select(index => (CaptureInput)new MessageObservation(peer, 19 + index,
+                new SourceTransition(0, 4 + index), [(byte)(50 + index)], new PresentMessage(
+                    index == 0 ? "Synthetic retained photo" : "Recent photo", [photo with { SourceId = 90 + index }],
+                    SenderDisplay: "Synthetic photographer", SentAt: DashboardTime.ToUnixTimeSeconds() - 60)));
+            var deletion = new MessageObservation(peer, 19, new SourceTransition(0, 56), [111], new DeletedMessage());
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 2, Guid.NewGuid(), null, [.. photos, deletion])));
+
+            var file = new CapturedMedia(CapturedMediaKind.Document, 90, "text/plain", "other-account.txt", 12);
+            var other = new MessageObservation(peer, 19, new SourceTransition(0, 3), [50], new PresentMessage("", [file]));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(Second, 1, Guid.NewGuid(), null, [other])));
+            return recording;
+        }
+
+        internal void LocateOriginal(Principal principal, AccountArchive scope, MediaRevisionId revision) =>
+            _originals.Locate(principal, scope, revision);
 
         internal long CaptureChangeFeed()
         {
