@@ -39,7 +39,7 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
     {
         foreach (var entry in ChangeTracker.Entries())
             if (entry.State is EntityState.Modified or EntityState.Deleted &&
-                entry.Entity is MessageObservationRow or ObservationResolution or MediaRevision or SecurityAuditEvent or ArchivedPollSnapshot)
+                entry.Entity is MessageObservationRow or ObservationResolution or MediaRevision or SecurityAuditEvent or ArchivedPollSnapshot or ArchivedReactionSnapshot)
                 throw new InvalidOperationException("Captured history and audit evidence are append-only.");
 
         return base.SaveChanges(acceptAllChangesOnSuccess);
@@ -167,6 +167,11 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<MessageObservationRow>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PollId });
         Scoped<ArchivedPollSnapshot>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PollId, row.BatchId, row.Ordinal });
         model.Entity<ArchivedPollSnapshot>().HasOne(row => row.Batch).WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId });
+        Scoped<ArchivedReactionSnapshot>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SourceId, row.BatchId, row.Ordinal });
+        model.Entity<ArchivedReactionSnapshot>().HasOne<Peer>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        model.Entity<ArchivedReactionSnapshot>().HasOne(row => row.Batch).WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId });
         model.Entity<MessageObservationRow>().HasOne(row => row.Message).WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MessageId });

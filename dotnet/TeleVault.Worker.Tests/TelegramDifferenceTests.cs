@@ -14,6 +14,35 @@ public sealed class TelegramDifferenceTests
     private static readonly TelegramObservationMapper Mapper = new((purpose, _) => [(byte)purpose]);
 
     [TestMethod]
+    public void ReactionUpdatesUseExplicitCountsAndKeepCustomEmojiFallbackText()
+    {
+        var peer = new PeerChat { chat_id = 30 };
+        var message = MakeMessage("🙂 proof", 8, peer);
+        message.entities = [new MessageEntityCustomEmoji { offset = 0, length = 2, document_id = long.MaxValue }];
+        var first = (PresentMessage)((MessageObservation)Mapper.MapMessage(message, null, _ => null)).State;
+        Assert.IsNull(first.Reactions);
+        Assert.AreEqual(ArchivedTextKind.CustomEmoji, first.Entities.Single().Kind);
+        Assert.AreEqual("9223372036854775807", first.Entities.Single().Value);
+        Assert.AreEqual("🙂 proof", first.Body);
+        message.reactions = new MessageReactions
+        {
+            results =
+            [
+                new ReactionCount { reaction = new ReactionCustomEmoji { document_id = long.MaxValue }, count = 2 },
+                new ReactionCount { reaction = new ReactionEmoji { emoticon = "🙂" }, count = 1 },
+            ],
+        };
+        var withCounts = (PresentMessage)((MessageObservation)Mapper.MapMessage(message, null, _ => null)).State;
+        Assert.AreEqual(2, withCounts.Reactions?.Counts.Length);
+        var withdrawn = new UpdateMessageReactions { peer = peer, msg_id = 8, reactions = new MessageReactions { results = [] } };
+        var update = (ReactionObservation)Mapper.MapUpdate(withdrawn, _ => null).Single();
+        Assert.IsEmpty(update.Reactions.Counts);
+        Assert.AreEqual(new TelegramPeer(TelegramPeerKind.Group, 30), update.Peer);
+        withdrawn.saved_peer_id = new PeerUser { user_id = 31 };
+        Assert.IsInstanceOfType<OutsideMessageArchive>(Mapper.MapUpdate(withdrawn, _ => null).Single());
+    }
+
+    [TestMethod]
     public void CommonDifferencePreservesBothTransitionsAtOnePositionAndUnresolvedDeletion()
     {
         var response = new Updates_DifferenceSlice

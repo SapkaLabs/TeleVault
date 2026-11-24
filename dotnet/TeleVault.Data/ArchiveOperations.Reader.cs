@@ -286,6 +286,7 @@ internal sealed partial class ArchiveOperations
             var replies = ReaderReplies(db, scope, rows);
             var forwards = ReaderForwards(db, scope, rows);
             var pollDetails = LatestPollDetails(db, scope, rows);
+            var reactions = LatestReactions(db, scope, rows);
             return new ReaderTimeline(scope.AccountId, chat, summary, rows.Select(row => row with
             {
                 Media = media.GetValueOrDefault(new(row.Observation), []),
@@ -295,6 +296,7 @@ internal sealed partial class ArchiveOperations
                     ? snapshot.Detail : row.Detail,
                 DetailObservedAt = row.PollId is { } id && pollDetails.TryGetValue(id, out var result)
                     ? result.ObservedAt : row.ObservedAt,
+                Reactions = reactions.GetValueOrDefault(row.Anchor),
             }).ToArray(),
                 older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals);
         });

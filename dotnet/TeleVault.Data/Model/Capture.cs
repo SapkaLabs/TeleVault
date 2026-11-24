@@ -89,6 +89,19 @@ internal sealed class ArchivedPollSnapshot : IAccountRow
     public CaptureBatch Batch { get; init; } = null!;
 }
 
+internal sealed class ArchivedReactionSnapshot : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public PeerId PeerId { get; init; }
+    public SourceMessageId SourceId { get; init; }
+    public CaptureBatchId BatchId { get; init; }
+    public int Ordinal { get; init; }
+    public bool Earlier { get; init; }
+    public string Counts { get; init; } = "";
+    public CaptureBatch Batch { get; init; } = null!;
+}
+
 internal sealed class ObservationResolution : IAccountRow
 {
     public WorkspaceId WorkspaceId { get; init; }

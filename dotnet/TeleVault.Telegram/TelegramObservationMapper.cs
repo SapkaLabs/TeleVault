@@ -22,6 +22,9 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             when deleted.messages.All(id => id > 0) => ChannelDeletions(deleted),
         UpdateDeleteMessages or UpdateDeleteChannelMessages => [Unresolved(update)],
         UpdateMessagePoll { poll_id: not 0 } poll when poll.peer is null || ReadPeer(poll.peer) is not null => [ReadPollUpdate(poll)],
+        UpdateMessageReactions { msg_id: > 0, saved_peer_id: null } change
+            when ReadPeer(change.peer) is { } peer && ReadReactions(change.reactions) is { } reactions =>
+            [new ReactionObservation(peer, change.msg_id, reactions)],
         _ => [new OutsideMessageArchive()],
     };
 
@@ -58,7 +61,7 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
         var state = new PresentMessage(body, [.. media.Select(item => item.Media)], sent, edited,
             outgoing, replyTo, sender, message.From is { } from ? display(from) : null, TextEntities(message.entities, body.Length),
             ReadForward(message.fwd_from), message.grouped_id == 0 ? null : message.grouped_id,
-            detail, message.media is MessageMediaPoll { poll.id: not 0 } poll ? poll.poll.id : null);
+            detail, message.media is MessageMediaPoll { poll.id: not 0 } poll ? poll.poll.id : null, ReadReactions(message.reactions));
 
         byte[] identity = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -112,6 +115,7 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
                 MessageEntitySpoiler => ArchivedTextKind.Spoiler,
                 MessageEntityHashtag => ArchivedTextKind.Hashtag,
                 MessageEntityCashtag => ArchivedTextKind.Cashtag,
+                MessageEntityCustomEmoji { document_id: not 0 } => ArchivedTextKind.CustomEmoji,
                 _ => null,
             };
             if (kind is null)
@@ -120,6 +124,7 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             {
                 MessageEntityTextUrl { url.Length: <= 2048 } link => link.url,
                 MessageEntityPre { language.Length: <= 64 } pre => pre.language,
+                MessageEntityCustomEmoji custom => custom.document_id.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 _ => null,
             };
             result.Add(new(kind.Value, entity.Offset, entity.Length, value));

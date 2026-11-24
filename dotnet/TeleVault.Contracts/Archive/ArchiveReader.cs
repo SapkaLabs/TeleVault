@@ -66,7 +66,7 @@ internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, stri
     string? Album = null, ReaderForward? Forward = null, ArchivedMediaKind? DeletedMediaKind = null,
     [property: JsonIgnore] ReaderForwardSource? ForwardSource = null,
     ArchivedMessageDetail? Detail = null, bool DetailChanged = false, long? DetailObservedAt = null,
-    [property: JsonIgnore] long? PollId = null);
+    [property: JsonIgnore] long? PollId = null, ReaderReactionSnapshot? Reactions = null);
 
 internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summary, IReadOnlyList<ReaderMessage> Rows,
     bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration, int Arrivals = 0);
@@ -83,6 +83,10 @@ internal sealed record ReaderHistory(long Account, ReaderAnchor Anchor, IReadOnl
 internal sealed record ReaderPollCursor(long Batch, int Ordinal);
 internal sealed record ReaderPollObservation(ReaderPollCursor Cursor, long ObservedAt, ArchivedMessageDetail Detail);
 internal sealed record ReaderPollHistory(IReadOnlyList<ReaderPollObservation> Observations, ReaderPollCursor? Next);
+internal sealed record ReaderReactionCursor(long Batch, int Ordinal);
+internal sealed record ReaderReactionSnapshot(ReaderReactionCursor Cursor, long ObservedAt, ReaderProvenance Provenance,
+    IReadOnlyList<ArchivedReactionCount> Counts, bool Earlier);
+internal sealed record ReaderReactionHistory(IReadOnlyList<ReaderReactionSnapshot> Observations, ReaderReactionCursor? Next);
 internal sealed record ReaderEditPreview(string? Text, long? ObservedAt);
 internal sealed record ReaderEditedCursor(long EditedAt, long Observation);
 internal sealed record ReaderEditedMessage(ReaderAnchor Anchor, long Observation, string? Text, long EditedAt);

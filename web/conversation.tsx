@@ -12,6 +12,7 @@ import { RichText, type TagLink } from "./rich-text";
 import { EditMarker } from "./edit-marker";
 import { MessageCard } from "./message-card";
 import { ChatCalendar } from "./chat-calendar";
+import { ReactionCard } from "./reactions";
 
 type Context =
   | { kind: "details" | "media" }
@@ -276,6 +277,10 @@ export function Conversation({
         </button>}
         {row.deleted && expanded.has(key) && <ObservationHistory grant={grant} account={scope.account} anchor={row.anchor}
           highlighted={hit?.observation} latestContent mediaReady={mediaReady} lock={lock} sequence={sequence} />}
+        {row.reactions && (row.reactions.counts.length > 0 || row.reactions.earlier) && <ReactionCard
+          snapshot={row.reactions} grant={grant} account={scope.account} anchor={row.anchor} lock={lock}
+          fallbacks={new Map((row.entities ?? []).filter(entity => entity.kind === "custom_emoji" && entity.value && row.text)
+            .map(entity => [entity.value!, row.text!.slice(entity.offset, entity.offset + entity.length)]))} />}
         {!row.deleted && row.edited_at !== null ? <EditMarker key={row.observation} grant={grant} account={scope.account}
           row={row} lock={lock} history={event => open({ kind: "history", key: row.anchor, observation: row.observation }, event.currentTarget)} />
         : (row.deleted || row.revisions > 1) && <button className="quiet"

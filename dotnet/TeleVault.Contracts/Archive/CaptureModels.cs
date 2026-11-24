@@ -53,6 +53,8 @@ internal sealed record LiveCaptureBatch(
                                                        unresolved.ProtectedEvidence.IsDefault ||
                                                        unresolved.ProtectedEvidence.Length > MaxProtectedBytes:
                     throw new ArgumentException("Invalid unresolved source evidence.");
+                case ReactionObservation { MessageId: <= 0 }:
+                    throw new ArgumentException("Invalid reaction observation anchor.");
             }
         }
     }
@@ -105,6 +107,7 @@ internal sealed record UnresolvedCapture(
 
 internal sealed record OutsideMessageArchive : CaptureInput;
 internal sealed record PollObservation(long Poll, TelegramPeer? Peer, int? MessageId, ArchivedMessageDetail.Poll Details) : CaptureInput;
+internal sealed record ReactionObservation(TelegramPeer Peer, int MessageId, ArchiveReactionSet Reactions) : CaptureInput;
 
 internal abstract record CapturedMessageState;
 
@@ -112,12 +115,12 @@ internal sealed record PresentMessage(
     string Body, ImmutableArray<CapturedMedia> Media, long? SentAt = null, long? EditedAt = null,
     bool? Outgoing = null, int? ReplyTo = null, TelegramPeer? Sender = null, string? SenderDisplay = null,
     ImmutableArray<ArchivedTextEntity> Entities = default, CapturedForward? Forward = null, long? Album = null,
-    ArchivedMessageDetail? Detail = null, long? PollId = null)
+    ArchivedMessageDetail? Detail = null, long? PollId = null, ArchiveReactionSet? Reactions = null)
     : CapturedMessageState;
 
 internal sealed record CapturedForward(TelegramPeer? Peer, int? Post);
 
-internal enum ArchivedTextKind { Bold, Italic, Underline, Strike, Code, Pre, Quote, Mention, Email, Url, TextUrl, Spoiler, Hashtag, Cashtag }
+internal enum ArchivedTextKind { Bold, Italic, Underline, Strike, Code, Pre, Quote, Mention, Email, Url, TextUrl, Spoiler, Hashtag, Cashtag, CustomEmoji }
 internal sealed record ArchivedTextEntity(ArchivedTextKind Kind, int Offset, int Length, string? Value = null);
 
 internal sealed record DeletedMessage : CapturedMessageState;

@@ -109,6 +109,19 @@ internal static class ArchiveReaderEndpoints
             });
         }).WithName("ReadPollHistory").WithSummary("Read the retained observations for an authorized message poll");
 
+        chatReader.MapGet("/messages/{message:long}/reaction-history", (HttpRequest request, long account, long chat, long message,
+            long? batch, int? ordinal, CancellationToken cancellation) =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return Read(access, request, principal =>
+            {
+                if (batch.HasValue != ordinal.HasValue)
+                    throw new ArgumentException("Supply both reaction history cursor fields.");
+                var cursor = batch is { } commit && ordinal is { } position ? new ReaderReactionCursor(commit, position) : null;
+                return operations.ReactionHistory(principal, Scope(principal, account), new ReaderAnchor(chat, message), cursor);
+            });
+        }).WithName("ReadReactionHistory").WithSummary("Read retained reaction counts and observation times for an authorized message");
+
         chatReader.MapGet("/messages/{message:long}/previous-edit", (HttpRequest request, long account, long chat, long message, long current,
             CancellationToken cancellation) =>
         {

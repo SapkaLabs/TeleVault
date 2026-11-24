@@ -19,6 +19,7 @@ const logic = build({
       export * from "./message-card";
       export * from "./chat-calendar";
       export * from "./reader-context";
+      export * from "./reactions";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -27,6 +28,33 @@ const logic = build({
   const module = { exports: {} };
   new Function("require", "module", result.outputFiles[0].text)(require, module);
   return module.exports;
+});
+
+test("Reaction counts distinguish partial withdrawal, full withdrawal and a later return", async () => {
+  const { reactionChanges, ReactionCard, ReactionHistoryList, RichText } = await logic;
+  const ordinary = count => ({ kind: "emoji", value: "👍", count });
+  const observations = [3, 4, 1, 0, 2].map((count, ordinal) => ({
+    cursor: { batch: 17, ordinal }, observed_at: 1_900_000_000 + ordinal, provenance: "live",
+    counts: count ? [ordinary(count)] : [], earlier: ordinal > 0,
+  })).reverse();
+  const changes = reactionChanges(observations);
+  assert.deepEqual(changes.get("17:4"), [{ count: ordinary(2), prior: 0, kind: "returned" }]);
+  assert.deepEqual(changes.get("17:3"), [{ count: ordinary(0), prior: 1, kind: "dropped" }]);
+  assert.deepEqual(changes.get("17:2"), [{ count: ordinary(1), prior: 4, kind: "decreased" }]);
+  const now = { ...observations[0], counts: [ordinary(2), { kind: "custom_emoji", value: "9223372036854775807", count: 1 }] };
+  const props = { snapshot: now, fallbacks: new Map(), grant: {}, account: 2, anchor: { chat: 91, message: 17 }, lock: () => {} };
+  const markup = renderToStaticMarkup(createElement(ReactionCard, props));
+  assert.match(markup, /aria-label="👍, 2"/);
+  assert.match(markup, /aria-label="Custom emoji, 1"/);
+  assert.match(markup, /aria-expanded="false"/);
+  assert.doesNotMatch(markup, /<img|<video/);
+  const history = renderToStaticMarkup(createElement(ReactionHistoryList, { observations, fallbacks: new Map() }));
+  assert.match(history, /Observed <time dateTime="[^"]+">/);
+  assert.match(history, /Partially withdrawn · 4 → 1/);
+  assert.match(history, /Fully withdrawn · 1 → 0/);
+  assert.match(history, /Reappeared · 0 → 2/);
+  assert.match(renderToStaticMarkup(createElement(RichText, { text: "🙂 proof",
+    entities: [{ kind: "custom_emoji", offset: 0, length: 2, value: "9223372036854775807" }] })), />🙂<\/span> proof/);
 });
 
 test("Captured revisions compare text, formatting, and attachments independently", async () => {

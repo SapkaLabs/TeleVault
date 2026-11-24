@@ -2,7 +2,7 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Data;
 
-internal sealed partial class ArchiveOperations(IArchiveDatabase database, ArchiveIdentity identity) : IArchiveMetadata
+internal sealed partial class ArchiveOperations(IArchiveDatabase database, ArchiveIdentity identity, TimeProvider? captureClock = null) : IArchiveMetadata
 {
     private readonly IArchiveDatabase _database = database;
 
@@ -16,6 +16,7 @@ internal sealed partial class ArchiveOperations(IArchiveDatabase database, Archi
         _database.Write(db => { operation(db); return true; });
 
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    private long CaptureTime => (captureClock ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds();
     private static WorkspaceId WorkspaceKey(long workspace)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workspace);

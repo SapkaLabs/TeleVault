@@ -54,7 +54,7 @@ internal sealed partial class ArchiveOperations
             if ((resume?.Receipt.Value ?? 0) != batch.PreviousReceipt)
                 return CaptureCommit.Fenced;
 
-            long now = Now;
+            long now = CaptureTime;
             var record = RecordBatch(db, batch.Authority, delivery, receipt, now, ReaderProvenance.Live, batch.Inputs);
             var coverage = batch.Coverage ?? (record.Ambiguous ? CaptureCoverage.Ambiguous : null);
             if (coverage is { } reason)
@@ -150,6 +150,12 @@ internal sealed partial class ArchiveOperations
         var pollIds = pollUpdates.Concat(inputs.OfType<MessageObservation>().Select(row => (row.State as PresentMessage)?.PollId ?? 0))
             .Where(id => id != 0).Distinct().ToArray();
         var polls = pollIds.Length == 0 ? null : new PollCapture(db, scope, batch, pollIds, pollUpdates);
+        var reactionKeys = new HashSet<ReaderAnchor>();
+        foreach (var input in inputs)
+            if (ReactionEvidence(input) is { } evidence && InputPeer(input) is { } peer && peers.TryGetValue(peer, out var chat))
+                reactionKeys.Add(new(chat.Id.Value, evidence.Message));
+        var reactions = reactionKeys.Count == 0 ? null : new ReactionCapture(db, batch,
+            ReadReactionHeads(db, scope, reactionKeys).ToDictionary(row => new ReaderAnchor(row.Peer, row.Message), row => row.Counts));
         bool changed = false, ambiguous = false;
 
         for (int ordinal = 0; ordinal < inputs.Length; ordinal++)
@@ -164,6 +170,7 @@ internal sealed partial class ArchiveOperations
                 MessageObservation when chat is not null => InputOutcome.Captured,
                 PollObservation poll when polls is not null && polls.IsCaptured(poll) => polls.Record(poll.Poll, poll.Details, ordinal)
                     ? InputOutcome.Captured : InputOutcome.OutsideMessageArchive,
+                ReactionObservation when chat is not null => InputOutcome.OutsideMessageArchive,
                 _ => InputOutcome.OutsidePolicy,
             };
             int? sourceMessage = input switch
@@ -171,11 +178,19 @@ internal sealed partial class ArchiveOperations
                 MessageObservation message => message.MessageId,
                 UnresolvedCapture unresolved => unresolved.MessageId,
                 PollObservation poll => poll.MessageId,
+                ReactionObservation reaction => reaction.MessageId,
                 _ => null,
             };
             ObservationId? repeated = null;
             if (chat is not null && input is MessageObservation incoming)
                 (outcome, repeated) = ObserveMessage(chat, incoming, ordinal);
+            if (chat is not null && reactions is not null && ReactionEvidence(input) is { } evidence &&
+                reactions.Record(chat.Id, evidence.Message, evidence.Set, ordinal))
+            {
+                if (input is ReactionObservation)
+                    outcome = InputOutcome.Captured;
+                changed = true;
+            }
 
             var keepIdentity = outcome != InputOutcome.OutsidePolicy;
             db.Add(new CaptureInputRow
@@ -258,7 +273,7 @@ internal sealed partial class ArchiveOperations
                     document = db.InAccount<SearchDocument>(scope).SingleOrDefault(row => row.MessageId == message.Id);
                 search[message.Id] = Project(db, message, observation, document);
                 if (present?.Detail is ArchivedMessageDetail.Service { Event: ArchivedServiceKind.Migration, RelatedId: { } counterpart })
-                    RecordObservedMigration(db, scope, chat, counterpart, observation);
+                    RecordObservedMigration(db, scope, chat, counterpart, observation, now);
             }
 
             if (present is not null)
@@ -292,11 +307,19 @@ internal sealed partial class ArchiveOperations
         MessageObservation message => message.Peer,
         UnresolvedCapture unresolved => unresolved.Peer,
         PollObservation poll => poll.Peer,
+        ReactionObservation reaction => reaction.Peer,
+        _ => null,
+    };
+
+    private static (int Message, ArchiveReactionSet Set)? ReactionEvidence(CaptureInput input) => input switch
+    {
+        ReactionObservation reaction => (reaction.MessageId, reaction.Reactions),
+        MessageObservation { State: PresentMessage { Reactions: { } set } } message => (message.MessageId, set),
         _ => null,
     };
 
     private static void RecordObservedMigration(ArchiveDbContext db, AccountArchive scope, Peer peer, string counterpart,
-        MessageObservationRow observation)
+        MessageObservationRow observation, long now)
     {
         if (!long.TryParse(counterpart, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
                 out long id) || id <= 0 || peer.Kind is not (TelegramPeerKind.Group or TelegramPeerKind.Channel))
@@ -317,7 +340,7 @@ internal sealed partial class ArchiveOperations
         db.Add(new ChatMigration
         {
             WorkspaceId = peer.WorkspaceId, AccountId = peer.AccountId, PredecessorId = before.Id, SuccessorId = after.Id,
-            State = after.Selected ? ReaderMigrationState.Verified : ReaderMigrationState.KeptUnselected, ObservedAt = Now,
+            State = after.Selected ? ReaderMigrationState.Verified : ReaderMigrationState.KeptUnselected, ObservedAt = now,
             Evidence = JsonSerializer.SerializeToUtf8Bytes(new { Observation = observation.Id.Value, Side = peer.Kind }),
         });
     }

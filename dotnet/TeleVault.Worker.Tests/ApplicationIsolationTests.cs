@@ -124,6 +124,38 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ReactionTimelineRetainsDropsAndReturnsAtObservationTimeWithinTheSelectedAccount()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.CaptureReactionChanges();
+        var a = PrincipalFixture.Local(WorkspaceA);
+        var b = PrincipalFixture.Local(WorkspaceB);
+        var key = new ReaderAnchor(fixture.FirstChat, Message);
+        var scope = fixture.First.Scope;
+        var row = fixture.Reader.Timeline(a, scope, key.Chat, new(ReaderTimelinePage.Latest)).Rows.Single();
+        Assert.AreEqual(1L, row.Revisions);
+        Assert.AreEqual(2, row.Reactions!.Counts.Single().Count);
+        Assert.IsTrue(row.Reactions.Earlier);
+
+        var history = fixture.Reader.ReactionHistory(a, scope, key, null);
+        CollectionAssert.AreEqual(new[] { 2, 0, 1, 4, 3 }, history.Observations.Select(item => item.Counts.Sum(count => count.Count)).ToArray());
+        CollectionAssert.AreEqual(Enumerable.Range(0, 5).Reverse().Select(i => fixture.DashboardTime.ToUnixTimeSeconds() + i).ToArray(),
+            history.Observations.Select(item => item.ObservedAt).ToArray());
+        Assert.IsFalse(history.Observations[^1].Earlier);
+        Assert.IsNull(history.Next);
+        var earlier = fixture.Reader.ReactionHistory(a, scope, key, history.Observations[2].Cursor);
+        CollectionAssert.AreEqual(history.Observations.Skip(3).Select(item => item.Cursor).ToArray(),
+            earlier.Observations.Select(item => item.Cursor).ToArray());
+        Assert.IsNull(fixture.Reader.Timeline(b, fixture.Second.Scope, fixture.SecondChat, new(ReaderTimelinePage.Latest)).Rows.Single().Reactions);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ReactionHistory(b, scope, key, null));
+        var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime));
+        string bearer = PrincipalFixture.Authorize(access);
+        var grant = access.ResolvePrincipal(bearer);
+        access.Revoke(bearer);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => fixture.Reader.ReactionHistory(grant, scope, key, null));
+    }
+
+    [TestMethod]
     public void RevisionHistoryDistinguishesMediaReplacementAndUnchangedAttachments()
     {
         using var fixture = new ArchiveFixture();
@@ -414,10 +446,12 @@ public sealed class ApplicationIsolationTests
         private readonly TelegramLiveCapture _capture;
         private readonly ArchiveMediaDownloader _downloader;
 
+        private readonly FixedClock _captureClock = new(DateTimeOffset.Parse("2030-03-04T05:06:07Z"));
+
         internal ArchiveFixture()
         {
             _archive = SqliteArchiveDatabase.Open(_root.FullName,
-                new ArchiveIdentity("0123456789abcdef0123456789abcdef"), create: true);
+                new ArchiveIdentity("0123456789abcdef0123456789abcdef"), create: true, captureClock: _captureClock);
             using var connection = new SqliteConnection($"Data Source={Path.Combine(_root.FullName, "archive.sqlite3")};Pooling=False");
             connection.Open();
             using var seed = connection.CreateCommand();
@@ -498,6 +532,24 @@ public sealed class ApplicationIsolationTests
                 Archived: !removeFolder, Folders: removeFolder ? [] : [8]);
             IReadOnlyList<DiscoveredTelegramFolder> folders = removeFolder ? [] : [new(8, "Proofs", "🖨")];
             Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [chat], folders));
+        }
+
+        internal void CaptureReactionChanges()
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var foreignPeer = new TelegramPeer(TelegramPeerKind.Group, 615);
+            var counts = new[] { 3, 4, 1, 0, 2 };
+            for (int step = 0; step < counts.Length; step++)
+            {
+                _captureClock.UtcNow = DashboardTime.AddSeconds(step);
+                var set = new ArchiveReactionSet(counts[step] > 0 ? [new(ArchivedReactionKind.Emoji, "👍", counts[step])] : []);
+                var reaction = new ReactionObservation(peer, (int)Message, set);
+                var outside = new ReactionObservation(foreignPeer, (int)Message, new([new(ArchivedReactionKind.Emoji, "👍", 100)]));
+                Guid delivery = Guid.NewGuid();
+                var batch = new LiveCaptureBatch(First, step + 1, delivery, null, [outside, reaction, reaction]);
+                Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(batch));
+                Assert.AreEqual(CaptureCommit.AlreadyCommitted, _archive.CommitLive(batch));
+            }
         }
 
         internal void CaptureRevisionComparisons()
@@ -707,7 +759,8 @@ public sealed class ApplicationIsolationTests
 
         internal sealed class FixedClock(DateTimeOffset value) : TimeProvider
         {
-            public override DateTimeOffset GetUtcNow() => value;
+            internal DateTimeOffset UtcNow { get; set; } = value;
+            public override DateTimeOffset GetUtcNow() => UtcNow;
         }
     }
 }

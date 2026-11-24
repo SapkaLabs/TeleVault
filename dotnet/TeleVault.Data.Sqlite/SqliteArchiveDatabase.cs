@@ -10,7 +10,7 @@ namespace TeleVault.Worker.Storage;
 internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
 {
     internal const int ApplicationId = 0x54564145;
-    internal const int SchemaVersion = 5;
+    internal const int SchemaVersion = 6;
     private readonly object _writes = new();
     private readonly object _reads = new();
     private readonly SqliteConnection _writer;
@@ -25,7 +25,8 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
         _identityLease = identityLease;
     }
 
-    internal static IArchiveMetadata Open(string directory, ArchiveIdentity identity, bool create, IArchiveWriterLease? lease = null)
+    internal static IArchiveMetadata Open(string directory, ArchiveIdentity identity, bool create, IArchiveWriterLease? lease = null,
+        TimeProvider? captureClock = null)
     {
         if (OperatingSystem.IsMacOS())
             throw new PlatformNotSupportedException("The local SQLite adapter needs an archive writer lock.");
@@ -66,7 +67,7 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
                     bootstrap.Commit();
                 }
             }
-            return new ArchiveOperations(new SqliteArchiveDatabase(writer, fileLease, identityLease), identity);
+            return new ArchiveOperations(new SqliteArchiveDatabase(writer, fileLease, identityLease), identity, captureClock);
         }
         catch
         {

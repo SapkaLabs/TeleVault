@@ -436,6 +436,16 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .message-body blockquote { margin: .45rem 0; border-inline-start: 3px solid var(--pine); padding: .4rem .65rem; background: var(--raised); }
 .message-body pre { overflow: auto; max-width: 100%; margin: .45rem 0; padding: .5rem; background: var(--raised); white-space: pre-wrap; }
 .archive-entity { color: var(--pine); }
+.message-reactions { display: grid; justify-items: start; gap: .25rem; margin-top: .5rem; max-width: 100%; }
+.reaction-counts { display: flex; flex-wrap: wrap; gap: .25rem; list-style: none; padding: 0; margin: 0; }
+.reaction-counts li { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .48rem; border: 1px solid var(--line);
+  background: var(--raised); border-radius: 1rem; font-size: .78rem; }
+.message-reactions > button { padding: .2rem .35rem; font-size: .78rem; }
+.reaction-history { min-width: 0; max-width: 100%; padding: .5rem; border: 1px solid var(--line); background: var(--paper);
+  border-radius: .55rem; overflow-wrap: anywhere; }
+.reaction-history > ol { display: grid; gap: .5rem; list-style: none; padding: 0; }
+.reaction-history > ol > li { border-top: 1px solid var(--line); padding: .4rem 0 0; }
+.reaction-changes { margin-top: .25rem; padding-inline-start: 1rem; font-size: .8rem; }
 .message-quote { display: grid; gap: .2rem; width: 100%; text-align: start; border: 0; border-inline-start: 3px solid var(--pine);
   border-radius: .2rem; padding: .45rem .6rem; background: var(--raised); color: var(--muted); overflow-wrap: anywhere; }
 .message-quote strong { color: var(--pine); font-size: .82rem; }

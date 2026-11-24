@@ -80,6 +80,7 @@ function renderSpans(text: string, from: number, to: number, spans: Span[], insi
       case "text_url": content = href ? <a href={href} rel="noreferrer" target="_blank">{children}</a> : children; break;
       case "hashtag":
       case "cashtag": content = tag ? <Follow to={tag.path(value)} navigate={tag.navigate}>{children}</Follow> : children; break;
+      case "custom_emoji": content = <span className="custom-emoji-text" aria-label={`Custom emoji ${value}`}>{value}</span>; break;
       default: content = <span className="archive-entity">{children}</span>;
     }
     parts.push(<Fragment key={`${entity.offset}:${end}:${entity.kind}`}>{content}</Fragment>);

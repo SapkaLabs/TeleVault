@@ -46,9 +46,16 @@ const pollHistory = z.object({
   observations: z.array(z.object({ cursor: pollCursor, observed_at: z.int(), detail: pollDetail })),
   next: z.nullable(pollCursor),
 });
+const reactionCursor = z.object({ batch: z.int(), ordinal: z.int() });
+const reactionCount = z.object({ kind: z.enum(["emoji", "custom_emoji", "paid"]), value: z.string(), count: z.int() });
+const reactionSnapshot = z.object({
+  cursor: reactionCursor, observed_at: z.int(), provenance: z.enum(["live", "backfill", "reconciliation", "legacy"]),
+  counts: z.array(reactionCount), earlier: z.boolean(),
+});
+const reactionHistory = z.object({ observations: z.array(reactionSnapshot), next: z.nullable(reactionCursor) });
 const textEntity = z.object({
   kind: z.enum(["bold", "italic", "underline", "strike", "code", "pre", "quote", "mention", "email",
-    "url", "text_url", "spoiler", "hashtag", "cashtag"]),
+    "url", "text_url", "spoiler", "hashtag", "cashtag", "custom_emoji"]),
   offset: z.int(), length: z.int(), value: text,
 });
 const archivedEntities = z.optional(z.nullable(z.array(textEntity)));
@@ -76,6 +83,7 @@ const row = z.object({
   detail: z.optional(z.nullable(archiveDetail)),
   detail_changed: z.optional(z.boolean()),
   detail_observed_at: z.optional(timestamp),
+  reactions: z.optional(z.nullable(reactionSnapshot)),
 });
 const timeline = z.object({
   account: accountId, chat: chatId, summary: chatView, rows: z.array(row), older: z.boolean(),
@@ -219,6 +227,16 @@ export const resolveTelegramLink = (grant: BrowserGrant, account: ChatScope["acc
 
 export const loadTimeline = (grant: BrowserGrant, scope: ChatScope, page: TimelinePage, signal: AbortSignal, seen?: Anchor) =>
   load(timeline, grant, chatPath(scope), signal, { method: "POST", data: seen ? { ...page, seen_through: seen } : page });
+
+export type ReactionCount = z.infer<typeof reactionCount>;
+export type ReactionSnapshot = z.infer<typeof reactionSnapshot>;
+export type ReactionHistory = z.infer<typeof reactionHistory>;
+
+export function loadReactionHistory(grant: BrowserGrant, account: ChatScope["account"], key: Anchor,
+  after: ReactionSnapshot["cursor"] | null, signal: AbortSignal) {
+  const search = after ? `?${new URLSearchParams({ batch: String(after.batch), ordinal: String(after.ordinal) })}` : "";
+  return load(reactionHistory, grant, `${chatPath({ account, chat: key.chat })}/messages/${key.message}/reaction-history${search}`, signal);
+}
 
 const calendar = z.object({ active_days: z.array(z.int()) });
 const calendarJump = z.object({ anchor: z.nullable(anchor), sent_at: z.nullable(z.int()), following_day: z.boolean() });

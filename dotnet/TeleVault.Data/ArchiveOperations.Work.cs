@@ -201,7 +201,7 @@ internal sealed partial class ArchiveOperations
             var job = owned.Job;
             if (!page.Inputs.IsEmpty)
             {
-                long now = Now;
+                long now = CaptureTime;
                 var record = RecordBatch(db, claim.Authority, new(Guid.NewGuid()), null, now,
                     claim.Backfill ? ReaderProvenance.Backfill : ReaderProvenance.Reconciliation, page.Inputs);
                 if (record.Ambiguous)
