@@ -83,7 +83,7 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         AccessAdmission.InAccount(principal, scope, () => archive.ReadDeletedMessages(scope, chat, text, after));
 
     internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderTimeline(scope, chat, query));
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderTimeline(scope, chat, query, principal.ApplicationUser));
 
     internal ReaderCalendar Calendar(Principal principal, AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic = null) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderCalendar(scope, chat, month, zone, topic));
@@ -112,7 +112,7 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         AccessAdmission.InAccount(principal, scope, () => archive.ReadPeerPhotos(scope, chat, message, before));
 
     internal ReaderMessageInformation MessageInformation(Principal principal, AccountArchive scope, ReaderAnchor anchor) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadMessageInformation(scope, anchor));
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadMessageInformation(scope, anchor, principal.ApplicationUser));
 
     internal ReaderHistory History(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderHistory(scope, anchor, after));

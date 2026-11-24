@@ -8,7 +8,7 @@ import { contentLabel, MediaList, ObservationHistory } from "./reader-context";
 import { ChatMedia } from "./shared-media";
 import { lightboxQueue, MediaLightbox, type LightboxSelection } from "./media-lightbox";
 import { useDisplayTime } from "./display-time";
-import { groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
+import { albumReactionRows, groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
 import { adjacentMessage, MessageInfoPanel } from "./message-information";
 import { RichText, type TagLink } from "./rich-text";
 import { EditMarker } from "./edit-marker";
@@ -22,6 +22,7 @@ import { ForumTopics } from "./forum-topics";
 import { PeerInfoPanel } from "./peer-information";
 import { DetailRecovery } from "./detail-recovery";
 import { copyEmojiAsText } from "./custom-emoji";
+import { AccountIdentity } from "./dashboard";
 
 type Context =
   | { kind: "details" | "media" }
@@ -299,6 +300,14 @@ export function Conversation({
   const migration = state?.migration;
   const verifiedMigration = migration && migration.successor !== null && migration.state !== "unverified" && migration.state !== "needs_selection"
     ? migration : null;
+  function renderReactions(row: Message) {
+    if (!row.reactions || !row.reactions.counts.length && !row.reactions.earlier) return null;
+    const fallbacks = new Map((row.entities ?? []).filter(entity => entity.kind === "custom_emoji" && entity.value && row.text)
+      .map(entity => [entity.value!, row.text!.slice(entity.offset, entity.offset + entity.length)]));
+    return <ReactionCard key={keyOf(row.anchor)} snapshot={row.reactions} grant={grant} account={scope.account}
+      anchor={row.anchor} lock={lock} emoji={{ account: scope.account, assets: state?.emoji, ready: mediaReady }} fallbacks={fallbacks} />;
+  }
+
   function renderMessage(row: Message, index: number, rows: Message[], albumTile = false) {
     const emoji = { account: scope.account, assets: state?.emoji, ready: mediaReady };
     const key = keyOf(row.anchor);
@@ -320,6 +329,9 @@ export function Conversation({
         <div className="message-meta">{(service || starts || albumTile) && (row.sender || row.sender_key)
           ? <button className="message-time" onClick={event => open({ kind: "actor", key: row.anchor }, event.currentTarget)}>{sender}</button>
           : <strong className={starts || albumTile ? undefined : "visually-hidden"}>{sender}</strong>}
+          {(starts || albumTile) && row.connected_author && <span className="connected-author" title="Connected Telegram account">
+            <AccountIdentity account={row.connected_author} />
+          </span>}
           <button className="message-time" title={zone}
             aria-label={`Message details, ${dateTime(row.sent_at)}`}
             onClick={event => open({ kind: "message", key: row.anchor }, event.currentTarget)}>{dateTime(row.sent_at)}</button>
@@ -358,10 +370,7 @@ export function Conversation({
         </button>}
         {row.deleted && expanded.has(key) && <ObservationHistory grant={grant} account={scope.account} anchor={row.anchor}
           highlighted={hit?.observation} latestContent mediaReady={mediaReady} lock={lock} sequence={sequence} />}
-        {row.reactions && (row.reactions.counts.length > 0 || row.reactions.earlier) && <ReactionCard
-          snapshot={row.reactions} grant={grant} account={scope.account} anchor={row.anchor} lock={lock} emoji={emoji}
-          fallbacks={new Map((row.entities ?? []).filter(entity => entity.kind === "custom_emoji" && entity.value && row.text)
-            .map(entity => [entity.value!, row.text!.slice(entity.offset, entity.offset + entity.length)]))} />}
+        {!albumTile && renderReactions(row)}
         {!row.deleted && row.edited_at !== null ? <EditMarker key={row.observation} grant={grant} account={scope.account}
           row={row} lock={lock} history={event => open({ kind: "history", key: row.anchor, observation: row.observation }, event.currentTarget)} />
         : (row.deleted || row.revisions > 1) && <button className="quiet"
@@ -416,6 +425,7 @@ export function Conversation({
             if (group.rows.length === 1) return renderMessage(top, group.start, state.rows);
             const prior = state.rows[group.start - 1];
             const newDay = top.sent_at !== null && (prior?.sent_at == null || day(top.sent_at) !== day(prior.sent_at));
+            const reactionRows = albumReactionRows(group.rows);
             return <Fragment key={keyOf(top.anchor)}>
               {newDay && top.sent_at !== null && <li className="message-day">
                 <button onClick={event => openCalendar(top.sent_at, event.currentTarget)}>{label(top.sent_at)}</button></li>}
@@ -423,6 +433,10 @@ export function Conversation({
                 <ol className="album-tiles" data-size={Math.min(group.rows.length, 5)}>
                   {group.rows.map((row, index) => renderMessage(row, group.start + index, state.rows, true))}
                 </ol>
+                {reactionRows.length > 0 && <div className="album-reactions" role="group" aria-label="Album reactions">
+                  {reactionRows.map(row => reactionRows.length === 1 ? renderReactions(row) :
+                    <div key={keyOf(row.anchor)}><span className="note">Message {row.anchor.message}</span>{renderReactions(row)}</div>)}
+                </div>}
               </li>
             </Fragment>;
           })}
@@ -456,6 +470,8 @@ export function Conversation({
         show={showInChat} sender={() => setContext({ kind: "actor", key: context.key })}
         history={id => setContext({ kind: "history", key: context.key, observation: id })}
         previous={previousInfo && (() => selectInfo(previousInfo))} next={nextInfo && (() => selectInfo(nextInfo))} />}
+      {active && context.kind === "message" && state?.rows.filter(row => row.album && keyOf(row.anchor) === keyOf(context.key))
+        .map(renderReactions)}
       {context.kind === "details" && state && <>
         {active && <PeerInfoPanel grant={grant} scope={scope} topic={topic} revision={sequence} lock={lock}
           first={anchor => { close(); go({ page: "around", anchor }); }} media={() => setContext({ kind: "media" })}

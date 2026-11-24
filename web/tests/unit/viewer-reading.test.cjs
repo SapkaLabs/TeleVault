@@ -530,6 +530,16 @@ test("Archived custom emoji read from the account and retain ordinary text for c
   assert.equal(prevented, true);
 });
 
+test("Album reactions show matching totals once and keep distinct captured totals separate", async () => {
+  const { albumReactionRows } = await logic;
+  const count = n => [{ kind: "emoji", value: "👍", count: n }];
+  const first = { reactions: { counts: count(3), earlier: false } };
+  const second = { reactions: { counts: count(3), earlier: true } };
+  const third = { reactions: { counts: count(2), earlier: false } };
+  const empty = { reactions: { counts: [], earlier: false } };
+  assert.deepEqual(albumReactionRows([first, second, third, empty]), [second, third]);
+});
+
 test("Captured tags link to internal scoped search and preserve malformed entity text", async () => {
   const { RichText, tagSearchPath } = await logic;
   const render = (text, kind) => renderToStaticMarkup(createElement(RichText, { text,

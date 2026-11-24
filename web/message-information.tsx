@@ -4,6 +4,7 @@ import { copyArchiveLink, CopyMessageLink } from "./message-link";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { keyOf, loadMessageInformation, requestDesktopFileAction, verifyOriginal, type Anchor, type DesktopFileAction, type Media, type Message, type MessageInformation, type OriginalCheck } from "./reader-api";
 import { contentLabel, MediaList } from "./reader-context";
+import { AccountIdentity } from "./dashboard";
 
 const origins: Record<MessageInformation["provenance"], string> = {
   legacy: "Imported archive", live: "Live capture", backfill: "History capture", reconciliation: "Reconciliation",
@@ -64,6 +65,7 @@ export function MessageFacts({ info, scope, ready, show, sender, history, local 
       <dt>Chat</dt><dd>{info.chat}</dd>
       <dt>Sender</dt><dd>{info.sender || info.source_sender ? <button className="quiet" type="button" onClick={sender}>
         {info.sender ?? "Sender details"}</button> : "Unknown sender"}</dd>
+      {info.connected_author && <><dt>Connected account</dt><dd><AccountIdentity account={info.connected_author} /></dd></>}
       <dt>Sent</dt><dd>{dateTime(info.sent_at)}</dd>
       {info.edited_at !== null && <><dt>Edited</dt><dd>{dateTime(info.edited_at)}</dd></>}
       {info.deleted_at !== null && <><dt>Observed deleted</dt><dd>{dateTime(info.deleted_at)}</dd></>}

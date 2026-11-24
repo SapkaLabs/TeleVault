@@ -305,7 +305,7 @@ internal sealed partial class ArchiveOperations
         return manifest;
     }
 
-    public void MarkOriginalDamaged(AccountArchive scope, MediaRevisionId revision) => Write(db =>
+    public void MarkOriginalDamaged(AccountArchive scope, MediaRevisionId revision, bool originalMissing = false) => Write(db =>
     {
         var original = Available(db, scope, revision).SingleOrDefault();
         if (original is null)
@@ -313,7 +313,8 @@ internal sealed partial class ArchiveOperations
         original.Damaged = true;
         var job = db.InAccount<ArchiveJob>(scope).Single(row => row.Id == original.JobId);
         (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
-            (ArchiveJobStatus.NeedsAttention, ArchiveJobCondition.IntegrityRepair, 0, null);
+            (ArchiveJobStatus.NeedsAttention, originalMissing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair, 0, null);
+        Notify(db, scope, ArchiveResource.Archive);
         Notify(db, scope, ArchiveResource.Work);
     });
 
@@ -347,7 +348,8 @@ internal sealed partial class ArchiveOperations
             return original is null ? null : ReadManifest(db, original);
         });
 
-    public bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest, VerifiedDisplayMetadata? verified) =>
+    public bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest,
+        VerifiedDisplayMetadata? verified, bool originalMissing) =>
         _database.Write(db =>
         {
             byte[] digest = manifest.Digest.ToArray();
@@ -360,13 +362,13 @@ internal sealed partial class ArchiveOperations
                 return false;
             if (verified is null)
                 (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
-                    (ArchiveJobStatus.NeedsAttention, ArchiveJobCondition.IntegrityRepair, 0, null);
+                    (ArchiveJobStatus.NeedsAttention, originalMissing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair, 0, null);
             else
             {
                 original.Preview ??= verified.Preview;
                 original.VerifiedWidth ??= verified.Width;
                 original.VerifiedHeight ??= verified.Height;
-                if (job.Condition == ArchiveJobCondition.IntegrityRepair)
+                if (job.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing)
                     (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
                         (ArchiveJobStatus.Complete, null, 0, null);
             }

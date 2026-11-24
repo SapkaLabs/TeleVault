@@ -77,7 +77,7 @@ public sealed class ArchiveMediaTransferTests
         Assert.IsNull(archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision));
         var damaged = archive.ReadArchiveJobs(1, null, 0).Single(item => item.Id == job.Id);
         Assert.AreEqual(ArchiveJobStatus.NeedsAttention, damaged.Status);
-        Assert.AreEqual(ArchiveJobCondition.IntegrityRepair, damaged.Condition);
+        Assert.AreEqual(ArchiveJobCondition.OriginalMissing, damaged.Condition);
         Assert.AreEqual(RetryArchiveJob.Blocked, archive.RetryJob(1, job.Id));
     }
 

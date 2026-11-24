@@ -34,6 +34,7 @@ const conditionLabels: Record<NonNullable<Media["condition"]>, string> = {
   offline: "Waiting for connectivity", telegram: "Waiting for Telegram", storage_pressure: "Waiting for free disk space",
   storage_missing: "Archive volume unavailable", authorization: "Waiting for Telegram authorization",
   historical_bytes: "Earlier bytes unavailable from Telegram", integrity_repair: "Storage integrity needs attention",
+  original_missing: "Original missing from the archive volume",
 };
 
 export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts, playbackQueue }: {

@@ -85,7 +85,7 @@ const media = z.object({
   length: z.optional(timestamp), width: z.optional(timestamp), height: z.optional(timestamp),
   duration_seconds: z.optional(z.nullable(z.number())),
   condition: z.optional(z.nullable(z.enum(["offline", "telegram", "storage_pressure", "storage_missing",
-    "authorization", "historical_bytes", "integrity_repair"]))),
+    "authorization", "historical_bytes", "integrity_repair", "original_missing"]))),
   transcript: z.optional(z.nullable(transcriptSummary)),
   mime: z.optional(text),
 });
@@ -106,6 +106,7 @@ const row = z.object({
   detail_observed_at: z.optional(timestamp),
   detail_recovered: z.optional(z.boolean()),
   reactions: z.optional(z.nullable(reactionSnapshot)),
+  connected_author: z.optional(z.nullable(z.object({ id: accountId, name: z.string() }))),
 });
 const timeline = z.object({
   account: accountId, chat: chatId, summary: chatView, rows: z.array(row), older: z.boolean(),
@@ -195,6 +196,7 @@ const messageInformation = z.object({
   forward: z.nullable(z.object({ source_name: text, anchor: z.nullable(anchor) })), media: z.array(media),
   local_file_actions: z.optional(z.boolean()),
   can_verify_original: z.optional(z.boolean()),
+  connected_author: z.optional(z.nullable(z.object({ id: accountId, name: z.string() }))),
 });
 export type DesktopFileAction = "copy_path" | "open" | "reveal";
 const desktopFileResult = z.object({ path: text });

@@ -145,9 +145,22 @@ internal sealed class OfflineChatZip : IDisposable
                 offset += block.Length;
             }
         }
-        catch (Exception error) when (error is OriginalIntegrityException or FileNotFoundException or DirectoryNotFoundException)
+        catch (OriginalIntegrityException error)
         {
-            return (null, null, "Archive copy failed verification or is missing");
+            return (null, null, error.Fault switch
+            {
+                ArchiveJobCondition.OriginalMissing => "Original is missing from the archive volume",
+                ArchiveJobCondition.StorageMissing => "Archive volume is unavailable",
+                _ => "Archive copy failed verification",
+            });
+        }
+        catch (FileNotFoundException)
+        {
+            return (null, null, "Original is missing from the archive volume");
+        }
+        catch (Exception error) when (error is DirectoryNotFoundException or DriveNotFoundException)
+        {
+            return (null, null, "Archive volume is unavailable");
         }
         finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
 
@@ -223,6 +236,7 @@ internal sealed class OfflineChatZip : IDisposable
         ArchiveJobCondition.HistoricalBytes => "Earlier bytes are unavailable",
         ArchiveJobCondition.StorageMissing => "Archive volume is unavailable",
         ArchiveJobCondition.IntegrityRepair => "Archive copy needs integrity repair",
+        ArchiveJobCondition.OriginalMissing => "Original is missing from the archive volume",
         _ => media.State switch
         {
             ReaderMediaAvailability.Pending => "Download pending at the snapshot",

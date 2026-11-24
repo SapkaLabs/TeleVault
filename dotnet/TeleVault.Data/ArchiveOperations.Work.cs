@@ -331,7 +331,8 @@ internal sealed partial class ArchiveOperations
         if (row is null)
             return RetryArchiveJob.Missing;
         if (row.Status is not (ArchiveJobStatus.NeedsAttention or ArchiveJobStatus.SourceUnavailable) ||
-            row.Condition == ArchiveJobCondition.IntegrityRepair || row.Kind != ArchiveJobKind.Projection && !CanRun(row))
+            row.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing ||
+            row.Kind != ArchiveJobKind.Projection && !CanRun(row))
             return RetryArchiveJob.Blocked;
         (row.Status, row.Failures, row.Condition, row.EligibleAt, row.AttemptId) = (ArchiveJobStatus.Ready, 0, null, 0, null);
         row.Episode++;

@@ -17,14 +17,30 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
         {
             return new OpenOriginal(store.OpenPublishedOriginal(reference.Original.Key, reference.Original.Length), reference, archive);
         }
+        catch (Exception error) when (error is DirectoryNotFoundException or DriveNotFoundException)
+        {
+            throw new OriginalIntegrityException(ArchiveJobCondition.StorageMissing);
+        }
         catch (Exception error) when (error is FileNotFoundException or InvalidDataException)
         {
+            if (!VolumeAvailable(store))
+                throw new OriginalIntegrityException(ArchiveJobCondition.StorageMissing);
+            bool missing = error is FileNotFoundException;
             AccessAdmission.InAccount(principal, reference.Scope, () =>
             {
-                archive.MarkOriginalDamaged(reference.Scope, reference.Revision);
+                archive.MarkOriginalDamaged(reference.Scope, reference.Revision, missing);
                 return true;
             });
-            throw new OriginalIntegrityException();
+            throw new OriginalIntegrityException(missing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair);
+        }
+    }
+
+    internal static bool VolumeAvailable(IBinaryStore store)
+    {
+        try { _ = store.AvailableBytes; return true; }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 
@@ -59,4 +75,7 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
     }
 }
 
-internal sealed class OriginalIntegrityException : IOException;
+internal sealed class OriginalIntegrityException(ArchiveJobCondition fault = ArchiveJobCondition.IntegrityRepair) : IOException
+{
+    internal ArchiveJobCondition Fault => fault;
+}

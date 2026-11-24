@@ -5,7 +5,7 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
-    public ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor)
+    public ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor, long? applicationUser = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(anchor.Message);
         return _database.Read(db =>
@@ -21,7 +21,7 @@ internal sealed partial class ArchiveOperations
                          {
                              current.ObservationId, current.SentAt, current.Observation.Deleted, current.TopicId,
                              current.Observation.Batch.ObservedAt, Provenance = current.Observation.Batch.Origin,
-                             Content = content.Id, content.EditedAt, content.SenderId, content.SenderDisplay, content.ReplyTo,
+                             Content = content.Id, content.EditedAt, content.SenderId, content.SenderKind, content.SenderDisplay, content.ReplyTo,
                              content.Forwarded, content.ForwardKind, content.ForwardPeer, content.ForwardPost,
                          }).SingleOrDefault() ?? throw MissingTarget();
 
@@ -36,10 +36,14 @@ internal sealed partial class ArchiveOperations
             bool pinned = !state.Deleted && pins.OrderByDescending(row => row.Id).Select(row => row.Pinned).FirstOrDefault();
             var pin = pinned ? ReaderPinStatus.Current : pins.Any(row => row.Pinned) ? ReaderPinStatus.Earlier : ReaderPinStatus.None;
             var sourceChat = db.InAccount<Peer>(scope).Where(row => row.Id == peer).Select(row => row.SourceId).Single();
+            var connected = state.SenderKind == TelegramPeerKind.User && state.SenderId is { } sender
+                ? ReadConnectedAuthors(db, scope, applicationUser, [new(sender.Value)]).GetValueOrDefault(new(sender.Value))
+                : null;
             return new ReaderMessageInformation(anchor, summary.AccountName, summary.Name, state.SenderDisplay,
                 sourceChat.Value.ToString(CultureInfo.InvariantCulture), state.SenderId?.Value.ToString(CultureInfo.InvariantCulture),
                 state.SentAt, state.EditedAt, state.Deleted ? state.ObservedAt : null, state.ObservedAt, state.Provenance,
-                state.ObservationId.Value, state.Content.Value, state.TopicId, pin, state.ReplyTo?.Value, reply, forward, media);
+                state.ObservationId.Value, state.Content.Value, state.TopicId, pin, state.ReplyTo?.Value, reply, forward, media,
+                ConnectedAuthor: connected);
         });
     }
 }

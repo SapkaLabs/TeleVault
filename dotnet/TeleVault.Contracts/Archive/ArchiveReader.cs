@@ -70,7 +70,8 @@ internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, stri
     string? Album = null, ReaderForward? Forward = null, ArchivedMediaKind? DeletedMediaKind = null,
     [property: JsonIgnore] ReaderForwardSource? ForwardSource = null,
     ArchivedMessageDetail? Detail = null, bool DetailChanged = false, long? DetailObservedAt = null,
-    [property: JsonIgnore] long? PollId = null, ReaderReactionSnapshot? Reactions = null, bool DetailRecovered = false);
+    [property: JsonIgnore] long? PollId = null, ReaderReactionSnapshot? Reactions = null, bool DetailRecovered = false,
+    ReaderAccount? ConnectedAuthor = null);
 
 internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summary, IReadOnlyList<ReaderMessage> Rows,
     bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration, int Arrivals = 0, int? Topic = null,

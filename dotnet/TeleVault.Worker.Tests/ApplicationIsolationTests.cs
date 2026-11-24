@@ -284,7 +284,7 @@ public sealed class ApplicationIsolationTests
         using (var zip = new ZipArchive(missing, ZipArchiveMode.Read, leaveOpen: true))
         {
             Assert.IsNull(zip.GetEntry($"media/{file.Recording.Value}.png"));
-            StringAssert.Contains(ReadZipText(zip, "page-0001.html"), "Archive copy failed verification or is missing");
+            StringAssert.Contains(ReadZipText(zip, "page-0001.html"), "Original is missing from the archive volume");
         }
 
         using var tiny = new PreparedChatExports(fixture.ExportWriter(originals: file.Store, zipLimit: 500), fixture.Root);
@@ -577,8 +577,10 @@ public sealed class ApplicationIsolationTests
         store.VolumeUnavailable = false;
         Assert.AreEqual(OriginalCheckState.MissingObject, (await Verify()).State);
         Assert.AreEqual(ReaderMediaAvailability.Repair, ReadMedia().State);
+        Assert.AreEqual(ArchiveJobCondition.OriginalMissing, ReadMedia().Condition);
         await File.WriteAllBytesAsync(store.FixturePath, new byte[bytes.Length]);
         Assert.AreEqual(OriginalCheckState.IntegrityFailed, (await Verify()).State);
+        Assert.AreEqual(ArchiveJobCondition.IntegrityRepair, ReadMedia().Condition);
         Assert.IsNull(ReadMedia().Width);
         await File.WriteAllBytesAsync(store.FixturePath, bytes);
         Assert.AreEqual(OriginalCheckState.Verified, (await Verify()).State);
@@ -614,6 +616,33 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(ReaderProvenance.Live, account.LastCaptureKind);
         Assert.AreEqual(new DashboardMediaWork(0, 0, 1, 0, 0), account.Media);
         Assert.IsFalse(dashboard.TranscriptConnectorReady);
+    }
+
+    [TestMethod]
+    public void ConnectedAuthorAttributionRequiresExactSenderAndAnAccountGrant()
+    {
+        using var fixture = new ArchiveFixture();
+        var author = fixture.AddConnectedAuthor();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var messagePeer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        fixture.CommitFixtures([
+            new MessageObservation(messagePeer, 19, new SourceTransition(0, 3), [3],
+                new PresentMessage("Exact sender", [], Sender: new TelegramPeer(TelegramPeerKind.User, 105), SenderDisplay: "Synthetic speaker")),
+            new MessageObservation(messagePeer, 20, new SourceTransition(0, 4), [4],
+                new PresentMessage("Different sender", [], Sender: new TelegramPeer(TelegramPeerKind.Group, 105), SenderDisplay: "Synthetic speaker")),
+        ]);
+        var known = new ReaderAnchor(fixture.FirstChat, 19);
+        var other = new ReaderAnchor(fixture.FirstChat, 20);
+        var expected = new ReaderAccount(author.AccountId, "Synthetic credited account");
+        var timeline = fixture.Reader.Timeline(owner, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest));
+        Assert.AreEqual(expected, timeline.Rows.Single(row => row.Anchor == known).ConnectedAuthor);
+        Assert.IsNull(timeline.Rows.Single(row => row.Anchor == other).ConnectedAuthor);
+        Assert.AreEqual(expected, fixture.Reader.MessageInformation(owner, scope, known).ConnectedAuthor);
+        fixture.RemoveSyntheticGrant(author);
+        Assert.IsNull(fixture.Reader.MessageInformation(owner, scope, known).ConnectedAuthor);
+        Assert.IsNull(fixture.Reader.Timeline(owner, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest))
+            .Rows.Single(row => row.Anchor == known).ConnectedAuthor);
     }
 
     private sealed class FixtureOriginalStore(MediaObjectKey key, byte[] bytes) : IBinaryStore
@@ -1593,6 +1622,28 @@ public sealed class ApplicationIsolationTests
         internal DetailRecoveryOperations DetailRecovery() => new(_archive, _captureClock);
 
         internal ReaderOperations ReaderWithStorage(IBinaryStore store) => new(_archive, store, "1.0.0", Root, _captureClock);
+
+        internal AccountArchive AddConnectedAuthor()
+        {
+            var snapshot = _archive.CreateTelegramAccount(WorkspaceA, "Synthetic credited account");
+            Assert.IsNotNull(_archive.TrySaveTelegramAuthorization(snapshot, snapshot.Authorization with
+            {
+                Generation = 1, TelegramUser = 105, Registration = _archive.ReadTelegramRegistration(WorkspaceA),
+                Phase = new TelegramAccountPhase.Connected(false),
+            }));
+            return snapshot.Scope;
+        }
+
+        internal void RemoveSyntheticGrant(AccountArchive scope)
+        {
+            using var connection = new SqliteConnection($"Data Source={Path.Combine(Root, "archive.sqlite3")};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM TelegramAccountGrant WHERE WorkspaceId = $workspace AND AccountId = $account;";
+            command.Parameters.AddWithValue("$workspace", scope.WorkspaceId);
+            command.Parameters.AddWithValue("$account", scope.AccountId);
+            Assert.AreEqual(1, command.ExecuteNonQuery());
+        }
 
         internal (FixtureOriginalStore Store, MediaRevisionId Recording, byte[] Bytes) CaptureOfflineExportFixture(bool unknownDisplay = false)
         {

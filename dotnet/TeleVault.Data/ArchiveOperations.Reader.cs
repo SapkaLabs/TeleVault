@@ -283,7 +283,7 @@ internal sealed partial class ArchiveOperations
     private static string? TruncatePreview(string? text) =>
         text is { Length: > 140 } ? text[..(char.IsHighSurrogate(text[139]) ? 139 : 140)] : text;
 
-    public ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query)
+    public ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query, long? applicationUser = null)
     {
         if ((query.Page == ReaderTimelinePage.Latest) != (query.Anchor is null))
             throw new ArgumentException("Invalid conversation page.");
@@ -313,6 +313,7 @@ internal sealed partial class ArchiveOperations
             var forwards = ReaderForwards(db, scope, rows);
             var pollDetails = LatestPollDetails(db, scope, rows);
             var reactions = LatestReactions(db, scope, rows);
+            var authors = ReadConnectedAuthors(db, scope, applicationUser, rows.Select(row => TelegramAuthor(row.SenderKey)));
             var emoji = ReadCustomEmoji(db, scope, rows.SelectMany(row => EmojiInText(row.Entities))
                 .Concat(reactions.Values.SelectMany(EmojiInReactions)));
             var recoveryIds = rows.Where(row => !row.Deleted && row.Detail is null).Select(row => new ObservationId(row.Observation)).ToArray();
@@ -331,9 +332,32 @@ internal sealed partial class ArchiveOperations
                     ? result.ObservedAt : recovered.GetValueOrDefault(new(row.Observation))?.CheckedAt ?? row.ObservedAt,
                 DetailRecovered = recovered.ContainsKey(new(row.Observation)),
                 Reactions = reactions.GetValueOrDefault(row.Anchor),
+                ConnectedAuthor = TelegramAuthor(row.SenderKey) is { } sender ? authors.GetValueOrDefault(sender) : null,
             }).ToArray(),
                 older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals, topic, emoji);
         });
+    }
+
+    private static TelegramUserId? TelegramAuthor(string? senderKey) =>
+        senderKey is not null && senderKey.StartsWith("1:", StringComparison.Ordinal) &&
+        long.TryParse(senderKey.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out long id)
+            ? new(id) : null;
+
+    private static Dictionary<TelegramUserId, ReaderAccount> ReadConnectedAuthors(ArchiveDbContext db, AccountArchive scope,
+        long? applicationUser, IEnumerable<TelegramUserId?> senders)
+    {
+        if (applicationUser is not { } user)
+            return [];
+        var ids = senders.OfType<TelegramUserId>().Distinct().ToArray();
+        if (ids.Length == 0)
+            return [];
+        var workspace = new WorkspaceId(scope.WorkspaceId);
+        var grants = db.InWorkspace<TelegramAccountGrant>(workspace).Where(row => row.UserId == new ApplicationUserId(user));
+        return db.InWorkspace<TelegramAccount>(workspace).Where(row => row.AccountId != new TelegramAccountId(scope.AccountId) &&
+                row.Control.SourceEnabled && row.ActiveTelegramUserId != null && ids.Contains(row.ActiveTelegramUserId.Value) &&
+                grants.Any(grant => grant.AccountId == row.AccountId))
+            .Select(row => new { row.ActiveTelegramUserId, row.AccountId, row.Name }).ToArray()
+            .ToDictionary(row => row.ActiveTelegramUserId!.Value, row => new ReaderAccount(row.AccountId.Value, row.Name));
     }
 
     private static Dictionary<long, ReaderPollObservation> LatestPollDetails(ArchiveDbContext db, AccountArchive scope, List<ReaderMessage> rows)

@@ -605,6 +605,8 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .custom-emoji-art { position: absolute; inset: 0; width: 1.22em; height: 1.22em; pointer-events: none; user-select: none; }
 .custom-emoji-text[data-art="false"] > .custom-emoji-art { opacity: 0; }
 .custom-emoji-art :is(img, video, canvas, span) { width: 100%; height: 100%; max-width: 100%; object-fit: contain; display: block; }
+.connected-author { font-size: .8rem; }
+.connected-author .avatar { width: 1.35rem; height: 1.35rem; font-size: .66rem; }
 .viewer-update { position: fixed; z-index: 30; inset: auto 1rem 1rem auto; display: flex; flex-wrap: wrap;
   align-items: center; gap: .7rem; padding: .65rem .9rem; color: var(--ink); background: var(--raised);
   border: 1px solid var(--line); border-radius: .55rem; }
@@ -617,6 +619,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .migration { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; background: var(--raised); padding: .45rem .65rem; border-radius: .35rem; }
 .messages > li.media-album { max-width: min(100%, 42rem); }
 .album-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; list-style: none; padding: 0; }
+.album-reactions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 .album-tiles[data-size="3"] > li:first-child { grid-column: 1 / -1; }
 .album-tiles[data-size="5"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .album-tiles > li { border: 1px solid var(--line); border-radius: .5rem; padding: .45rem; min-width: 0; }

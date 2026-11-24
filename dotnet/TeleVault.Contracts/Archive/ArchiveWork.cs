@@ -11,7 +11,7 @@ internal enum ArchiveJobStatus
 internal enum ArchiveJobCondition
 {
     Offline = 1, Telegram = 2, StoragePressure = 3, StorageMissing = 4,
-    Authorization = 5, HistoricalBytes = 6, IntegrityRepair = 7,
+    Authorization = 5, HistoricalBytes = 6, IntegrityRepair = 7, OriginalMissing = 8,
 }
 
 /// <summary>An available original and its approved preview type, when one exists.</summary>

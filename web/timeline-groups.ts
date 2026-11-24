@@ -15,6 +15,18 @@ export function groupAlbums<T extends AlbumItem>(rows: readonly T[]) {
   return groups;
 }
 
+export function albumReactionRows<T extends Pick<Message, "reactions">>(rows: readonly T[]) {
+  const summaries = new Map<string, T>();
+  for (const row of rows) {
+    const snapshot = row.reactions;
+    if (!snapshot || !snapshot.counts.length && !snapshot.earlier) continue;
+    const key = JSON.stringify(snapshot.counts);
+    const available = summaries.get(key);
+    if (!available || snapshot.earlier && !available.reactions?.earlier) summaries.set(key, row);
+  }
+  return [...summaries.values()];
+}
+
 export function sameSenderRun(earlier: Groupable | undefined, later: Groupable | undefined, day: (time: number) => string) {
   if (!earlier || !later || earlier.deleted || later.deleted || earlier.sent_at === null || later.sent_at === null) return false;
   const elapsed = later.sent_at - earlier.sent_at;

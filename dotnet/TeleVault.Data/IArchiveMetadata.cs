@@ -48,7 +48,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderEditPreview? ReadPreviousEdit(AccountArchive scope, ReaderAnchor anchor, long current);
     ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after);
     ReaderDeletedPage ReadDeletedMessages(AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after);
-    ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query);
+    ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query, long? applicationUser = null);
     ReaderCalendar ReadReaderCalendar(AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic);
     ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone, int? topic);
     ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after);
@@ -58,7 +58,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderForum ReadForum(AccountArchive scope, long chat);
     ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic);
     ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before);
-    ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor);
+    ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor, long? applicationUser = null);
     ReaderWallpaper ReadWallpaper(long workspace, long user);
     void WriteWallpaper(long workspace, long user, ReaderWallpaper value);
     bool ReadNotifications(long workspace, long user);
@@ -68,7 +68,8 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     long ReadVerifiedMediaBytes(long workspace);
     ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null);
     MediaManifest? FindOriginalForRepair(AccountArchive scope, ReaderAnchor attachment, MediaRevisionId revision);
-    bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest, VerifiedDisplayMetadata? verified);
+    bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest,
+        VerifiedDisplayMetadata? verified, bool originalMissing);
     MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
     ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query);
     void RebuildProjections(AccountArchive scope);

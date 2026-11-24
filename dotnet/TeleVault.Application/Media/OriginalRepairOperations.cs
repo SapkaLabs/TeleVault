@@ -48,7 +48,7 @@ internal sealed class OriginalRepairOperations(IArchiveMetadata archive, IBinary
         {
             return new(OriginalCheckState.IntegrityFailed);
         }
-        if (!VolumeAvailable())
+        if (!OriginalOperations.VolumeAvailable(store))
             return new(OriginalCheckState.VolumeUnavailable);
 
         VerifiedDisplayMetadata? metadata = null;
@@ -59,24 +59,15 @@ internal sealed class OriginalRepairOperations(IArchiveMetadata archive, IBinary
         {
             state = OriginalCheckState.IntegrityFailed;
         }
-        if (state != OriginalCheckState.Verified && !VolumeAvailable())
+        if (state != OriginalCheckState.Verified && !OriginalOperations.VolumeAvailable(store))
             return new(OriginalCheckState.VolumeUnavailable);
 
         token.ThrowIfCancellationRequested();
-        if (!InAccount(() => archive.RecordOriginalCheck(scope, revision, manifest, metadata)))
+        if (!InAccount(() => archive.RecordOriginalCheck(scope, revision, manifest, metadata, state == OriginalCheckState.MissingObject)))
             return new(OriginalCheckState.Changed);
         return new(state, metadata is null ? null : manifest.Length, metadata?.Width, metadata?.Height, metadata?.Preview?.Mime());
 
         T InAccount<T>(Func<T> operation) => AccessAdmission.InAccount(principal, scope, operation, WorkspaceRole.Operator);
-    }
-
-    private bool VolumeAvailable()
-    {
-        try { _ = store.AvailableBytes; return true; }
-        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
     }
 
     private VerifiedDisplayMetadata Inspect(MediaManifest manifest, CancellationToken token)

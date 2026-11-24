@@ -11,7 +11,7 @@ const states = z.enum([
   "source_unavailable", "complete", "cancelled",
 ]);
 const waits = z.enum([
-  "offline", "telegram", "storage_pressure", "storage_missing", "authorization", "historical_bytes", "integrity_repair",
+  "offline", "telegram", "storage_pressure", "storage_missing", "authorization", "historical_bytes", "integrity_repair", "original_missing",
 ]);
 const job = z.object({
   id: z.int(),
@@ -60,6 +60,7 @@ const conditionLabels: Record<NonNullable<Job["condition"]>, string> = {
   authorization: "Telegram authorization required",
   historical_bytes: "Historical bytes are unavailable",
   integrity_repair: "Verified storage requires repair",
+  original_missing: "Original missing from the archive volume",
 };
 
 export function WorkPanel({
@@ -144,7 +145,7 @@ export function WorkPanel({
                 {retrying === item.id ? "Checking storage…" : "Recheck storage"}
               </button>}
             {(item.status === "needs_attention" || item.status === "source_unavailable") &&
-              item.condition !== "integrity_repair" &&
+              item.condition !== "integrity_repair" && item.condition !== "original_missing" &&
               <button className="quiet" disabled={retrying !== null} onClick={() => void retry(item)}>
                 {retrying === item.id ? "Retrying…" : "Retry"}
               </button>}
