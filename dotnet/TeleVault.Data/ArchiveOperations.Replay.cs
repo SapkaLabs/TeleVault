@@ -12,7 +12,7 @@ internal sealed partial class ArchiveOperations
     public ArchiveCursor ReadArchiveCursor(long workspace) =>
         _database.Read(db => Cursor(db, WorkspaceKey(workspace)));
 
-    public ArchiveReplay ReadArchiveReplay(long workspace, ArchiveCursor after)
+    public ArchiveReplay ReadArchiveReplay(long workspace, ArchiveCursor after, long applicationUser)
     {
         if (!after.IsWellFormed)
             return new ArchiveReplay.Rejected(ReplayRejection.Malformed);
@@ -27,13 +27,14 @@ internal sealed partial class ArchiveOperations
                 return new ArchiveReplay.Rejected(ReplayRejection.Expired);
             if (after.Sequence > stream.HighWater.Value)
                 return new ArchiveReplay.Rejected(ReplayRejection.Future);
+            var through = after with { Sequence = stream.HighWater.Value };
 
             // A caught-up subscriber has no committed events to fetch from this snapshot.
-            if (after.Sequence == stream.HighWater.Value)
-                return new ArchiveReplay.Available([]);
+            if (after == through)
+                return new ArchiveReplay.Available([], through);
 
             var cursor = new BrowserSequence(after.Sequence);
-            var grants = LocalGrants(db, key);
+            var grants = AccountGrants(db, key, new(applicationUser));
             var events = db.InWorkspace<BrowserNotification>(key)
                 .Where(row => row.Id > cursor && (row.AccountId == null || grants.Any(grant => grant.AccountId == row.AccountId)))
                 .OrderBy(row => row.Id)
@@ -41,7 +42,8 @@ internal sealed partial class ArchiveOperations
             if (events.Count > ArchiveStorageFacts.SubscriberEventLimit)
                 return new ArchiveReplay.Rejected(ReplayRejection.SlowReader);
             return new ArchiveReplay.Available(events.Select(row =>
-                new ArchiveNotification(1, after with { Sequence = row.Id.Value }, row.AccountId?.Value, row.Resource)).ToImmutableArray());
+                new ArchiveNotification(1, after with { Sequence = row.Id.Value }, row.AccountId?.Value, row.Resource)).ToImmutableArray(),
+                through);
         });
     }
 

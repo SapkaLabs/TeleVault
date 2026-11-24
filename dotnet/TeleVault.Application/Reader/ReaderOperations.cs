@@ -24,14 +24,14 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         });
 
     internal ReaderSnapshot Snapshot(Principal principal, long workspace) =>
-        AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderSnapshot(workspace));
+        AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderSnapshot(workspace, principal.ApplicationUser));
 
     internal ReaderSnapshot Conversation(Principal principal, AccountArchive scope, long chat) =>
         AccessAdmission.InAccount(principal, scope,
-            () => archive.ReadReaderSnapshot(scope.WorkspaceId, (scope.AccountId, chat)));
+            () => archive.ReadReaderSnapshot(scope.WorkspaceId, principal.ApplicationUser, (scope.AccountId, chat)));
 
     internal IReadOnlyList<ReaderAccount> Accounts(Principal principal, long workspace) =>
-        AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderAccounts(workspace));
+        AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderAccounts(workspace, principal.ApplicationUser));
 
     internal ReaderRoster Roster(Principal principal, AccountArchive scope, ReaderRosterCursor? after, int? folder = null, bool archived = false) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderRoster(scope, after, folder, archived));
@@ -208,7 +208,7 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         AccessAdmission.InWorkspace(principal, workspace, archive.ReadRuntime, WorkspaceRole.Owner);
 
     internal ArchiveReplay ReplayAfter(Principal principal, long workspace, ArchiveCursor cursor) =>
-        AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadArchiveReplay(workspace, cursor));
+        AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadArchiveReplay(workspace, cursor, principal.ApplicationUser));
 }
 
 internal sealed record ReaderStorage(string? Folder, long? FreeBytes, bool LowSpace, string Version, long ProcessBytes,

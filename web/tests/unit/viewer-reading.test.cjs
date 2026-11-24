@@ -38,6 +38,7 @@ const logic = build({
       export * from "./detail-recovery";
       export { viewerVersionChanged } from "./viewer-version";
       export * from "./custom-emoji";
+      export { menuKey } from "./action-menu";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -538,6 +539,16 @@ test("Album reactions show matching totals once and keep distinct captured total
   const third = { reactions: { counts: count(2), earlier: false } };
   const empty = { reactions: { counts: [], earlier: false } };
   assert.deepEqual(albumReactionRows([first, second, third, empty]), [second, third]);
+});
+
+test("Viewer menu navigation wraps, closes on Escape, and leaves Tab and activation to the focused control", async () => {
+  const { menuKey } = await logic;
+  assert.deepEqual(menuKey("ArrowDown", 2, 3), { kind: "focus", index: 0 });
+  assert.deepEqual(menuKey("ArrowUp", 0, 3), { kind: "focus", index: 2 });
+  assert.deepEqual(menuKey("ArrowUp", -1, 3), { kind: "focus", index: 2 });
+  assert.deepEqual(menuKey("End", 0, 3), { kind: "focus", index: 2 });
+  assert.deepEqual(menuKey("Escape", -1, 0), { kind: "close" });
+  for (const key of ["Enter", "Tab", "ArrowLeft", "a"]) assert.equal(menuKey(key, 1, 3), null);
 });
 
 test("Captured tags link to internal scoped search and preserve malformed entity text", async () => {

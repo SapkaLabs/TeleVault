@@ -28,15 +28,15 @@ public sealed class ArchiveReplayTests
         using var reopened = fixture.Open();
         var cursor = reopened.ReadArchiveCursor(1);
         Assert.AreEqual(initial.Epoch, cursor.Epoch);
-        var after = (ArchiveReplay.Available)reopened.ReadArchiveReplay(1, initial);
+        var after = (ArchiveReplay.Available)reopened.ReadArchiveReplay(1, initial, 1);
         var item = after.Events.Single();
         Assert.AreEqual(cursor, item.Cursor);
         Assert.AreEqual(1L, item.Account);
         Assert.AreEqual(ArchiveResource.Account, item.Resource);
-        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Foreign), reopened.ReadArchiveReplay(1, initial with { Workspace = 2 }));
-        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Future), reopened.ReadArchiveReplay(1, cursor with { Sequence = cursor.Sequence + 1 }));
-        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Expired), reopened.ReadArchiveReplay(1, initial with { Epoch = new string('0', 32) }));
-        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Malformed), reopened.ReadArchiveReplay(1, initial with { Epoch = "invalid" }));
+        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Foreign), reopened.ReadArchiveReplay(1, initial with { Workspace = 2 }, 1));
+        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Future), reopened.ReadArchiveReplay(1, cursor with { Sequence = cursor.Sequence + 1 }, 1));
+        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Expired), reopened.ReadArchiveReplay(1, initial with { Epoch = new string('0', 32) }, 1));
+        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Malformed), reopened.ReadArchiveReplay(1, initial with { Epoch = "invalid" }, 1));
     }
 
     [TestMethod]
@@ -51,14 +51,14 @@ public sealed class ArchiveReplayTests
             SELECT 1, n, unixepoch(), 1 FROM series;
             UPDATE BrowserStream SET HighWater = 10000 WHERE WorkspaceId = 1;
             """);
-        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.SlowReader), archive.ReadArchiveReplay(1, initial));
+        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.SlowReader), archive.ReadArchiveReplay(1, initial, 1));
         archive.CreateTelegramAccount(1, "Synthetic retained account");
         Assert.AreEqual(10_000L, fixture.Scalar("SELECT count(*) FROM BrowserNotification WHERE WorkspaceId = 1"));
         var latest = archive.ReadArchiveCursor(1);
-        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Expired), archive.ReadArchiveReplay(1, initial));
+        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Expired), archive.ReadArchiveReplay(1, initial, 1));
 
         fixture.Execute("UPDATE BrowserNotification SET CommittedAt = unixepoch() - 86400 WHERE WorkspaceId = 1");
-        var afterAge = (ArchiveReplay.Available)archive.ReadArchiveReplay(1, latest);
+        var afterAge = (ArchiveReplay.Available)archive.ReadArchiveReplay(1, latest, 1);
         Assert.IsTrue(afterAge.Events.IsEmpty);
         Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM BrowserNotification WHERE WorkspaceId = 1"));
         Assert.AreEqual(latest.Sequence, fixture.Scalar("SELECT floor FROM BrowserStream WHERE WorkspaceId = 1"));

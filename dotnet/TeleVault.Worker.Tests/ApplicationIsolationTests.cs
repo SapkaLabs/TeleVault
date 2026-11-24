@@ -108,6 +108,27 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ViewerBootstrapAndReplayUseTheSameAccountGrantsAsTheDashboard()
+    {
+        using var fixture = new ArchiveFixture();
+        var (reader, visible, selectedChat, from) = fixture.PrepareScopedReader();
+        Assert.AreEqual(visible, fixture.Reader.Accounts(reader, WorkspaceA).Single().Id);
+        Assert.AreEqual(visible, fixture.Reader.Dashboard(reader, WorkspaceA).Accounts.Single().Id);
+        Assert.AreEqual(selectedChat, fixture.Reader.Snapshot(reader, WorkspaceA).Chats.Single().Chat);
+        var chat = fixture.Reader.Conversation(reader, new(WorkspaceA, visible), selectedChat);
+        Assert.AreEqual(selectedChat, chat.Chats.Single().Chat);
+        Assert.ThrowsExactly<KeyNotFoundException>(() =>
+            fixture.Reader.Conversation(reader, fixture.First.Scope, fixture.FirstChat));
+
+        var replay = (ArchiveReplay.Available)fixture.Reader.ReplayAfter(reader, WorkspaceA, from);
+        Assert.IsTrue(replay.Events.Length > 0);
+        Assert.IsTrue(replay.Events.All(item => item.Account == visible));
+        Assert.AreEqual(fixture.Reader.Snapshot(reader, WorkspaceA).Cursor, replay.Through);
+        Assert.IsTrue(replay.Through.Sequence > replay.Events[^1].Cursor.Sequence);
+        Assert.IsTrue(((ArchiveReplay.Available)fixture.Reader.ReplayAfter(reader, WorkspaceA, replay.Through)).Events.IsEmpty);
+    }
+
+    [TestMethod]
     public void ChatRosterPagesWithoutDuplicatesAndSkipsDeletedMessagesInThePreview()
     {
         using var fixture = new ArchiveFixture();
@@ -125,6 +146,10 @@ public sealed class ApplicationIsolationTests
         var preview = chats.Single(chat => chat.Chat == fixture.FirstChat);
         Assert.AreEqual("You: newest retained preview", preview.Preview);
         Assert.AreEqual(1_700_000_000, preview.SourceTime);
+        Assert.AreEqual("12 members", chats.Single(chat => chat.Name == "Extra 1").Preview);
+        Assert.AreEqual("@synthetic_proofs", chats.Single(chat => chat.Name == "Extra 2").Preview);
+        Assert.AreEqual("Group", chats.Single(chat => chat.Name == "Extra 3").Preview);
+        Assert.AreEqual("Voice message", chats.Single(chat => chat.Name == "Extra 4").Preview);
     }
 
     [TestMethod]
@@ -1702,11 +1727,45 @@ public sealed class ApplicationIsolationTests
             DashboardPrincipal = access.ResolvePrincipal(access.IssueGrant());
         }
 
+        internal (Principal Principal, long Account, long Chat, ArchiveCursor From) PrepareScopedReader()
+        {
+            var selected = AddConnectedAuthor();
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var plan = _archive.ReadTelegramLivePlan(selected)!.Authority;
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(plan, [new(peer, "Granted chat")]));
+            var catalog = _archive.ReadTelegramCatalog(selected, 0, "");
+            long chat = catalog.Chats.Single().Id;
+            Assert.IsNotNull(_archive.TrySetTelegramSelection(selected, catalog.Revisions.Desired, [new(chat, true)]));
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [new(peer, "Hidden chat renamed")]));
+
+            using var connection = new SqliteConnection($"Data Source={Path.Combine(Root, "archive.sqlite3")};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO ApplicationUser (Id) VALUES (2);
+                INSERT INTO WorkspaceMembership (WorkspaceId, UserId, Active, Role, Revision) VALUES (1, 2, 1, 3, 0);
+                INSERT INTO TelegramAccountGrant (WorkspaceId, AccountId, UserId) VALUES (1, $account, 2);
+                """;
+            command.Parameters.AddWithValue("$account", selected.AccountId);
+            command.ExecuteNonQuery();
+            return (new Principal(2, WorkspaceA, new FixtureReaderAdmission(selected.AccountId)), selected.AccountId, chat, FirstCursor);
+        }
+
+        private sealed class FixtureReaderAdmission(long visibleAccount) : IPrincipalAdmission
+        {
+            public T Admit<T>(Func<T> operation) => operation();
+            public T Admit<T>(Func<T> operation, long? account, WorkspaceRole role) =>
+                role == WorkspaceRole.Reader && (account is null || account == visibleAccount)
+                    ? operation() : throw new KeyNotFoundException();
+            public PrincipalStreamLease OpenStream() => throw new NotSupportedException();
+        }
+
         internal void PreparePagedRoster()
         {
             var scope = First.Scope;
             var extra = Enumerable.Range(1, 51)
-                .Select(index => new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.Group, 1000 + index), $"Extra {index}"))
+                .Select(index => new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.Group, 1000 + index), $"Extra {index}",
+                    Username: index == 2 ? "synthetic_proofs" : null, Participants: index == 1 ? 12 : null))
                 .ToArray();
             Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, extra));
             var catalog = _archive.ReadTelegramCatalog(scope, 0, "Extra");
@@ -1719,7 +1778,11 @@ public sealed class ApplicationIsolationTests
             var removed = new MessageObservation(peer, 19, new SourceTransition(0, 4), [3],
                 new PresentMessage("preview disappears", [], SentAt: 1_700_000_001));
             var deletion = new MessageObservation(peer, 19, new SourceTransition(0, 5), [4], new DeletedMessage());
-            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 1, Guid.NewGuid(), null, [preview, removed, deletion])));
+            var audio = new CapturedMedia(CapturedMediaKind.Document, null, "audio/ogg", null, null,
+                DisplayKind: ArchivedMediaKind.Voice);
+            var voice = new MessageObservation(new(TelegramPeerKind.Group, 1004), 18, new SourceTransition(0, 6), [5],
+                new PresentMessage("", [audio], SentAt: 1_699_999_999));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 1, Guid.NewGuid(), null, [preview, removed, deletion, voice])));
         }
 
         internal void CaptureChatGroups(bool removeFolder = false)

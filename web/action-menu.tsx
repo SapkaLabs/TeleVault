@@ -1,51 +1,66 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+const enabledMenuItem = "[role='menuitem']:not(:disabled):not([aria-disabled='true'])";
+
+export function menuKey(key: string, current: number, count: number) {
+  if (key === "Escape") return { kind: "close" } as const;
+  if (count === 0) return null;
+  switch (key) {
+    case "Home": return { kind: "focus", index: 0 } as const;
+    case "End": return { kind: "focus", index: count - 1 } as const;
+    case "ArrowDown": return { kind: "focus", index: (current + 1) % count } as const;
+    case "ArrowUp": return { kind: "focus", index: current < 0 ? count - 1 : (current + count - 1) % count } as const;
+    default: return null;
+  }
+}
+
 export function ActionMenu({ label, children, description }: { label: string; children: ReactNode; description?: string }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const items = () => Array.from(panel.current?.querySelectorAll<HTMLElement>("[role='menuitem']:not(:disabled)") ?? []);
+  const focusLast = useRef(false);
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: PointerEvent) => {
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
     };
     document.addEventListener("pointerdown", dismiss);
-    panel.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
+    const items = panel.current?.querySelectorAll<HTMLElement>(enabledMenuItem);
+    if (items?.length) items[focusLast.current ? items.length - 1 : 0]?.focus();
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
 
   return <div ref={root} className="action-menu" onBlur={event => {
     if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) setOpen(false);
   }} onKeyDown={event => {
-    if (!open) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
+    if (!open || event.defaultPrevented) return;
+    const items = Array.from(panel.current?.querySelectorAll<HTMLElement>(enabledMenuItem) ?? []);
+    const action = menuKey(event.key, items.findIndex(item => item === document.activeElement), items.length);
+    if (action === null) return;
+    event.preventDefault();
+    if (action.kind === "close") {
       event.stopPropagation();
       setOpen(false);
       button.current?.focus();
-      return;
-    }
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    const menuItems = items();
-    if (menuItems.length === 0) return;
-    const current = menuItems.findIndex(item => item === document.activeElement);
-    const index = event.key === "Home" || (current === -1 && event.key === "ArrowDown") ? 0
-      : event.key === "End" || current === -1 ? menuItems.length - 1
-      : (current + (event.key === "ArrowDown" ? 1 : -1) + menuItems.length) % menuItems.length;
-    event.preventDefault();
-    menuItems[index]?.focus();
+    } else items[action.index]?.focus();
   }}>
     <button ref={button} className="quiet" type="button" aria-haspopup="menu" aria-expanded={open}
       data-route-focus={label} aria-controls={open ? id : undefined}
-      onClick={() => setOpen(value => !value)} onKeyDown={event => {
-        if (!open && event.key === "ArrowDown") { event.preventDefault(); setOpen(true); }
+      onClick={() => { focusLast.current = false; setOpen(value => !value); }} onKeyDown={event => {
+        if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+          event.preventDefault();
+          focusLast.current = event.key === "ArrowUp";
+          setOpen(true);
+        }
       }}>{label}</button>
     {open && <div className="action-menu-panel" id={id} role="menu" ref={panel} aria-label={label}
       onClick={event => {
-        if (event.target instanceof Element && event.target.closest("[role='menuitem']")) setOpen(false);
+        if (event.target instanceof Element && event.target.closest(enabledMenuItem)) {
+          setOpen(false);
+          button.current?.focus({ preventScroll: true });
+        }
       }}>
       {description && <p className="note">{description}</p>}
       {children}

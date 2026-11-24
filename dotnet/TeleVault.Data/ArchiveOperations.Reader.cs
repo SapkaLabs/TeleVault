@@ -16,8 +16,8 @@ internal sealed partial class ArchiveOperations
     public long ReadVerifiedMediaBytes(long workspace) => _database.Read(db => db.InWorkspace<MediaAcquisition>(new(workspace))
         .Where(row => row.Phase == MediaRecoveryPhase.Available && !row.Damaged).Sum(row => row.Received));
 
-    public IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace) => _database.Read(db =>
-        VisibleAccounts(db, WorkspaceKey(workspace)).OrderBy(row => row.SortName).ThenBy(row => row.AccountId)
+    public IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace, long applicationUser) => _database.Read(db =>
+        VisibleAccounts(db, WorkspaceKey(workspace), new(applicationUser)).OrderBy(row => row.SortName).ThenBy(row => row.AccountId)
             .Select(row => new { row.AccountId, row.Name }).AsEnumerable()
             .Select(row => new ReaderAccount(row.AccountId.Value, row.Name)).ToArray());
 
@@ -25,7 +25,7 @@ internal sealed partial class ArchiveOperations
     {
         var key = WorkspaceKey(workspace);
         var user = new ApplicationUserId(applicationUser);
-        var grants = db.InWorkspace<TelegramAccountGrant>(key).Where(row => row.UserId == user);
+        var grants = AccountGrants(db, key, user);
         var peers = db.InWorkspace<Peer>(key).Where(row => row.Selected);
         var jobs = db.InWorkspace<ArchiveJob>(key);
         var checkpoints = db.InWorkspace<SourceCheckpoint>(key);
@@ -89,20 +89,25 @@ internal sealed partial class ArchiveOperations
         _ => (DashboardConnection.SigningIn, DashboardCaptureState.Off),
     };
 
-    private static IQueryable<TelegramAccount> VisibleAccounts(ArchiveDbContext db, WorkspaceId workspace)
+    private static IQueryable<TelegramAccount> VisibleAccounts(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user)
     {
-        var grants = LocalGrants(db, workspace);
+        var grants = AccountGrants(db, workspace, user);
         return db.InWorkspace<TelegramAccount>(workspace).Where(account => grants.Any(row => row.AccountId == account.AccountId));
     }
 
     private static IQueryable<TelegramAccountGrant> LocalGrants(ArchiveDbContext db, WorkspaceId workspace) =>
-        db.InWorkspace<TelegramAccountGrant>(workspace).Where(row => row.UserId == ArchiveDbContext.LocalUser);
+        AccountGrants(db, workspace, ArchiveDbContext.LocalUser);
 
-    public ReaderSnapshot ReadReaderSnapshot(long workspace, (long Account, long Chat)? conversation = null) =>
+    private static IQueryable<TelegramAccountGrant> AccountGrants(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user) =>
+        db.InWorkspace<TelegramAccountGrant>(workspace).Where(row => row.UserId == user);
+
+    public ReaderSnapshot ReadReaderSnapshot(long workspace, long applicationUser, (long Account, long Chat)? conversation = null) =>
         _database.Read(db =>
         {
             var key = WorkspaceKey(workspace);
-            var accounts = VisibleAccounts(db, key);
+            var accounts = VisibleAccounts(db, key, new(applicationUser));
+            if (conversation is { } requested && !accounts.Any(row => row.AccountId == new TelegramAccountId(requested.Account)))
+                throw MissingTarget();
             var current = db.InWorkspace<CurrentConversation>(key);
             var peers = db.InWorkspace<Peer>(key).Where(peer => peer.Selected ||
                 current.Any(row => row.AccountId == peer.AccountId && row.PeerId == peer.Id));
@@ -165,13 +170,17 @@ internal sealed partial class ArchiveOperations
                         select new
                         {
                             row.Peer.Id, row.Peer.Name, row.Peer.Selected, row.Peer.Kind, row.Time,
+                            row.Peer.TelegramUsername, row.Peer.TelegramParticipants,
                             observed.Body, observed.Outgoing, observed.SenderDisplay, observed.Detail,
                             MediaType = media.Where(item => (ObservationId?)item.ObservationId == row.Latest)
-                                .OrderBy(item => item.Id).Select(item => (CapturedMediaKind?)item.Kind).FirstOrDefault(),
+                                .OrderBy(item => item.Position).Select(item => (CapturedMediaKind?)item.Kind).FirstOrDefault(),
+                            DisplayKind = media.Where(item => (ObservationId?)item.ObservationId == row.Latest)
+                                .OrderBy(item => item.Position).Select(item => item.DisplayKind).FirstOrDefault(),
                         }).AsEnumerable().Select(row =>
             {
                 var kind = (ReaderPeerKind)row.Kind;
-                var preview = ChatPreview(row.Body, row.Outgoing, row.SenderDisplay, row.MediaType, kind, row.Detail);
+                var preview = ChatPreview(row.Body, row.Outgoing, row.SenderDisplay, row.MediaType,
+                    row.DisplayKind, kind, row.Detail) ?? ChatRosterFallback(kind, row.TelegramUsername, row.TelegramParticipants);
                 return new ReaderRosterChat(scope.AccountId, account.Name, row.Id.Value, row.Name, row.Selected,
                     policy.Desired.Value, policy.Applied.Value, kind, preview, row.Time);
             }).ToList();
@@ -256,7 +265,8 @@ internal sealed partial class ArchiveOperations
         return new ReaderAnchor(matches[0].Value, link.Message);
     });
 
-    private static string? ChatPreview(string? body, bool? outgoing, string? sender, CapturedMediaKind? media, ReaderPeerKind kind, string? detail)
+    private static string? ChatPreview(string? body, bool? outgoing, string? sender, CapturedMediaKind? media,
+        ArchivedMediaKind? displayKind, ReaderPeerKind kind, string? detail)
     {
         var text = !string.IsNullOrWhiteSpace(body) ? body
             : ArchivedDetailJson.Read(detail) switch
@@ -265,12 +275,22 @@ internal sealed partial class ArchiveOperations
                 ArchivedMessageDetail.Location location => location.Venue ?? "Location",
                 ArchivedMessageDetail.Contact => "Contact",
                 ArchivedMessageDetail.WebPreview page => page.Title ?? page.Site ?? "Link preview",
-                _ => media switch
+                _ => displayKind switch
                 {
-                    CapturedMediaKind.Photo => "Photo",
-                    CapturedMediaKind.Document => "File",
-                    CapturedMediaKind.Other => "Attachment",
-                    _ => null,
+                    ArchivedMediaKind.Photo => "Photo",
+                    ArchivedMediaKind.Video => "Video",
+                    ArchivedMediaKind.RoundVideo => "Video message",
+                    ArchivedMediaKind.Animation => "Animation",
+                    ArchivedMediaKind.Sticker => "Sticker",
+                    ArchivedMediaKind.Voice => "Voice message",
+                    ArchivedMediaKind.Audio => "Audio",
+                    _ => media switch
+                    {
+                        CapturedMediaKind.Photo => "Photo",
+                        CapturedMediaKind.Document => "File",
+                        CapturedMediaKind.Other => "Attachment",
+                        _ => null,
+                    },
                 },
             };
         if (text is null)
@@ -278,6 +298,24 @@ internal sealed partial class ArchiveOperations
         var prefix = outgoing == true ? "You" : kind == ReaderPeerKind.Group ? sender : null;
         var preview = string.IsNullOrWhiteSpace(prefix) ? text : $"{prefix}: {text}";
         return TruncatePreview(preview);
+    }
+
+    private static string ChatRosterFallback(ReaderPeerKind kind, string? username, int? participants)
+    {
+        if (kind is ReaderPeerKind.Group or ReaderPeerKind.Channel && participants is >= 0)
+        {
+            string unit = kind == ReaderPeerKind.Channel ? "subscriber" : "member";
+            return $"{participants.Value.ToString("N0", CultureInfo.InvariantCulture)} {unit}{(participants == 1 ? "" : "s")}";
+        }
+        if (!string.IsNullOrWhiteSpace(username))
+            return TruncatePreview("@" + username)!;
+        return kind switch
+        {
+            ReaderPeerKind.Person => "Private chat",
+            ReaderPeerKind.Group => "Group",
+            ReaderPeerKind.Channel => "Channel",
+            _ => "Archived chat",
+        };
     }
 
     private static string? TruncatePreview(string? text) =>

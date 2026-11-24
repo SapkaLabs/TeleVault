@@ -27,9 +27,9 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
         OriginalPreviewType? preview = null, string? displayAlt = null);
     bool TryCommitMediaVerification(ArchiveMediaTransfer transfer);
     void DeferMediaTransfer(ArchiveMediaTransfer transfer, ArchiveJobCondition? condition, DateTimeOffset? retryAt = null);
-    IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace);
+    IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace, long applicationUser);
     IReadOnlyList<DashboardAccount> ReadDashboardAccounts(long workspace, long applicationUser);
-    ReaderSnapshot ReadReaderSnapshot(long workspace, (long Account, long Chat)? conversation = null);
+    ReaderSnapshot ReadReaderSnapshot(long workspace, long applicationUser, (long Account, long Chat)? conversation = null);
     ReaderRoster ReadReaderRoster(AccountArchive scope, ReaderRosterCursor? after, int? folder = null, bool archived = false);
     ReaderChatGroups ReadReaderChatGroups(AccountArchive scope);
     ReaderPollHistory ReadReaderPollHistory(AccountArchive scope, ReaderAnchor anchor, ReaderPollCursor? after);
@@ -76,7 +76,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderPreferences ReadReaderPreferences(long workspace);
     ReaderPreferences SaveReaderPreferences(long workspace, ReaderPreferenceChange change);
     ArchiveCursor ReadArchiveCursor(long workspace);
-    ArchiveReplay ReadArchiveReplay(long workspace, ArchiveCursor after);
+    ArchiveReplay ReadArchiveReplay(long workspace, ArchiveCursor after, long applicationUser);
     void MaintainBrowserReplay(long workspace);
     Guid? ReadTelegramRegistration(long workspace);
     bool TrySaveTelegramRegistration(long workspace, Guid? expected, Guid revision);

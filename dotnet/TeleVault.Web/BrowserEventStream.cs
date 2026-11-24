@@ -63,14 +63,15 @@ internal sealed class BrowserEventStream(ReaderOperations operations, OwnerBrows
                         return;
                     }
 
-                    var events = ((ArchiveReplay.Available)page).Events;
+                    var available = (ArchiveReplay.Available)page;
+                    var events = available.Events;
                     foreach (var item in events)
                     {
                         string envelope = JsonSerializer.Serialize(item, options);
                         string id = item.Cursor.Sequence.ToString(CultureInfo.InvariantCulture);
                         await SendAsync(context, grant, $"event: archive\nid: {id}\ndata: {envelope}\n\n", stopped.Token);
-                        cursor = item.Cursor;
                     }
+                    cursor = available.Through;
 
                     if (events.IsEmpty)
                     {
