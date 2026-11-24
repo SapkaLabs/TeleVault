@@ -19,7 +19,7 @@ internal sealed partial class ArchiveOperations
             var documents = db.InAccount<SearchDocument>(scope);
             var retained = from row in Conversation(db, route)
                            join document in documents on row.MessageId equals document.MessageId
-                           join item in db.InAccount<MediaRevision>(scope) on document.ObservationId equals item.ObservationId
+                           join item in ReaderAttachments(db, scope) on document.ObservationId equals item.ObservationId
                            select new
                            {
                                row.PeerId, row.SourceId, row.SentAt, item.Id, item.ObservationId, item.FileName,

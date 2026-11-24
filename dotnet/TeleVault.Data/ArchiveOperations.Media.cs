@@ -125,7 +125,7 @@ internal sealed partial class ArchiveOperations
     }
 
     public bool TryCommitMediaChunk(ArchiveMediaTransfer transfer, MediaChunk? chunk, bool complete, ImmutableArray<byte> reference,
-        OriginalPreviewType? preview = null)
+        OriginalPreviewType? preview = null, string? displayAlt = null)
     {
         if (transfer.Phase != MediaRecoveryPhase.Receiving || !complete && chunk is null || reference.IsDefaultOrEmpty ||
             chunk is not null && chunk.Offset != transfer.Prefix.Length)
@@ -153,6 +153,9 @@ internal sealed partial class ArchiveOperations
             original.Phase = complete ? MediaRecoveryPhase.VerifyStage : MediaRecoveryPhase.Receiving;
             original.RefreshedLocator = reference.ToArray();
             original.Preview ??= preview;
+            if (transfer.Source.Kind == CapturedMediaKind.CustomEmoji && displayAlt is { Length: > 0 and <= 32 } &&
+                !displayAlt.Any(char.IsControl))
+                original.DisplayAlt ??= displayAlt;
             lease.Job.Progress = length;
             AdvanceMedia(db, lease, false);
             return true;
@@ -181,6 +184,8 @@ internal sealed partial class ArchiveOperations
             lease.Original.Phase = phase;
             lease.Original.Checked = transfer.Phase == MediaRecoveryPhase.Publish ? 0 : verified;
             AdvanceMedia(db, lease, phase == MediaRecoveryPhase.Available);
+            if (phase == MediaRecoveryPhase.Available)
+                Notify(db, transfer.Claim.Scope, ArchiveResource.Archive);
             return true;
         });
     }

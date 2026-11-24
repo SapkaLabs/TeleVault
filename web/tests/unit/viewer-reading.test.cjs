@@ -37,6 +37,7 @@ const logic = build({
       export * from "./sticker-animation";
       export * from "./detail-recovery";
       export { viewerVersionChanged } from "./viewer-version";
+      export * from "./custom-emoji";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -499,6 +500,34 @@ test("Viewer version refresh waits for a different verified shell revision", asy
   assert.equal(viewerVersionChanged(revision, revision), false);
   assert.equal(viewerVersionChanged(revision, "unavailable"), false);
   assert.equal(viewerVersionChanged(revision, "b".repeat(64)), true);
+});
+
+test("Archived custom emoji read from the account and retain ordinary text for copying and fallback", async () => {
+  const { CustomEmoji, RichText, reactionLabel, wantsEmojiAnimation, copyEmojiAsText } = await logic;
+  const asset = { media: 92, format: "image", fallback: "🧪" };
+  const heading = renderToStaticMarkup(createElement(RichText, { text: "🧪 proof",
+    entities: [{ kind: "custom_emoji", offset: 0, length: 2, value: "100" }],
+    emoji: { account: 3, ready: true, assets: { "100": asset } },
+  }));
+  assert.match(heading, /custom-emoji-fallback">🧪</);
+  assert.match(heading, /src="\/api\/v1\/accounts\/3\/media\/92\?preview=1"/);
+  assert.match(renderToStaticMarkup(createElement(CustomEmoji, { account: 3, fallback: "" })), /aria-label="Custom emoji">Custom emoji/);
+  assert.equal(reactionLabel({ kind: "custom_emoji", value: "100" }, new Map(),
+    { account: 3, ready: true, assets: { "100": asset } }), "🧪");
+  assert.equal(wantsEmojiAnimation(true, false, false), true);
+  assert.equal(wantsEmojiAnimation(false, false, false), false);
+  assert.equal(wantsEmojiAnimation(true, true, false), false);
+  assert.equal(wantsEmojiAnimation(true, false, true), false);
+  const recorded = new Map();
+  let prevented = false;
+  const selection = { toString: () => "🧪 proof", containsNode: () => true };
+  copyEmojiAsText({
+    currentTarget: { ownerDocument: { getSelection: () => selection }, querySelectorAll: () => [{}] },
+    clipboardData: { setData: (format, value) => recorded.set(format, value) },
+    preventDefault: () => { prevented = true; },
+  });
+  assert.deepEqual([...recorded], [["text/plain", "🧪 proof"]]);
+  assert.equal(prevented, true);
 });
 
 test("Captured tags link to internal scoped search and preserve malformed entity text", async () => {

@@ -5,6 +5,7 @@ namespace TeleVault.Worker.Telegram;
 /// <summary>Decodes the versioned, scope-protected source reference produced by the observation mapper.</summary>
 internal sealed class TelegramOriginalLocation
 {
+    internal const int DeferredEmojiCenter = -1;
     private TelegramOriginalLocation(int dataCenter, IObject location)
     {
         DataCenter = dataCenter;
@@ -27,6 +28,7 @@ internal sealed class TelegramOriginalLocation
         {
             InputPhotoFileLocation { id: > 0, thumb_size.Length: > 0 and <= 8 } => dc > 0,
             InputDocumentFileLocation { id: > 0, thumb_size.Length: 0 } => dc > 0,
+            InputDocument { id: not 0, access_hash: 0, file_reference.Length: 0 } => dc == DeferredEmojiCenter,
             InputWebFileLocation { url.Length: > 0 } => dc == 0,
             InputWebFileGeoPointLocation { geo_point: InputGeoPoint { lat: >= -90 and <= 90, lon: >= -180 and <= 180 },
                 w: >= 16 and <= 1024, h: >= 16 and <= 1024, zoom: >= 13 and <= 20, scale: >= 1 and <= 3 } => dc == 0,
@@ -36,6 +38,11 @@ internal sealed class TelegramOriginalLocation
             throw new InvalidDataException("Invalid Telegram original reference.");
         return new TelegramOriginalLocation(dc, location);
     }
+
+    internal static TelegramOriginalLocation ForDocument(Document document) => new(document.dc_id, new InputDocumentFileLocation
+    {
+        id = document.id, access_hash = document.access_hash, file_reference = document.file_reference ?? [], thumb_size = string.Empty,
+    });
 
     internal bool IsSameVariant(TelegramOriginalLocation renewed) => (Location, renewed.Location) switch
     {

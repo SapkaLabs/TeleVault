@@ -139,7 +139,9 @@ internal sealed partial class ArchiveOperations
             .Select(peer => new SourcePeerId(peer!.Id)).Distinct().ToArray();
         var peers = db.InAccount<Peer>(scope).Where(row => row.Selected && peerIds.Contains(row.SourceId))
             .ToDictionary(row => new TelegramPeer(row.Kind, row.SourceId.Value));
-        var sourceIds = inputs.OfType<MessageObservation>().Select(row => new SourceMessageId(row.MessageId)).Distinct().ToArray();
+        var sourceIds = inputs.OfType<MessageObservation>().Select(row => row.MessageId)
+            .Concat(inputs.OfType<ReactionObservation>().Where(row => !row.CustomEmoji.IsDefaultOrEmpty).Select(row => row.MessageId))
+            .Distinct().Select(id => new SourceMessageId(id)).ToArray();
         var chatIds = peers.Values.Select(row => row.Id).ToArray();
         var messages = db.InAccount<Message>(scope).Where(row => chatIds.Contains(row.PeerId) && sourceIds.Contains(row.SourceId))
             .Include(row => row.Current).ThenInclude(row => row!.Observation)
@@ -157,6 +159,7 @@ internal sealed partial class ArchiveOperations
         var reactions = reactionKeys.Count == 0 ? null : new ReactionCapture(db, batch,
             ReadReactionHeads(db, scope, reactionKeys).ToDictionary(row => new ReaderAnchor(row.Peer, row.Message), row => row.Counts));
         var pins = LoadPinHeads(db, scope, inputs, peers);
+        var emoji = EmojiCapture.Start(db, scope, inputs, messages.Values.Select(item => item.Current?.ObservationId));
         var forumPeers = inputs.Where(input => input is ForumTopicObservation or ForumPinOrder or
                 MessageObservation { State: PresentMessage { TopicDetails: not null } }).Select(InputPeer).OfType<TelegramPeer>()
             .Distinct().Where(peers.ContainsKey).Select(peer => peers[peer].Id).ToArray();
@@ -212,6 +215,10 @@ internal sealed partial class ArchiveOperations
                     outcome = InputOutcome.Captured;
                 changed = true;
             }
+            if (chat is not null && emoji is not null && sourceMessage is { } emojiMessage &&
+                messages.TryGetValue((chat.Id, new(emojiMessage)), out var emojiOwner) &&
+                (observed.GetValueOrDefault(emojiOwner.Id)?.LastOrDefault(row => !row.Deleted) ?? emojiOwner.Current?.Observation) is { } target)
+                changed |= emoji.Record(chat, target, input);
             if (chat is not null && PinEvidence(input) is { } pinEvidence && RecordPin(db, batch, chat.Id, pinEvidence, pins))
             {
                 if (input is PinObservation)

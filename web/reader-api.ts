@@ -53,7 +53,11 @@ const reactionSnapshot = z.object({
   cursor: reactionCursor, observed_at: z.int(), provenance: z.enum(["live", "backfill", "reconciliation", "legacy"]),
   counts: z.array(reactionCount), earlier: z.boolean(),
 });
-const reactionHistory = z.object({ observations: z.array(reactionSnapshot), next: z.nullable(reactionCursor) });
+const emojiAsset = z.object({ media: z.int(), format: z.enum(["image", "video", "tgs"]), fallback: text });
+const emojiAssets = z.optional(z.nullable(z.record(z.string(), emojiAsset)));
+export type EmojiAsset = z.infer<typeof emojiAsset>;
+export type EmojiAssets = Readonly<Record<string, EmojiAsset>>;
+const reactionHistory = z.object({ observations: z.array(reactionSnapshot), next: z.nullable(reactionCursor), emoji: emojiAssets });
 const textEntity = z.object({
   kind: z.enum(["bold", "italic", "underline", "strike", "code", "pre", "quote", "mention", "email",
     "url", "text_url", "spoiler", "hashtag", "cashtag", "custom_emoji"]),
@@ -104,6 +108,7 @@ const timeline = z.object({
   newer: z.boolean(), newest: z.nullable(anchor), migration: z.nullable(migrationView),
   arrivals: z.optional(z.int()),
   topic: z.optional(z.nullable(z.int())),
+  emoji: emojiAssets,
 });
 const forum = z.object({ forum: z.boolean(), topics: z.array(z.object({ id: z.int(), title: z.string(), icon_color: timestamp,
   icon_emoji: text, pinned: z.boolean(), closed: z.boolean(), messages: z.int() })) });
@@ -125,6 +130,7 @@ const revision = z.object({
 const history = z.object({
   account: accountId, anchor, revisions: z.array(revision), next: z.nullable(z.int()),
   current_observation: z.optional(z.nullable(z.int())), first_seen_edited: z.optional(z.boolean()),
+  emoji: emojiAssets,
 });
 const editPreview = z.object({ previous: z.nullable(z.object({ text, observed_at: timestamp })) });
 const editedCursor = z.object({ edited_at: z.int(), observation: z.int() });

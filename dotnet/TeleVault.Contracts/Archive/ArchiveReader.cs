@@ -71,7 +71,8 @@ internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, stri
     [property: JsonIgnore] long? PollId = null, ReaderReactionSnapshot? Reactions = null, bool DetailRecovered = false);
 
 internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summary, IReadOnlyList<ReaderMessage> Rows,
-    bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration, int Arrivals = 0, int? Topic = null);
+    bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration, int Arrivals = 0, int? Topic = null,
+    IReadOnlyDictionary<string, ReaderCustomEmoji>? Emoji = null);
 internal sealed record ReaderForumTopic(int Id, string Title, int? IconColor, string? IconEmoji, bool Pinned, bool Closed, int Messages);
 internal sealed record ReaderForum(bool Forum, IReadOnlyList<ReaderForumTopic> Topics);
 internal sealed record ReaderCalendar(IReadOnlyList<int> ActiveDays);
@@ -83,14 +84,15 @@ internal sealed record ReaderRevision(long Id, string? Text, long? SentAt, long?
     ReaderProvenance Provenance, ReaderResolution Resolution, bool Deleted, IReadOnlyList<ReaderMedia> Media,
     IReadOnlyList<ArchivedTextEntity>? Entities = null, ArchivedMessageDetail? Detail = null, string? MediaSignature = null);
 internal sealed record ReaderHistory(long Account, ReaderAnchor Anchor, IReadOnlyList<ReaderRevision> Revisions, long? Next,
-    long? CurrentObservation = null, bool FirstSeenEdited = false);
+    long? CurrentObservation = null, bool FirstSeenEdited = false, IReadOnlyDictionary<string, ReaderCustomEmoji>? Emoji = null);
 internal sealed record ReaderPollCursor(long Batch, int Ordinal);
 internal sealed record ReaderPollObservation(ReaderPollCursor Cursor, long ObservedAt, ArchivedMessageDetail Detail);
 internal sealed record ReaderPollHistory(IReadOnlyList<ReaderPollObservation> Observations, ReaderPollCursor? Next);
 internal sealed record ReaderReactionCursor(long Batch, int Ordinal);
 internal sealed record ReaderReactionSnapshot(ReaderReactionCursor Cursor, long ObservedAt, ReaderProvenance Provenance,
     IReadOnlyList<ArchivedReactionCount> Counts, bool Earlier);
-internal sealed record ReaderReactionHistory(IReadOnlyList<ReaderReactionSnapshot> Observations, ReaderReactionCursor? Next);
+internal sealed record ReaderReactionHistory(IReadOnlyList<ReaderReactionSnapshot> Observations, ReaderReactionCursor? Next,
+    IReadOnlyDictionary<string, ReaderCustomEmoji>? Emoji = null);
 internal sealed record ReaderEditPreview(string? Text, long? ObservedAt);
 internal sealed record ReaderEditedCursor(long EditedAt, long Observation);
 internal sealed record ReaderEditedMessage(ReaderAnchor Anchor, long Observation, string? Text, long EditedAt);

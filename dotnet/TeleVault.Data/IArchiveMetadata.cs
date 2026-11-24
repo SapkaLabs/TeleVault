@@ -24,7 +24,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ArchiveMediaTransfer? TryClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes);
     RetryArchiveJob RecheckMediaStorage(long workspace, long job, long freeBytes);
     bool TryCommitMediaChunk(ArchiveMediaTransfer transfer, MediaChunk? chunk, bool complete, ImmutableArray<byte> reference,
-        OriginalPreviewType? preview = null);
+        OriginalPreviewType? preview = null, string? displayAlt = null);
     bool TryCommitMediaVerification(ArchiveMediaTransfer transfer);
     void DeferMediaTransfer(ArchiveMediaTransfer transfer, ArchiveJobCondition? condition, DateTimeOffset? retryAt = null);
     IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace);

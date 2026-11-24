@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124231641_RecoverOlderDetails";
+    public override string LastMigrationId => "20261124232655_RetainedCustomEmoji";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -873,6 +873,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("BLOB");
 
+                b.Property<string>("DisplayAlt")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("JobId")
                     .HasColumnType("INTEGER");
 
@@ -957,6 +960,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "Kind", "SourceId")
+                    .HasFilter("\"Kind\" = 4");
 
                 b.HasIndex("WorkspaceId", "AccountId", "ObservationId", "Position")
                     .IsUnique();

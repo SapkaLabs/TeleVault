@@ -24,7 +24,7 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
         UpdateMessagePoll { poll_id: not 0 } poll when poll.peer is null || ReadPeer(poll.peer) is not null => [ReadPollUpdate(poll)],
         UpdateMessageReactions { msg_id: > 0, saved_peer_id: null } change
             when ReadPeer(change.peer) is { } peer && ReadReactions(change.reactions) is { } reactions =>
-            [new ReactionObservation(peer, change.msg_id, reactions)],
+            [new ReactionObservation(peer, change.msg_id, reactions, EmojiOriginals([], reactions))],
         UpdatePinnedMessages { pts: > 0, messages.Length: > 0 } pins when ReadPeer(pins.peer) is { } peer =>
             Pins(peer, pins.messages, pins.pts, pins.flags.HasFlag(UpdatePinnedMessages.Flags.pinned)),
         UpdatePinnedChannelMessages { channel_id: > 0, pts: > 0, messages.Length: > 0 } pins =>
@@ -70,11 +70,14 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
         if (detail is ArchivedMessageDetail.Location location && MapPoint(message.media) is { } point &&
             location.Latitude.HasValue && location.Longitude.HasValue)
             detail = location with { MapPosition = AddMapPreview(point, media), MapPositionAt = edited ?? sent };
+        var entities = TextEntities(message.entities, body.Length);
+        var reactions = ReadReactions(message.reactions);
         var state = new PresentMessage(body, [.. media.Select(item => item.Media)], sent, edited,
-            outgoing, replyTo, sender, message.From is { } from ? display(from) : null, TextEntities(message.entities, body.Length),
+            outgoing, replyTo, sender, message.From is { } from ? display(from) : null, entities,
             ReadForward(message.fwd_from), message.grouped_id == 0 ? null : message.grouped_id,
             detail, message.media is MessageMediaPoll { poll.id: not 0 } poll ? poll.poll.id : null,
-            ReadReactions(message.reactions), message.flags.HasFlag(Message.Flags.pinned), TopicId(message.reply_to, peer));
+            reactions, message.flags.HasFlag(Message.Flags.pinned), TopicId(message.reply_to, peer),
+            CustomEmoji: EmojiOriginals(entities, reactions));
 
         byte[] identity = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -99,6 +102,13 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
         (reply.reply_to_peer_id is null || ReadPeer(reply.reply_to_peer_id) == peer)
             ? reply.reply_to_top_id > 0 ? reply.reply_to_top_id : reply.reply_to_msg_id > 0 ? reply.reply_to_msg_id : null
             : null;
+
+    private ImmutableArray<CapturedEmojiOriginal> EmojiOriginals(ImmutableArray<ArchivedTextEntity> entities, ArchiveReactionSet? reactions) =>
+        [.. entities.Where(item => item.Kind == ArchivedTextKind.CustomEmoji).Select(item => item.Value)
+            .Concat(reactions?.Counts.Where(item => item.Kind == ArchivedReactionKind.CustomEmoji).Select(item => item.Value) ?? [])
+            .Select(CapturedEmojiOriginal.ReadId).OfType<long>().Distinct().Take(CapturedEmojiOriginal.PerObservation)
+            .Select(id => new CapturedEmojiOriginal(id, protect(TelegramCaptureSecret.OriginalReference,
+                Encode(new InputDocument { id = id, file_reference = [] }, TelegramOriginalLocation.DeferredEmojiCenter))))];
 
     private static CapturedForward? ReadForward(MessageFwdHeader? header)
     {

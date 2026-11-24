@@ -325,18 +325,18 @@ public sealed class ApplicationIsolationTests
             };
             return mapper.MapMessage(message, new SourceTransition(0, 3 + index), _ => null);
         }).ToArray();
-        fixture.CommitMapFixture(observations);
+        fixture.CommitFixtures(observations);
         var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
         var mapFile = Path.Combine(fixture.Root, "synthetic-map.png");
         await File.WriteAllBytesAsync(mapFile, bytes);
         var source = new FixtureTelegramMaps(mapFile);
         var store = fixture.CreateBinaryStore();
 
-        Assert.IsFalse(await fixture.FetchMapAsync(fixture.SetMapSelection(false), source, store));
+        Assert.IsFalse(await fixture.DownloadOriginalAsync(fixture.SetMapSelection(false), source, store));
         Assert.IsEmpty(source.RequestedCoordinates);
         var approved = fixture.SetMapSelection(true);
         int steps = 0;
-        while (steps < 20 && await fixture.FetchMapAsync(approved, source, store))
+        while (steps < 20 && await fixture.DownloadOriginalAsync(approved, source, store))
             steps++;
         Assert.IsLessThan(20, steps);
         CollectionAssert.AreEqual(new[] { 12d, 13d, 14d }, source.RequestedCoordinates.ToArray());
@@ -393,7 +393,7 @@ public sealed class ApplicationIsolationTests
         var edited = initial with { EditedAt = 120 };
         MessageObservation Capture(int id, PresentMessage value) =>
             new(peer, id, new SourceTransition(0, id - 16), [(byte)id], value);
-        fixture.CommitMapFixture([Capture(19, initial), Capture(20, initial), Capture(21, initial), Capture(22, edited)]);
+        fixture.CommitFixtures([Capture(19, initial), Capture(20, initial), Capture(21, initial), Capture(22, edited)]);
         var recovery = fixture.DetailRecovery();
         var historyBefore = fixture.Reader.History(principal, scope, new(chat, 19), null);
         var source = new FixtureDetailSource(peer,
@@ -436,7 +436,7 @@ public sealed class ApplicationIsolationTests
         var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
         var principal = PrincipalFixture.Local(WorkspaceA);
         var older = new PresentMessage("Synthetic marked edit", [], SentAt: 110, EditedAt: 120);
-        fixture.CommitMapFixture(Enumerable.Range(100, 68).Select((message, offset) =>
+        fixture.CommitFixtures(Enumerable.Range(100, 68).Select((message, offset) =>
             (CaptureInput)new MessageObservation(peer, message, new SourceTransition(0, 3 + offset), [(byte)message], older)).ToArray());
         var plan = fixture.DetailRecovery().Queue(principal, scope, fixture.FirstChat, new());
         Assert.AreEqual(64, plan.Requested);
@@ -452,6 +452,75 @@ public sealed class ApplicationIsolationTests
             Assert.AreEqual(peer, request.Peer);
             Requested = request.Messages;
             return Task.FromResult(response);
+        }
+    }
+
+    [TestMethod]
+    public async Task CustomEmojiOriginalsDeduplicateWithinTheAccountAndFollowTextAndReactionHistory()
+    {
+        using var fixture = new ArchiveFixture();
+        var mapper = new TelegramObservationMapper((_, bytes) => ImmutableArray.Create(bytes));
+        var telegramPeer = new TL.PeerChat { chat_id = 99 };
+        var message = new TL.Message
+        {
+            id = 19, peer_id = telegramPeer, message = "🧪", date = DateTime.UnixEpoch.AddDays(2),
+            entities = [new TL.MessageEntityCustomEmoji { offset = 0, length = 2, document_id = 184 }],
+        };
+        var observed = mapper.MapMessage(message, new SourceTransition(0, 3), _ => null);
+        var reacted = mapper.MapUpdate(new TL.UpdateMessageReactions
+        {
+            peer = telegramPeer, msg_id = 19,
+            reactions = new TL.MessageReactions
+            {
+                results =
+                [
+                    new TL.ReactionCount { reaction = new TL.ReactionCustomEmoji { document_id = 184 }, count = 4 },
+                    new TL.ReactionCount { reaction = new TL.ReactionCustomEmoji { document_id = -185 }, count = 2 },
+                ],
+            },
+        }, _ => null).Single();
+        fixture.CommitFixtures([observed, reacted]);
+        fixture.CommitFixtures([observed, reacted], fixture.Second);
+        var source = new FixtureTelegramEmoji();
+        var store = fixture.CreateBinaryStore();
+        var scope = fixture.First.Scope;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var chat = fixture.FirstChat;
+        var anchor = new ReaderAnchor(chat, 19);
+        var pending = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest));
+        Assert.IsEmpty(pending.Emoji!);
+        int steps = 0;
+        while (steps < 15 && await fixture.DownloadOriginalAsync(fixture.First, source, store))
+            steps++;
+        CollectionAssert.AreEqual(new long[] { 184, -185 }, source.Documents.ToArray());
+        var timeline = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest));
+        var current = timeline.Rows.Single(row => row.Anchor.Message == 19);
+        Assert.IsEmpty(current.Media);
+        Assert.AreEqual(4, current.Reactions!.Counts.Single(item => item.Value == "184").Count);
+        var reactionEmoji = timeline.Emoji!["-185"];
+        Assert.AreEqual("⭐", reactionEmoji.Fallback);
+        Assert.AreEqual(ReaderCustomEmojiFormat.Image, reactionEmoji.Format);
+        Assert.AreEqual(reactionEmoji, fixture.Reader.ReactionHistory(owner, scope, anchor, null).Emoji!["-185"]);
+        Assert.AreEqual(timeline.Emoji["184"], fixture.Reader.History(owner, scope, anchor, null).Emoji!["184"]);
+        Assert.IsEmpty(fixture.Reader.Timeline(PrincipalFixture.Local(WorkspaceB), fixture.Second.Scope, fixture.SecondChat,
+            new(ReaderTimelinePage.Latest)).Emoji!);
+        Assert.IsNull(fixture.MapOriginals(store).Locate(PrincipalFixture.Local(WorkspaceB), fixture.Second.Scope, new(reactionEmoji.Media)));
+    }
+
+    private sealed class FixtureTelegramEmoji : ITelegramOriginalSource
+    {
+        internal List<long> Documents { get; } = [];
+
+        public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
+        {
+            Assert.AreEqual(0L, offset);
+            Assert.AreEqual(CapturedMediaKind.CustomEmoji, request.Kind);
+            var location = TelegramOriginalLocation.Read(request.ProtectedReference.ToArray());
+            Assert.IsInstanceOfType<TL.InputDocument>(location.Location);
+            Assert.AreEqual(request.SourceId, ((TL.InputDocument)location.Location).id);
+            Documents.Add(request.SourceId);
+            byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
+            return Task.FromResult(new TelegramOriginalChunk(png, true, request.ProtectedReference, request.SourceId > 0 ? "🧪" : "⭐"));
         }
     }
 
@@ -1467,8 +1536,8 @@ public sealed class ApplicationIsolationTests
 
         internal OriginalRepairOperations RepairOperations(IBinaryStore store) => new(_archive, store);
 
-        internal void CommitMapFixture(IReadOnlyList<CaptureInput> observations) =>
-            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null, [.. observations])));
+        internal void CommitFixtures(IReadOnlyList<CaptureInput> observations, LiveCaptureAuthority? authority = null) =>
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority ?? First, 1, Guid.NewGuid(), null, [.. observations])));
 
         internal LiveCaptureAuthority SetMapSelection(bool selected)
         {
@@ -1485,7 +1554,7 @@ public sealed class ApplicationIsolationTests
             return LocalMediaStore.Open(Root, identity, create: true, new FixtureArchiveFiles());
         }
 
-        internal Task<bool> FetchMapAsync(LiveCaptureAuthority authority, ITelegramOriginalSource source, IBinaryStore store) =>
+        internal Task<bool> DownloadOriginalAsync(LiveCaptureAuthority authority, ITelegramOriginalSource source, IBinaryStore store) =>
             new ArchiveMediaDownloader(_archive, store).DownloadAsync(AccessAdmission.ResolveRuntime(authority), authority, source);
 
         internal OriginalOperations MapOriginals(IBinaryStore store) => new(_archive, store);

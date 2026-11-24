@@ -21,6 +21,7 @@ import { PinStrip } from "./pinned-messages";
 import { ForumTopics } from "./forum-topics";
 import { PeerInfoPanel } from "./peer-information";
 import { DetailRecovery } from "./detail-recovery";
+import { copyEmojiAsText } from "./custom-emoji";
 
 type Context =
   | { kind: "details" | "media" }
@@ -142,12 +143,15 @@ export function Conversation({
           : !prior && restore && page.page === "around" ? { kind: "keep", key: keyOf(restore), offset: restore.offset }
           : page.page === "around" ? { kind: "focus", key: keyOf(page.anchor) } : { kind: "bottom" };
         if (prior && mode === "before") {
-          result = { ...result, rows: orderedRows(prior.rows, result.rows, "before"), newer: prior.newer };
+          result = { ...result, emoji: { ...prior.emoji, ...result.emoji },
+            rows: orderedRows(prior.rows, result.rows, "before"), newer: prior.newer };
         } else if (prior && mode === "after") {
-          result = { ...result, rows: orderedRows(prior.rows, result.rows, "after"), older: prior.older };
+          result = { ...result, emoji: { ...prior.emoji, ...result.emoji },
+            rows: orderedRows(prior.rows, result.rows, "after"), older: prior.older };
         } else if (prior && mode === "refresh" && page.page === "around") {
           const updates = new Map(result.rows.map(row => [keyOf(row.anchor), row]));
           result.rows = prior.rows.map(row => updates.get(keyOf(row.anchor)) ?? row);
+          result.emoji = { ...prior.emoji, ...result.emoji };
           result.older = prior.older;
           const last = result.rows.at(-1);
           result.newer = Boolean(result.newest && last && keyOf(last.anchor) !== keyOf(result.newest));
@@ -296,6 +300,7 @@ export function Conversation({
   const verifiedMigration = migration && migration.successor !== null && migration.state !== "unverified" && migration.state !== "needs_selection"
     ? migration : null;
   function renderMessage(row: Message, index: number, rows: Message[], albumTile = false) {
+    const emoji = { account: scope.account, assets: state?.emoji, ready: mediaReady };
     const key = keyOf(row.anchor);
     const prior = rows[index - 1];
     const starts = !sameSenderRun(prior, row, day);
@@ -333,7 +338,7 @@ export function Conversation({
           : <p className="note">{forward.source_name ? `Forwarded from ${forward.source_name} · Original unavailable` : "Forwarded message"}</p>)}
         {row.deleted ? <strong>{service ? "Service event deleted in Telegram"
           : row.deleted_media_kind ? `Deleted ${contentLabel(row.deleted_media_kind).toLowerCase()}` : "Deleted in Telegram"}</strong>
-          : !service && row.text && <RichText text={row.text} entities={row.entities} tagLink={tagLink} />}
+          : !service && row.text && <RichText text={row.text} entities={row.entities} tagLink={tagLink} emoji={emoji} />}
         {!row.deleted && row.detail && <MessageCard detail={row.detail} observed={row.detail_observed_at ?? row.observed_at}
           changed={row.detail_changed} media={row.media} account={scope.account} ready={mediaReady}
           poll={row.detail_recovered ? undefined : { grant, account: scope.account, anchor: row.anchor, lock, revision: sequence }} />}
@@ -354,7 +359,7 @@ export function Conversation({
         {row.deleted && expanded.has(key) && <ObservationHistory grant={grant} account={scope.account} anchor={row.anchor}
           highlighted={hit?.observation} latestContent mediaReady={mediaReady} lock={lock} sequence={sequence} />}
         {row.reactions && (row.reactions.counts.length > 0 || row.reactions.earlier) && <ReactionCard
-          snapshot={row.reactions} grant={grant} account={scope.account} anchor={row.anchor} lock={lock}
+          snapshot={row.reactions} grant={grant} account={scope.account} anchor={row.anchor} lock={lock} emoji={emoji}
           fallbacks={new Map((row.entities ?? []).filter(entity => entity.kind === "custom_emoji" && entity.value && row.text)
             .map(entity => [entity.value!, row.text!.slice(entity.offset, entity.offset + entity.length)]))} />}
         {!row.deleted && row.edited_at !== null ? <EditMarker key={row.observation} grant={grant} account={scope.account}
@@ -366,7 +371,7 @@ export function Conversation({
       </li>
     </Fragment>;
   }
-  return <div className="conversation-space" data-context={context !== null} data-history={context?.kind === "history"}>
+  return <div className="conversation-space" data-context={context !== null} data-history={context?.kind === "history"} onCopy={copyEmojiAsText}>
     <section className="conversation" aria-label="Conversation">
       {active && <WallpaperSurface wallpaper={wallpaper} />}
       <header className="conversation-heading">

@@ -2,6 +2,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { type TextEntity } from "./reader-api";
 import { Follow, type Navigate } from "./dashboard";
 import { isSearchTag } from "./search-tag";
+import { copyEmojiAsText, CustomEmoji, type EmojiDisplay } from "./custom-emoji";
 
 export type TagLink = { path: (token: string) => string; navigate: Navigate };
 
@@ -54,7 +55,8 @@ function Spoiler({ text, children }: { text: string; children: ReactNode }) {
   </span>;
 }
 
-function renderSpans(text: string, from: number, to: number, spans: Span[], insideLink: boolean, tagLink?: TagLink): ReactNode[] {
+function renderSpans(text: string, from: number, to: number, spans: Span[], insideLink: boolean, tagLink?: TagLink,
+  emoji?: EmojiDisplay): ReactNode[] {
   const parts: ReactNode[] = [];
   let cursor = from;
   for (const span of spans) {
@@ -64,7 +66,7 @@ function renderSpans(text: string, from: number, to: number, spans: Span[], insi
     const href = !insideLink ? safeTextLink(entity, value) : null;
     const tag = !insideLink && tagLink && (entity.kind === "hashtag" || entity.kind === "cashtag") && isSearchTag(value)
       ? tagLink : null;
-    const children = renderSpans(text, entity.offset, end, span.children, insideLink || href !== null || tag !== null, tagLink);
+    const children = renderSpans(text, entity.offset, end, span.children, insideLink || href !== null || tag !== null, tagLink, emoji);
     let content: ReactNode;
     switch (entity.kind) {
       case "bold": content = <strong>{children}</strong>; break;
@@ -80,7 +82,8 @@ function renderSpans(text: string, from: number, to: number, spans: Span[], insi
       case "text_url": content = href ? <a href={href} rel="noreferrer" target="_blank">{children}</a> : children; break;
       case "hashtag":
       case "cashtag": content = tag ? <Follow to={tag.path(value)} navigate={tag.navigate}>{children}</Follow> : children; break;
-      case "custom_emoji": content = <span className="custom-emoji-text" aria-label={`Custom emoji ${value}`}>{value}</span>; break;
+      case "custom_emoji": content = <CustomEmoji account={emoji?.account ?? 0} still={emoji?.still} fallback={value}
+        asset={emoji?.ready && entity.value ? emoji.assets?.[entity.value] : undefined} />; break;
       default: content = <span className="archive-entity">{children}</span>;
     }
     parts.push(<Fragment key={`${entity.offset}:${end}:${entity.kind}`}>{content}</Fragment>);
@@ -90,8 +93,10 @@ function renderSpans(text: string, from: number, to: number, spans: Span[], insi
   return parts;
 }
 
-export function RichText({ text, entities, tagLink }: { text: string; entities?: readonly TextEntity[] | null; tagLink?: TagLink }) {
-  return <div className="message-body">{entities?.length
-    ? renderSpans(text, 0, text.length, textSpans(text, entities), false, tagLink)
+export function RichText({ text, entities, tagLink, emoji }: {
+  text: string; entities?: readonly TextEntity[] | null; tagLink?: TagLink; emoji?: EmojiDisplay;
+}) {
+  return <div className="message-body" onCopy={copyEmojiAsText}>{entities?.length
+    ? renderSpans(text, 0, text.length, textSpans(text, entities), false, tagLink, emoji)
     : text}</div>;
 }

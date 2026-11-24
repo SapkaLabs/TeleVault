@@ -196,6 +196,7 @@ internal sealed class MediaAcquisition : IAccountRow
     public OriginalPreviewType? Preview { get; set; }
     public int? VerifiedWidth { get; set; }
     public int? VerifiedHeight { get; set; }
+    public string? DisplayAlt { get; set; }
     public Blob Blob { get; init; } = null!;
 }
 

@@ -140,7 +140,7 @@ internal sealed partial class ArchiveOperations
                     (row.Time ?? 0) == boundary.Time && row.Peer.Id < peerId);
             }
             var observations = db.InAccount<MessageObservationRow>(scope);
-            var media = db.InAccount<MediaRevision>(scope);
+            var media = ReaderAttachments(db, scope);
             var page = visible.OrderByDescending(row => row.Time ?? 0).ThenByDescending(row => row.Peer.Id).Take(RosterSize + 1);
             var rows = (from row in page
                         join observed in observations on row.Latest equals (ObservationId?)observed.Id into latest
@@ -185,7 +185,7 @@ internal sealed partial class ArchiveOperations
         RequireReaderAccount(db, scope);
         var peers = ReaderPeers(db, scope);
         var messages = db.InAccount<CurrentConversation>(scope);
-        var media = db.InAccount<MediaRevision>(scope).Where(row => peers.Any(peer => peer.Id == row.Observation.Message.PeerId));
+        var media = ReaderAttachments(db, scope).Where(row => peers.Any(peer => peer.Id == row.Observation.Message.PeerId));
         if (chat is { } key)
         {
             RequireChat(db, scope, key);
@@ -296,6 +296,8 @@ internal sealed partial class ArchiveOperations
             var forwards = ReaderForwards(db, scope, rows);
             var pollDetails = LatestPollDetails(db, scope, rows);
             var reactions = LatestReactions(db, scope, rows);
+            var emoji = ReadCustomEmoji(db, scope, rows.SelectMany(row => EmojiInText(row.Entities))
+                .Concat(reactions.Values.SelectMany(EmojiInReactions)));
             var recoveryIds = rows.Where(row => !row.Deleted && row.Detail is null).Select(row => new ObservationId(row.Observation)).ToArray();
             var recovered = recoveryIds.Length == 0 ? [] : RecoveredDetails(db, scope)
                 .Where(row => recoveryIds.Contains(row.ObservationId))
@@ -313,7 +315,7 @@ internal sealed partial class ArchiveOperations
                 DetailRecovered = recovered.ContainsKey(new(row.Observation)),
                 Reactions = reactions.GetValueOrDefault(row.Anchor),
             }).ToArray(),
-                older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals, topic);
+                older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals, topic, emoji);
         });
     }
 
@@ -401,7 +403,7 @@ internal sealed partial class ArchiveOperations
             ? conversation.OrderByDescending(row => row.PeerId != route.First).ThenByDescending(row => row.SourceId)
             : conversation.OrderBy(row => row.PeerId != route.First).ThenBy(row => row.SourceId);
         var versions = db.InAccount<MessageObservationRow>(route.Scope);
-        var media = db.InAccount<MediaRevision>(route.Scope);
+        var media = ReaderAttachments(db, route.Scope);
         var results = ordered.Take(limit).Select(row => new
         {
             row.PeerId, row.SourceId, row.ObservationId, row.SentAt, row.Observation.Body, row.Observation.EditedAt,
@@ -621,7 +623,7 @@ internal sealed partial class ArchiveOperations
             bool firstSeenEdited = !retained && db.InAccount<MessageObservationRow>(scope)
                 .Where(row => row.Message.PeerId == chat && row.Message.SourceId == source && !row.Deleted)
                 .OrderBy(row => row.Id).Select(row => row.EditedAt.HasValue).FirstOrDefault();
-            return new ReaderHistory(scope.AccountId, anchor, rows.Take(HistorySize).Select(row => new ReaderRevision(
+            var revisions = rows.Take(HistorySize).Select(row => new ReaderRevision(
                 row.Id.Value, row.Body, row.SentAt, row.EditedAt, row.ObservedAt, row.SenderDisplay, row.Origin,
                 row.Disposition switch
                 {
@@ -629,8 +631,9 @@ internal sealed partial class ArchiveOperations
                     ObservationDisposition.Unresolved => ReaderResolution.Unresolved,
                     _ => ReaderResolution.Confirmed,
                 }, row.Deleted, media.GetValueOrDefault(row.Id, []), ReadTextEntities(row.TextEntities), ArchivedDetailJson.Read(row.Detail),
-                retained ? null : MediaSignature(scope, media.GetValueOrDefault(row.Id, [])))).ToArray(),
-                rows.Count > HistorySize ? rows[HistorySize - 1].Id.Value : null, current, firstSeenEdited);
+                retained ? null : MediaSignature(scope, media.GetValueOrDefault(row.Id, [])))).ToArray();
+            return new ReaderHistory(scope.AccountId, anchor, revisions, rows.Count > HistorySize ? rows[HistorySize - 1].Id.Value : null,
+                current, firstSeenEdited, ReadCustomEmoji(db, scope, revisions.SelectMany(row => EmojiInText(row.Entities))));
         });
     }
 
@@ -647,7 +650,7 @@ internal sealed partial class ArchiveOperations
         var peers = db.InAccount<Peer>(scope);
         var owners = db.InAccount<AccountControl>(scope);
         var recovered = RecoveredDetails(db, scope);
-        var mediaQuery = db.InAccount<MediaRevision>(scope);
+        var mediaQuery = ReaderAttachments(db, scope);
         if (!compare)
             mediaQuery = mediaQuery.Where(item => item.Kind != CapturedMediaKind.Other || item.SourceId != null ||
                 item.Mime != null || item.FileName != null || item.Length != null || item.ProtectedLocator != null ||

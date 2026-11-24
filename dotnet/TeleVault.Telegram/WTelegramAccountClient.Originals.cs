@@ -16,6 +16,14 @@ internal sealed partial class WTelegramAccountClient
         TelegramOriginalLocation original;
         try { original = ReadOriginalLocation(encrypted); }
         catch (CryptographicException) { throw new TelegramOriginalUnavailableException(); }
+        if (request.Kind == CapturedMediaKind.CustomEmoji)
+        {
+            if (offset != 0 || original.Location is not InputDocument emoji || emoji.id != request.SourceId)
+                throw new TelegramOriginalUnavailableException();
+            return await DownloadEmojiAsync(emoji.id, encrypted);
+        }
+        if (original.Location is InputDocument)
+            throw new TelegramOriginalUnavailableException();
         byte[]? bytes = await DownloadChunkAsync(original, offset, request.Length);
         if (bytes is null)
         {
@@ -29,6 +37,29 @@ internal sealed partial class WTelegramAccountClient
             throw new TelegramOriginalUnavailableException();
         bool complete = request.Length is { } size ? offset + bytes.Length == size : bytes.Length < MediaChunk.MaximumLength;
         return new TelegramOriginalChunk(bytes, complete, encrypted);
+    }
+
+    private async Task<TelegramOriginalChunk> DownloadEmojiAsync(long id, ImmutableArray<byte> reference)
+    {
+        var documents = await ReadCaptureAsync(() => _client.Messages_GetCustomEmojiDocuments([id]));
+        var matching = documents.OfType<Document>().Where(document => document.id == id).Take(2).ToArray();
+        if (matching is not [{ dc_id: > 0, size: > 0 and <= CapturedEmojiOriginal.MaximumBytes } document] ||
+            document.attributes?.OfType<DocumentAttributeCustomEmoji>().FirstOrDefault() is not { } classification)
+            throw new TelegramOriginalUnavailableException();
+        var bytes = await DownloadChunkAsync(TelegramOriginalLocation.ForDocument(document), 0, document.size);
+        if (bytes is null || bytes.Length != document.size)
+            throw new TelegramOriginalUnavailableException();
+        bool recognized = (document.mime_type, OriginalPreviewTypes.FromPrefix(bytes)) switch
+        {
+            ("image/webp", OriginalPreviewType.Webp) or ("image/png", OriginalPreviewType.Png) or
+            ("video/webm", OriginalPreviewType.Webm) => true,
+            ("application/x-tgsticker", null) => bytes is [0x1f, 0x8b, 8, ..],
+            _ => false,
+        };
+        if (!recognized)
+            throw new TelegramOriginalUnavailableException();
+        string? alt = classification.alt is { Length: > 0 and <= 32 } value && !value.Any(char.IsControl) ? value : null;
+        return new(bytes, true, reference, alt);
     }
 
     private Task<byte[]?> DownloadChunkAsync(TelegramOriginalLocation original, long offset, long? length) =>

@@ -226,6 +226,8 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<MediaRevision>().HasOne(row => row.Observation).WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.ObservationId });
         model.Entity<MediaRevision>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.ObservationId, row.Position }).IsUnique();
+        model.Entity<MediaRevision>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Kind, row.SourceId })
+            .HasFilter("\"Kind\" = 4");
         Scoped<ArchivedTranscript>(model).HasKey(row => row.Id);
         model.Entity<ArchivedTranscript>().HasOne(row => row.Media).WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });

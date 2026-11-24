@@ -10,6 +10,7 @@ import { audioTrack, useArchiveAudio } from "./archive-audio";
 import { StickerPreview } from "./sticker-preview";
 import { MessageCard } from "./message-card";
 import { TranscriptDisclosure, type TranscriptAccess } from "./transcripts";
+import { type EmojiAssets } from "./reader-api";
 
 const mediaLabels: Record<Media["state"], string> = {
   pending: "Waiting to download",
@@ -115,19 +116,20 @@ function changedText(oldText: string, newText: string) {
   };
 }
 
-function RevisionBody({ item, account, mediaReady, tagLink }: {
-  item: Revision; account: ChatScope["account"]; mediaReady: boolean; tagLink?: TagLink;
+function RevisionBody({ item, account, mediaReady, tagLink, assets }: {
+  item: Revision; account: ChatScope["account"]; mediaReady: boolean; tagLink?: TagLink; assets?: EmojiAssets | null;
 }) {
   return <>
-    {item.detail?.kind !== "service" && item.text && <RichText text={item.text} entities={item.entities} tagLink={tagLink} />}
+    {item.detail?.kind !== "service" && item.text && <RichText text={item.text} entities={item.entities} tagLink={tagLink}
+      emoji={{ account, assets, ready: mediaReady, still: true }} />}
     {item.detail && <MessageCard detail={item.detail} observed={item.seen_at} media={item.media} account={account} ready={mediaReady} />}
     <MediaList items={item.media} account={account} ready={mediaReady} />
     {!item.text && !item.detail && !item.media.length && <p className="note">No content in this observation.</p>}
   </>;
 }
 
-export function RevisionComparison({ earlier, later, account, mediaReady, tagLink }: {
-  earlier: Revision; later: Revision; account: ChatScope["account"]; mediaReady: boolean; tagLink?: TagLink;
+export function RevisionComparison({ earlier, later, account, mediaReady, tagLink, assets }: {
+  earlier: Revision; later: Revision; account: ChatScope["account"]; mediaReady: boolean; tagLink?: TagLink; assets?: EmojiAssets | null;
 }) {
   const { dateTime } = useDisplayTime();
   const changes = capturedChanges(earlier, later);
@@ -136,14 +138,14 @@ export function RevisionComparison({ earlier, later, account, mediaReady, tagLin
     <section aria-label="Earlier captured version">
       <h3>Earlier capture</h3>
       <p className="note">{dateTime(earlier.seen_at)}</p>
-      <RevisionBody item={earlier} account={account} mediaReady={mediaReady} tagLink={tagLink} />
+      <RevisionBody item={earlier} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets} />
       {diff?.removed && <div className="revision-diff"><strong>Removed text</strong>
         <p>{diff.before}<del>{diff.removed}</del>{diff.after}</p></div>}
     </section>
     <section aria-label="Later captured version">
       <h3>Later capture</h3>
       <p className="note">{dateTime(later.seen_at)}</p>
-      <RevisionBody item={later} account={account} mediaReady={mediaReady} tagLink={tagLink} />
+      <RevisionBody item={later} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets} />
       {diff?.added && <div className="revision-diff"><strong>Added text</strong>
         <p>{diff.before}<ins>{diff.added}</ins>{diff.after}</p></div>}
     </section>
@@ -170,7 +172,8 @@ export function ObservationHistory({ grant, account, anchor, highlighted, startA
         ? await loadRetained(grant, account, anchor, highlighted, controller.signal)
         : await loadHistory(grant, account, anchor, after ?? start, controller.signal);
       if (!controller.signal.aborted) setHistory(current => current && after !== null
-        ? { ...page, revisions: [...current.revisions.filter(row => !page.revisions.some(item => item.id === row.id)), ...page.revisions] }
+        ? { ...page, emoji: { ...current.emoji, ...page.emoji },
+          revisions: [...current.revisions.filter(row => !page.revisions.some(item => item.id === row.id)), ...page.revisions] }
         : page);
     })().catch((failure: unknown) => {
       if (controller.signal.aborted) return;
@@ -221,8 +224,8 @@ export function ObservationHistory({ grant, account, anchor, highlighted, startA
           {comparing ? "Close comparison" : "Compare with earlier capture"}
         </button>}
         {comparing
-          ? <RevisionComparison earlier={comparing} later={item} account={account} mediaReady={mediaReady} tagLink={tagLink} />
-          : <RevisionBody item={item} account={account} mediaReady={mediaReady} tagLink={tagLink} />}
+          ? <RevisionComparison earlier={comparing} later={item} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={history.emoji} />
+          : <RevisionBody item={item} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={history.emoji} />}
       </li>; })}
     </ol>
     {history?.next != null && <button className="quiet" onClick={() => setAfter(history.next)}>More observations</button>}

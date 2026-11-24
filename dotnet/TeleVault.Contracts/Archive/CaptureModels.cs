@@ -47,14 +47,15 @@ internal sealed record LiveCaptureBatch(
                     if (message.State is PresentMessage present &&
                         (Encoding.UTF8.GetByteCount(present.Body) > 16 * 1024 ||
                          present.ReplyTo is <= 0 || present.Media.IsDefault || present.Media.Length > MaxInputs ||
-                         present.Topic is <= 0 || present.TopicDetails is { } details && !details.IsValid))
+                         present.Topic is <= 0 || present.TopicDetails is { } details && !details.IsValid ||
+                         !CapturedEmojiOriginal.IsValid(present.CustomEmoji)))
                         throw new ArgumentException("Invalid captured message state.");
                     break;
                 case UnresolvedCapture unresolved when unresolved.MessageId is <= 0 ||
                                                        unresolved.ProtectedEvidence.IsDefault ||
                                                        unresolved.ProtectedEvidence.Length > MaxProtectedBytes:
                     throw new ArgumentException("Invalid unresolved source evidence.");
-                case ReactionObservation { MessageId: <= 0 }:
+                case ReactionObservation reaction when reaction.MessageId <= 0 || !CapturedEmojiOriginal.IsValid(reaction.CustomEmoji):
                     throw new ArgumentException("Invalid reaction observation anchor.");
                 case PinObservation { MessageId: <= 0 } or PinObservation { Pts: <= 0 }:
                     throw new ArgumentException("Invalid captured pin evidence.");
@@ -116,7 +117,8 @@ internal sealed record UnresolvedCapture(
 
 internal sealed record OutsideMessageArchive : CaptureInput;
 internal sealed record PollObservation(long Poll, TelegramPeer? Peer, int? MessageId, ArchivedMessageDetail.Poll Details) : CaptureInput;
-internal sealed record ReactionObservation(TelegramPeer Peer, int MessageId, ArchiveReactionSet Reactions) : CaptureInput;
+internal sealed record ReactionObservation(TelegramPeer Peer, int MessageId, ArchiveReactionSet Reactions,
+    ImmutableArray<CapturedEmojiOriginal> CustomEmoji = default) : CaptureInput;
 internal sealed record PinObservation(TelegramPeer Peer, int MessageId, bool Pinned, int Pts) : CaptureInput;
 internal sealed record ForumTopicObservation(TelegramPeer Peer, CapturedForumTopic Topic) : CaptureInput;
 internal sealed record ForumPinOrder(TelegramPeer Peer, ImmutableArray<int> Pinned) : CaptureInput;
@@ -139,7 +141,7 @@ internal sealed record PresentMessage(
     bool? Outgoing = null, int? ReplyTo = null, TelegramPeer? Sender = null, string? SenderDisplay = null,
     ImmutableArray<ArchivedTextEntity> Entities = default, CapturedForward? Forward = null, long? Album = null,
     ArchivedMessageDetail? Detail = null, long? PollId = null, ArchiveReactionSet? Reactions = null, bool Pinned = false,
-    int? Topic = null, CapturedForumTopic? TopicDetails = null)
+    int? Topic = null, CapturedForumTopic? TopicDetails = null, ImmutableArray<CapturedEmojiOriginal> CustomEmoji = default)
     : CapturedMessageState;
 
 internal sealed record CapturedForward(TelegramPeer? Peer, int? Post);
@@ -149,7 +151,7 @@ internal sealed record ArchivedTextEntity(ArchivedTextKind Kind, int Offset, int
 
 internal sealed record DeletedMessage : CapturedMessageState;
 
-internal enum CapturedMediaKind { Photo = 1, Document = 2, Other = 3 }
+internal enum CapturedMediaKind { Photo = 1, Document = 2, Other = 3, CustomEmoji = 4 }
 internal enum ArchivedMediaKind { Photo, Video, Animation, RoundVideo, Sticker, Voice, Audio, File, Other }
 
 internal sealed record CapturedMedia(

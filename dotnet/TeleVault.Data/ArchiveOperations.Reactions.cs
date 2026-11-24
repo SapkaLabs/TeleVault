@@ -61,7 +61,9 @@ internal sealed partial class ArchiveOperations
                 .AsEnumerable().Select(row => new ReaderReactionSnapshot(new(row.BatchId.Value, row.Ordinal), row.ObservedAt, row.Origin,
                     ArchiveReactionSet.FromArchiveJson(row.Counts), row.Earlier))
                 .ToArray();
-            return new ReaderReactionHistory(items.Take(pageSize).ToArray(), items.Length > pageSize ? items[pageSize - 1].Cursor : null);
+            var page = items.Take(pageSize).ToArray();
+            return new ReaderReactionHistory(page, items.Length > pageSize ? items[pageSize - 1].Cursor : null,
+                ReadCustomEmoji(db, scope, page.SelectMany(EmojiInReactions)));
         });
     }
 }

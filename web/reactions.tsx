@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadReactionHistory, type Anchor, type ReactionCount, type ReactionHistory, type ReactionSnapshot } from "./reader-api";
+import { copyEmojiAsText, CustomEmoji, type EmojiDisplay } from "./custom-emoji";
 
 type Change = { count: ReactionCount; prior: number; kind: "dropped" | "decreased" | "returned" | "increased" | "appeared" };
 const signature = (count: ReactionCount) => `${count.kind}:${count.value}`;
@@ -40,54 +41,61 @@ export function reactionChanges(observations: ReactionSnapshot[]) {
 
 type EmojiFallbacks = ReadonlyMap<string, string>;
 
-export function reactionLabel(reaction: ReactionCount, fallbacks: EmojiFallbacks) {
-  if (reaction.kind === "custom_emoji") return fallbacks.get(reaction.value) ?? "Custom emoji";
+export function reactionLabel(reaction: ReactionCount, fallbacks: EmojiFallbacks, emoji?: EmojiDisplay) {
+  if (reaction.kind === "custom_emoji") return fallbacks.get(reaction.value) ?? emoji?.assets?.[reaction.value]?.fallback ?? "Custom emoji";
   return reaction.kind === "paid" ? "Telegram Star" : reaction.value;
 }
 
-function ReactionCountList({ counts, fallbacks }: { counts: ReactionCount[]; fallbacks: EmojiFallbacks }) {
+function ReactionCountList({ counts, fallbacks, emoji }: { counts: ReactionCount[]; fallbacks: EmojiFallbacks; emoji?: EmojiDisplay }) {
   if (!counts.length) return <p className="note">No reactions in this observation.</p>;
-  return <ul className="reaction-counts" aria-label="Observed reaction counts">
-    {counts.map(count => <li key={signature(count)} aria-label={`${reactionLabel(count, fallbacks)}, ${count.count}`}>
-      <span>{count.kind === "paid" ? "⭐" : reactionLabel(count, fallbacks)}</span>
-      <strong>{count.count.toLocaleString()}</strong>
-    </li>)}
+  return <ul className="reaction-counts" aria-label="Observed reaction counts" onCopy={copyEmojiAsText}>
+    {counts.map(count => {
+      const label = reactionLabel(count, fallbacks, emoji);
+      return <li key={signature(count)} aria-label={`${label}, ${count.count}`}>
+        {count.kind === "custom_emoji" ? <CustomEmoji account={emoji?.account ?? 0} fallback={label} still={emoji?.still}
+          asset={emoji?.ready ? emoji.assets?.[count.value] : undefined} />
+          : <span>{count.kind === "paid" ? "⭐" : label}</span>}
+        <strong>{count.count.toLocaleString()}</strong>
+      </li>;
+    })}
   </ul>;
 }
 
-export function ReactionHistoryList({ observations, fallbacks }: { observations: ReactionSnapshot[]; fallbacks: EmojiFallbacks }) {
+export function ReactionHistoryList({ observations, fallbacks, emoji }: {
+  observations: ReactionSnapshot[]; fallbacks: EmojiFallbacks; emoji?: EmojiDisplay;
+}) {
   const { dateTime } = useDisplayTime();
   const changes = reactionChanges(observations);
   return <ol>{observations.map(item => {
     const transition = changes.get(cursorKey(item));
     return <li key={cursorKey(item)}>
       <p className="note">Observed <time dateTime={new Date(item.observed_at * 1000).toISOString()}>{dateTime(item.observed_at)}</time></p>
-      <ReactionCountList counts={item.counts} fallbacks={fallbacks} />
+      <ReactionCountList counts={item.counts} fallbacks={fallbacks} emoji={emoji && { ...emoji, still: true }} />
       {transition && transition.length > 0 && <ul className="reaction-changes">{transition.map(change => <li key={signature(change.count)}>
-        {reactionLabel(change.count, fallbacks)} · {changeLabels[change.kind]} · {change.prior.toLocaleString()} → {change.count.count.toLocaleString()}
+        {reactionLabel(change.count, fallbacks, emoji)} · {changeLabels[change.kind]} · {change.prior.toLocaleString()} → {change.count.count.toLocaleString()}
       </li>)}</ul>}
       {!item.earlier && <p className="note">First captured reaction state</p>}
     </li>;
   })}</ol>;
 }
 
-export function ReactionCard({ snapshot, fallbacks, grant, account, anchor, lock }: {
+export function ReactionCard({ snapshot, fallbacks, grant, account, anchor, lock, emoji }: {
   snapshot: ReactionSnapshot; fallbacks: EmojiFallbacks; grant: BrowserGrant;
-  account: ChatScope["account"]; anchor: Anchor; lock: () => void;
+  account: ChatScope["account"]; anchor: Anchor; lock: () => void; emoji?: EmojiDisplay;
 }) {
   const id = useId();
   const [show, setShow] = useState(false);
   return <div className="message-reactions">
-    <ReactionCountList counts={snapshot.counts} fallbacks={fallbacks} />
+    <ReactionCountList counts={snapshot.counts} fallbacks={fallbacks} emoji={emoji} />
     {snapshot.earlier && <button className="quiet" aria-expanded={show} aria-controls={show ? id : undefined}
       onClick={() => setShow(value => !value)}>{show ? "Hide reaction history" : "Reaction history"}</button>}
     {show && <ReactionHistoryPanel id={id} key={cursorKey(snapshot)} grant={grant} account={account}
-      anchor={anchor} lock={lock} fallbacks={fallbacks} />}
+      anchor={anchor} lock={lock} fallbacks={fallbacks} ready={emoji?.ready === true} />}
   </div>;
 }
 
-function ReactionHistoryPanel({ id, grant, account, anchor, lock, fallbacks }: {
-  id: string; grant: BrowserGrant; account: ChatScope["account"]; anchor: Anchor; lock: () => void; fallbacks: EmojiFallbacks;
+function ReactionHistoryPanel({ id, grant, account, anchor, lock, fallbacks, ready }: {
+  id: string; grant: BrowserGrant; account: ChatScope["account"]; anchor: Anchor; lock: () => void; fallbacks: EmojiFallbacks; ready: boolean;
 }) {
   const [after, setAfter] = useState<ReactionSnapshot["cursor"] | null>(null);
   const [history, setHistory] = useState<ReactionHistory | null>(null);
@@ -104,7 +112,8 @@ function ReactionHistoryPanel({ id, grant, account, anchor, lock, fallbacks }: {
       setHistory(prior => {
         if (!after || !prior) return result;
         const present = new Set(prior.observations.map(cursorKey));
-        return { ...result, observations: [...prior.observations, ...result.observations.filter(row => !present.has(cursorKey(row)))] };
+        return { ...result, emoji: { ...prior.emoji, ...result.emoji },
+          observations: [...prior.observations, ...result.observations.filter(row => !present.has(cursorKey(row)))] };
       });
     }).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
@@ -119,7 +128,8 @@ function ReactionHistoryPanel({ id, grant, account, anchor, lock, fallbacks }: {
     {loading && <p role="status">Loading reaction observations…</p>}
     {error && <p className="error" role="alert">Could not load reaction observations.{" "}
       <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
-    {!!history?.observations.length && <ReactionHistoryList observations={history.observations} fallbacks={fallbacks} />}
+    {!!history?.observations.length && <ReactionHistoryList observations={history.observations} fallbacks={fallbacks}
+      emoji={{ account, assets: history.emoji, ready, still: true }} />}
     {history?.next && <button className="quiet" disabled={loading} onClick={() => setAfter(history.next)}>Earlier observations</button>}
   </section>;
 }

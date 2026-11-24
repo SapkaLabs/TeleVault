@@ -16,7 +16,7 @@ internal sealed partial class ArchiveOperations
             var pins = db.InAccount<ArchivedPin>(scope).Where(row => row.PeerId == peer);
             var documents = db.InAccount<SearchDocument>(scope).Where(row => row.PeerId == peer);
             var observations = db.InAccount<MessageObservationRow>(scope);
-            var media = db.InAccount<MediaRevision>(scope);
+            var media = ReaderAttachments(db, scope);
             var history = from pin in pins
                           where pin.Pinned && pin.Changed && !pins.Any(row => row.SourceId == pin.SourceId && row.Id > pin.Id && row.Pinned && row.Changed)
                           join document in documents on pin.SourceId equals document.SourceId into matches
