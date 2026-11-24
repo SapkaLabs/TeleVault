@@ -9,7 +9,7 @@ export type LightboxSelection = { items: GalleryItem[]; index: number; trigger: 
 
 export function canOpenLightbox(media: Media) {
   return media.state === "available" && (media.kind === "photo" || media.kind === "video" || media.kind === "animation") &&
-    (media.preview?.startsWith("image/") === true || media.preview === "video/mp4");
+    (media.preview?.startsWith("image/") === true || media.preview?.startsWith("video/") === true);
 }
 
 export function lightboxQueue(items: GalleryItem[], selected: number) {

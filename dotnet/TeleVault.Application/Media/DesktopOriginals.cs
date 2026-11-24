@@ -78,6 +78,7 @@ internal sealed class DesktopOriginals(OriginalOperations originals, IArchiveDes
                 OriginalPreviewType.Mp3 => ArchiveOpenFormat.Mp3,
                 OriginalPreviewType.Mp4 => ArchiveOpenFormat.Mp4,
                 OriginalPreviewType.M4a => ArchiveOpenFormat.M4a,
+                OriginalPreviewType.Webm => ArchiveOpenFormat.Webm,
                 _ => null,
             };
         }

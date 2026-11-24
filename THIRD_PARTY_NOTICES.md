@@ -61,6 +61,10 @@ The [package recipe](docs/implementation/windows-package.md) creates an artifact
 
 Entity Framework Core 11.0.0 and its relational extensions implement shared archive operations. The SQLite provider uses EF Core SQLite and Microsoft.Data.Sqlite 11.0.0. The EF Core design package is a build dependency for migration authoring. All use the same MIT notice included in the Windows package. [EF Core source license](https://github.com/dotnet/efcore/blob/v11.0.0/LICENSE.txt) · [Packaged copy](scripts/windows/package/dotnet-licenses/Microsoft.Data.Sqlite-LICENSE.txt)
 
+## Viewer sticker rendering
+
+Lottie Web 5.13.0 supplies the bundled light Canvas renderer for retained TGS animations. [Upstream MIT license](https://github.com/airbnb/lottie-web/blob/v5.13.0/LICENSE.md) · [Packaged copy](scripts/windows/package/dotnet-licenses/LottieWeb-LICENSE.txt)
+
 ## .NET diagnostic file writer
 
 The Windows package ships Serilog 4.4.0, Serilog.Sinks.File 7.0.0 and Serilog.Formatting.Compact 3.0.0, all licensed under Apache-2.0 by the Serilog contributors. The sink rolls diagnostic files and the formatter writes compact JSON events. [Serilog source](https://github.com/serilog/serilog/tree/497f80fda4f9e8f98b9c13ba34b1f0530f8c4449) · [File sink source](https://github.com/serilog/serilog-sinks-file/tree/23c732a8658a0df2a5434fe69b0011800b14f0da) · [Compact formatter source](https://github.com/serilog/serilog-formatting-compact/tree/8472ad8ccb97432ca7efbe78d8bc0eaf61db5356) · [Packaged license](scripts/windows/package/dotnet-licenses/Serilog-LICENSE.txt)

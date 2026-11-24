@@ -23,6 +23,7 @@ public sealed class WindowsArchiveDesktopShell : IArchiveDesktopShell
                 ArchiveOpenFormat.Mp3 => ".mp3",
                 ArchiveOpenFormat.Mp4 => ".mp4",
                 ArchiveOpenFormat.M4a => ".m4a",
+                ArchiveOpenFormat.Webm => ".webm",
                 _ => throw new ArgumentOutOfRangeException(nameof(format)),
             };
             var execution = new ShellExecution

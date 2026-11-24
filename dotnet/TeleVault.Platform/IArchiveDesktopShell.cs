@@ -1,6 +1,6 @@
 namespace TeleVault.Platform;
 
-public enum ArchiveOpenFormat { Jpeg, Png, Gif, Webp, Wav, Ogg, Mp3, Mp4, M4a }
+public enum ArchiveOpenFormat { Jpeg, Png, Gif, Webp, Wav, Ogg, Mp3, Mp4, M4a, Webm }
 
 public interface IArchiveDesktopShell
 {

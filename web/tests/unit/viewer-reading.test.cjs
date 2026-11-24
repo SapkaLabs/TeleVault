@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { readFileSync } = require("node:fs");
+const { gzipSync } = require("node:zlib");
 const { test } = require("node:test");
 const { build } = require("esbuild");
 const { createElement } = require("react");
@@ -33,6 +34,7 @@ const logic = build({
       export * from "./forum-topics";
       export * from "./peer-information";
       export * from "./message-information";
+      export * from "./sticker-animation";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -303,6 +305,47 @@ test("Message details keep deleted provenance and select adjacent scoped message
   const metadataOnly = renderToStaticMarkup(createElement(MessageFacts, { ...props, local: { grant: "synthetic", lock() {} },
     info: { ...info, local_file_actions: true, media: [{ ...info.media[0], state: "unavailable" }] } }));
   assert.doesNotMatch(metadataOnly, /Show in folder|Copy archive path|Open on desktop/);
+});
+
+test("Sticker playback caps visible animations and validates bounded local TGS input", async () => {
+  const { animationBudget, decodeSticker, inlineStickerAnimation, MediaList, stickerFormat, wantsAnimation } = await logic;
+  const pool = animationBudget(4);
+  const actors = Array.from({ length: 6 }, () => Symbol());
+  let changes = 0;
+  const unsubscribe = pool.subscribe(() => changes++);
+  actors.forEach(actor => pool.update(actor, true));
+  assert.deepEqual(actors.map(pool.active), [true, true, true, true, false, false]);
+  pool.update(actors[1], false);
+  assert.deepEqual(actors.map(pool.active), [true, false, true, true, true, false]);
+  assert.equal(changes, 5);
+  unsubscribe();
+  pool.update(actors[0], false);
+  assert.equal(changes, 5);
+  assert.equal(wantsAnimation(false, false, "play"), false);
+  assert.equal(wantsAnimation(true, true, "system"), false);
+  assert.equal(wantsAnimation(true, true, "play"), true);
+  assert.equal(wantsAnimation(true, false, "pause"), false);
+
+  const base = { w: 512, h: 512, fr: 60, ip: 0, op: 120, v: "5.7.0", layers: [{ ty: 4, shapes: [] }] };
+  const input = new Blob([gzipSync(JSON.stringify(base))]).stream();
+  assert.deepEqual(await decodeSticker(input), base);
+  assert.throws(() => inlineStickerAnimation({ ...base, assets: [{ id: "external", p: "https://example.test/external.png" }] }));
+  assert.throws(() => inlineStickerAnimation({ ...base, layers: [{ ty: 0, refId: "cycle" }],
+    assets: [{ id: "cycle", layers: [{ ty: 0, refId: "cycle" }] }] }));
+  assert.throws(() => inlineStickerAnimation({ ...base, layers: [{ ty: 4, ks: { x: "untrusted expression" } }] }));
+  const oversized = new Blob([gzipSync(JSON.stringify({ ...base, filler: "a".repeat(600_000) }))]).stream();
+  await assert.rejects(decodeSticker(oversized), /too large/);
+
+  const item = { id: 91, state: "available", kind: "sticker", name: "Synthetic sticker", mime: "image/x-unsupported", preview: null };
+  assert.equal(stickerFormat(item), "unsupported");
+  assert.equal(stickerFormat({ ...item, preview: "image/webp" }), "image");
+  assert.equal(stickerFormat({ ...item, preview: "video/webm" }), "video");
+  assert.equal(stickerFormat({ ...item, mime: "application/x-tgsticker" }), "tgs");
+  const readOnly = renderToStaticMarkup(createElement(MediaList, { items: [item], account: 2, ready: false, inline: true }));
+  assert.doesNotMatch(readOnly, /Save original|<video/);
+  const allowed = renderToStaticMarkup(createElement(MediaList, { items: [item], account: 2, ready: true, inline: true }));
+  assert.match(allowed, /Sticker preview unavailable/);
+  assert.match(allowed, /\/api\/v1\/accounts\/2\/media\/91/);
 });
 
 test("Export selections use display-zone dates and allow either end to be cleared", async () => {

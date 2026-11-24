@@ -11,7 +11,7 @@ export function GalleryThumbnail({ item, source, label }: { item: Media; source:
   const frame = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
-  const video = item.preview === "video/mp4";
+  const video = item.preview?.startsWith("video/") === true;
 
   useEffect(() => {
     const element = frame.current;

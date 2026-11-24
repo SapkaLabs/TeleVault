@@ -1,6 +1,6 @@
 namespace TeleVault.Worker.Storage;
 
-internal enum OriginalPreviewType { Jpeg = 1, Png = 2, Wav = 3, Mp4 = 4, Ogg = 5, Gif = 6, Webp = 7, Mp3 = 8, M4a = 9 }
+internal enum OriginalPreviewType { Jpeg = 1, Png = 2, Wav = 3, Mp4 = 4, Ogg = 5, Gif = 6, Webp = 7, Mp3 = 8, M4a = 9, Webm = 10 }
 
 internal static class OriginalPreviewTypes
 {
@@ -18,6 +18,10 @@ internal static class OriginalPreviewTypes
             return OriginalPreviewType.Gif;
         if (IsMp3(bytes))
             return OriginalPreviewType.Mp3;
+        ReadOnlySpan<byte> ebml = [0x1a, 0x45, 0xdf, 0xa3];
+        ReadOnlySpan<byte> webm = [0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d];
+        if (bytes.StartsWith(ebml) && bytes[..Math.Min(256, bytes.Length)].IndexOf(webm) >= 0)
+            return OriginalPreviewType.Webm;
         if (bytes.Length >= 12)
         {
             if (bytes.StartsWith("RIFF"u8) && bytes[8..12].SequenceEqual("WAVE"u8))
@@ -55,6 +59,7 @@ internal static class OriginalPreviewTypes
         OriginalPreviewType.Webp => "image/webp",
         OriginalPreviewType.Mp3 => "audio/mpeg",
         OriginalPreviewType.M4a => "audio/mp4",
+        OriginalPreviewType.Webm => "video/webm",
         _ => throw new InvalidDataException("An archive original has an invalid preview type."),
     };
 }

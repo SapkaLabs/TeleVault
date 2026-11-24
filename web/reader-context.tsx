@@ -7,6 +7,7 @@ import { RichText, type TagLink } from "./rich-text";
 import { GalleryThumbnail, InlineMedia } from "./inline-media";
 import { canOpenLightbox } from "./media-lightbox";
 import { audioTrack, useArchiveAudio } from "./archive-audio";
+import { StickerPreview } from "./sticker-preview";
 import { MessageCard } from "./message-card";
 import { TranscriptDisclosure, type TranscriptAccess } from "./transcripts";
 
@@ -45,15 +46,17 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
     const available = item.state === "available" && ready;
     const source = mediaUrl(account, item.id, true);
     const open = available && item.preview && preview.has(item.id);
+    const sticker = item.kind === "sticker" && inline && !gallery;
     const audio = item.kind === "audio" || item.kind === "voice" || item.preview?.startsWith("audio/");
-    const visual = Boolean(inline && !audio && (item.preview?.startsWith("image/") || item.preview === "video/mp4" ||
+    const visual = Boolean(inline && !audio && (item.preview?.startsWith("image/") || item.preview?.startsWith("video/") ||
       item.kind && ["photo", "video", "animation", "round_video", "sticker"].includes(item.kind)));
-    const playable = visual && available && Boolean(item.preview) && !gallery;
+    const playable = visual && available && Boolean(item.preview) && !gallery && !sticker;
     const openLightbox = canOpenLightbox(item) ? zoom : undefined;
     const label = item.name ?? contentLabel(item.kind);
     return <div key={item.id} className="media-item" data-state={item.state}>
+      {sticker && available && <StickerPreview item={item} label={label} source={source} />}
       {playable && <InlineMedia item={item} label={label} source={source} />}
-      {visual && !playable && (gallery && available ? <GalleryThumbnail item={item} source={source} label={label} />
+      {visual && !playable && (!sticker || !available) && (gallery && available ? <GalleryThumbnail item={item} source={source} label={label} />
         : <div className="media-placeholder"><span>{label}</span></div>)}
       {!playable && <span className="media-name">{label}</span>}
       <span className="note">{gallery && `${contentLabel(item.kind)} · `}{item.condition ? conditionLabels[item.condition] : mediaLabels[item.state]}
@@ -65,7 +68,7 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
         disabled={!available || !audioTrack(item) || player?.account !== account}
         onClick={() => player?.play(playbackQueue ?? items, item.id)}>Play audio</button>}
       {available && openLightbox && <button className="quiet" onClick={event => openLightbox(item, event.currentTarget)}>Open full preview</button>}
-      {!audio && !openLightbox && !playable && available && item.preview && <button className="quiet" aria-expanded={Boolean(open)} onClick={() => {
+      {!sticker && !audio && !openLightbox && !playable && available && item.preview && <button className="quiet" aria-expanded={Boolean(open)} onClick={() => {
         setPreview(current => {
           const next = new Set(current);
           if (next.has(item.id)) next.delete(item.id);
@@ -74,7 +77,7 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
         });
       }}>{open ? "Hide preview" : "Preview original"}</button>}
       {open && item.preview?.startsWith("image/") && <img src={source} alt={item.name ?? "Retained original"} className="original-preview" />}
-      {open && item.preview === "video/mp4" && <video src={source} controls preload="metadata" className="original-preview" />}
+      {open && item.preview?.startsWith("video/") && <video src={source} controls preload="metadata" className="original-preview" />}
       {transcripts && item.transcript && <TranscriptDisclosure access={transcripts} account={account} recording={item.id} summary={item.transcript} />}
     </div>;
   })}</div>;
