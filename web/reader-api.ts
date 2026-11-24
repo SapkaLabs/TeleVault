@@ -1,6 +1,7 @@
 import { z } from "zod/mini";
 import { accountId, auth, chatId, chatView, migrationView, request, type BrowserGrant, type ChatScope } from "./protocol";
 import { type ChatFolder } from "./reader-route";
+import { type TagScope } from "./search-tag";
 
 const accounts = z.array(z.object({ id: accountId, name: z.string() }));
 const dashboardAccount = z.object({
@@ -254,8 +255,10 @@ export async function loadChanged(grant: BrowserGrant, scope: ChatScope, kind: "
 
 export const searchArchive = (
   grant: BrowserGrant, account: ChatScope["account"], text: string, chat: ChatScope["chat"] | null,
-  after: number | null, chatAfter: ChatScope["chat"] | null, signal: AbortSignal,
-) => load(searchResult, grant, `${accountPath(account)}/search`, signal, { method: "POST", data: { text, chat, after, chat_after: chatAfter } });
+  after: number | null, chatAfter: ChatScope["chat"] | null, signal: AbortSignal, tagScope?: TagScope,
+) => load(searchResult, grant, `${accountPath(account)}/search`, signal, {
+  method: "POST", data: { text, chat, after, chat_after: chatAfter, tag_scope: tagScope },
+});
 
 export const loadPreferences = (grant: BrowserGrant, signal?: AbortSignal) =>
   load(preferences, grant, `${base}/preferences`, signal);

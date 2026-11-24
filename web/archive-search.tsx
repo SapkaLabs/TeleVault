@@ -2,30 +2,39 @@ import { useEffect, useRef, useState } from "react";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { resolveTelegramLink, searchArchive, type Anchor, type Hit, type SearchResult } from "./reader-api";
 import { useDisplayTime } from "./display-time";
+import { isSearchTag, type TagScope, type TagSearch } from "./search-tag";
 
 const matchCount = (count: number) => count > 1000 ? "1,000+" : count.toLocaleString();
 const looksLikeLink = (value: string) => /^(?:https?:\/\/)?(?:t\.me|telegram\.me)\//i.test(value);
+const tagScopes: ReadonlyArray<{ scope: TagScope; label: string }> = [
+  { scope: "chat", label: "This chat" }, { scope: "mine", label: "My messages" }, { scope: "all", label: "All chats" },
+];
+type Query = { text: string; chat: ChatScope["chat"] | null; after: number | null; chatAfter: ChatScope["chat"] | null };
 
-export function ArchiveSearch({ grant, account, chat, initialScope, tick, active, lock, open, openChat, openAnchor, back }: {
+export function ArchiveSearch({ grant, account, chat, initialScope, tick, active, lock, open, openChat, openAnchor, back, tag, openTag }: {
   grant: BrowserGrant; account: ChatScope["account"]; chat: ChatScope["chat"] | null; initialScope: boolean;
   tick: number; active: boolean; lock: () => void; open: (hit: Hit, source: HTMLButtonElement) => void;
   openChat: (chat: ChatScope["chat"]) => void; back: () => void;
   openAnchor: (anchor: Anchor) => void;
+  tag?: TagSearch;
+  openTag: (tag: TagSearch) => void;
 }) {
   const { dateTime } = useDisplayTime();
   const [text, setText] = useState("");
-  const [query, setQuery] = useState<{ text: string; chat: ChatScope["chat"] | null; after: number | null; chatAfter: ChatScope["chat"] | null } | null>(null);
+  const [query, setQuery] = useState<Query | null>(() => tag
+    ? { text: tag.token, chat: tag.scope === "chat" ? chat : null, after: null, chatAfter: null } : null);
   const [results, setResults] = useState<SearchResult | null>(null);
   const [linked, setLinked] = useState<Anchor | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const resultsPanel = useRef<HTMLElement>(null);
   const debounce = useRef<number | undefined>(undefined);
-  useEffect(() => { if (active) input.current?.focus({ preventScroll: true }); }, [active]);
+  useEffect(() => { if (active) (input.current ?? heading.current)?.focus({ preventScroll: true }); }, [active]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || tag) return;
     const term = text.trim();
     const scope = initialScope ? chat : null;
     if (!term) {
@@ -40,7 +49,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
         ? current : { text: term, chat: scope, after: null, chatAfter: null });
     }, 250);
     return () => window.clearTimeout(debounce.current);
-  }, [active, chat, initialScope, text]);
+  }, [active, chat, initialScope, text, tag]);
 
   useEffect(() => {
     if (!query || !active) return;
@@ -62,7 +71,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
       }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
       return () => controller.abort();
     }
-    void searchArchive(grant, account, query.text, query.chat, query.after, query.chatAfter, controller.signal).then(result => {
+    void searchArchive(grant, account, query.text, query.chat, query.after, query.chatAfter, controller.signal, tag?.scope).then(result => {
       if (controller.signal.aborted || result.account !== account) return;
       setResults(current => {
         if (!current) return result;
@@ -83,7 +92,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
       else setError("Search failed. Try again.");
     }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
-  }, [account, grant, lock, query, tick, active]);
+  }, [account, grant, lock, query, tick, active, tag?.scope]);
 
   return <section className="search-panel" aria-label="Search results" ref={resultsPanel} onKeyDown={event => {
     if (event.key === "Escape") {
@@ -101,8 +110,11 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     }
   }}>
     <button className="quiet" onClick={back}>Close search</button>
-    <h1 tabIndex={-1} data-page-heading>{initialScope ? "Search this chat" : "Search archive"}</h1>
-    <form className="settings-form" onSubmit={event => {
+    <h1 ref={heading} tabIndex={-1} data-page-heading>{tag?.token ?? (initialScope ? "Search this chat" : "Search archive")}</h1>
+    {tag ? <div className="tag-scope" role="group" aria-label="Tag search scope">{tagScopes.map(({ scope, label }) =>
+      <button key={scope} className="quiet" disabled={scope === "chat" && chat === null} aria-pressed={scope === tag.scope}
+        onClick={() => openTag({ token: tag.token, scope })}>{label}</button>
+    )}</div> : <form className="settings-form" onSubmit={event => {
       event.preventDefault();
       const term = text.trim();
       if (!term) return;
@@ -119,12 +131,14 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
         setBusy(false);
       }} required /></label>
       <button className="primary" disabled={busy || !text.trim()}>Search now</button>
-    </form>
+      {isSearchTag(text.trim()) && <button type="button" className="quiet"
+        onClick={() => openTag({ token: text.trim(), scope: initialScope && chat !== null ? "chat" : "all" })}>Explore tag</button>}
+    </form>}
     {busy && <p role="status">Searching…</p>}
     {error && <p role="alert" className="error">{error}</p>}
     {linked && <button className="quiet" data-search-result onClick={() => openAnchor(linked)}>Open archived message</button>}
     {results && <>
-      {!initialScope && <>
+      {!initialScope && !tag && <>
         <h2>Chat names <small>{matchCount(results.chat_count)}</small></h2>
         {results.chat_count === 0 && <p className="note">No matching chat names.</p>}
         <ul className="search-list">{results.chats.map(item => <li key={item.id}>

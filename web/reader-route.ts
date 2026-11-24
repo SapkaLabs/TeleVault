@@ -1,4 +1,5 @@
 import { accountId, chatId, type ChatScope } from "./protocol";
+import { isSearchTag, type TagSearch } from "./search-tag";
 
 type Account = ChatScope["account"];
 type Chat = ChatScope["chat"];
@@ -9,7 +10,7 @@ export type ReaderRoute =
   | { kind: "dashboard"; selected: Account | null }
   | { kind: "configuration"; section: "telegram-accounts" | "capture-policy" | "storage" }
   | { kind: "profile" }
-  | { kind: "viewer"; account: Account; chat: Chat | null; target: Target | null; search: "account" | "chat" | null;
+  | { kind: "viewer"; account: Account; chat: Chat | null; target: Target | null; search: "account" | "chat" | TagSearch | null;
       folder: ChatFolder; filter: "edited" | "deleted" | null; statistics: boolean }
   | { kind: "missing" };
 
@@ -39,12 +40,15 @@ export function readRoute(path: string, query = ""): ReaderRoute {
     return { kind: "missing" };
   }
   const search = params.get("search");
+  const token = params.get("tag");
+  const tags: TagSearch | null = token !== null && isSearchTag(token) &&
+      (search === "mine" || search === "all" || (search === "chat" && chat !== null)) ? { token, scope: search } : null;
   const folder = params.get("folder");
   const filter = params.get("show");
   return {
     kind: "viewer", account: accountId.parse(account), chat: chat === null ? null : chatId.parse(chat),
     target: target !== null && (third === "messages" || third === "topics") ? { kind: third, id: target } : null,
-    search: search === "account" || (search === "chat" && chat !== null) ? search : null,
+    search: tags ?? (search === "account" || (search === "chat" && chat !== null) ? search : null),
     folder: folder === "archived" ? "archived" : positiveInteger(folder ?? undefined),
     filter: chat !== null && (filter === "edited" || filter === "deleted") ? filter : null,
     statistics: params.get("view") === "statistics",
@@ -55,6 +59,11 @@ export function viewerPath(account: Account, chat: Chat | null = null, target?: 
   let path = chat === null ? `/${account}` : `/${account}/${chat}`;
   if (target) path += `/${target.kind}/${target.id}`;
   return folder === null ? path : `${path}?folder=${folder}`;
+}
+
+export function tagSearchPath(viewer: string, search: TagSearch) {
+  const query = new URLSearchParams({ search: search.scope, tag: search.token });
+  return viewer + (viewer.includes("?") ? "&" : "?") + query.toString();
 }
 
 export function dashboardPath(account: Account | null) {

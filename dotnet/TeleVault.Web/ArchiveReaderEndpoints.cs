@@ -140,7 +140,7 @@ internal static class ArchiveReaderEndpoints
             var query = await BrowserAccessEndpoints.ReadBodyAsync<ReaderSearchQuery>(request, cancellation, 2048);
             var matches = operations.Search(grant, Scope(grant, account), query);
             return grant.Admit(() => TypedResults.Ok(matches));
-        }).WithName("SearchArchive").WithSummary("Search retained messages and chat names within one account");
+        }).WithName("SearchArchive").WithSummary("Search retained messages, chat names or tags within one account");
 
         reader.MapGet("/preferences", (HttpRequest request) =>
             Read(access, request, principal => operations.ReadPreferences(principal, principal.Workspace)))

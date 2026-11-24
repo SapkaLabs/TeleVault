@@ -1,5 +1,9 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { type TextEntity } from "./reader-api";
+import { Follow, type Navigate } from "./dashboard";
+import { isSearchTag } from "./search-tag";
+
+export type TagLink = { path: (token: string) => string; navigate: Navigate };
 
 type Span = { entity: TextEntity; end: number; children: Span[] };
 
@@ -50,7 +54,7 @@ function Spoiler({ text, children }: { text: string; children: ReactNode }) {
   </span>;
 }
 
-function renderSpans(text: string, from: number, to: number, spans: Span[], insideLink: boolean): ReactNode[] {
+function renderSpans(text: string, from: number, to: number, spans: Span[], insideLink: boolean, tagLink?: TagLink): ReactNode[] {
   const parts: ReactNode[] = [];
   let cursor = from;
   for (const span of spans) {
@@ -58,7 +62,9 @@ function renderSpans(text: string, from: number, to: number, spans: Span[], insi
     if (entity.offset > cursor) parts.push(text.slice(cursor, entity.offset));
     const value = text.slice(entity.offset, end);
     const href = !insideLink ? safeTextLink(entity, value) : null;
-    const children = renderSpans(text, entity.offset, end, span.children, insideLink || href !== null);
+    const tag = !insideLink && tagLink && (entity.kind === "hashtag" || entity.kind === "cashtag") && isSearchTag(value)
+      ? tagLink : null;
+    const children = renderSpans(text, entity.offset, end, span.children, insideLink || href !== null || tag !== null, tagLink);
     let content: ReactNode;
     switch (entity.kind) {
       case "bold": content = <strong>{children}</strong>; break;
@@ -72,6 +78,8 @@ function renderSpans(text: string, from: number, to: number, spans: Span[], insi
       case "email":
       case "url":
       case "text_url": content = href ? <a href={href} rel="noreferrer" target="_blank">{children}</a> : children; break;
+      case "hashtag":
+      case "cashtag": content = tag ? <Follow to={tag.path(value)} navigate={tag.navigate}>{children}</Follow> : children; break;
       default: content = <span className="archive-entity">{children}</span>;
     }
     parts.push(<Fragment key={`${entity.offset}:${end}:${entity.kind}`}>{content}</Fragment>);
@@ -81,8 +89,8 @@ function renderSpans(text: string, from: number, to: number, spans: Span[], insi
   return parts;
 }
 
-export function RichText({ text, entities }: { text: string; entities?: readonly TextEntity[] | null }) {
+export function RichText({ text, entities, tagLink }: { text: string; entities?: readonly TextEntity[] | null; tagLink?: TagLink }) {
   return <div className="message-body">{entities?.length
-    ? renderSpans(text, 0, text.length, textSpans(text, entities), false)
+    ? renderSpans(text, 0, text.length, textSpans(text, entities), false, tagLink)
     : text}</div>;
 }

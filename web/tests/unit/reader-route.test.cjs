@@ -68,3 +68,23 @@ test("Account work, configuration, topic and search retain their scope", async (
     assert.equal(readRoute(invalid).kind, "missing", invalid);
   }
 });
+
+test("Tag scopes and message results use reversible account routes", async () => {
+  const { readRoute, readerNavigation, tagSearchPath, viewerPath } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  const chat = viewerPath(2, 91, undefined, 8);
+  routes.open(chat);
+  const token = "$USD";
+  for (const scope of ["chat", "mine", "all"]) {
+    assert.deepEqual(routes.open(tagSearchPath(chat, { token, scope })).search, { token, scope });
+  }
+  routes.open(viewerPath(2, 92, { kind: "messages", id: 17 }, 8));
+  browser.move(-1);
+  assert.equal(routes.current().chat, 91);
+  assert.deepEqual(routes.current().search, { token, scope: "all" });
+  browser.move(1);
+  assert.equal(routes.current().target.id, 17);
+  assert.equal(readRoute("/2", "?search=chat&tag=%24USD").search, null);
+  assert.equal(readRoute("/2/91", "?search=all&tag=%23Invalid%20OR%20*").search, null);
+});

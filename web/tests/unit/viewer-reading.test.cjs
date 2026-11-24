@@ -33,12 +33,23 @@ test("Captured map and phone actions validate destinations without loading remot
   assert.equal(capturedTelephone("javascript:alert(1)"), null);
   assert.equal(capturedTelephone("+1 (555) 010-0042"), "tel:+15550100042");
   const markup = renderToStaticMarkup(createElement(MessageCard, { account: 3, media: [], ready: true,
+    now: () => 1_700_000_121_000,
     observed: 1_700_000_000, detail: { kind: "location", live: true, latitude: 12, longitude: -24,
       accuracy_meters: 10, expires_at: 1_700_000_120, venue: "Paper shop", address: null } }));
   assert.match(markup, /Open map/);
   assert.match(markup, /Last observed/);
   assert.match(markup, /Expired/);
   assert.doesNotMatch(markup, /<img|<iframe|src=/);
+});
+
+test("Captured tags link to internal scoped search and preserve malformed entity text", async () => {
+  const { RichText, tagSearchPath } = await logic;
+  const render = (text, kind) => renderToStaticMarkup(createElement(RichText, { text,
+    entities: [{ kind, offset: 0, length: text.length, value: null }],
+    tagLink: { path: token => tagSearchPath("/2/91", { token, scope: "chat" }), navigate: () => {} } }));
+  assert.match(render("#Proof_Set", "hashtag"), /href="\/2\/91\?search=chat&amp;tag=%23Proof_Set"/);
+  assert.match(render("$USD", "cashtag"), /href="\/2\/91\?search=chat&amp;tag=%24USD"/);
+  assert.doesNotMatch(render("#<img src=x>", "hashtag"), /<a |<img/);
 });
 
 test("Polls and special attachment cards show captured values with no remote controls", async () => {

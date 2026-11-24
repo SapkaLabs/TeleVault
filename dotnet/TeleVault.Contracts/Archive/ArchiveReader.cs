@@ -91,7 +91,9 @@ internal sealed record ReaderDeletedPage(int Count, IReadOnlyList<ReaderDeletedM
 internal sealed record ReaderMediaGroup(ReaderAnchor Anchor, long Observation, IReadOnlyList<ReaderMedia> Media);
 internal sealed record ReaderSharedMedia(IReadOnlyList<ReaderMediaGroup> Groups, long? Next);
 
-internal sealed record ReaderSearchQuery(string Text, long? Chat = null, long? After = null, long? ChatAfter = null);
+internal enum ReaderTagScope { Chat = 1, Mine, All }
+internal sealed record ReaderSearchQuery(string Text, long? Chat = null, long? After = null, long? ChatAfter = null,
+    ReaderTagScope? TagScope = null);
 internal sealed record ReaderChatHit(long Id, string Name);
 internal sealed record ReaderSearchHit(long Key, ReaderAnchor Anchor, long Observation, string ChatName, string Text, long? SentAt, bool Deleted);
 internal sealed record ReaderSearchResult(long Account, IReadOnlyList<ReaderChatHit> Chats, IReadOnlyList<ReaderSearchHit> Messages,

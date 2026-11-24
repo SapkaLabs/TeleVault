@@ -16,7 +16,7 @@ internal sealed partial class SqliteArchiveDatabase
         string[] quoted = terms.Select(term => "\"" + term.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"").ToArray();
         string prefixes = string.Join(" AND ", quoted.Select(term => term + "*"));
         var messages = SearchMessages(db, scope, query, prefixes);
-        var chats = SearchChats(db, scope, query, prefixes);
+        var chats = query.TagScope is null ? SearchChats(db, scope, query, prefixes) : (Hits: Array.Empty<ReaderChatHit>(), Count: 0L, Next: (long?)null);
         return new(scope.AccountId, chats.Hits, messages.Hits, messages.Count, chats.Count, chats.Next, messages.Next);
     }
 
@@ -29,14 +29,28 @@ internal sealed partial class SqliteArchiveDatabase
     private static (IReadOnlyList<ReaderSearchHit> Hits, long Count, long? Next) SearchMessages(ArchiveDbContext db,
         AccountArchive scope, ReaderSearchQuery query, string term)
     {
-        const string matches = """
+        const string scoped = """
             FROM SearchDocumentIndex
             JOIN SearchDocument AS document ON document.Id = SearchDocumentIndex.rowid
             JOIN Peer AS peer ON peer.WorkspaceId = document.WorkspaceId AND peer.AccountId = document.AccountId AND peer.Id = document.PeerId
             WHERE SearchDocumentIndex MATCH $term AND document.WorkspaceId = $workspace AND document.AccountId = $account
                 AND ($peer IS NULL OR document.PeerId = $peer)
             """;
+        string matches = query.TagScope is null ? scoped : scoped + "\n AND reader_has_tag(document.Body, $tag)";
+        if (query.TagScope == ReaderTagScope.Mine)
+            matches += """
+
+                AND EXISTS (
+                    SELECT 1 FROM MessageObservationRow AS observation
+                    WHERE observation.WorkspaceId = document.WorkspaceId AND observation.AccountId = document.AccountId
+                        AND observation.Id = document.ObservationId AND observation.Outgoing = 1)
+                """;
         using var command = SearchCommand(db, scope, query.Chat, term);
+        if (query.TagScope is not null)
+        {
+            ((SqliteConnection)command.Connection!).CreateFunction<string, string, bool>("reader_has_tag", ReaderTag.Contains, isDeterministic: true);
+            command.Parameters.AddWithValue("$tag", query.Text);
+        }
         command.Parameters.AddWithValue("$count_limit", CountLimit);
         command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 {matches} LIMIT $count_limit)";
         long count = (long)command.ExecuteScalar()!;

@@ -9,7 +9,8 @@ import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
-import { dashboardPath, readerNavigation, readRoute, viewerPath, type ChatFolder } from "./reader-route";
+import { dashboardPath, readerNavigation, readRoute, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
+import { type TagSearch } from "./search-tag";
 import { PaneResize } from "./pane-resize";
 import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidths, type ViewerPane } from "./pane-widths";
 import { DisplayTimeProvider, useDisplayTime } from "./display-time";
@@ -308,7 +309,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
   const after = page.folder === folder ? page.cursor : null;
   const [rosterError, setRosterError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; inChat: boolean } | null>(null);
+  const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; search: NonNullable<typeof search> } | null>(null);
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const list = useRef<HTMLElement>(null);
   const nextPage = useRef<HTMLButtonElement>(null);
@@ -357,8 +358,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
   }, [roster?.next, rosterError, after, folder]);
 
   useEffect(() => {
-    if (search) setSearchOpened(current => current?.chat === chat && current.inChat === (search === "chat")
-      ? current : { chat, inChat: search === "chat" });
+    if (search) setSearchOpened(current => current?.chat === chat && current.search === search ? current : { chat, search });
   }, [chat, search]);
 
   useEffect(() => {
@@ -393,6 +393,9 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
   const viewerQuery = (entry: string) => path + (folder === null ? "?" : "&") + entry;
   const searchPath = (kind: "account" | "chat") => path + (folder === null ? "?" : "&") + "search=" + kind;
   const scope = chat === null ? null : { account, chat };
+  const openedSearch = search ? { chat, search } : searchOpened;
+  const openedTag = openedSearch && typeof openedSearch.search === "object" ? openedSearch.search : undefined;
+  const openTagSearch = (value: TagSearch) => navigate(tagSearchPath(path, value));
   const message = target?.kind === "messages" ? target.id : undefined;
   const hit = selectedHit && selectedHit.anchor.chat === chat && selectedHit.anchor.message === message ? selectedHit : undefined;
   return <div className="viewer-layout" ref={layout}>
@@ -454,6 +457,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
             resize={width => resize("details", width)} />}
           openChat={chatId => navigate(viewerPath(account, chatId, undefined, folder))}
+          tagLink={{ path: token => tagSearchPath(path, { token, scope: "chat" }), navigate }}
           openMessage={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} />
       </div>}
       {!search && !statistics && filter && scope && <ChangedMessages key={`${scope.chat}:${filter}`}
@@ -464,9 +468,11 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
         <div><h1 tabIndex={-1} data-page-heading>Select a chat</h1><p className="note">Open a conversation from this account’s archive.</p>
           {roster?.chats.length === 0 && <Follow to="/configuration/capture-policy" navigate={navigate} className="quiet">Choose chats to capture</Follow>}</div>
       </section>}
-      {searchOpened && <div className="search-space" hidden={!search}>
-        <ArchiveSearch key={searchOpened.inChat ? searchOpened.chat ?? "chat" : "account"} grant={grant} account={account}
-          chat={searchOpened.chat} initialScope={searchOpened.inChat} tick={tick} lock={lock} active={Boolean(search)}
+      {openedSearch && <div className="search-space" hidden={!search}>
+        <ArchiveSearch key={openedTag ? `${openedSearch.chat}:${openedTag.scope}:${openedTag.token}`
+          : openedSearch.search === "chat" ? openedSearch.chat ?? "chat" : "account"} grant={grant} account={account}
+          chat={openedSearch.chat} initialScope={openedSearch.search === "chat"} tag={openedTag} openTag={openTagSearch}
+          tick={tick} lock={lock} active={Boolean(search)}
           openChat={id => navigate(viewerPath(account, id, undefined, folder))} back={() => navigate(path)}
           openAnchor={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} open={result => {
             setSelectedHit(result);

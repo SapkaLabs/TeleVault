@@ -692,12 +692,21 @@ internal sealed partial class ArchiveOperations
 
     public ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query)
     {
+        if (query.Text is null)
+            throw new ArgumentException("Enter an archive search term.");
         string[] words = query.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (words.Length is 0 or > 16 || Encoding.UTF8.GetByteCount(query.Text.Trim()) > 256 ||
             query.Chat is <= 0 || query.After is <= 0 || query.ChatAfter is <= 0 ||
             query.After.HasValue && query.ChatAfter.HasValue)
             throw new ArgumentException("Invalid archive search.");
         var terms = words.Where(word => word.EnumerateRunes().Any(rune => Rune.IsLetter(rune) || Rune.IsNumber(rune))).ToArray();
+        if (query.TagScope is { } tagScope)
+        {
+            if (!Enum.IsDefined(tagScope) || query.Chat.HasValue != (tagScope == ReaderTagScope.Chat) ||
+                query.ChatAfter.HasValue || ReaderTag.SearchPrefix(query.Text) is not { } prefix)
+                throw new ArgumentException("Invalid archive tag or tag scope.");
+            terms = [prefix];
+        }
         return _database.Read(db =>
         {
             if (query.Chat is { } chat)

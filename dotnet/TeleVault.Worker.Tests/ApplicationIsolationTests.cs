@@ -124,6 +124,29 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void TagSearchKeepsLiteralTokensScopesAndCursorsSeparate()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.CaptureTags();
+        var a = PrincipalFixture.Local(WorkspaceA);
+        var b = PrincipalFixture.Local(WorkspaceB);
+        var scope = fixture.First.Scope;
+        var all = fixture.Reader.Search(a, scope, new("#Proof_Set", TagScope: ReaderTagScope.All));
+        Assert.AreEqual(23L, all.MessageCount);
+        Assert.AreEqual(0L, all.ChatCount);
+        Assert.HasCount(20, all.Messages);
+        Assert.IsNotNull(all.Next);
+        var next = fixture.Reader.Search(a, scope, new("#Proof_Set", After: all.Next, TagScope: ReaderTagScope.All));
+        Assert.HasCount(3, next.Messages);
+        Assert.HasCount(23, all.Messages.Concat(next.Messages).Select(hit => hit.Key).Distinct().ToArray());
+        Assert.AreEqual(22L, fixture.Reader.Search(a, scope, new("#proof_set", fixture.FirstChat, TagScope: ReaderTagScope.Chat)).MessageCount);
+        Assert.AreEqual(1L, fixture.Reader.Search(a, scope, new("#proof_set", TagScope: ReaderTagScope.Mine)).MessageCount);
+        Assert.AreEqual("Cost $USD", fixture.Reader.Search(a, scope, new("$USD", TagScope: ReaderTagScope.All)).Messages.Single().Text);
+        Assert.AreEqual(0L, fixture.Reader.Search(b, fixture.Second.Scope, new("#proof_set", TagScope: ReaderTagScope.All)).MessageCount);
+        Assert.ThrowsExactly<ArgumentException>(() => fixture.Reader.Search(a, scope, new("#proof OR *", TagScope: ReaderTagScope.All)));
+    }
+
+    [TestMethod]
     public void ChatFoldersArchiveMembershipAndAliasesFollowTheAccount()
     {
         using var fixture = new ArchiveFixture();
@@ -426,6 +449,25 @@ public sealed class ApplicationIsolationTests
                 Archived: !removeFolder, Folders: removeFolder ? [] : [8]);
             IReadOnlyList<DiscoveredTelegramFolder> folders = removeFolder ? [] : [new(8, "Proofs", "🖨")];
             Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [chat], folders));
+        }
+
+        internal void CaptureTags()
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var other = new TelegramPeer(TelegramPeerKind.Channel, 411);
+            var observations = Enumerable.Range(18, 22).Select((id, index) => (CaptureInput)new MessageObservation(peer, id,
+                new SourceTransition(0, 3 + index), [(byte)id], new PresentMessage("Keep (#proof_set).", [], Outgoing: index == 0)))
+                .Concat([
+                    new MessageObservation(peer, 40, new SourceTransition(0, 25), [40], new PresentMessage("#proof_set_more x#proof_set and proof_set", [])),
+                    new MessageObservation(peer, 41, new SourceTransition(0, 26), [41], new PresentMessage("Cost $USD", [])),
+                    new MessageObservation(peer, 42, new SourceTransition(0, 27), [42], new PresentMessage("Cost $USDX or #USD", [])),
+                    new MessageObservation(other, 18, new SourceTransition(411, 7), [18], new PresentMessage("#proof_set", [])),
+                ]).ToArray();
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [new(other, "Synthetic second chat")]));
+            var catalog = _archive.ReadTelegramCatalog(First.Scope, 0, "second");
+            Assert.IsNotNull(_archive.TrySetTelegramSelection(First.Scope, catalog.Revisions.Desired, [new(catalog.Chats.Single().Id, true)]));
+            var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 1, Guid.NewGuid(), null, [.. observations])));
         }
 
         internal void CaptureRichReplies()

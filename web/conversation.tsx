@@ -8,7 +8,7 @@ import { ChatMedia, contentLabel, MediaList, ObservationHistory } from "./reader
 import { useDisplayTime } from "./display-time";
 import { groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
 import { CopyMessageLink } from "./message-link";
-import { RichText } from "./rich-text";
+import { RichText, type TagLink } from "./rich-text";
 import { EditMarker } from "./edit-marker";
 import { MessageCard } from "./message-card";
 
@@ -37,7 +37,7 @@ function orderedRows(prior: Message[], received: Message[], direction: "before" 
 }
 
 export function Conversation({
-  grant, scope, sequence, lock, mediaReady, active, hit, message, restore, openMessage, openChat, reportContext, resize,
+  grant, scope, sequence, lock, mediaReady, active, hit, message, restore, openMessage, openChat, reportContext, resize, tagLink,
 }: {
   grant: BrowserGrant;
   scope: ChatScope;
@@ -49,6 +49,7 @@ export function Conversation({
   restore?: Anchor & { offset: number };
   openMessage: (anchor: Anchor) => void;
   openChat: (chat: ChatScope["chat"]) => void;
+  tagLink: TagLink;
   reportContext: (open: boolean) => void;
   resize: ReactNode;
   active: boolean;
@@ -238,7 +239,7 @@ export function Conversation({
           : <p className="note">{forward.source_name ? `Forwarded from ${forward.source_name} · Original unavailable` : "Forwarded message"}</p>)}
         {row.deleted ? <strong>{service ? "Service event deleted in Telegram"
           : row.deleted_media_kind ? `Deleted ${contentLabel(row.deleted_media_kind).toLowerCase()}` : "Deleted in Telegram"}</strong>
-          : !service && row.text && <RichText text={row.text} entities={row.entities} />}
+          : !service && row.text && <RichText text={row.text} entities={row.entities} tagLink={tagLink} />}
         {!row.deleted && row.detail && <MessageCard detail={row.detail} observed={row.detail_observed_at ?? row.observed_at}
           changed={row.detail_changed} media={row.media} account={scope.account} ready={mediaReady}
           poll={{ grant, account: scope.account, anchor: row.anchor, lock, revision: sequence }} />}
