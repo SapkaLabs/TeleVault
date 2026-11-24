@@ -54,6 +54,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after);
     ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation);
     ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter);
+    ReaderPinPage ReadPins(AccountArchive scope, long chat, bool current, long? before);
     ReaderWallpaper ReadWallpaper(long workspace, long user);
     void WriteWallpaper(long workspace, long user, ReaderWallpaper value);
     bool ReadNotifications(long workspace, long user);

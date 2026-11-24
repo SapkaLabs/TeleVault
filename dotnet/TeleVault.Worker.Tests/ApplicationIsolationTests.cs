@@ -474,6 +474,43 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void PinnedMessagesKeepCurrentStateAndPageOlderScopedAnchors()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.CapturePinnedMessages();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var current = fixture.Reader.Pins(owner, scope, fixture.FirstChat, true, null);
+        Assert.AreEqual(3, current.Current);
+        Assert.AreEqual(25, current.Total);
+        CollectionAssert.AreEqual(new long[] { 999, 19, 18 }, current.Pins.Select(pin => pin.Anchor.Message).ToArray());
+        Assert.IsFalse(current.Pins[0].Available);
+        Assert.AreEqual(ArchivedMediaKind.Photo, current.Pins[2].MediaKind);
+        Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), current.Pins[2].ObservedAt);
+
+        var first = fixture.Reader.Pins(owner, scope, fixture.FirstChat, false, null);
+        Assert.AreEqual(20, first.Pins.Count);
+        Assert.IsNotNull(first.Next);
+        var older = fixture.Reader.Pins(owner, scope, fixture.FirstChat, false, first.Next);
+        Assert.AreEqual(5, older.Pins.Count);
+        Assert.IsNull(older.Next);
+        var pins = first.Pins.Concat(older.Pins).ToArray();
+        Assert.AreEqual(25, pins.Select(pin => pin.Anchor).Distinct().Count());
+        var deleted = pins.Single(pin => pin.Anchor.Message == Message);
+        Assert.IsTrue(deleted.Deleted);
+        Assert.IsFalse(deleted.Active);
+        Assert.IsTrue(deleted.Available);
+        var before = pins.Single(pin => pin.Anchor.Message == 20);
+        Assert.IsFalse(before.Active);
+        Assert.AreEqual("Contains hidden text", before.Preview);
+        Assert.AreEqual(20L, fixture.Reader.Timeline(owner, scope, before.Anchor.Chat,
+            new(ReaderTimelinePage.Around, before.Anchor)).Rows.Single(row => row.Anchor == before.Anchor).Anchor.Message);
+        var foreign = PrincipalFixture.Local(WorkspaceB);
+        Assert.AreEqual("Foreign pinned post", fixture.Reader.Pins(foreign, fixture.Second.Scope, fixture.SecondChat, true, null).Pins.Single().Preview);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.Pins(foreign, scope, fixture.FirstChat, false, null));
+    }
+
+    [TestMethod]
     public void VerifiedAudioPreviewTypesUseStoredBytes()
     {
         Assert.AreEqual(OriginalPreviewType.Mp3, OriginalPreviewTypes.FromPrefix(new byte[] { 0xff, 0xfb, 0x90, 0x64 }));
@@ -1153,6 +1190,32 @@ public sealed class ApplicationIsolationTests
             var other = new MessageObservation(peer, 19, new SourceTransition(0, 3), [50], new PresentMessage("", [file]));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(Second, 1, Guid.NewGuid(), null, [other])));
             return recording;
+        }
+
+        internal void CapturePinnedMessages()
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var photo = new CapturedMedia(CapturedMediaKind.Photo, 55, "image/jpeg", null, 128);
+            var first = new MessageObservation(peer, 18, new SourceTransition(0, 3), [41],
+                new PresentMessage("", [photo], Pinned: true));
+            var second = new MessageObservation(peer, 19, new SourceTransition(0, 4), [42], new PresentMessage("Latest pinned text", []));
+            var archived = Enumerable.Range(20, 21).Select(id => (CaptureInput)new MessageObservation(peer, id,
+                new SourceTransition(0, id - 15), [(byte)(id + 30)],
+                new PresentMessage("Archive note", [], Entities: id == 20 ? [new(ArchivedTextKind.Spoiler, 0, 7)] : [], Pinned: true)));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null, [first, second, .. archived])));
+            _captureClock.UtcNow = DashboardTime.AddSeconds(60);
+            var unpins = Enumerable.Range(20, 21).Select(id => (CaptureInput)new PinObservation(peer, id, false, 48));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 2, Guid.NewGuid(), null,
+                [new PinObservation(peer, (int)Message, true, 45), new PinObservation(peer, 18, true, 46),
+                 new PinObservation(peer, 19, true, 47), .. unpins, new PinObservation(peer, 999, true, 49)])));
+            _captureClock.UtcNow = DashboardTime.AddSeconds(120);
+            var removed = new MessageObservation(peer, (int)Message, new SourceTransition(0, 50), [92], new DeletedMessage());
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 3, Guid.NewGuid(), null,
+                [new PinObservation(peer, 20, true, 47), removed])));
+
+            var other = new MessageObservation(peer, 19, new SourceTransition(0, 3), [42],
+                new PresentMessage("Foreign pinned post", [], Pinned: true));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(Second, 1, Guid.NewGuid(), null, [other])));
         }
 
         internal void LocateOriginal(Principal principal, AccountArchive scope, MediaRevisionId revision) =>

@@ -156,6 +156,7 @@ internal sealed partial class ArchiveOperations
                 reactionKeys.Add(new(chat.Id.Value, evidence.Message));
         var reactions = reactionKeys.Count == 0 ? null : new ReactionCapture(db, batch,
             ReadReactionHeads(db, scope, reactionKeys).ToDictionary(row => new ReaderAnchor(row.Peer, row.Message), row => row.Counts));
+        var pins = LoadPinHeads(db, scope, inputs, peers);
         bool changed = false, ambiguous = false;
 
         for (int ordinal = 0; ordinal < inputs.Length; ordinal++)
@@ -171,6 +172,7 @@ internal sealed partial class ArchiveOperations
                 PollObservation poll when polls is not null && polls.IsCaptured(poll) => polls.Record(poll.Poll, poll.Details, ordinal)
                     ? InputOutcome.Captured : InputOutcome.OutsideMessageArchive,
                 ReactionObservation when chat is not null => InputOutcome.OutsideMessageArchive,
+                PinObservation when chat is not null => InputOutcome.OutsideMessageArchive,
                 _ => InputOutcome.OutsidePolicy,
             };
             int? sourceMessage = input switch
@@ -179,6 +181,7 @@ internal sealed partial class ArchiveOperations
                 UnresolvedCapture unresolved => unresolved.MessageId,
                 PollObservation poll => poll.MessageId,
                 ReactionObservation reaction => reaction.MessageId,
+                PinObservation pin => pin.MessageId,
                 _ => null,
             };
             ObservationId? repeated = null;
@@ -188,6 +191,12 @@ internal sealed partial class ArchiveOperations
                 reactions.Record(chat.Id, evidence.Message, evidence.Set, ordinal))
             {
                 if (input is ReactionObservation)
+                    outcome = InputOutcome.Captured;
+                changed = true;
+            }
+            if (chat is not null && PinEvidence(input) is { } pinEvidence && RecordPin(db, batch, chat.Id, pinEvidence, pins))
+            {
+                if (input is PinObservation)
                     outcome = InputOutcome.Captured;
                 changed = true;
             }
@@ -308,6 +317,7 @@ internal sealed partial class ArchiveOperations
         UnresolvedCapture unresolved => unresolved.Peer,
         PollObservation poll => poll.Peer,
         ReactionObservation reaction => reaction.Peer,
+        PinObservation pin => pin.Peer,
         _ => null,
     };
 

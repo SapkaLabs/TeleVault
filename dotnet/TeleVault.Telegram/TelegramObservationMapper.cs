@@ -25,8 +25,15 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
         UpdateMessageReactions { msg_id: > 0, saved_peer_id: null } change
             when ReadPeer(change.peer) is { } peer && ReadReactions(change.reactions) is { } reactions =>
             [new ReactionObservation(peer, change.msg_id, reactions)],
+        UpdatePinnedMessages { pts: > 0, messages.Length: > 0 } pins when ReadPeer(pins.peer) is { } peer =>
+            Pins(peer, pins.messages, pins.pts, pins.flags.HasFlag(UpdatePinnedMessages.Flags.pinned)),
+        UpdatePinnedChannelMessages { channel_id: > 0, pts: > 0, messages.Length: > 0 } pins =>
+            Pins(new(TelegramPeerKind.Channel, pins.channel_id), pins.messages, pins.pts, pins.flags.HasFlag(UpdatePinnedChannelMessages.Flags.pinned)),
         _ => [new OutsideMessageArchive()],
     };
+
+    private static IEnumerable<CaptureInput> Pins(TelegramPeer peer, int[] ids, int pts, bool pinned) =>
+        ids.Where(id => id > 0).Distinct().Select(id => new PinObservation(peer, id, pinned, pts));
 
     private CaptureInput PositionedMessage(MessageBase message, int pts, int count, bool channel, Func<Peer, string?> display)
     {
@@ -61,7 +68,8 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
         var state = new PresentMessage(body, [.. media.Select(item => item.Media)], sent, edited,
             outgoing, replyTo, sender, message.From is { } from ? display(from) : null, TextEntities(message.entities, body.Length),
             ReadForward(message.fwd_from), message.grouped_id == 0 ? null : message.grouped_id,
-            detail, message.media is MessageMediaPoll { poll.id: not 0 } poll ? poll.poll.id : null, ReadReactions(message.reactions));
+            detail, message.media is MessageMediaPoll { poll.id: not 0 } poll ? poll.poll.id : null,
+            ReadReactions(message.reactions), message.flags.HasFlag(Message.Flags.pinned));
 
         byte[] identity = JsonSerializer.SerializeToUtf8Bytes(new
         {

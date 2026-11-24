@@ -83,6 +83,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         ReaderMediaCategory? category = null, string? filter = null) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadSharedMedia(scope, chat, after, category, filter));
 
+    internal ReaderPinPage Pins(Principal principal, AccountArchive scope, long chat, bool current, long? before) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadPins(scope, chat, current, before));
+
     internal ReaderHistory History(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderHistory(scope, anchor, after));
 

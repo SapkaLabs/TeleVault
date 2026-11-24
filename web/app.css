@@ -260,6 +260,16 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .conversation-heading h1 { font-size: clamp(1.1rem, 2.5vw, 1.7rem); }
 .conversation-heading p { margin-top: .15rem; }
 .conversation-actions { display: flex; flex-wrap: wrap; align-items: start; gap: .4rem; }
+.pin-strip { display: flex; align-items: center; gap: .45rem; padding: .35rem clamp(.65rem, 3vw, 1rem);
+  background: var(--raised); border-bottom: 1px solid var(--line); }
+.pin-preview { min-width: 0; flex: 1; display: grid; gap: .03rem; padding: .2rem .5rem; border: 0;
+  border-inline-start: 3px solid var(--pine); color: var(--ink); background: transparent; text-align: start; }
+.pin-preview strong { color: var(--pine); font-size: .8rem; }
+.pin-preview span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-strip > .note { flex: 1; }
+.pinned-list { list-style: none; padding: 0; display: grid; gap: .65rem; }
+.pinned-list li { border-top: 1px solid var(--line); padding-block: .65rem; overflow-wrap: anywhere; }
+.pinned-list p { margin-block: .3rem; }
 .conversation > .error, .conversation > .migration { margin: .5rem 1rem; }
 .timeline { flex: 1; min-height: 0; padding: .75rem clamp(.7rem, 3vw, 2.2rem); overflow: auto; overflow-anchor: none; }
 .timeline:focus-visible { outline-offset: -3px !important; }

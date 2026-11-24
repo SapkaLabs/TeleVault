@@ -14,6 +14,27 @@ public sealed class TelegramDifferenceTests
     private static readonly TelegramObservationMapper Mapper = new((purpose, _) => [(byte)purpose]);
 
     [TestMethod]
+    public void PinUpdatesKeepTheSourcePeerAndDistinguishUnpinsFromPinnedMessageFlags()
+    {
+        var peer = new PeerChat { chat_id = 30 };
+        var updates = Mapper.MapUpdate(new UpdatePinnedMessages
+        {
+            peer = peer, pts = 15, pts_count = 1, flags = UpdatePinnedMessages.Flags.pinned, messages = [8, 9, 8],
+        }, _ => null).Cast<PinObservation>().ToArray();
+        CollectionAssert.AreEqual(new[] { 8, 9 }, updates.Select(update => update.MessageId).ToArray());
+        Assert.IsTrue(updates.All(update => update.Pts == 15 && update.Pinned && update.Peer == new TelegramPeer(TelegramPeerKind.Group, 30)));
+        var unpinned = (PinObservation)Mapper.MapUpdate(new UpdatePinnedChannelMessages
+        {
+            channel_id = Channel.Id, pts = 8, pts_count = 1, messages = [8],
+        }, _ => null).Single();
+        Assert.AreEqual(Channel, unpinned.Peer);
+        Assert.IsFalse(unpinned.Pinned);
+        var message = MakeMessage("Synthetic pin", 8, peer);
+        message.flags |= Message.Flags.pinned;
+        Assert.IsTrue(((MessageObservation)Mapper.MapMessage(message, null, _ => null)).State is PresentMessage { Pinned: true });
+    }
+
+    [TestMethod]
     public void ReactionUpdatesUseExplicitCountsAndKeepCustomEmojiFallbackText()
     {
         var peer = new PeerChat { chat_id = 30 };

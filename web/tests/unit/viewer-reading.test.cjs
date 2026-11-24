@@ -29,6 +29,7 @@ const logic = build({
       export * from "./reader-notifications";
       export * from "./archive-audio";
       export { mediaPreview } from "./reader-api";
+      export * from "./pinned-messages";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -207,6 +208,24 @@ test("One audio queue keeps its original tracks, separates speeds, and releases 
   const noAccess = renderToStaticMarkup(createElement(MediaList, { items: [clips[0]], account: 2, ready: false }));
   assert.match(noAccess, /<button[^>]*disabled=""/);
   assert.doesNotMatch(noAccess, /<audio|Save original/);
+});
+
+test("Pin navigation cycles or pages and the full view labels unavailable and older items", async () => {
+  const { movePin, PinnedList, viewerPath } = await logic;
+  assert.deepEqual(movePin(0, -1, 3, false), { index: 2, load: false });
+  assert.deepEqual(movePin(2, 1, 3, false), { index: 0, load: false });
+  assert.deepEqual(movePin(2, 1, 3, true), { index: 3, load: true });
+  const pin = { id: 801, anchor: { chat: 91, message: 17 }, active: true, available: true,
+    deleted: false, preview: null, media_kind: "photo", observed_at: 1_900_000_000 };
+  const old = { ...pin, id: 800, anchor: { chat: 91, message: 3 }, active: false, preview: "Older retained message" };
+  const missing = { ...pin, id: 799, active: false, available: false, media_kind: null };
+  const view = renderToStaticMarkup(createElement(PinnedList, { page: { total: 3, current: 1, pins: [pin, old, missing], next: 799 }, jump() {} }));
+  assert.match(view, /Photo/);
+  assert.match(view, /Older retained message/);
+  assert.match(view, /Previously pinned/);
+  assert.match(view, /Content unavailable/);
+  assert.equal(view.match(/>Show in chat</g).length, 2);
+  assert.equal(viewerPath(2, old.anchor.chat, { kind: "messages", id: old.anchor.message }), "/2/91/messages/3");
 });
 
 test("Export selections use display-zone dates and allow either end to be cleared", async () => {

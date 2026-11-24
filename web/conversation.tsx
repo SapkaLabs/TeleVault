@@ -17,6 +17,7 @@ import { ChatCalendar } from "./chat-calendar";
 import { ReactionCard } from "./reactions";
 import { TranscriptPanel } from "./transcripts";
 import { WallpaperSurface } from "./reader-wallpaper";
+import { PinStrip } from "./pinned-messages";
 
 type Context =
   | { kind: "details" | "media" }
@@ -244,7 +245,7 @@ export function Conversation({
     action.current?.(page, mode);
   }
 
-  function showMediaMessage(anchor: Anchor) {
+  function showInChat(anchor: Anchor) {
     setContext(null);
     if (anchor.chat === scope.chat && anchor.message === message && recording === undefined && observation === undefined)
       go({ page: "around", anchor });
@@ -351,6 +352,7 @@ export function Conversation({
           <button className="quiet" onClick={event => open({ kind: "media" }, event.currentTarget)}>Media</button>
         </div>}
       </header>
+      {active && <PinStrip grant={grant} scope={scope} revision={sequence} lock={lock} jump={showInChat} />}
       {error && <p className="error" role="alert">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry conversation</button></p>}
       {calendarNotice && <p className="note calendar-notice" role="status">{calendarNotice}</p>}
       {verifiedMigration && <div className="note migration">
@@ -426,7 +428,7 @@ export function Conversation({
         <button className="quiet" type="button" onClick={openChanges}>What changed in this chat</button>
       </>}
       {active && context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence}
-        lock={lock} openRecording={openRecording} zoom={zoom} open={showMediaMessage} />}
+        lock={lock} openRecording={openRecording} zoom={zoom} open={showInChat} />}
       {active && context.kind === "transcript" && <TranscriptPanel access={{ grant, lock, anchor: context.key }}
         account={scope.account} recording={context.recording} summary={sequence}
         renderRecording={item => <MediaList items={[item]} account={scope.account} ready={mediaReady} />} />}
@@ -435,6 +437,6 @@ export function Conversation({
         tagLink={tagLink} />}
     </aside>}
     {active && mediaReady && lightbox && <MediaLightbox account={scope.account} selection={lightbox}
-      close={() => setLightbox(null)} tagLink={tagLink} show={showMediaMessage} />}
+      close={() => setLightbox(null)} tagLink={tagLink} show={showInChat} />}
   </div>;
 }

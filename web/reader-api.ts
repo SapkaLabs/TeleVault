@@ -60,6 +60,9 @@ const textEntity = z.object({
 });
 const archivedEntities = z.optional(z.nullable(z.array(textEntity)));
 const mediaKind = z.enum(["photo", "video", "animation", "round_video", "sticker", "voice", "audio", "file", "other"]);
+const pinned = z.object({ id: z.int(), anchor, observed_at: z.int(), active: z.boolean(), available: z.boolean(),
+  deleted: z.boolean(), preview: text, media_kind: z.nullable(mediaKind) });
+const pins = z.object({ total: z.int(), current: z.int(), pins: z.array(pinned), next: z.nullable(z.int()) });
 const transcriptSummary = z.object({
   id: z.int(), state: z.enum(["processing", "available", "unavailable"]), source: z.string(), observed_at: z.int(), language: text,
 });
@@ -190,6 +193,8 @@ export type ChangedPage = {
   next: ChangeCursor | null;
 };
 export type SharedMedia = z.infer<typeof sharedMedia>;
+export type Pin = z.infer<typeof pinned>;
+export type PinPage = z.infer<typeof pins>;
 export type GalleryItem = z.infer<typeof galleryItem>;
 export type MediaCategory = z.infer<typeof mediaCategory>;
 export type History = z.infer<typeof history>;
@@ -339,6 +344,12 @@ export function loadSharedMedia(grant: BrowserGrant, scope: ChatScope, category:
   if (category) params.set("category", category);
   if (filter) params.set("filter", filter);
   return load(sharedMedia, grant, `${chatPath(scope)}/media?${params}`, signal);
+}
+
+export function loadPins(grant: BrowserGrant, scope: ChatScope, current: boolean, before: number | null, signal: AbortSignal) {
+  const query = new URLSearchParams({ current: String(current) });
+  if (before !== null) query.set("before", String(before));
+  return load(pins, grant, `${chatPath(scope)}/pins?${query}`, signal);
 }
 
 export type TranscriptSummary = z.infer<typeof transcriptSummary>;

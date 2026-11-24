@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124220621_ReaderPersonalSettings";
+    public override string LastMigrationId => "20261124221800_CapturedPins";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -154,6 +154,44 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("ArchiveStore");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPin", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("BatchId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Changed")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Pinned")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Pts")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("SourceId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "BatchId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId", "SourceId", "Id");
+
+                b.ToTable("ArchivedPin");
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchivedPollSnapshot", b =>
@@ -1431,6 +1469,29 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Media");
 
                 b.Navigation("Peer");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPin", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.CaptureBatch", "Batch")
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "BatchId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Batch");
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchivedPollSnapshot", b =>
