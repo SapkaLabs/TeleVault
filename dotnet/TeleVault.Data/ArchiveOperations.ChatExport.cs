@@ -13,7 +13,8 @@ internal sealed partial class ArchiveOperations
     });
 
     public void VisitChatExport(AccountArchive scope, long chat, ChatExportSelection selection, int maximum,
-        Action<ChatExportHeader> header, Action<ChatExportMessage> message, CancellationToken cancellation)
+        Action<ChatExportHeader> header, Action<ChatExportMessage> message, CancellationToken cancellation,
+        Action<IReadOnlyList<ReaderAnchor>>? anchors = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximum);
         var zone = selection.Validate();
@@ -38,6 +39,10 @@ internal sealed partial class ArchiveOperations
                     $"An export can include up to {maximum.ToString("N0", CultureInfo.InvariantCulture)} messages. Narrow the date range.");
             header(new(scope.AccountId, chat, summary.Name, summary.AccountName, sampledAt, commit, count,
                 selection.From, selection.Through, selection.Zone));
+            if (anchors is not null)
+                anchors(conversation.OrderBy(row => row.PeerId != route.First).ThenBy(row => row.SourceId)
+                    .Select(row => new { row.PeerId, row.SourceId }).AsEnumerable()
+                    .Select(row => new ReaderAnchor(row.PeerId.Value, row.SourceId.Value)).ToArray());
 
             var versions = db.InAccount<MessageObservationRow>(scope);
             TimelineKey? cursor = null;
@@ -52,6 +57,7 @@ internal sealed partial class ArchiveOperations
                         Modified = row.Observation.Batch.ObservedAt,
                         Created = versions.Where(version => version.MessageId == row.MessageId).OrderBy(version => version.Id)
                             .Select(version => version.Batch.ObservedAt).First(),
+                        HasPoll = versions.Any(version => version.MessageId == row.MessageId && version.PollId != null),
                     }).ToArray();
                 if (batch.Length == 0)
                     break;
@@ -60,8 +66,11 @@ internal sealed partial class ArchiveOperations
                     cancellation.ThrowIfCancellationRequested();
                     var anchor = new ReaderAnchor(row.PeerId.Value, row.SourceId.Value);
                     message(new(new(anchor, row.ObservationId.Value, row.SentAt, row.Created, row.Modified, row.Deleted),
-                        ExportRevisions(db, scope, row.MessageId, cancellation), ExportReactions(db, scope, row.PeerId, row.SourceId, cancellation)));
+                        ExportRevisions(db, scope, row.MessageId, cancellation), ExportReactions(db, scope, row.PeerId, row.SourceId, cancellation),
+                        row.HasPoll ? ExportPolls(db, scope, row.MessageId, cancellation) : []));
                 }
+                if (batch.Length < 32)
+                    break;
                 cursor = new(batch[^1].PeerId, batch[^1].SourceId);
             }
             return true;
@@ -105,6 +114,8 @@ internal sealed partial class ArchiveOperations
                     media.GetValueOrDefault(row.Id, []).Select(item => new ChatExportRecording(item,
                         ExportTranscripts(db, scope, item, cancellation))));
             }
+            if (rows.Length < 16)
+                yield break;
             after = rows[^1].Id;
         }
     }
@@ -135,6 +146,22 @@ internal sealed partial class ArchiveOperations
             cancellation.ThrowIfCancellationRequested();
             yield return new(new(row.BatchId.Value, row.Ordinal), row.ObservedAt, row.Origin,
                 ArchiveReactionSet.FromArchiveJson(row.Counts), row.Earlier);
+        }
+    }
+
+    private static IEnumerable<ReaderPollObservation> ExportPolls(ArchiveDbContext db, AccountArchive scope,
+        MessageId message, CancellationToken cancellation)
+    {
+        var ids = db.InAccount<MessageObservationRow>(scope).Where(row => row.MessageId == message && row.PollId != null)
+            .Select(row => row.PollId!.Value);
+        var rows = db.InAccount<ArchivedPollSnapshot>(scope).Where(row => ids.Contains(row.PollId))
+            .OrderBy(row => row.BatchId).ThenBy(row => row.Ordinal)
+            .Select(row => new { row.BatchId, row.Ordinal, row.Batch.ObservedAt, row.Detail });
+        foreach (var row in rows)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (ArchivedDetailJson.Read(row.Detail) is ArchivedMessageDetail.Poll poll)
+                yield return new(new(row.BatchId.Value, row.Ordinal), row.ObservedAt, poll);
         }
     }
 }

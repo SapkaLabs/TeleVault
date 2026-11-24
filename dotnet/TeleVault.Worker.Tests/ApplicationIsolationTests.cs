@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.IO.Compression;
 using System.Text.Json;
 using TeleVault.Application;
 using TeleVault.Contracts;
@@ -122,6 +123,137 @@ public sealed class ApplicationIsolationTests
         var preview = chats.Single(chat => chat.Chat == fixture.FirstChat);
         Assert.AreEqual("You: newest retained preview", preview.Preview);
         Assert.AreEqual(1_700_000_000, preview.SourceTime);
+    }
+
+    [TestMethod]
+    public async Task OfflineExportPackagesVerifiedMediaAndPortablePagesWithEscapedContent()
+    {
+        using var fixture = new ArchiveFixture();
+        var file = fixture.CaptureOfflineExportFixture();
+        var writer = fixture.ExportWriter(originals: file.Store, offlinePageSize: 2);
+        var grant = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var selection = new ChatExportSelection(ChatExportFormat.HtmlZip, null, null, "UTC");
+        using var prepared = new PreparedChatExports(writer, fixture.Root);
+        CollectionAssert.AreEqual(new[] { ChatExportFormat.Json, ChatExportFormat.HtmlZip }, prepared.Options(grant, scope, fixture.FirstChat).Formats.ToArray());
+        var receipt = prepared.Stage(grant, scope, fixture.FirstChat, selection, CancellationToken.None);
+        Assert.AreEqual(ChatExportFormat.HtmlZip, receipt.Format);
+        Assert.AreEqual($"chat-{fixture.FirstChat}.zip", receipt.FileName);
+        using var output = new MemoryStream();
+        using (var download = prepared.Take(grant, scope, fixture.FirstChat, receipt.Id))
+            await download.DeliverAsync(grant, output, CancellationToken.None);
+        using var zip = new ZipArchive(output, ZipArchiveMode.Read, leaveOpen: true);
+        var index = ReadZipText(zip, "index.html");
+        StringAssert.Contains(index, "href=\"page-0001.html\"");
+        StringAssert.Contains(index, "href=\"page-0003.html\"");
+        var page1 = ReadZipText(zip, "page-0001.html");
+        Assert.IsTrue(page1.Contains("Original bytes were not captured", StringComparison.Ordinal));
+        StringAssert.Contains(page1, "Acoustic packing list.");
+        var page2 = ReadZipText(zip, "page-0002.html");
+        StringAssert.Contains(page2, $"page-0001.html#chat-{fixture.FirstChat}-message-18");
+        StringAssert.Contains(page2, "Reply target is outside this export or was not captured.");
+        StringAssert.Contains(page2, "<strong>&lt;script&gt;</strong>");
+        StringAssert.Contains(page2, "Captured location");
+        StringAssert.Contains(page2, "Contact");
+        StringAssert.Contains(page2, "Reactions observed");
+        Assert.IsFalse(page2.Contains("<script>", StringComparison.Ordinal));
+        var mediaPath = $"media/{file.Recording.Value}.png";
+        StringAssert.Contains(page2, $"src=\"{mediaPath}\"");
+        var image = zip.GetEntry(mediaPath);
+        Assert.IsNotNull(image);
+        using var media = image.Open();
+        using var bytes = new MemoryStream();
+        await media.CopyToAsync(bytes);
+        CollectionAssert.AreEqual(file.Bytes, bytes.ToArray());
+        Assert.IsFalse(zip.Entries.Any(entry => entry.FullName.Contains("..", StringComparison.Ordinal)));
+        StringAssert.Contains(ReadZipText(zip, "page-0003.html"), "Poll results observed");
+    }
+
+    [TestMethod]
+    public void OfflineExportReportsOmissionsAndDoesNotPublishOversizedOrCanceledFiles()
+    {
+        using var fixture = new ArchiveFixture();
+        var file = fixture.CaptureOfflineExportFixture();
+        var grant = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var selection = new ChatExportSelection(ChatExportFormat.HtmlZip, null, null, "UTC");
+        var writer = fixture.ExportWriter(originals: file.Store);
+        using var filtered = new MemoryStream();
+        writer.Write(grant, scope, fixture.FirstChat, selection with { MaxFileBytes = 1, EmbedPlayback = false },
+            filtered, CancellationToken.None, fixture.Root);
+        using (var zip = new ZipArchive(filtered, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            Assert.IsNull(zip.GetEntry($"media/{file.Recording.Value}.png"));
+            StringAssert.Contains(ReadZipText(zip, "page-0001.html"), "Exceeds the selected per-file size limit");
+        }
+        using var linked = new MemoryStream();
+        writer.Write(grant, scope, fixture.FirstChat, selection with { EmbedPlayback = false }, linked, CancellationToken.None, fixture.Root);
+        using (var zip = new ZipArchive(linked, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            var html = ReadZipText(zip, "page-0001.html");
+            StringAssert.Contains(html, $"href=\"media/{file.Recording.Value}.png\"");
+            Assert.IsFalse(html.Contains("<img ", StringComparison.Ordinal));
+        }
+
+        file.Store.Missing = true;
+        using var missing = new MemoryStream();
+        writer.Write(grant, scope, fixture.FirstChat, selection, missing, CancellationToken.None, fixture.Root);
+        using (var zip = new ZipArchive(missing, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            Assert.IsNull(zip.GetEntry($"media/{file.Recording.Value}.png"));
+            StringAssert.Contains(ReadZipText(zip, "page-0001.html"), "Archive copy failed verification or is missing");
+        }
+
+        using var tiny = new PreparedChatExports(fixture.ExportWriter(originals: file.Store, zipLimit: 500), fixture.Root);
+        var error = Assert.ThrowsExactly<ChatExportLimitException>(() =>
+            tiny.Stage(grant, scope, fixture.FirstChat, selection, CancellationToken.None));
+        StringAssert.Contains(error.Message, "Narrow the date range or media selection");
+        Assert.ThrowsExactly<OperationCanceledException>(() =>
+            tiny.Stage(grant, scope, fixture.FirstChat, selection, new CancellationToken(true)));
+        Assert.IsEmpty(Directory.GetFiles(Path.Combine(fixture.Root, "viewer-exports")));
+    }
+
+    private static string ReadZipText(ZipArchive zip, string path)
+    {
+        var entry = zip.GetEntry(path);
+        Assert.IsNotNull(entry);
+        using var reader = new StreamReader(entry.Open());
+        return reader.ReadToEnd();
+    }
+
+    private sealed class FixtureOriginalStore(MediaObjectKey key, byte[] bytes) : IBinaryStore
+    {
+        public bool Missing { get; set; }
+        public long AvailableBytes => long.MaxValue;
+
+        public IPublishedOriginal OpenPublishedOriginal(MediaObjectKey selected, long length)
+        {
+            if (Missing || selected != key || length != bytes.Length)
+                throw new FileNotFoundException("Synthetic original is missing.");
+            return new FixturePublishedOriginal(bytes);
+        }
+
+        public void Stage(MediaObjectKey key, MediaChunk chunk, ReadOnlySpan<byte> bytes) => throw new NotSupportedException();
+        public void Publish(MediaManifest manifest) => throw new NotSupportedException();
+        public void VerifyPublished(MediaManifest manifest) => throw new NotSupportedException();
+        public void VerifyRecovery(MediaManifest manifest, MediaRecoveryPhase phase) => throw new NotSupportedException();
+        public void MoveVerifiedStage(MediaObjectKey key, long length) => throw new NotSupportedException();
+        public void VerifyTransferChunk(MediaObjectKey key, long length, MediaChunk? chunk, bool published) => throw new NotSupportedException();
+        public Task CopyPublishedRangeAsync(MediaManifest manifest, long start, long length, Stream destination, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        private sealed class FixturePublishedOriginal(byte[] bytes) : IPublishedOriginal
+        {
+            public void ReadVerified(MediaChunk chunk, Span<byte> destination)
+            {
+                var source = bytes.AsSpan(checked((int)chunk.Offset), chunk.Length);
+                if (!MediaChunk.FromBytes(chunk.Offset, source).Sha256.AsSpan().SequenceEqual(chunk.Sha256.AsSpan()))
+                    throw new InvalidDataException("Synthetic original digest mismatch.");
+                source.CopyTo(destination);
+            }
+
+            public void Dispose() { }
+        }
     }
 
     [TestMethod]
@@ -622,7 +754,44 @@ public sealed class ApplicationIsolationTests
         internal ArchiveCursor FirstCursor { get; }
         internal ReaderOperations Reader { get; }
         internal string Root => _root.FullName;
-        internal ChatExportWriter ExportWriter(int limit = 100_000) => new(_archive, limit);
+        internal ChatExportWriter ExportWriter(int limit = 100_000, IBinaryStore? originals = null,
+            long zipLimit = 2L * 1024 * 1024 * 1024, int offlinePageSize = 100) =>
+            new(_archive, limit, originals is null ? null : new OriginalOperations(_archive, originals), zipLimit, offlinePageSize);
+
+        internal (FixtureOriginalStore Store, MediaRevisionId Recording, byte[] Bytes) CaptureOfflineExportFixture()
+        {
+            CaptureTranscriptRevisions();
+            var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var photo = new CapturedMedia(CapturedMediaKind.Photo, 98, "image/png", "../<img>.png", bytes.Length,
+                ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Photo);
+            var location = new ArchivedMessageDetail.Location(false, 48.5, 30.3, null, null, "Synthetic venue", null);
+            var contact = new ArchivedMessageDetail.Contact("Synthetic", "Contact", "+000", null);
+            var poll = new ArchivedMessageDetail.Poll("Synthetic question", false, false, [new("a", "Option")],
+                new PollResultsSnapshot(2, [new("a", 2, null)]));
+            var additions = new LiveCaptureBatch(First, 2, Guid.NewGuid(), null,
+            [
+                new MessageObservation(peer, 19, new SourceTransition(0, 4), [3],
+                    new PresentMessage("<script> printed text", [photo], ReplyTo: 18,
+                        Entities: [new(ArchivedTextKind.Bold, 0, 8)], Detail: location)),
+                new MessageObservation(peer, 20, new SourceTransition(0, 5), [4],
+                    new PresentMessage("Synthetic contact", [], ReplyTo: 99, Detail: contact)),
+                new MessageObservation(peer, 21, new SourceTransition(0, 6), [5], new PresentMessage("", [], Detail: poll, PollId: 707)),
+                new ReactionObservation(peer, 19, new ArchiveReactionSet([new(ArchivedReactionKind.Emoji, "👍", 1)])),
+            ]);
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(additions));
+            var receipt = _archive.TryClaimMediaTransfer(First, long.MaxValue);
+            Assert.IsNotNull(receipt);
+            Assert.IsTrue(_archive.TryCommitMediaChunk(receipt, MediaChunk.FromBytes(0, bytes), true, [7], OriginalPreviewType.Png));
+            foreach (var phase in new[] { MediaRecoveryPhase.VerifyStage, MediaRecoveryPhase.Publish, MediaRecoveryPhase.VerifyPublished })
+            {
+                var attempt = _archive.TryClaimMediaTransfer(First, long.MaxValue);
+                Assert.IsNotNull(attempt);
+                Assert.AreEqual(phase, attempt.Phase);
+                Assert.IsTrue(_archive.TryCommitMediaVerification(attempt));
+            }
+            return (new(receipt.Prefix.Key, bytes), receipt.Claim.Revision, bytes);
+        }
         internal DateTimeOffset DashboardTime { get; } = DateTimeOffset.Parse("2030-03-04T05:06:07Z");
         internal Principal DashboardPrincipal { get; private set; } = null!;
 

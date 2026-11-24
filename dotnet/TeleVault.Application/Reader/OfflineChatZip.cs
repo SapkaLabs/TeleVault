@@ -1,0 +1,238 @@
+using System.Buffers;
+using System.IO.Compression;
+using System.Text;
+using TeleVault.Contracts;
+using TeleVault.Worker.Storage;
+
+namespace TeleVault.Application;
+
+internal sealed class OfflineChatZip : IDisposable
+{
+    private readonly int _pageSize;
+    private readonly ZipArchive _zip;
+    private readonly FileStream _pageFile;
+    private readonly FileStream _mediaFile;
+    private readonly ChatExportSelection _selection;
+    private readonly OriginalOperations _originals;
+    private readonly Principal _grant;
+    private readonly AccountArchive _scope;
+    private readonly CancellationToken _cancellation;
+    private readonly TimeZoneInfo _zone;
+    private readonly Dictionary<ReaderAnchor, int> _pages = [];
+    private StreamWriter? _page;
+    private ChatExportHeader? _header;
+    private int _written;
+
+    internal OfflineChatZip(ZipArchive zip, FileStream pageFile, FileStream mediaFile, ChatExportSelection selection,
+        OriginalOperations originals, Principal grant, AccountArchive scope, CancellationToken cancellation, int pageSize)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
+        _zip = zip;
+        _pageFile = pageFile;
+        _mediaFile = mediaFile;
+        _selection = selection;
+        _originals = originals;
+        _grant = grant;
+        _scope = scope;
+        _cancellation = cancellation;
+        _zone = selection.Validate();
+        _pageSize = pageSize;
+    }
+
+    internal void WriteIndex(ChatExportHeader header)
+    {
+        _header = header;
+        using var writer = new StreamWriter(_zip.CreateEntry("index.html").Open(), Encoding.UTF8);
+        var html = new OfflineChatMarkup(writer, _zone);
+        html.Begin(header.ChatName);
+        html.Paragraph($"{header.AccountName} · {header.MessageCount} archived messages");
+        html.Paragraph($"Snapshot {html.Time(header.SnapshotAt.ToUnixTimeSeconds())} · Archive commit {header.Commit}");
+        html.Paragraph($"Inclusive dates {header.From?.ToString("yyyy-MM-dd") ?? "open"} to {header.Through?.ToString("yyyy-MM-dd") ?? "open"} ({header.Zone})");
+        if (header.MessageCount == 0)
+            html.Paragraph("No archived messages match this range.");
+        else
+        {
+            writer.Write("<ol>");
+            for (int page = 1; page <= PageCount; page++)
+            {
+                writer.Write("<li>");
+                html.Link(PagePath(page), $"Messages {(page - 1) * _pageSize + 1}–{Math.Min(page * _pageSize, header.MessageCount)}");
+                writer.Write("</li>");
+            }
+            writer.Write("</ol>");
+        }
+        html.End();
+    }
+
+    internal void PlanLinks(IReadOnlyList<ReaderAnchor> anchors)
+    {
+        for (int index = 0; index < anchors.Count; index++)
+            _pages.Add(anchors[index], index / _pageSize + 1);
+    }
+
+    internal void WriteMessage(ChatExportMessage item)
+    {
+        _cancellation.ThrowIfCancellationRequested();
+        ChatExportWriter.Authorize(_grant, _scope);
+        if (_written % _pageSize == 0)
+        {
+            FinishPage();
+            _page = new StreamWriter(_pageFile, Encoding.UTF8, 8192, leaveOpen: true);
+            var opening = new OfflineChatMarkup(_page, _zone);
+            opening.Begin(_header!.ChatName);
+            WriteNavigation(opening, _written / _pageSize + 1);
+        }
+
+        var html = new OfflineChatMarkup(_page!, _zone);
+        var anchor = item.Message.Anchor;
+        html.BeginMessage(anchor, item.Message, ++_written);
+        foreach (var revision in item.Revisions)
+        {
+            _cancellation.ThrowIfCancellationRequested();
+            html.BeginObservation(revision.Observation, revision.Observation.Id == item.Message.CurrentObservation);
+            if (revision.Observation.ReplyTo is { } reply)
+            {
+                var original = new ReaderAnchor(anchor.Chat, reply);
+                html.Reply(_pages.TryGetValue(original, out int page) ? PagePath(page) + "#" + OfflineChatMarkup.MessageId(original) : null);
+            }
+            html.RichText(revision.Observation.Text, revision.Observation.Entities);
+            if (revision.Observation.Detail is { } detail)
+                html.MessageDetail(detail);
+            foreach (var recording in revision.Media)
+            {
+                var media = IncludeMedia(recording.Media);
+                html.Recording(recording.Media, media.Path, media.Mime, media.Reason, _selection.EmbedPlayback);
+                foreach (var transcript in recording.Transcripts)
+                    html.Transcript(transcript);
+            }
+            html.EndObservation();
+        }
+        foreach (var reaction in item.Reactions)
+            html.Reactions(reaction);
+        foreach (var poll in item.Polls)
+        {
+            html.Paragraph($"Poll results observed {html.Time(poll.ObservedAt)}");
+            html.MessageDetail(poll.Detail);
+        }
+        html.EndMessage();
+    }
+
+    private (string? Path, string? Mime, string? Reason) IncludeMedia(ReaderMedia media)
+    {
+        _cancellation.ThrowIfCancellationRequested();
+        if (_selection.Media is { } categories && !categories.Contains(Category(media.Kind)))
+            return (null, null, "Media category excluded");
+        if (media.State != ReaderMediaAvailability.Available)
+            return (null, null, Availability(media));
+        var reference = _originals.Locate(_grant, _scope, new(media.Id));
+        if (reference is null)
+            return (null, null, "Verified archive copy is missing");
+        if (_selection.MaxFileBytes is { } limit && reference.Original.Length > limit)
+            return (null, null, "Exceeds the selected per-file size limit");
+
+        _mediaFile.SetLength(0);
+        _mediaFile.Position = 0;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaChunk.MaximumLength);
+        try
+        {
+            // Verify a complete copy before creating a ZIP entry, so a missing block leaves no partial member.
+            using var source = _originals.Open(_grant, reference);
+            for (long offset = 0; offset < reference.Original.Length;)
+            {
+                _cancellation.ThrowIfCancellationRequested();
+                var block = source.ReadBlock(_grant, offset, buffer);
+                _mediaFile.Write(buffer.AsSpan(0, block.Length));
+                offset += block.Length;
+            }
+        }
+        catch (Exception error) when (error is OriginalIntegrityException or FileNotFoundException or DirectoryNotFoundException)
+        {
+            return (null, null, "Archive copy failed verification or is missing");
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+
+        var mime = reference.Original.Preview?.Mime();
+        string path = FormattableString.Invariant($"media/{media.Id}.{Extension(mime)}");
+        _mediaFile.Position = 0;
+        using var entry = _zip.CreateEntry(path, CompressionLevel.Fastest).Open();
+        Copy(_mediaFile, entry);
+        return (path, mime, null);
+    }
+
+    internal void FinishPage()
+    {
+        if (_page is null)
+            return;
+        int number = (_written - 1) / _pageSize + 1;
+        var html = new OfflineChatMarkup(_page, _zone);
+        WriteNavigation(html, number);
+        html.End();
+        _page.Dispose();
+        _page = null;
+        _pageFile.Position = 0;
+        using (var entry = _zip.CreateEntry(PagePath(number)).Open())
+            Copy(_pageFile, entry);
+        _pageFile.SetLength(0);
+        _pageFile.Position = 0;
+    }
+
+    private void Copy(Stream input, Stream output)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        try
+        {
+            while (true)
+            {
+                _cancellation.ThrowIfCancellationRequested();
+                int read = input.Read(buffer.AsSpan());
+                if (read == 0)
+                    return;
+                output.Write(buffer.AsSpan(0, read));
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
+    private void WriteNavigation(OfflineChatMarkup html, int page)
+    {
+        html.BeginNavigation();
+        html.Link("index.html", "Index");
+        if (page > 1)
+            html.Link(PagePath(page - 1), "Previous page");
+        if (page < PageCount)
+            html.Link(PagePath(page + 1), "Next page");
+        html.EndNavigation();
+    }
+
+    private int PageCount => (_header!.MessageCount + _pageSize - 1) / _pageSize;
+    private static string PagePath(int page) => FormattableString.Invariant($"page-{page:D4}.html");
+    private static string Extension(string? mime) => mime switch
+    {
+        "image/jpeg" => "jpg", "image/png" => "png", "image/gif" => "gif", "image/webp" => "webp",
+        "video/mp4" => "mp4", "audio/ogg" => "ogg", "audio/wav" => "wav", _ => "bin",
+    };
+    private static ChatExportMediaCategory Category(ArchivedMediaKind? kind) => kind switch
+    {
+        ArchivedMediaKind.Photo or ArchivedMediaKind.Animation or ArchivedMediaKind.Sticker => ChatExportMediaCategory.Images,
+        ArchivedMediaKind.Video or ArchivedMediaKind.RoundVideo => ChatExportMediaCategory.Video,
+        ArchivedMediaKind.Voice or ArchivedMediaKind.Audio => ChatExportMediaCategory.Audio,
+        _ => ChatExportMediaCategory.Files,
+    };
+    private static string Availability(ReaderMedia media) => media.Condition switch
+    {
+        ArchiveJobCondition.HistoricalBytes => "Earlier bytes are unavailable",
+        ArchiveJobCondition.StorageMissing => "Archive volume is unavailable",
+        ArchiveJobCondition.IntegrityRepair => "Archive copy needs integrity repair",
+        _ => media.State switch
+        {
+            ReaderMediaAvailability.Pending => "Download pending at the snapshot",
+            ReaderMediaAvailability.Downloading => "Download still in progress at the snapshot",
+            ReaderMediaAvailability.Paused => "Download paused",
+            ReaderMediaAvailability.Waiting => "Download waiting for a condition",
+            ReaderMediaAvailability.Repair => "Archive copy needs repair",
+            _ => "Original bytes were not captured",
+        },
+    };
+
+    public void Dispose() => _page?.Dispose();
+}

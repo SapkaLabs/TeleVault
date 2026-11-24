@@ -462,6 +462,9 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .chat-export-dialog > p { margin-block: .5rem; }
 .chat-export-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
 .chat-export-download { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.chat-export-media { min-width: 0; display: grid; gap: .45rem; border: 1px solid var(--line); border-radius: .4rem; }
+.chat-export-media .chat-export-toggle { display: flex; align-items: center; gap: .45rem; }
+.chat-export-media input[type="checkbox"] { width: auto; margin: 0; }
 @media (max-width: 29rem) {
   .chat-export-dates { grid-template-columns: minmax(0, 1fr); }
 }

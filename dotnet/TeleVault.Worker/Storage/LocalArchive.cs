@@ -65,8 +65,12 @@ public sealed class LocalArchive
     public void RegisterBrowser(IServiceCollection services, string assetDirectory)
     {
         services.AddHostedService(provider => new BrowserReplayMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
-        services.AddSingleton(provider => new PreparedChatExports(
-            new ChatExportWriter(provider.GetRequiredService<MountedArchive>().Metadata), _data.Root));
+        services.AddSingleton(provider =>
+        {
+            var archive = provider.GetRequiredService<MountedArchive>();
+            return new PreparedChatExports(new ChatExportWriter(archive.Metadata,
+                originals: new OriginalOperations(archive.Metadata, archive.BinaryStore)), _data.Root);
+        });
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();

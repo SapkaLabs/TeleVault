@@ -5,6 +5,12 @@ import { auth, HttpError, request, type BrowserGrant, type ChatScope } from "./p
 
 const formatType = z.enum(["json", "html_zip"]);
 type ExportFormat = z.infer<typeof formatType>;
+const mediaOptions = [
+  { value: "images", label: "Images and animations" }, { value: "video", label: "Video" },
+  { value: "audio", label: "Audio" }, { value: "files", label: "Other files" },
+] as const;
+type MediaCategory = typeof mediaOptions[number]["value"];
+type ZipOptions = { media: MediaCategory[]; max_file_bytes: number | null; embed_playback: boolean };
 const exportOptions = z.object({ first_sent_at: z.nullable(z.int()), message_limit: z.int(), formats: z.array(formatType) });
 const exportReceipt = z.object({ id: z.uuid(), file_name: z.string(), length: z.int() });
 type ExportReceipt = z.infer<typeof exportReceipt>;
@@ -34,12 +40,22 @@ async function loadOptions(grant: BrowserGrant, scope: ChatScope, signal: AbortS
   return exportOptions.parse(await response.json());
 }
 
-async function stageExport(grant: BrowserGrant, scope: ChatScope, format: ExportFormat, dates: Dates, zone: string, signal: AbortSignal) {
+async function stageExport(grant: BrowserGrant, scope: ChatScope, format: ExportFormat, dates: Dates, zone: string,
+  signal: AbortSignal, zip?: ZipOptions) {
   const response = await request(chatExportPath(scope), {
     method: "POST", headers: { ...auth(grant), "Content-Type": "application/json" }, signal,
-    body: JSON.stringify({ format, from: dates.from || null, through: dates.through || null, zone }),
+    body: JSON.stringify({ format, from: dates.from || null, through: dates.through || null, zone, ...zip }),
   });
   return exportReceipt.parse(await response.json());
+}
+
+async function generationError(failure: unknown, limit?: number) {
+  if (failure instanceof HttpError && failure.status === 413 && failure.response) {
+    const problem = await failure.response.json().catch(() => null);
+    const detail = z.object({ detail: z.string() }).safeParse(problem);
+    if (detail.success) return detail.data.detail;
+  }
+  return exportError(failure, "stage", limit);
 }
 
 function exportError(failure: unknown, operation: "options" | "stage" | "download", limit?: number) {
@@ -65,12 +81,18 @@ export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, now 
   const [options, setOptions] = useState<Awaited<ReturnType<typeof loadOptions>> | null>(null);
   const [dates, setDates] = useState<Dates>(() => chatExportDefaults(null, now(), day));
   const [format, setFormat] = useState<ExportFormat>("json");
+  const [media, setMedia] = useState<MediaCategory[]>(() => mediaOptions.map(option => option.value));
+  const [maxMiB, setMaxMiB] = useState("");
+  const [embed, setEmbed] = useState(true);
   const [receipt, setReceipt] = useState<ExportReceipt | null>(null);
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const valid = validChatExportDates(dates);
+  const fileCap = maxMiB === "" ? null : Number(maxMiB) * 1024 * 1024;
+  const validFileCap = format === "json" || fileCap === null ||
+    (/^[1-9][0-9]*$/.test(maxMiB) && Number.isSafeInteger(fileCap));
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -95,7 +117,7 @@ export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, now 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!valid || pending || !options?.formats.includes(format)) return;
+    if (!valid || !validFileCap || pending || !options?.formats.includes(format)) return;
     const controller = new AbortController();
     operation.current = controller;
     setPending(true);
@@ -103,15 +125,17 @@ export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, now 
     setStatus("Generating export…");
     setError("");
     try {
-      const result = await stageExport(grant, scope, format, dates, zone, controller.signal);
+      const result = await stageExport(grant, scope, format, dates, zone, controller.signal,
+        format === "html_zip" ? { media, max_file_bytes: fileCap, embed_playback: embed } : undefined);
       if (!controller.signal.aborted) {
         setReceipt(result);
         setStatus("Export ready to download.");
       }
     } catch (failure) {
+      const message = await generationError(failure, options.message_limit);
       if (!controller.signal.aborted) {
         setStatus("");
-        setError(exportError(failure, "stage", options.message_limit));
+        setError(message);
       }
     } finally { if (!controller.signal.aborted) setPending(false); }
   }
@@ -185,7 +209,21 @@ export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, now 
         }} /></label>
       </div>
       {!valid && <p className="error" role="alert">Enter a valid start date on or before the end date.</p>}
-      {!receipt && <button className="primary" disabled={!valid || pending}>Generate export</button>}
+      {format === "html_zip" && <fieldset className="chat-export-media" disabled={pending || !!receipt}>
+        <legend>Offline media</legend>
+        {mediaOptions.map(option => <label key={option.value} className="chat-export-toggle">
+          <input type="checkbox" checked={media.includes(option.value)} onChange={event => {
+            const checked = event.currentTarget.checked;
+            setMedia(prior => checked ? [...prior, option.value] : prior.filter(value => value !== option.value));
+          }} />{option.label}
+        </label>)}
+        <label>Maximum size per file (MiB)<input type="number" min="1" step="1" value={maxMiB}
+          onChange={event => setMaxMiB(event.currentTarget.value)} placeholder="No per-file limit" /></label>
+        <label className="chat-export-toggle"><input type="checkbox" checked={embed}
+          onChange={event => setEmbed(event.currentTarget.checked)} />Embed preview and playback</label>
+        {!validFileCap && <p className="error" role="alert">Enter a positive whole number or clear the file limit.</p>}
+      </fieldset>}
+      {!receipt && <button className="primary" disabled={!valid || !validFileCap || pending}>Generate export</button>}
     </form>}
     {status && <p role="status">{status}</p>}
     {receipt && <div className="chat-export-download">

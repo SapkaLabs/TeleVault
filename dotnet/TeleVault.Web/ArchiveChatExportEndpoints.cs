@@ -53,7 +53,7 @@ internal static class ArchiveChatExportEndpoints
         {
             var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(context.Request));
             using var export = exports.Take(grant, new(grant.Workspace, account), chat, id);
-            context.Response.ContentType = "application/json";
+            context.Response.ContentType = export.Receipt.Format == ChatExportFormat.HtmlZip ? "application/zip" : "application/json";
             context.Response.ContentLength = export.Receipt.Length;
             context.Response.Headers[HeaderNames.ContentDisposition] = $"attachment; filename=\"{export.Receipt.FileName}\"";
             try

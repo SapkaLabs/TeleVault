@@ -48,12 +48,12 @@ internal sealed class PreparedChatExports : IDisposable
         {
             lease = grant.OpenStream();
             using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lease.Revoked, _stopping);
-            staged = new FileStream(Path.Combine(_directory, id.ToString("N") + ".partial"), FileMode.CreateNew,
-                FileAccess.ReadWrite, FileShare.None, 64 * 1024, FileOptions.DeleteOnClose | FileOptions.SequentialScan | FileOptions.Asynchronous);
-            _writer.Write(grant, scope, chat, selection, staged, interrupted.Token);
+            staged = ChatExportWriter.OpenStagingFile(_directory, id);
+            _writer.Write(grant, scope, chat, selection, staged, interrupted.Token, _directory);
             staged.Flush();
             staged.Position = 0;
-            var receipt = new ChatExportReceipt(id, FormattableString.Invariant($"chat-{chat}.json"), staged.Length);
+            string extension = selection.Format == ChatExportFormat.HtmlZip ? "zip" : "json";
+            var receipt = new ChatExportReceipt(id, FormattableString.Invariant($"chat-{chat}.{extension}"), staged.Length, selection.Format);
             ChatExportWriter.Authorize(grant, scope);
             OpenChatExport prepared;
             lock (_gate)

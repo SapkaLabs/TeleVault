@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using TeleVault.Contracts;
@@ -5,7 +6,8 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Application;
 
-internal sealed class ChatExportWriter(IArchiveMetadata archive, int maximumMessages = 100_000)
+internal sealed class ChatExportWriter(IArchiveMetadata archive, int maximumMessages = 100_000,
+    OriginalOperations? originals = null, long maximumZipBytes = 2L * 1024 * 1024 * 1024, int offlinePageSize = 100)
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -15,12 +17,17 @@ internal sealed class ChatExportWriter(IArchiveMetadata archive, int maximumMess
 
     internal ChatExportOptions Options(Principal grant, AccountArchive scope, long chat) =>
         AccessAdmission.InAccount(grant, scope, () => new ChatExportOptions(archive.FirstExportDate(scope, chat), maximumMessages,
-            [ChatExportFormat.Json]), WorkspaceRole.Owner);
+            originals is null ? [ChatExportFormat.Json] : [ChatExportFormat.Json, ChatExportFormat.HtmlZip]), WorkspaceRole.Owner);
 
     internal void Write(Principal grant, AccountArchive scope, long chat, ChatExportSelection selection, Stream output,
-        CancellationToken cancellation)
+        CancellationToken cancellation, string? stagingDirectory = null)
     {
         Authorize(grant, scope);
+        if (selection.Format == ChatExportFormat.HtmlZip && originals is not null && stagingDirectory is not null)
+        {
+            WriteOffline(grant, scope, chat, selection, output, stagingDirectory, cancellation);
+            return;
+        }
         if (selection.Format != ChatExportFormat.Json)
             throw new ArgumentException("The requested export format is unavailable.");
         using var writer = new Utf8JsonWriter(output);
@@ -44,6 +51,32 @@ internal sealed class ChatExportWriter(IArchiveMetadata archive, int maximumMess
         writer.WriteEndObject();
         writer.Flush();
     }
+
+    private void WriteOffline(Principal grant, AccountArchive scope, long chat, ChatExportSelection selection,
+        Stream output, string stagingDirectory, CancellationToken cancellation)
+    {
+        selection.Validate();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumZipBytes);
+        using var bounded = new LimitedZipOutput(output, maximumZipBytes);
+        using (var zip = new ZipArchive(bounded, ZipArchiveMode.Create, leaveOpen: true))
+        using (var page = OpenStagingFile(stagingDirectory, Guid.NewGuid()))
+        using (var media = OpenStagingFile(stagingDirectory, Guid.NewGuid()))
+        using (var offline = new OfflineChatZip(zip, page, media, selection, originals!, grant, scope, cancellation, offlinePageSize))
+        {
+            archive.VisitChatExport(scope, chat, selection, maximumMessages, header =>
+            {
+                Authorize(grant, scope);
+                offline.WriteIndex(header);
+            }, offline.WriteMessage, cancellation, offline.PlanLinks);
+            offline.FinishPage();
+        }
+        cancellation.ThrowIfCancellationRequested();
+        Authorize(grant, scope);
+    }
+
+    internal static FileStream OpenStagingFile(string directory, Guid id) =>
+        new(Path.Combine(directory, id.ToString("N") + ".partial"), FileMode.CreateNew, FileAccess.ReadWrite,
+            FileShare.None, 64 * 1024, FileOptions.DeleteOnClose | FileOptions.SequentialScan | FileOptions.Asynchronous);
 
     internal static void Authorize(Principal grant, AccountArchive scope) =>
         AccessAdmission.InAccount(grant, scope, () => true, WorkspaceRole.Owner);
@@ -80,6 +113,10 @@ internal sealed class ChatExportWriter(IArchiveMetadata archive, int maximumMess
         writer.WriteStartArray("reactions");
         foreach (var reaction in item.Reactions)
             JsonSerializer.Serialize(writer, reaction, Json);
+        writer.WriteEndArray();
+        writer.WriteStartArray("polls");
+        foreach (var poll in item.Polls)
+            JsonSerializer.Serialize(writer, poll, Json);
         writer.WriteEndArray();
         writer.WriteEndObject();
     }
