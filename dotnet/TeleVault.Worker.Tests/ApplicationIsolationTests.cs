@@ -124,6 +124,27 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void RevisionHistoryDistinguishesMediaReplacementAndUnchangedAttachments()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.CaptureRevisionComparisons();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var history = fixture.Reader.History(principal, fixture.First.Scope, new(fixture.FirstChat, 18), null);
+        var rows = history.Revisions;
+        Assert.HasCount(4, rows);
+        CollectionAssert.AreEqual(new[] { "First proof", "Later proof", "Later proof", "Later proof" },
+            rows.Select(row => row.Text).ToArray());
+        Assert.AreEqual(rows[0].MediaSignature, rows[1].MediaSignature);
+        Assert.AreEqual(rows[1].MediaSignature, rows[2].MediaSignature);
+        Assert.AreNotEqual(rows[2].MediaSignature, rows[3].MediaSignature);
+        Assert.AreEqual(ArchivedTextKind.Bold, rows[2].Entities!.Single().Kind);
+        Assert.AreEqual(ReaderMediaAvailability.Unavailable, rows[0].Media.Single().State);
+        Assert.AreEqual(rows[^1].Id, history.CurrentObservation);
+        Assert.IsTrue(history.FirstSeenEdited);
+        Assert.IsNull(history.Next);
+    }
+
+    [TestMethod]
     public void CalendarFindsCapturedAndFollowingDaysWithinTheCurrentAccount()
     {
         using var fixture = new ArchiveFixture();
@@ -477,6 +498,20 @@ public sealed class ApplicationIsolationTests
                 Archived: !removeFolder, Folders: removeFolder ? [] : [8]);
             IReadOnlyList<DiscoveredTelegramFolder> folders = removeFolder ? [] : [new(8, "Proofs", "🖨")];
             Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [chat], folders));
+        }
+
+        internal void CaptureRevisionComparisons()
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var first = new CapturedMedia(CapturedMediaKind.Photo, 19, "image/jpeg", "proof.jpg", 1200);
+            const long time = 1_700_000_000;
+            var original = new PresentMessage("First proof", [first], EditedAt: time);
+            var changed = original with { Body = "Later proof", EditedAt = time + 1 };
+            var formatted = changed with { Entities = [new(ArchivedTextKind.Bold, 0, 5)], EditedAt = time + 2 };
+            var replaced = formatted with { Media = [first with { SourceId = 20 }], EditedAt = time + 3 };
+            var observations = new[] { original, changed, formatted, replaced }.Select((version, index) =>
+                (CaptureInput)new MessageObservation(peer, 18, new SourceTransition(0, 3 + index), [(byte)(index + 2)], version));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null, [.. observations])));
         }
 
         internal void CaptureCalendarDays()

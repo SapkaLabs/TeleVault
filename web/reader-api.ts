@@ -92,9 +92,11 @@ const revision = z.object({
   resolution: z.enum(["confirmed", "historical", "unresolved"]), deleted: z.boolean(), media: z.array(media),
   entities: archivedEntities,
   detail: z.optional(z.nullable(archiveDetail)),
+  media_signature: z.optional(z.nullable(z.string())),
 });
 const history = z.object({
   account: accountId, anchor, revisions: z.array(revision), next: z.nullable(z.int()),
+  current_observation: z.optional(z.nullable(z.int())), first_seen_edited: z.optional(z.boolean()),
 });
 const editPreview = z.object({ previous: z.nullable(z.object({ text, observed_at: timestamp })) });
 const editedCursor = z.object({ edited_at: z.int(), observation: z.int() });

@@ -250,6 +250,17 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .revision-list, .search-list { list-style: none; padding: 0; }
 .revision-list li { max-width: 100%; margin: .5rem 0; border-bottom: 1px solid var(--line); padding: .55rem 0; }
 .revision-list li[data-highlight="true"] { background: var(--selection); }
+.history-coverage { line-height: 1.5; margin-bottom: .7rem; }
+.revision-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; margin-block: .5rem; }
+.revision-comparison > section { min-width: 0; padding: .55rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--paper); }
+.revision-comparison h3 { margin: 0 0 .2rem; font-size: .9rem; }
+.revision-diff { margin-top: .5rem; line-height: 1.5; white-space: pre-wrap; }
+.revision-diff strong { font-size: .78rem; }
+.revision-diff del, .revision-diff ins { font-weight: 650; background: var(--selection); }
+.reader-context { container-type: inline-size; }
+@container (max-width: 29rem) {
+  .revision-comparison { grid-template-columns: minmax(0, 1fr); }
+}
 .media-list { display: grid; margin: .25rem 0; }
 .media-item { display: flex; flex-wrap: wrap; gap: .3rem .65rem; align-items: baseline; border-top: 1px solid var(--line); padding: .45rem 0; }
 .media-name { font-weight: 620; }
@@ -285,6 +296,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .viewer-layout { display: grid; min-height: 0; min-width: 0; grid-template-columns: var(--viewer-chats, 388px) minmax(0, 1fr); }
 .viewer-layout .chats { position: relative; }
 .viewer-layout .conversation-space[data-context="true"] { grid-template-columns: minmax(0, 1fr) var(--viewer-details, 384px); }
+.viewer-layout .conversation-space[data-history="true"] { grid-template-columns: minmax(22.5rem, 1fr) minmax(0, 1.65fr); }
 .viewer-layout .reader-context { position: relative; }
 .pane-resize { position: absolute; inset-block: 0; width: .625rem; z-index: 1; cursor: col-resize; touch-action: none; }
 .pane-resize:hover, .pane-resize:focus-visible { background: var(--selection); }

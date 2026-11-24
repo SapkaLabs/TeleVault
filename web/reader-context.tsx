@@ -3,7 +3,7 @@ import { mediaUrl } from "./media";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadHistory, loadRetained, loadSharedMedia, type Anchor, type History, type Media, type SharedMedia } from "./reader-api";
 import { useDisplayTime } from "./display-time";
-import { RichText } from "./rich-text";
+import { RichText, type TagLink } from "./rich-text";
 import { InlineMedia } from "./inline-media";
 import { MessageCard } from "./message-card";
 
@@ -73,15 +73,77 @@ const provenance = {
   legacy: "Initial archive",
 };
 
-export function ObservationHistory({ grant, account, anchor, highlighted, latestContent, mediaReady, lock, sequence }: {
+type Revision = History["revisions"][number];
+
+export function capturedChanges(earlier: Revision, later: Revision) {
+  return {
+    text: earlier.text !== later.text,
+    formatting: earlier.text === later.text && JSON.stringify(earlier.entities ?? []) !== JSON.stringify(later.entities ?? []),
+    media: earlier.media_signature !== later.media_signature,
+  };
+}
+
+function changedText(oldText: string, newText: string) {
+  const earlier = oldText.split(/(\s+)/);
+  const later = newText.split(/(\s+)/);
+  const limit = Math.min(earlier.length, later.length);
+  let prefix = 0;
+  while (prefix < limit && earlier[prefix] === later[prefix]) prefix++;
+  let suffix = 0;
+  while (suffix < limit - prefix && earlier[earlier.length - suffix - 1] === later[later.length - suffix - 1]) suffix++;
+  return {
+    before: earlier.slice(0, prefix).join(""),
+    removed: earlier.slice(prefix, earlier.length - suffix).join(""),
+    added: later.slice(prefix, later.length - suffix).join(""),
+    after: suffix === 0 ? "" : later.slice(-suffix).join(""),
+  };
+}
+
+function RevisionBody({ item, account, mediaReady, tagLink }: {
+  item: Revision; account: ChatScope["account"]; mediaReady: boolean; tagLink?: TagLink;
+}) {
+  return <>
+    {item.detail?.kind !== "service" && item.text && <RichText text={item.text} entities={item.entities} tagLink={tagLink} />}
+    {item.detail && <MessageCard detail={item.detail} observed={item.seen_at} media={item.media} account={account} ready={mediaReady} />}
+    <MediaList items={item.media} account={account} ready={mediaReady} />
+    {!item.text && !item.detail && !item.media.length && <p className="note">No content in this observation.</p>}
+  </>;
+}
+
+export function RevisionComparison({ earlier, later, account, mediaReady, tagLink }: {
+  earlier: Revision; later: Revision; account: ChatScope["account"]; mediaReady: boolean; tagLink?: TagLink;
+}) {
+  const { dateTime } = useDisplayTime();
+  const changes = capturedChanges(earlier, later);
+  const diff = changes.text ? changedText(earlier.text ?? "", later.text ?? "") : null;
+  return <div className="revision-comparison">
+    <section aria-label="Earlier captured version">
+      <h3>Earlier capture</h3>
+      <p className="note">{dateTime(earlier.seen_at)}</p>
+      <RevisionBody item={earlier} account={account} mediaReady={mediaReady} tagLink={tagLink} />
+      {diff?.removed && <div className="revision-diff"><strong>Removed text</strong>
+        <p>{diff.before}<del>{diff.removed}</del>{diff.after}</p></div>}
+    </section>
+    <section aria-label="Later captured version">
+      <h3>Later capture</h3>
+      <p className="note">{dateTime(later.seen_at)}</p>
+      <RevisionBody item={later} account={account} mediaReady={mediaReady} tagLink={tagLink} />
+      {diff?.added && <div className="revision-diff"><strong>Added text</strong>
+        <p>{diff.before}<ins>{diff.added}</ins>{diff.after}</p></div>}
+    </section>
+  </div>;
+}
+
+export function ObservationHistory({ grant, account, anchor, highlighted, latestContent, mediaReady, lock, sequence, tagLink }: {
   grant: BrowserGrant; account: ChatScope["account"]; anchor: Anchor; highlighted?: number; latestContent?: boolean;
-  mediaReady: boolean; lock: () => void; sequence?: number;
+  mediaReady: boolean; lock: () => void; sequence?: number; tagLink?: TagLink;
 }) {
   const { dateTime } = useDisplayTime();
   const [history, setHistory] = useState<History | null>(null);
   const [after, setAfter] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [comparison, setComparison] = useState<number | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -101,23 +163,47 @@ export function ObservationHistory({ grant, account, anchor, highlighted, latest
     return () => controller.abort();
   }, [grant, account, anchor.chat, anchor.message, highlighted, latestContent, lock, sequence, after, retry]);
 
+  const previous = new Map<number, Revision>();
+  let preceding: Revision | undefined;
+  for (const item of history?.revisions ?? []) {
+    if (item.deleted || item.resolution !== "confirmed") continue;
+    if (preceding) previous.set(item.id, preceding);
+    preceding = item;
+  }
+
   return <>
     {error && <p className="error" role="alert">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry history</button></p>}
     {!history && !error && <p role="status">Loading captured history…</p>}
     {history?.revisions.length === 0 && <p className="note">No retained content is available.</p>}
+    {history && !latestContent && <p className="note history-coverage">
+      {history.first_seen_edited && "This message was already edited when first captured. "}
+      Only captured observations appear here. Earlier or intermediate changes may be missing.
+    </p>}
     <ol className="revision-list" aria-label={latestContent ? "Latest retained content" : "Captured observations"}>
-      {history?.revisions.map(item => <li key={item.id} data-highlight={highlighted === item.id}>
+      {history?.revisions.map(item => {
+        const earlier = previous.get(item.id);
+        const changes = earlier && capturedChanges(earlier, item);
+        const comparing = comparison === item.id && earlier;
+        return <li key={item.id} data-highlight={highlighted === item.id}>
         <p><strong>{item.deleted ? "Deleted in Telegram" : provenance[item.provenance]}</strong>
+          {history.current_observation === item.id && " · Current archived state"}
           {item.resolution === "unresolved" && " · Order uncertain"}
           {item.resolution === "historical" && " · Historical observation"}
-          {highlighted === item.id && " · Search match"}</p>
+          {highlighted === item.id && " · Selected observation"}</p>
         <p className="note">{item.sender ?? "Unknown sender"} · Source {dateTime(item.sent_at)}</p>
         {item.edited_at !== null && <p className="note">Edited {dateTime(item.edited_at)}</p>}
         <p className="note">Observed {dateTime(item.seen_at)}</p>
-        {item.detail?.kind !== "service" && item.text && <RichText text={item.text} entities={item.entities} />}
-        {item.detail && <MessageCard detail={item.detail} observed={item.seen_at} media={item.media} account={account} ready={mediaReady} />}
-        <MediaList items={item.media} account={account} ready={mediaReady} />
-      </li>)}
+        {changes && (changes.text || changes.formatting || changes.media) && <p className="note">{[
+          changes.text && "Text changed", changes.formatting && "Formatting changed", changes.media && "Attachments changed",
+        ].filter(Boolean).join(" · ")}</p>}
+        {earlier && <button className="quiet" aria-expanded={Boolean(comparing)}
+          onClick={() => setComparison(value => value === item.id ? null : item.id)}>
+          {comparing ? "Close comparison" : "Compare with earlier capture"}
+        </button>}
+        {comparing
+          ? <RevisionComparison earlier={comparing} later={item} account={account} mediaReady={mediaReady} tagLink={tagLink} />
+          : <RevisionBody item={item} account={account} mediaReady={mediaReady} tagLink={tagLink} />}
+      </li>; })}
     </ol>
     {history?.next != null && <button className="quiet" onClick={() => setAfter(history.next)}>More observations</button>}
   </>;

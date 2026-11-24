@@ -598,7 +598,12 @@ internal sealed partial class ArchiveOperations
                     row.Batch.Origin, row.Disposition, row.Deleted, row.TextEntities, row.Detail }).ToList();
             if (rows.Count == 0 && after is null)
                 throw MissingTarget();
-            var media = ReaderMediaFor(db, scope, rows.Take(HistorySize).Select(row => row.Id).ToArray());
+            var media = ReaderMediaFor(db, scope, rows.Take(HistorySize).Select(row => row.Id).ToArray(), compare: !retained);
+            var current = retained ? null : db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == chat && row.SourceId == source)
+                .Select(row => (ObservationId?)row.ObservationId).SingleOrDefault()?.Value;
+            bool firstSeenEdited = !retained && db.InAccount<MessageObservationRow>(scope)
+                .Where(row => row.Message.PeerId == chat && row.Message.SourceId == source && !row.Deleted)
+                .OrderBy(row => row.Id).Select(row => row.EditedAt.HasValue).FirstOrDefault();
             return new ReaderHistory(scope.AccountId, anchor, rows.Take(HistorySize).Select(row => new ReaderRevision(
                 row.Id.Value, row.Body, row.SentAt, row.EditedAt, row.ObservedAt, row.SenderDisplay, row.Origin,
                 row.Disposition switch
@@ -606,8 +611,9 @@ internal sealed partial class ArchiveOperations
                     ObservationDisposition.Historical => ReaderResolution.Historical,
                     ObservationDisposition.Unresolved => ReaderResolution.Unresolved,
                     _ => ReaderResolution.Confirmed,
-                }, row.Deleted, media.GetValueOrDefault(row.Id, []), ReadTextEntities(row.TextEntities), ArchivedDetailJson.Read(row.Detail))).ToArray(),
-                rows.Count > HistorySize ? rows[HistorySize - 1].Id.Value : null);
+                }, row.Deleted, media.GetValueOrDefault(row.Id, []), ReadTextEntities(row.TextEntities), ArchivedDetailJson.Read(row.Detail),
+                retained ? null : MediaSignature(scope, media.GetValueOrDefault(row.Id, [])))).ToArray(),
+                rows.Count > HistorySize ? rows[HistorySize - 1].Id.Value : null, current, firstSeenEdited);
         });
     }
 
@@ -640,7 +646,7 @@ internal sealed partial class ArchiveOperations
     }
 
     private static Dictionary<ObservationId, IReadOnlyList<ReaderMedia>> ReaderMediaFor(ArchiveDbContext db, AccountArchive scope,
-        ObservationId[] observations)
+        ObservationId[] observations, bool compare = false)
     {
         if (observations.Length == 0)
             return [];
@@ -657,6 +663,7 @@ internal sealed partial class ArchiveOperations
                    select new
                    {
                        media.Id, media.ObservationId, media.Position, media.FileName, media.Kind, media.DisplayKind,
+                       Source = compare ? media.SourceId : null, Mime = compare ? media.Mime : null,
                        media.Length, media.Width, media.Height, media.DurationSeconds,
                        HasLocator = media.ProtectedLocator != null,
                        Damaged = media.Acquisition != null && media.Acquisition!.Damaged,
@@ -671,8 +678,17 @@ internal sealed partial class ArchiveOperations
                 row.Preview?.Mime(), MediaAvailability(row.Status, row.Damaged, row.Phase, row.HasLocator,
                     row.Selected, row.Paused, row.SourceEnabled), row.DisplayKind ?? (row.Kind == CapturedMediaKind.Photo
                     ? ArchivedMediaKind.Photo : row.Kind == CapturedMediaKind.Document ? ArchivedMediaKind.File : ArchivedMediaKind.Other),
-                row.Length, row.Width, row.Height, row.DurationSeconds, row.Condition)).ToArray());
+                row.Length, row.Width, row.Height, row.DurationSeconds, row.Condition, compare
+                    ? JsonSerializer.Serialize(new { row.Position, row.Kind, row.Source, row.Mime, row.Length, row.Width,
+                        row.Height, row.DurationSeconds, row.FileName })
+                    : null)).ToArray());
     }
+
+    private static string MediaSignature(AccountArchive scope, IReadOnlyList<ReaderMedia> media) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            scope.WorkspaceId, scope.AccountId, Attachments = media.Select(item => item.ComparisonKey),
+        })));
 
     private static ReaderMediaAvailability MediaAvailability(ArchiveJobStatus? status, bool damaged, MediaRecoveryPhase? phase,
         bool locator, bool selected, bool paused, bool enabled)

@@ -55,7 +55,7 @@ internal sealed record ReaderTimelineQuery(ReaderTimelinePage Page, ReaderAnchor
 internal enum ReaderMediaAvailability { Pending, Downloading, Waiting, Paused, Repair, Unavailable, Available }
 internal sealed record ReaderMedia(long Id, string? Name, string? Preview, ReaderMediaAvailability State,
     ArchivedMediaKind? Kind = null, long? Length = null, int? Width = null, int? Height = null, double? DurationSeconds = null,
-    ArchiveJobCondition? Condition = null);
+    ArchiveJobCondition? Condition = null, [property: JsonIgnore] string? ComparisonKey = null);
 internal sealed record ReaderReply(ReaderAnchor Anchor, string? Sender, string? Excerpt, bool Deleted);
 internal sealed record ReaderForward(string? SourceName, ReaderAnchor? Anchor);
 internal sealed record ReaderForwardSource(TelegramPeerKind? Kind, long? Peer, long? Post);
@@ -77,8 +77,9 @@ internal enum ReaderProvenance { Legacy = 0, Live = 1, Backfill = 2, Reconciliat
 internal enum ReaderResolution { Confirmed, Historical, Unresolved }
 internal sealed record ReaderRevision(long Id, string? Text, long? SentAt, long? EditedAt, long? SeenAt, string? Sender,
     ReaderProvenance Provenance, ReaderResolution Resolution, bool Deleted, IReadOnlyList<ReaderMedia> Media,
-    IReadOnlyList<ArchivedTextEntity>? Entities = null, ArchivedMessageDetail? Detail = null);
-internal sealed record ReaderHistory(long Account, ReaderAnchor Anchor, IReadOnlyList<ReaderRevision> Revisions, long? Next);
+    IReadOnlyList<ArchivedTextEntity>? Entities = null, ArchivedMessageDetail? Detail = null, string? MediaSignature = null);
+internal sealed record ReaderHistory(long Account, ReaderAnchor Anchor, IReadOnlyList<ReaderRevision> Revisions, long? Next,
+    long? CurrentObservation = null, bool FirstSeenEdited = false);
 internal sealed record ReaderPollCursor(long Batch, int Ordinal);
 internal sealed record ReaderPollObservation(ReaderPollCursor Cursor, long ObservedAt, ArchivedMessageDetail Detail);
 internal sealed record ReaderPollHistory(IReadOnlyList<ReaderPollObservation> Observations, ReaderPollCursor? Next);

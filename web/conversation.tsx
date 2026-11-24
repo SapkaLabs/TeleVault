@@ -277,15 +277,15 @@ export function Conversation({
         {row.deleted && expanded.has(key) && <ObservationHistory grant={grant} account={scope.account} anchor={row.anchor}
           highlighted={hit?.observation} latestContent mediaReady={mediaReady} lock={lock} sequence={sequence} />}
         {!row.deleted && row.edited_at !== null ? <EditMarker key={row.observation} grant={grant} account={scope.account}
-          row={row} lock={lock} history={event => open({ kind: "history", key: row.anchor }, event.currentTarget)} />
+          row={row} lock={lock} history={event => open({ kind: "history", key: row.anchor, observation: row.observation }, event.currentTarget)} />
         : (row.deleted || row.revisions > 1) && <button className="quiet"
-          onClick={event => open({ kind: "history", key: row.anchor }, event.currentTarget)}>
+          onClick={event => open({ kind: "history", key: row.anchor, observation: row.observation }, event.currentTarget)}>
           View captured history
         </button>}
       </li>
     </Fragment>;
   }
-  return <div className="conversation-space" data-context={context !== null}>
+  return <div className="conversation-space" data-context={context !== null} data-history={context?.kind === "history"}>
     <section className="conversation" aria-label="Conversation">
       <header className="conversation-heading">
         <div><h1 tabIndex={-1} data-page-heading>{state?.summary.name ?? "Conversation"}</h1>
@@ -347,7 +347,7 @@ export function Conversation({
     {context && <aside id="viewer-details" className="reader-context" aria-label="Conversation context" onKeyDown={event => {
       if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
     }}>
-      {resize}
+      {context.kind !== "history" && resize}
       <button className="quiet" onClick={close}>Back to conversation</button>
       <h2 tabIndex={-1} ref={contextTitle}>{context.kind === "history" ? "Captured history"
         : context.kind === "media" ? "Shared media" : context.kind === "message" ? "Message details"
@@ -371,7 +371,8 @@ export function Conversation({
           openMessage(key);
         }} />}
       {context.kind === "history" && <ObservationHistory key={keyOf(context.key)} grant={grant} sequence={sequence}
-        account={scope.account} anchor={context.key} highlighted={context.observation} mediaReady={mediaReady} lock={lock} />}
+        account={scope.account} anchor={context.key} highlighted={context.observation} mediaReady={mediaReady} lock={lock}
+        tagLink={tagLink} />}
     </aside>}
   </div>;
 }

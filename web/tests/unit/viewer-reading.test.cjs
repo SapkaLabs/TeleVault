@@ -18,6 +18,7 @@ const logic = build({
       export * from "./inline-media";
       export * from "./message-card";
       export * from "./chat-calendar";
+      export * from "./reader-context";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -26,6 +27,24 @@ const logic = build({
   const module = { exports: {} };
   new Function("require", "module", result.outputFiles[0].text)(require, module);
   return module.exports;
+});
+
+test("Captured revisions compare text, formatting, and attachments independently", async () => {
+  const { capturedChanges, RevisionComparison } = await logic;
+  const first = { id: 10, text: "First proof", seen_at: 1_700_000_000, media_signature: "one", media: [
+    { id: 52, name: "paper.jpg", state: "unavailable", kind: "photo" },
+  ] };
+  const text = { ...first, id: 11, text: "Later proof" };
+  const formatted = { ...text, id: 12, entities: [{ kind: "bold", offset: 0, length: 5 }] };
+  const media = { ...formatted, id: 13, media_signature: "two" };
+  assert.deepEqual(capturedChanges(first, text), { text: true, formatting: false, media: false });
+  assert.deepEqual(capturedChanges(text, formatted), { text: false, formatting: true, media: false });
+  assert.deepEqual(capturedChanges(formatted, media), { text: false, formatting: false, media: true });
+  const markup = renderToStaticMarkup(createElement(RevisionComparison, { earlier: first, later: text, account: 2, mediaReady: true }));
+  assert.match(markup, /<del>First<\/del>/);
+  assert.match(markup, /<ins>Later<\/ins>/);
+  assert.match(markup, /Original was not captured/);
+  assert.doesNotMatch(markup, /<img|Save original/);
 });
 
 test("Calendar keyboard traversal crosses months and years and retains a valid day", async () => {
