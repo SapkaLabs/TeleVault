@@ -1,0 +1,5 @@
+# Deliver the foundation before deferred capabilities
+
+Accepted direction on 2026-11-21. This overhaul implements the application-user foundation. It defines a module, records and an interface for each other deferred capability in the baseline, with product choices recorded as open until decided. Review security and performance during design and qualify the implementation in the final part.
+
+The owner subsequently authorized starting before release ticket #41 closes and directed that open Windows MVP work be exercised in Part 5 on the finished overhaul. Run [Windows acceptance #86](https://github.com/SapkaLabs/TeleVault/issues/86) against the current product contracts, [one-account live qualification #40](https://github.com/SapkaLabs/TeleVault/issues/40) and [two-account live qualification #73](https://github.com/SapkaLabs/TeleVault/issues/73). Review the package, runbook and release record under [#41](https://github.com/SapkaLabs/TeleVault/issues/41) after the qualification checks. Apply the new acceptance scope to the inherited issues. The [staged plan](../planning/staged-delivery.md#final-overhaul-qualification) records the evidence to collect.

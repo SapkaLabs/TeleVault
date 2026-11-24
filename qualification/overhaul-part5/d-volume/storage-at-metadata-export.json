@@ -1,0 +1,21 @@
+{
+    "Hibernation":  "Unavailable in powercfg /a; no hiberfil.sys; no change",
+    "Cleanup":  "NuGet HTTP cache deletion rejected by automatic approval. No deletion completed.",
+    "Volumes":  [
+                    {
+                        "DriveLetter":  "C",
+                        "FileSystem":  "NTFS",
+                        "HealthStatus":  "Healthy",
+                        "Size":  136176463872,
+                        "SizeRemaining":  3409842176
+                    },
+                    {
+                        "DriveLetter":  "D",
+                        "FileSystem":  "NTFS",
+                        "HealthStatus":  "Healthy",
+                        "Size":  136346333184,
+                        "SizeRemaining":  113047384064
+                    }
+                ],
+    "Native":  "Handoff staged; native timings pending at export"
+}

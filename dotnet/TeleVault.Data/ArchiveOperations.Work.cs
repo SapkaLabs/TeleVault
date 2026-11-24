@@ -1,0 +1,366 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Microsoft.EntityFrameworkCore;
+using TeleVault.Worker.Storage;
+using TeleVault.Worker.Telegram;
+
+namespace TeleVault.Data;
+
+internal sealed partial class ArchiveOperations
+{
+    private const int ClaimSeconds = 30;
+    private static readonly int[] RetryDelays = [1, 5, 30, 120];
+    private readonly JobOwnerId _owner = new(Guid.NewGuid());
+    private readonly ConcurrentDictionary<AccountArchive, (JobAttemptId Attempt, long Renewed)> _live = new();
+
+    private bool IsLive(AccountArchive scope, JobAttemptId attempt) =>
+        _live.TryGetValue(scope, out var live) && live.Attempt == attempt &&
+        Stopwatch.GetElapsedTime(live.Renewed) < TimeSpan.FromSeconds(ClaimSeconds);
+
+    private static long RetryAt(long now, int failures)
+    {
+        int delay = RetryDelays[failures];
+        return now + delay + Random.Shared.Next(delay / 5 + 1);
+    }
+
+    private JobAttempt StartClaim(ArchiveDbContext db, ArchiveJob job, LiveCaptureAuthority authority)
+    {
+        var attempt = new JobAttempt
+        {
+            WorkspaceId = job.WorkspaceId, AccountId = job.AccountId, JobId = job.Id, Id = new(db.AllocateId()),
+            Owner = _owner, Generation = new(authority.Generation), PolicyRevision = new(authority.PolicyRevision),
+            ControlRevision = new(authority.ControlRevision), Episode = job.Episode, ExpiresAt = Now + ClaimSeconds,
+        };
+        db.Add(attempt);
+        job.AttemptId = attempt.Id;
+        job.Status = ArchiveJobStatus.Running;
+        job.Condition = null;
+        Notify(db, authority.Scope, ArchiveResource.Work);
+        return attempt;
+    }
+
+    private static void FinishClaim(ArchiveJob job, JobAttempt attempt, AttemptOutcome outcome, ArchiveJobStatus status,
+        ArchiveJobCondition? condition = null, long eligibleAt = 0)
+    {
+        attempt.Result = outcome;
+        job.Status = status;
+        job.AttemptId = null;
+        job.Condition = condition;
+        job.EligibleAt = eligibleAt;
+    }
+
+    private static void Requeue(ArchiveDbContext db, AccountArchive scope)
+    {
+        var running = db.InAccount<ArchiveJob>(scope).Where(row => row.Status == ArchiveJobStatus.Running);
+        db.InAccount<JobAttempt>(scope).Where(row => row.Result == null && running.Any(job => job.Id == row.JobId))
+            .ExecuteUpdate(setters => setters.SetProperty(row => row.Result, AttemptOutcome.Cancelled));
+        running.ExecuteUpdate(setters => setters.SetProperty(row => row.Status, ArchiveJobStatus.Ready)
+            .SetProperty(row => row.AttemptId, (JobAttemptId?)null));
+        db.InAccount<MediaAcquisition>(scope).Where(row => row.Reserved > 0)
+            .ExecuteUpdate(setters => setters.SetProperty(row => row.Reserved, 0L));
+        Notify(db, scope, ArchiveResource.Work);
+    }
+
+    public void RecoverBulkWork(AccountArchive scope) => Write(db => RecoverInterrupted(db, scope, Now));
+
+    public void SuspendBulkWork(AccountArchive scope) => Write(db =>
+    {
+        if (_live.TryRemove(scope, out _))
+            Requeue(db, scope);
+    });
+
+    private void RecoverInterrupted(ArchiveDbContext db, AccountArchive scope, long now)
+    {
+        var running = db.InAccount<ArchiveJob>(scope).Where(row => row.Status == ArchiveJobStatus.Running &&
+            row.Kind != ArchiveJobKind.Projection);
+        var open = db.InAccount<JobAttempt>(scope).Where(row => row.Result == null);
+        var liveId = _live.TryGetValue(scope, out var live) && IsLive(scope, live.Attempt) ? live.Attempt : default;
+        var interrupted = (from job in running
+            join attempt in open on new { JobId = job.Id, job.AttemptId } equals new { attempt.JobId, AttemptId = (JobAttemptId?)attempt.Id }
+            where attempt.Owner != _owner || attempt.Id != liveId || attempt.ExpiresAt <= now
+            orderby job.Id
+            select new { job, attempt }).Take(100).ToList();
+        foreach (var match in interrupted)
+        {
+            bool attention = match.job.Failures >= RetryDelays.Length;
+            FinishClaim(match.job, match.attempt, AttemptOutcome.Interrupted,
+                attention ? ArchiveJobStatus.NeedsAttention : ArchiveJobStatus.RetryScheduled,
+                eligibleAt: attention ? 0 : RetryAt(now, match.job.Failures));
+            match.job.Failures = Math.Min(match.job.Failures + 1, RetryDelays.Length + 1);
+        }
+        if (interrupted.Count == 0)
+            return;
+        var ids = interrupted.Select(match => match.job.Id).ToArray();
+        db.InAccount<MediaAcquisition>(scope).Where(row => ids.Contains(row.JobId))
+            .ExecuteUpdate(setters => setters.SetProperty(row => row.Reserved, 0L));
+        Notify(db, scope, ArchiveResource.Work);
+        db.SaveChanges();
+    }
+
+    private static bool HasClaimSlot(ArchiveDbContext db, AccountArchive scope)
+    {
+        var workspace = new WorkspaceId(scope.WorkspaceId);
+        var account = new TelegramAccountId(scope.AccountId);
+        var running = db.Set<ArchiveJob>().Where(row => row.Status == ArchiveJobStatus.Running)
+            .Select(row => new { row.WorkspaceId, row.AccountId }).Take(2).ToList();
+        return running.Count < 2 && !running.Any(row => row.WorkspaceId == workspace && row.AccountId == account);
+    }
+
+    public async Task RenewBulkClaimUntilAsync(LiveCaptureAuthority authority, long job, long attempt, CancellationToken completed)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(completed))
+            {
+                bool renewed = _database.Write(db =>
+                {
+                    var lease = OwnedJob(db, authority, job, attempt);
+                    if (lease is null)
+                        return false;
+                    lease.Value.Attempt.ExpiresAt = Now + ClaimSeconds;
+                    return true;
+                }, success =>
+                {
+                    if (success)
+                        _live[authority.Scope] = (new(attempt), Stopwatch.GetTimestamp());
+                });
+                if (!renewed)
+                    return;
+            }
+        }
+        catch (OperationCanceledException) when (completed.IsCancellationRequested) { }
+    }
+
+    private (ArchiveJob Job, JobAttempt Attempt)? OwnedJob(ArchiveDbContext db, LiveCaptureAuthority authority, long jobId, long attemptId)
+    {
+        var id = new ArchiveJobId(jobId);
+        var token = new JobAttemptId(attemptId);
+        if (!IsLive(authority.Scope, token) || !HasAuthority(db, authority))
+            return null;
+
+        var generation = new OwnershipGeneration(authority.Generation);
+        var control = new ControlRevision(authority.ControlRevision);
+        var revision = new PolicyRevision(authority.PolicyRevision);
+        long now = Now;
+        var jobs = db.InAccount<ArchiveJob>(authority.Scope);
+        var attempts = db.InAccount<JobAttempt>(authority.Scope);
+        var match = (from job in jobs
+            join attempt in attempts on new { JobId = job.Id, Id = token } equals new { attempt.JobId, attempt.Id }
+            where job.Id == id && job.Status == ArchiveJobStatus.Running && job.AttemptId == token &&
+                job.Peer.Selected && attempt.Result == null && attempt.Episode == job.Episode &&
+                attempt.Owner == _owner && attempt.ExpiresAt > now && attempt.Generation == generation &&
+                attempt.ControlRevision == control && attempt.PolicyRevision == revision
+            select new { job, attempt }).SingleOrDefault();
+        return match is null ? null : (match.job, match.attempt);
+    }
+
+    public TelegramHistoryClaim? TryClaimTelegramHistory(LiveCaptureAuthority authority)
+    {
+        var scope = authority.Scope;
+        return _database.Write<TelegramHistoryClaim?>(db =>
+        {
+            if (!HasAuthority(db, authority))
+                return null;
+            long now = Now;
+            RecoverInterrupted(db, scope, now);
+            if (!HasClaimSlot(db, scope))
+                return null;
+
+            bool backfillRunning = db.Set<ArchiveJob>().Any(row => row.Status == ArchiveJobStatus.Running && row.Kind == ArchiveJobKind.Backfill);
+            var job = db.InAccount<ArchiveJob>(scope).Where(row => row.Peer.Selected &&
+                (row.Kind == ArchiveJobKind.Reconciliation || row.Kind == ArchiveJobKind.Backfill && !backfillRunning) &&
+                (row.Status == ArchiveJobStatus.Ready || row.EligibleAt <= now &&
+                    (row.Status == ArchiveJobStatus.RetryScheduled || row.Status == ArchiveJobStatus.Waiting &&
+                        (row.Condition == ArchiveJobCondition.Offline || row.Condition == ArchiveJobCondition.Telegram ||
+                         row.Condition == ArchiveJobCondition.Authorization))))
+                .Include(row => row.Peer).Include(row => row.Cursor).OrderBy(row => row.Id).FirstOrDefault();
+            if (job is null)
+                return null;
+
+            var attempt = StartClaim(db, job, authority);
+            return new(authority, job.Id.Value, attempt.Id.Value,
+                new(new TelegramPeer(job.Peer.Kind, job.Peer.SourceId.Value), job.Cursor?.NextBefore ?? 0, job.Cursor?.UpperBound ?? 0),
+                job.Kind == ArchiveJobKind.Backfill);
+        }, claimed =>
+        {
+            if (claimed is not null)
+                _live[scope] = (new(claimed.Attempt), Stopwatch.GetTimestamp());
+        });
+    }
+
+    public bool TryCommitTelegramHistory(TelegramHistoryClaim claim, TelegramHistoryPage page)
+    {
+        ValidateHistoryPage(claim.Request, page);
+        return _database.Write(db =>
+        {
+            var lease = HistoryJob(db, claim);
+            if (lease is not { } owned)
+                return false;
+            var scope = claim.Authority.Scope;
+            var job = owned.Job;
+            if (!page.Inputs.IsEmpty)
+            {
+                long now = Now;
+                var record = RecordBatch(db, claim.Authority, new(Guid.NewGuid()), null, now,
+                    claim.Backfill ? ReaderProvenance.Backfill : ReaderProvenance.Reconciliation, page.Inputs);
+                if (record.Ambiguous)
+                    RecordCoverage(db, scope, record.Id, CaptureCoverage.Ambiguous, now);
+                if (record.Changed || record.Ambiguous)
+                    Notify(db, scope, ArchiveResource.Archive);
+            }
+
+            var cursor = JobCursor(db, job) ?? db.Add(new BackfillCursor
+            {
+                WorkspaceId = job.WorkspaceId, AccountId = job.AccountId, JobId = job.Id,
+            }).Entity;
+            cursor.NextBefore = page.NextBefore;
+            cursor.UpperBound = page.UpperBound;
+            bool complete = page.NextBefore == 0;
+            FinishClaim(job, owned.Attempt, complete ? AttemptOutcome.Complete : AttemptOutcome.Progress,
+                complete ? ArchiveJobStatus.Complete : ArchiveJobStatus.Ready);
+            job.Failures = 0;
+            if (!complete)
+            {
+                job.Episode++;
+                job.Progress++;
+            }
+            Notify(db, scope, ArchiveResource.Work);
+            return true;
+        });
+    }
+
+    public void RetryTelegramHistory(TelegramHistoryClaim claim, DateTimeOffset retryAt, ArchiveJobCondition? condition = null) => Write(db =>
+    {
+        if (HistoryJob(db, claim) is not { } owned)
+            return;
+        FailClaim(owned.Job, owned.Attempt, condition, retryAt);
+        Notify(db, claim.Authority.Scope, ArchiveResource.Work);
+    });
+
+    private (ArchiveJob Job, JobAttempt Attempt)? HistoryJob(ArchiveDbContext db, TelegramHistoryClaim claim)
+    {
+        var match = OwnedJob(db, claim.Authority, claim.Job, claim.Attempt);
+        if (match is not { } owned ||
+            owned.Job.Kind != (claim.Backfill ? ArchiveJobKind.Backfill : ArchiveJobKind.Reconciliation))
+            return null;
+        var cursor = JobCursor(db, owned.Job);
+        if ((cursor?.NextBefore ?? 0) != claim.Request.Before || (cursor?.UpperBound ?? 0) != claim.Request.UpperBound)
+            return null;
+        var kind = claim.Request.Peer.Kind;
+        var source = new SourcePeerId(claim.Request.Peer.Id);
+        return db.InAccount<Peer>(claim.Authority.Scope)
+            .Any(row => row.Id == owned.Job.PeerId && row.Kind == kind && row.SourceId == source) ? match : null;
+    }
+
+    private static BackfillCursor? JobCursor(ArchiveDbContext db, ArchiveJob job) =>
+        db.InAccount<BackfillCursor>(Scope(job)).SingleOrDefault(row => row.JobId == job.Id);
+
+    private static void FailClaim(ArchiveJob job, JobAttempt attempt, ArchiveJobCondition? condition, DateTimeOffset? retryAt)
+    {
+        long now = Now;
+        bool attention = job.Failures >= RetryDelays.Length;
+        var (outcome, status, eligible) = condition switch
+        {
+            ArchiveJobCondition.HistoricalBytes => (AttemptOutcome.Unavailable, ArchiveJobStatus.SourceUnavailable, 0L),
+            ArchiveJobCondition.IntegrityRepair => (AttemptOutcome.Damaged, ArchiveJobStatus.NeedsAttention, 0L),
+            { } => (AttemptOutcome.Waiting, ArchiveJobStatus.Waiting, retryAt?.ToUnixTimeSeconds() ?? now + ClaimSeconds),
+            _ when attention => (AttemptOutcome.Failed, ArchiveJobStatus.NeedsAttention, 0L),
+            _ => (AttemptOutcome.Failed, ArchiveJobStatus.RetryScheduled,
+                Math.Max(RetryAt(now, job.Failures), retryAt?.ToUnixTimeSeconds() ?? 0)),
+        };
+        if (condition is null)
+            job.Failures = Math.Min(job.Failures + 1, RetryDelays.Length + 1);
+        FinishClaim(job, attempt, outcome, status, condition, eligible);
+    }
+
+    public IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long? account, long after) =>
+        _database.Read(db => JobPage(db, WorkspaceKey(workspace), account, after));
+
+    public ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long? account, long after) =>
+        _database.Read(db =>
+        {
+            var key = WorkspaceKey(workspace);
+            return new ArchiveWorkSnapshot(JobPage(db, key, account, after), Cursor(db, key));
+        });
+
+    private static IReadOnlyList<ArchiveJobView> JobPage(ArchiveDbContext db, WorkspaceId workspace, long? account, long after)
+    {
+        if (account is <= 0 || after < 0)
+            throw new ArgumentException("Invalid archive work page.");
+        var start = new ArchiveJobId(after);
+        var jobs = VisibleJobs(db, workspace).Where(row => row.Id > start);
+        if (account.HasValue)
+        {
+            var key = new TelegramAccountId(account.Value);
+            jobs = jobs.Where(row => row.AccountId == key);
+        }
+        return jobs.OrderBy(row => row.Id).Take(100).Select(row => new
+        {
+            row.Id, row.AccountId, row.Account.Name, row.Kind, row.Status, row.Condition, row.Progress, row.Failures,
+            row.EligibleAt, row.Account.Control.SourceEnabled, row.Account.Control.Paused, row.Peer.Selected,
+            Original = row.Media != null && row.Media.Acquisition != null &&
+                row.Media.Acquisition.Phase == MediaRecoveryPhase.Available && !row.Media.Acquisition.Damaged
+                ? (MediaRevisionId?)row.Media.Id : null,
+            Preview = row.Media == null || row.Media.Acquisition == null ? null : row.Media.Acquisition.Preview
+        }).AsEnumerable().Select(row =>
+        {
+            var status = row.Status;
+            var condition = row.Condition;
+            if (row.Kind != ArchiveJobKind.Projection && status is ArchiveJobStatus.Ready or ArchiveJobStatus.RetryScheduled or ArchiveJobStatus.Waiting)
+            {
+                if (row.Paused || !row.Selected)
+                    status = ArchiveJobStatus.Paused;
+                else if (!row.SourceEnabled && condition is null)
+                    (status, condition) = (ArchiveJobStatus.Waiting, ArchiveJobCondition.Authorization);
+            }
+
+            return new ArchiveJobView(row.Id.Value, row.AccountId.Value, row.Name, row.Kind, status, condition, row.Progress,
+                row.Failures, row.EligibleAt, row.Original is { } original ? new WorkOriginal(original.Value, row.Preview?.Mime()) : null);
+        }).ToArray();
+    }
+
+    public RetryArchiveJob RetryJob(long workspace, long job) => _database.Write(db =>
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(job);
+        var id = new ArchiveJobId(job);
+        var row = VisibleJobs(db, WorkspaceKey(workspace)).Include(jobRow => jobRow.Account).ThenInclude(account => account.Control)
+            .Include(jobRow => jobRow.Peer).SingleOrDefault(jobRow => jobRow.Id == id);
+        if (row is null)
+            return RetryArchiveJob.Missing;
+        if (row.Status is not (ArchiveJobStatus.NeedsAttention or ArchiveJobStatus.SourceUnavailable) ||
+            row.Condition == ArchiveJobCondition.IntegrityRepair || row.Kind != ArchiveJobKind.Projection && !CanRun(row))
+            return RetryArchiveJob.Blocked;
+        (row.Status, row.Failures, row.Condition, row.EligibleAt, row.AttemptId) = (ArchiveJobStatus.Ready, 0, null, 0, null);
+        row.Episode++;
+        Notify(db, Scope(row), ArchiveResource.Work);
+        return RetryArchiveJob.Accepted;
+    });
+
+    private static bool CanRun(ArchiveJob job) => job.Account.Control.SourceEnabled && !job.Account.Control.Paused && job.Peer.Selected;
+
+    private static IQueryable<ArchiveJob> VisibleJobs(ArchiveDbContext db, WorkspaceId workspace)
+    {
+        var grants = LocalGrants(db, workspace);
+        return db.InWorkspace<ArchiveJob>(workspace).Where(job => grants.Any(row => row.AccountId == job.AccountId));
+    }
+
+    private static void ValidateHistoryPage(TelegramHistoryRequest expected, TelegramHistoryPage page)
+    {
+        if (page.Request != expected || page.Inputs.IsDefault || page.Inputs.Length > TelegramHistoryLimits.PageSize ||
+            page.UpperBound < 0 || expected.UpperBound != 0 && page.UpperBound != expected.UpperBound ||
+            page.NextBefore < 0 || page.NextBefore > page.UpperBound ||
+            (page.NextBefore == 0) != page.Inputs.IsEmpty ||
+            page.NextBefore != 0 && expected.Before != 0 && page.NextBefore >= expected.Before)
+            throw new InvalidDataException("Invalid Telegram history continuation.");
+        foreach (var input in page.Inputs)
+        {
+            if (input is MessageObservation { Transition: null } observation && observation.Peer == expected.Peer &&
+                observation.MessageId > 0 && observation.MessageId <= page.UpperBound &&
+                (expected.Before == 0 || observation.MessageId < expected.Before) ||
+                input is UnresolvedCapture unresolved && unresolved.Peer == expected.Peer)
+                continue;
+            throw new InvalidDataException("A Telegram history entry does not belong to its requested page.");
+        }
+    }
+}

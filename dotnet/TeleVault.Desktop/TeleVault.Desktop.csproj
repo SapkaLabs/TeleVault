@@ -1,12 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net11.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>TeleVault</AssemblyName>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <ApplicationIcon>../../assets/windows/televault.ico</ApplicationIcon>
     <ReaderRoot>$(MSBuildProjectDirectory)/../../web</ReaderRoot>
@@ -16,16 +14,18 @@
     <AssemblyMetadata Include="TeleVaultChannel" Value="stable" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
+    <ProjectReference Include="../TeleVault.Contracts/TeleVault.Contracts.csproj" />
+    <ProjectReference Include="../TeleVault.Platform/TeleVault.Platform.csproj" />
+    <ProjectReference Include="../TeleVault.Platform.Windows/TeleVault.Platform.Windows.csproj" />
     <ProjectReference Include="../TeleVault.Worker/TeleVault.Worker.csproj" />
     <InternalsVisibleTo Include="TeleVault.DiagnosticIntegrationProbe" />
+    <InternalsVisibleTo Include="TeleVault.Windows.Tests" />
+    <AvaloniaResource Include="../../assets/windows/televault.ico" Link="televault.ico" />
     <Content Include="../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../scripts/windows/package/dotnet-licenses/*.txt" Link="licenses/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(ReaderRoot)/index.html;$(ReaderRoot)/app.css;$(ReaderRoot)/start.js;$(ReaderRoot)/media-worker.js;$(ReaderRoot)/dist/app.js"
-             Link="reader/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(ReaderRoot)/node_modules/react/LICENSE" Link="licenses/react.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(ReaderRoot)/node_modules/react-dom/LICENSE" Link="licenses/react-dom.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(ReaderRoot)/node_modules/zod/LICENSE" Link="licenses/zod.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="CheckReaderBundle" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="!Exists('$(ReaderRoot)/dist/app.js')"

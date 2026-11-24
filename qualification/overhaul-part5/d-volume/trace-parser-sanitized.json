@@ -1,0 +1,52 @@
+[
+  {
+    "Report": "measure-4d52b75-scale-full-instrumented-initial-worker-topN.txt",
+    "Readable": false,
+    "Error": [
+      "[ERROR] System.FormatException: Read past end of stream."
+    ],
+    "Top": []
+  },
+  {
+    "Report": "measure-4d52b75-scale-full-instrumented-recovery-worker-topN.txt",
+    "Readable": false,
+    "Error": [
+      "[ERROR] System.FormatException: Read past end of stream."
+    ],
+    "Top": []
+  },
+  {
+    "Report": "measure-5d51dc3-scale-full-instrumented-initial-worker-topN.txt",
+    "Readable": false,
+    "Error": [
+      "[ERROR] System.FormatException: Read past end of stream."
+    ],
+    "Top": []
+  },
+  {
+    "Report": "scale-startup-bounded-4d52b75-topN.txt",
+    "Readable": true,
+    "Error": [],
+    "Top": [
+      "Top 5 Functions (Exclusive)                                                  Inclusive           Exclusive           ",
+      "1. SQLite3Provider_e_sqlite3+NativeMethods.sqlite3_step(class SQLitePCL.s    25.33%              25.33%              ",
+      "2. WaitHandle.WaitForMultipleObjectsIgnoringSyncContext(int*,int32,bool,i    20%                 20%                 ",
+      "3. LowLevelThreadBlocker.TimedWait(int32)                                    11.14%              11.14%              ",
+      "4. EventPipeMetadataGenerator.GenerateMetadata(int32,class System.String,    10.21%              10.21%              ",
+      "5. PortableThreadPool+IOCompletionPoller.Poll()                              8.72%               8.72%               "
+    ]
+  },
+  {
+    "Report": "scale-startup-bounded-5d51dc3-topN.txt",
+    "Readable": true,
+    "Error": [],
+    "Top": [
+      "Top 5 Functions (Exclusive)                                                  Inclusive           Exclusive           ",
+      "1. Missing Symbol                                                            100%                92.29%              ",
+      "2. LowLevelLifoSemaphore.Block(int32)                                        3.45%               3.45%               ",
+      "3. WaitHandle.WaitForMultipleObjectsIgnoringSyncContext(int*,int32,bool,i    3.13%               3.13%               ",
+      "4. DynamicMethod.CreateDelegate(class System.Type,class System.Object)       0.24%               0.19%               ",
+      "5. ManagedModule!dynamicClass.ResolveService(pMT: <address>,pMT: 0    0.15%               0.06%               "
+    ]
+  }
+]

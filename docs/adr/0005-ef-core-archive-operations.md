@@ -1,0 +1,3 @@
+# Share EF Core archive operations across hosts
+
+Accepted on 2026-11-21. All hosts use one data-access implementation for archive operations, with EF Core as its persistence API. The SQLite adapter owns provider mechanics, including migrations, FTS5 and the single-writer rule. Provider-specific SQL stays in the provider and requires an EF translation gap or a measured benefit. Design for PostgreSQL as a second provider while shipping SQLite alone. The overhaul has no PostgreSQL project, package, configuration or runtime path. This updates the provider direction of [ADR 0003](0003-dotnet-worker-hosts.md) and retains the SQLite behavior in [ADR 0002](0002-one-windows-archive-writer.md).

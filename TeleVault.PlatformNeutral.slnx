@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/dotnet/">
+    <Project Path="dotnet/TeleVault.Contracts/TeleVault.Contracts.csproj" />
+    <Project Path="dotnet/TeleVault.Platform/TeleVault.Platform.csproj" />
+    <Project Path="dotnet/TeleVault.Data/TeleVault.Data.csproj" />
+    <Project Path="dotnet/TeleVault.Data.Sqlite/TeleVault.Data.Sqlite.csproj" />
+    <Project Path="dotnet/TeleVault.Telegram/TeleVault.Telegram.csproj" />
+    <Project Path="dotnet/TeleVault.Application/TeleVault.Application.csproj" />
+    <Project Path="dotnet/TeleVault.Web/TeleVault.Web.csproj" />
+    <Project Path="dotnet/TeleVault.Worker/TeleVault.Worker.csproj" />
+    <Project Path="dotnet/TeleVault.Worker.Tests/TeleVault.Worker.Tests.csproj" />
+  </Folder>
+</Solution>

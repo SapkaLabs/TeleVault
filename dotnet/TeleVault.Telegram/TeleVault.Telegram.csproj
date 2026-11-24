@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TeleVault.Contracts/TeleVault.Contracts.csproj" />
+    <ProjectReference Include="../TeleVault.Platform/TeleVault.Platform.csproj" />
+    <InternalsVisibleTo Include="TeleVault.Application" />
+    <InternalsVisibleTo Include="TeleVault.Worker" />
+    <InternalsVisibleTo Include="TeleVault.Worker.Tests" />
+    <InternalsVisibleTo Include="TeleVault.Windows.Tests" />
+    <InternalsVisibleTo Include="TeleVault.ReaderBrowserFixture" />
+    <InternalsVisibleTo Include="TeleVault.DiagnosticIntegrationProbe" />
+    <PackageReference Include="WTelegramClient" Version="4.4.11" />
+  </ItemGroup>
+</Project>

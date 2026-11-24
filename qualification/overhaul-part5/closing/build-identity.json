@@ -1,0 +1,20 @@
+{
+    "Commit":  "825098e39ee65822896dc17008f9dc21645b6121",
+    "PackageSHA256":  "353A5F8651FF6430B942B7323EBB67E6B268CBE537E0B7096A6CB9B590FFB770",
+    "DLLs":  [
+                 {
+                     "DLL":  "TeleVault.dll",
+                     "PackageSHA256":  "7C7EF979A372F04304DA4300ACF6BD27ED8EE28A2BC27EB5EDBCE4871F88B261",
+                     "ProbeSHA256":  "7C7EF979A372F04304DA4300ACF6BD27ED8EE28A2BC27EB5EDBCE4871F88B261",
+                     "Match":  true,
+                     "ProductVersion":  "1.0.0+825098e39ee65822896dc17008f9dc21645b6121"
+                 },
+                 {
+                     "DLL":  "TeleVault.Worker.dll",
+                     "PackageSHA256":  "6D7C6541161D5499652D9D00A446FBC401848578E2686F605118004F206281FB",
+                     "ProbeSHA256":  "6D7C6541161D5499652D9D00A446FBC401848578E2686F605118004F206281FB",
+                     "Match":  true,
+                     "ProductVersion":  "1.0.0+825098e39ee65822896dc17008f9dc21645b6121"
+                 }
+             ]
+}

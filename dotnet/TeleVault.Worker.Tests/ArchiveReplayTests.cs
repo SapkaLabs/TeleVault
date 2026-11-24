@@ -17,10 +17,11 @@ public sealed class ArchiveReplayTests
             initial = archive.ReadArchiveCursor(1);
             archive.CreateTelegramAccount(1, "Synthetic local account");
             fixture.Execute("""
-                INSERT INTO workspaces (id) VALUES (2);
-                INSERT INTO browser_streams (workspace_id, epoch) VALUES (2, lower(hex(randomblob(16))));
-                INSERT INTO browser_notifications (workspace_id, committed_at, account_id, resource) VALUES (2, unixepoch(), 1, 2);
-                UPDATE browser_streams SET high_water = last_insert_rowid() WHERE workspace_id = 2;
+                INSERT INTO Workspace (Id) VALUES (2);
+                INSERT INTO BrowserStream (WorkspaceId, Epoch, HighWater, Floor)
+                VALUES (2, '01112233-4455-6677-8899-AABBCCDDEEFF', 0, 0);
+                INSERT INTO BrowserNotification (WorkspaceId, Id, CommittedAt, Resource) VALUES (2, 1, unixepoch(), 2);
+                UPDATE BrowserStream SET HighWater = 1 WHERE WorkspaceId = 2;
                 """);
         }
 
@@ -46,21 +47,21 @@ public sealed class ArchiveReplayTests
         var initial = archive.ReadArchiveCursor(1);
         fixture.Execute("""
             WITH RECURSIVE series(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM series WHERE n < 10000)
-            INSERT INTO browser_notifications (workspace_id, committed_at, resource)
-            SELECT 1, unixepoch(), 1 FROM series;
-            UPDATE browser_streams SET high_water = last_insert_rowid() WHERE workspace_id = 1;
+            INSERT INTO BrowserNotification (WorkspaceId, Id, CommittedAt, Resource)
+            SELECT 1, n, unixepoch(), 1 FROM series;
+            UPDATE BrowserStream SET HighWater = 10000 WHERE WorkspaceId = 1;
             """);
         Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.SlowReader), archive.ReadArchiveReplay(1, initial));
         archive.CreateTelegramAccount(1, "Synthetic retained account");
-        Assert.AreEqual(10_000L, fixture.Scalar("SELECT count(*) FROM browser_notifications WHERE workspace_id = 1"));
+        Assert.AreEqual(10_000L, fixture.Scalar("SELECT count(*) FROM BrowserNotification WHERE WorkspaceId = 1"));
         var latest = archive.ReadArchiveCursor(1);
         Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Expired), archive.ReadArchiveReplay(1, initial));
 
-        fixture.Execute("UPDATE browser_notifications SET committed_at = unixepoch() - 86400 WHERE workspace_id = 1");
+        fixture.Execute("UPDATE BrowserNotification SET CommittedAt = unixepoch() - 86400 WHERE WorkspaceId = 1");
         var afterAge = (ArchiveReplay.Available)archive.ReadArchiveReplay(1, latest);
         Assert.IsTrue(afterAge.Events.IsEmpty);
-        Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM browser_notifications WHERE workspace_id = 1"));
-        Assert.AreEqual(latest.Sequence, fixture.Scalar("SELECT floor FROM browser_streams WHERE workspace_id = 1"));
+        Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM BrowserNotification WHERE WorkspaceId = 1"));
+        Assert.AreEqual(latest.Sequence, fixture.Scalar("SELECT floor FROM BrowserStream WHERE WorkspaceId = 1"));
         Assert.HasCount(1, archive.ReadTelegramSetup(1).Accounts);
     }
 
@@ -69,7 +70,7 @@ public sealed class ArchiveReplayTests
         private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("TeleVault-replay-");
         private static readonly ArchiveIdentity Identity = new("0123456789abcdef0123456789abcdef");
 
-        internal SqliteArchiveMetadata Open(bool create = false) => SqliteArchiveMetadata.Open(_root.FullName, Identity, create);
+        internal IArchiveMetadata Open(bool create = false) => SqliteArchiveDatabase.Open(_root.FullName, Identity, create);
         internal long Scalar(string sql) => (long)Command(sql, command => command.ExecuteScalar())!;
         internal void Execute(string sql) => Command(sql, command => command.ExecuteNonQuery());
 

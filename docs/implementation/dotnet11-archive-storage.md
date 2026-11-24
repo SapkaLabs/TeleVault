@@ -1,19 +1,31 @@
-# .NET 11 archive storage evidence
+# .NET 11 archive storage
 
-This records the storage work for [#80](https://github.com/SapkaLabs/TeleVault/issues/80). The SQLite writer uses the first-party schema from the pinned Rust reference. The Windows media adapter uses the existing `media/staging`, `media/originals`, archive identity markers and rolling SHA-256 chunk manifest.
+TeleVault creates the fresh archive through the SQLite provider's EF Core migrations. The shared Data project owns the scoped entities, context and archive operations. SQLite owns the migrations, writer lease, connection settings and FTS5. The provider checks the archive header, migration ledger and identity read-only before opening a writer. The Windows owner uses WAL, synchronous FULL and foreign-key enforcement with a bounded busy timeout. [Data model](../specs/data-model.md) · [Fresh archive decision](../adr/0011-fresh-overhaul-archive.md)
 
-The live capture commit checks authority and the previous receipt inside the write transaction. It records each input outcome, eligible observations, media jobs, replay links, FTS5 projection changes and the checkpoint together. An interrupted intake can retain gap evidence and enqueue reconciliation while keeping the last eligible recovery vector.
+The capture commit checks ownership generation, control and policy revision, delivery identity and previous receipt in the same transaction as input outcomes, observations, jobs, browser notifications and the checkpoint. Media acquisition records staged and verified chunk facts. File transfers happen outside database transactions. Publication fences the attempt before attaching the verified original and committing the work and browser state. [Archive contract](../specs/windows-mvp-archive.md) · [Work and replay contract](../specs/windows-mvp-jobs-events.md)
 
-An original is staged and verified before a write-through rename on the same NTFS volume. Committing its available reference also completes the current job and records the browser notification. Reads resolve the workspace, account and media revision before opening the file, then verify the chunks they serve.
-
-Offline copy requires the stopped source writer lock. It hashes the database, matching WAL and managed media, resumes a matching private staging directory, verifies SQLite integrity and stored chunk manifests, and publishes the verified directory by rename. Restored authorization can be fenced independently of the captured data. The desktop mounts the saved archive on each start. Copy leaves the saved selection in place. Move selects the verified copy. Restore fences the copied account before saving the new selection.
+Offline copy requires the stopped source writer lock. It hashes the database, matching WAL and managed media, resumes matching private staging, checks database integrity and foreign keys, and verifies the chunk manifests. Copy retains the selected archive. Move selects the verified copy. Restore fences the copied authorization before selecting the recovered archive. The offline rebuild command refreshes the account's current conversation and search projections. [Development build and commands](dotnet11-development-build.md)
 
 ## Repeatable checks
 
-1. Build the frozen [Rust Windows reference](https://github.com/SapkaLabs/TeleVault/tree/f108a002af943f5d6628ce8cdd85c2483a0ba91b) using its pinned Rust and Windows toolchain.
-2. Set `TV_WALKTHROUGH_PROFILE` to a fresh path on a local NTFS volume. Run `cargo test --locked --lib windows::tests::seed_recovery_walkthrough -- --ignored --exact`. Keep the synthetic checkpoint WAL beside the resulting database.
-3. Set `TELEVAULT_RUST_REFERENCE_ARCHIVE` to the fixture's `archive` directory and run `dotnet test dotnet/TeleVault.Worker.Tests/TeleVault.Worker.Tests.csproj -c Release` with SDK 11.0.100.
+Run the following with SDK 11.0.100 on Windows. The platform-neutral solution also builds and runs the worker tests and SQLite provider contract on Linux.
 
-The local Windows tests compared archive identities, selections, pause state, checkpoints, history, media provenance, work and FTS5 results before and after copying. The restore check also verified that the source database and WAL hashes stayed the same, that the original bytes could be read only through the owning account, and that copied authorization did not permit capture.
+    dotnet test TeleVault.slnx -c Release
+    dotnet test dotnet/TeleVault.Worker.Tests -c Release --filter FullyQualifiedName~SqliteArchiveProviderContractTests
+    dotnet list dotnet/TeleVault.Data/TeleVault.Data.csproj package --include-transitive
 
-Local tests also exercise first-run selection, worker restart, offline copy and move, and an unavailable selected folder. OPERON-BENCH and actual low-space or missing-volume qualification remain open. [Storage contract](../specs/windows-mvp-storage.md) · [Archive contract](../specs/windows-mvp-archive.md)
+The provider contract covers an empty database, ordering, replay across reopen, scoped search before and after rebuild, revision conflicts and stale attempt/generation rejection. SQLite-specific tests check production settings, rejection of newer archives and transactional recovery from a simulated migration failure. Windows tests cover archive copy, writer ownership, media staging and recovery, and loopback reader and setup. [Part 3 measurements](part3-archive-performance.md)
+
+## Part 3 verification
+
+| Completion criterion | Evidence |
+| --- | --- |
+| Migrations alone create a working database from an empty file. | The empty-file contract opens, captures, closes and reopens a SQLite file using the production settings. The migration fault test aborts FTS creation, observes schema rollback and successfully retries the same file. |
+| The contract tests pass on SQLite, and a second provider needs one new test fixture. | All five inherited cases passed in the SQLite fixture. Its two overrides prepare the empty database and open it through the provider. |
+| The shared data-access project references no SQLite package. | The shared direct and transitive package list contains EF Core Relational and six provider-neutral dependencies. SQLite and EF migration authoring dependencies are in the provider project. |
+| No .NET project reads a file under the Rust `src/` folder. | The Rust tree is absent. The Release solution, standalone reader and diagnostic fixtures, and the Windows x64 desktop publish built with zero warnings and errors. The Release solution ran 110 tests without failures or skips. |
+| Your report gives the statement count and both timings for each archive operation, before and after. Each slower operation has a fix or a stated reason. | The before/after table covers the measured MVP operations and their new paths. It links both synthetic SQL logs and records the reason for each slower median or P95. [Measurements](part3-archive-performance.md) |
+
+The Windows profile smoke opened a synthetic archive, captured a message, closed it, ran the offline projection rebuild and reopened it to verify search and the retained checkpoint.
+
+Earlier Rust-format conversion evidence is preserved at the [Part 2 revision](https://github.com/SapkaLabs/TeleVault/blob/0f47fc31528fdea510bee38ce3b6080e0af518db/docs/implementation/dotnet11-archive-storage.md). The [source retirement decision](../adr/0012-retire-first-party-rust-source.md) identifies both historical source revisions.

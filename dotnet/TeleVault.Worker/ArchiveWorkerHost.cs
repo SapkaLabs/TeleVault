@@ -2,12 +2,21 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using TeleVault.Worker.Browser;
+using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker;
 
 /// <summary>Owns one Generic Host per archive worker run.</summary>
 public sealed class ArchiveWorkerHost(Action<IServiceCollection>? registerModules = null) : IAsyncDisposable
 {
+    internal static ArchiveWorkerHost ForArchive(WindowsArchiveProfile archive, string assetDirectory,
+        Func<string?> initialDirectory, Func<WorkerDiagnostics> diagnostics) => new(services =>
+    {
+        services.AddSingleton(diagnostics());
+        archive.RegisterArchive(services, initialDirectory());
+        archive.RegisterBrowser(services, assetDirectory);
+    });
+
     private readonly SemaphoreSlim _transition = new(1);
     private IHost? _runningHost;
     private bool _disposed;
@@ -76,6 +85,32 @@ public sealed class ArchiveWorkerHost(Action<IServiceCollection>? registerModule
         try
         {
             return _runningHost?.Services.GetService<BrowserWorker>()?.MintLaunch();
+        }
+        finally
+        {
+            _transition.Release();
+        }
+    }
+
+    internal async Task<bool> TryApproveBrowserLaunchAsync(Uri launch, string code, CancellationToken cancellationToken = default)
+    {
+        await _transition.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return _runningHost?.Services.GetService<BrowserWorker>()?.TryApproveLaunch(launch, code) == true;
+        }
+        finally
+        {
+            _transition.Release();
+        }
+    }
+
+    internal async Task CancelBrowserLaunchAsync(Uri launch)
+    {
+        await _transition.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _runningHost?.Services.GetService<BrowserWorker>()?.CancelLaunch(launch);
         }
         finally
         {

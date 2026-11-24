@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.0" />
+    <ProjectReference Include="../TeleVault.Contracts/TeleVault.Contracts.csproj" />
+    <InternalsVisibleTo Include="TeleVault.Data.Sqlite" />
+    <InternalsVisibleTo Include="TeleVault.Application" />
+    <InternalsVisibleTo Include="TeleVault.Worker" />
+    <InternalsVisibleTo Include="TeleVault.Worker.Tests" />
+    <InternalsVisibleTo Include="TeleVault.Windows.Tests" />
+    <InternalsVisibleTo Include="TeleVault.ReaderBrowserFixture" />
+    <InternalsVisibleTo Include="TeleVault.DiagnosticIntegrationProbe" />
+  </ItemGroup>
+</Project>

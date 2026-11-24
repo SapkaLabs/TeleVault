@@ -1,13 +1,13 @@
 # TeleVault staged delivery and release gates
 
-The .NET 11 Windows desktop MVP targets parity with the [Rust reference revision](https://github.com/SapkaLabs/TeleVault/tree/f108a002af943f5d6628ce8cdd85c2483a0ba91b) plus [qualified development diagnostics](../specs/windows-diagnostic-logging.md). Historical Rust results identify scenarios to repeat on the new candidate.
+This plan retains the Windows acceptance walkthrough for the [overhaul target](../specs/architecture.md), including [qualified development diagnostics](../specs/windows-diagnostic-logging.md). The Windows MVP build order and completed implementation tickets are historical. Open Windows work follows [final overhaul qualification](#final-overhaul-qualification).
 
 ## Windows build order
 
-1. Establish the framework-dependent host, portable worker contract and a synthetic parity fixture. Qualify the .NET Telegram adapter and log writer using disposable inputs.
-2. Port archive transactions, SQLite/FTS5 and managed media, durable jobs, Telegram access and capture. Exercise checkpoint recovery and a verified copy of a prior archive.
+1. Establish the framework-dependent host, portable worker contract and a synthetic archive fixture. Qualify the .NET Telegram adapter and log writer using disposable inputs.
+2. Port archive transactions, SQLite/FTS5 and managed media, durable jobs, Telegram access and capture. Exercise checkpoint recovery and a verified copy of a supported archive.
 3. Wire the existing reader/admin protocol and Windows desktop lifecycle, Settings, archive move and logging controls. Demonstrate complete shutdown and restart.
-4. Run the synthetic Windows 11 parity and logging walkthrough on the same candidate. Only then run the authorized one-account check. Publish the framework-dependent output, prerequisites and recovery runbook after passing. A second live account and server deployments follow this release.
+4. The original release order called for synthetic Windows checks and diagnostics, one authorized live account, package publication and later two-account qualification. The [current final qualification](#final-overhaul-qualification) includes both live runs on the finished overhaul.
 
 ## Implementation tickets
 
@@ -25,7 +25,7 @@ The two prototype decisions can start alongside the host. Native GitHub blockers
 - [Serve the existing browser reader and administration from ASP.NET Core](https://github.com/SapkaLabs/TeleVault/issues/83)
 - [Restore Windows 11 desktop controls, archive moves and orderly shutdown](https://github.com/SapkaLabs/TeleVault/issues/84)
 - [Implement correlated .NET diagnostics with live GUI and CLI level controls](https://github.com/SapkaLabs/TeleVault/issues/85)
-- [Qualify the .NET Windows 11 desktop against the Rust parity reference](https://github.com/SapkaLabs/TeleVault/issues/86)
+- [Qualify the Windows desktop against current product contracts (historical ticket title on GitHub)](https://github.com/SapkaLabs/TeleVault/issues/86)
 - [Qualify real Telegram interoperability with one authorized account](https://github.com/SapkaLabs/TeleVault/issues/40)
 - [Publish the qualified Windows MVP package, owner runbook and release record](https://github.com/SapkaLabs/TeleVault/issues/41)
 
@@ -40,7 +40,7 @@ The two prototype decisions can start alongside the host. Native GitHub blockers
 
 Use independent synthetic accounts A and B with overlapping peer/message identifiers and two accessible chats with the same display name. Seed a foreign workspace through a test fixture. Keep the shipping UI single-owner. Record the result at each boundary so a successful final screenshot cannot hide an earlier loss.
 
-1. **Open and connect.** Launch the package on a clean user profile. Configure app registration in the browser. Complete supported login challenges, reopen the executable during login, cancel and retry, and exercise unsupported challenges and failed logout. Use two synthetic accounts to show that B keeps working when A is paused, disconnected or requires fresh authorization. Exercise real Telegram login, discovery, capture, media, restart and revocation with one authorized account for this release. Record sanitized outcomes. [Telegram contract](../specs/windows-mvp-telegram.md) · [Deferred two-account live run](https://github.com/SapkaLabs/TeleVault/issues/73)
+1. **Open and connect.** Launch the package on a clean user profile. Configure app registration in the browser. Complete supported login challenges, reopen the executable during login, cancel and retry, and exercise unsupported challenges and failed logout. Use two synthetic accounts to show that B keeps working when A is paused, disconnected or requires fresh authorization. Exercise real Telegram login, discovery, capture, media, restart and revocation with one authorized account for this release. Record sanitized outcomes. [Telegram contract](../specs/windows-mvp-telegram.md) · [Two-account live run](https://github.com/SapkaLabs/TeleVault/issues/73)
 2. **Discover and select.** With no archive rows, distinguish both named chats by account and peer. Select one, save the expected policy revision, observe its applied revision, and start live capture alongside accessible backfill. Deselect during a transfer and then reselect. Reject stale edits from a second tab. Old work cannot attach a result after losing authority. The selection, retained originals and Telegram authorization survive the change. [Policy contract](../specs/windows-mvp-policy.md)
 3. **Capture and browse.** Follow one scoped message through `abc → abc123 → abc → deletion observed`, including duplicate delivery, media replacement and an unavailable older file. Show each distinct captured transition and each retained original, label unknown source times, and keep ambiguous deletions separate. Older backfill cannot overwrite newer evidence. Account switching, search counts, snippets, byte ranges and history preserve scope. Exercise all eight reader scenarios, including focus during backfill, narrow window, keyboard and zoom. [Archive identity](../specs/windows-mvp-archive.md) · [Reader scenarios](../specs/windows-mvp-ui.md)
 4. **Follow commits and restart.** Disconnect the browser at commit, resume after the snapshot high-water mark or explicitly resnapshot, and exercise a slow reader and a pruned, foreign or stale cursor. Trim the event log and verify that captured history remains. Stop before and after the whole-batch transaction. Restore only its last committed checkpoint and required peer state. Exercise gaps, stale generations, duplicate inputs and failed/retried work. Reconcile periodically and after interruption. Show live connection status separately from uncertainty about missed Telegram edits or deletions. [Jobs and events](../specs/windows-mvp-jobs-events.md) · [Coverage decision](../adr/0001-windows-archive-coverage.md)
@@ -49,7 +49,7 @@ Use independent synthetic accounts A and B with overlapping peer/message identif
 
 7. **Exercise the desktop lifecycle (A15).** Verify the single control window, confirmed whole-service Stop and Start, authorized browser reopen, tray behavior and real OS end-session cleanup on the packaged application. Move a disposable archive from native Settings, verify the modal progress dialog blocks desktop actions while the service is offline, and read retained history and media after Start. Check the packaged icon in Explorer, the native window and the tray. [Desktop acceptance checks](../specs/desktop-lifecycle.md#proposed-windows-acceptance-checks)
 
-8. **Qualify diagnostics (A16).** Run the six-level filter, correlation, redaction, rotation, disk pressure and shutdown tests against the desktop candidate. Record the exact provider/plugin configuration and measured retention behavior before first live collection. [Logging tests](../specs/windows-diagnostic-logging.md)
+8. **Qualify diagnostics (A16).** Run the six-level filter, correlation, redaction, bounded synthetic rotation, disk pressure and shutdown tests against the desktop candidate. Record the exact provider/plugin configuration and measured retention behavior before first live collection. [Logging tests](../specs/windows-diagnostic-logging.md)
 
 ### Evidence required for shipment
 
@@ -120,4 +120,37 @@ Provenance follows the baseline. U records a user constraint, D a derived criter
 | A15 | Desktop controls, blocking archive move and OS shutdown | Repeat OS lifecycle checks on each later desktop |
 | A16 | Six-level diagnostics, privacy, launch correlation and bounded storage before first collection | Verify again under each later service identity |
 
-Start with the framework-dependent host and the two qualification decisions in the [implementation batch](#implementation-tickets). The Windows release requires the same candidate to pass the synthetic checks and authorized live run. Later deployment and processing decisions are tracked on the [Wayfinder map](https://github.com/SapkaLabs/TeleVault/issues/1).
+Start with the framework-dependent host and the two qualification decisions in the [implementation batch](#implementation-tickets). The [final overhaul candidate](#final-overhaul-qualification) carries the synthetic and live checks. Later deployment and processing decisions are tracked on the [Wayfinder map](https://github.com/SapkaLabs/TeleVault/issues/1).
+
+## Final overhaul qualification
+
+The owner authorized Part 1 before #41 closes and moved the open Windows MVP work to Part 5. Record results against one final Windows overhaul candidate and the current baseline. Apply the [Windows-only qualification scope](../adr/0009-windows-only-mvp-desktop-qualification.md). Record long-duration diagnostics and additional desktop platforms as [post-MVP validation work](#post-mvp-validation-work). Keep sanitized evidence and track failed checks.
+
+The [Part 5 qualification record](../../qualification/overhaul-part5/README.md) gives the candidate digests, synthetic comparison, Windows walkthrough, threat-model outcomes and remaining gates. The [owner runbook](../implementation/windows-owner-runbook.md) covers launch, account control, archive move and recovery.
+
+| Ticket | Evidence on the final candidate |
+| --- | --- |
+| [#86 Windows qualification](https://github.com/SapkaLabs/TeleVault/issues/86) | Apply the Windows acceptance walkthrough, six browser protocol gates, desktop lifecycle, storage/recovery, diagnostics and threat-model verification to the product contracts. The old implementation may supply comparative performance data and synthetic scenarios. |
+| [#40 One-account live Telegram qualification](https://github.com/SapkaLabs/TeleVault/issues/40) | After synthetic and diagnostics gates pass, exercise authorized login, discovery, selection, capture, original download, restart/recovery and revocation with one live Telegram account. |
+| [#73 Two-account live Telegram qualification](https://github.com/SapkaLabs/TeleVault/issues/73) | Exercise live independence for two authorized accounts, including pause, restart, account-specific waits or failures and revocation. Keep unrelated capture and final evidence scoped. |
+| [#41 Release record and package](https://github.com/SapkaLabs/TeleVault/issues/41) | Evaluate the qualified package, digest, runtime prerequisites, license inventory, owner runbook and release evidence after #86, #40 and #73. |
+
+Also account for the other tickets that were open when Part 1 began. Review the current design and record the result or the reason a check is outside the final candidate's delivery scope. Use runtime checks for any foundation behavior delivered here. The deferred-feature gates remain attached to those features.
+
+| Other open tickets at the start of Part 1 | Part 5 review |
+| --- | --- |
+| [#1 Decision map](https://github.com/SapkaLabs/TeleVault/issues/1) | Trace the final implementation, accepted decisions and remaining owners. |
+| [#19 Access and MCP](https://github.com/SapkaLabs/TeleVault/issues/19) | Exercise membership and scoped operations delivered by the foundation. Record deferred sign-in and MCP checks separately. |
+| [#14 Profiles and processors](https://github.com/SapkaLabs/TeleVault/issues/14), [#21 Keys and egress](https://github.com/SapkaLabs/TeleVault/issues/21), [#23 Rules and retention](https://github.com/SapkaLabs/TeleVault/issues/23) | Check the documented interfaces and outstanding product decisions. Verify the existing secret, capture and original-retention behavior. |
+| [#15 Portable ownership](https://github.com/SapkaLabs/TeleVault/issues/15), [#22 Provider conformance](https://github.com/SapkaLabs/TeleVault/issues/22), [#88 PostgreSQL and remote media](https://github.com/SapkaLabs/TeleVault/issues/88) | Verify supported local recovery and SQLite conformance. Record the remaining portable and distributed gates. |
+| [#27 Support envelope](https://github.com/SapkaLabs/TeleVault/issues/27), [#87 Headless deployment](https://github.com/SapkaLabs/TeleVault/issues/87) | Record the tested desktop environments and display-free composition evidence, plus the outstanding server deployment gates. |
+
+## Post-MVP validation work
+
+Track the following validation work after the Windows MVP. [ADR 0009](../adr/0009-windows-only-mvp-desktop-qualification.md) records the sequencing decision. These entries define work to validate, with platform/version support still owned by [#27](https://github.com/SapkaLabs/TeleVault/issues/27).
+
+| Follow-up work | Owner | Evidence |
+| --- | --- | --- |
+| [Qualify a Linux desktop package](https://github.com/SapkaLabs/TeleVault/issues/104) | Desktop/Platform and release maintainers | Smoke-test on Ubuntu x64 in WSLg, then use a full supported Linux desktop session with the default browser. Record the native lifecycle and browser gates, tray/no-tray behavior, owner-only handoff, secret-store failures, archive move and recovery. |
+| [Qualify a macOS desktop package](https://github.com/SapkaLabs/TeleVault/issues/103) | Desktop/Platform and release maintainers | Use a verified Apple Silicon Mac and selected macOS release. Record packaging/default browser, native lifecycle, owner-only handoff, secret protection, archive move and recovery. |
+| [Run diagnostics at production duration](https://github.com/SapkaLabs/TeleVault/issues/106) | Diagnostics and release maintainers | Run the sustained TRACE and live UTC date rollover checks across active and idle logging, restart and drain. Measure aggregate retention, oldest-first cleanup, peak bytes, pressure and cleanup/flush delay with synthetic data. Use the [logging specification](../specs/windows-diagnostic-logging.md#framework-decision-and-qualification) and the historical [#85 diagnostics work](https://github.com/SapkaLabs/TeleVault/issues/85) as inputs. |

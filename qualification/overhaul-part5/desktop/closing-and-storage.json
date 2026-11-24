@@ -1,0 +1,48 @@
+{
+  "Machine": "OPERON-BENCH",
+  "RecordedUtc": "2026-11-23T06:16:58.8946447Z",
+  "FreeBytes": 287703040,
+  "FileSystem": "NTFS",
+  "MediaReserveBytes": 536870912,
+  "ClosingTests": [
+    {
+      "Suite": "Worker",
+      "Total": 82,
+      "Passed": 82,
+      "Failed": 0,
+      "Skipped": 0,
+      "Failures": []
+    },
+    {
+      "Suite": "Windows",
+      "Total": 36,
+      "Passed": 32,
+      "Failed": 4,
+      "Skipped": 0,
+      "Failures": [
+        {
+          "Name": "LiveCaptureCommitsWhileAnOriginalIsWaitingOnItsSource",
+          "Reason": "Timeout waiting for media download startup at line 159."
+        },
+        {
+          "Name": "InterruptedStagingAndPublishedButUnattachedOriginalRecoverByTheSameKey",
+          "Reason": "NullReferenceException during staging at line 34."
+        },
+        {
+          "Name": "VerifiedOriginalsUseOnlyTheApprovedInlineFormats",
+          "Reason": "NullReferenceException at original lookup, line 82, before MIME assertions."
+        },
+        {
+          "Name": "ReaderWireContractKeepsOverlappingAccountHistorySearchAndOriginalsScoped",
+          "Reason": "Synthetic download assertion failed at line 51, before the 1024/1025 byte body assertions."
+        }
+      ]
+    }
+  ],
+  "Notes": [
+    "Low disk space is consistent with the media setup failures. Test-time free bytes were not sampled.",
+    "Scale and media retries held. Baseline EventPipe was stopped waiting on the diagnostic pipe and produced no trace.",
+    "Disjoint SQL reads completed with 772 MVP and 590 Overhaul statement records. Raw traces excluded.",
+    "Live Telegram and live-EXE SMB left untouched."
+  ]
+}

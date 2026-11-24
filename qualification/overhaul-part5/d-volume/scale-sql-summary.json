@@ -1,0 +1,1522 @@
+[
+  {
+    "File": "measure-4d52b75-scale-full-instrumented-sql.11144.jsonl",
+    "TraceBytes": 2122157,
+    "MalformedLines": 0,
+    "FirstTracedSearchMatchMs": 221.0,
+    "Families": [
+      {
+        "Phase": "capture",
+        "Verb": "BEGIN",
+        "FirstTable": "",
+        "Count": 201,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "COMMIT",
+        "FirstTable": "",
+        "Count": 103,
+        "SumSqliteMs": 113.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "DELETE",
+        "FirstTable": "",
+        "Count": 540,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "",
+        "Count": 431,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "browser_notifications",
+        "Count": 20,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "browser_streams",
+        "Count": 20,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "capture_batch",
+        "Count": 5,
+        "SumSqliteMs": 8.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "capture_input",
+        "Count": 257,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "capture_live",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "captured_observation",
+        "Count": 257,
+        "SumSqliteMs": 67.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "current_message",
+        "Count": 257,
+        "SumSqliteMs": 17.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "history_page",
+        "Count": 4,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "retained_chunk",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "retained_original",
+        "Count": 4,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "INSERT",
+        "FirstTable": "work_attempt",
+        "Count": 7,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "PRAGMA",
+        "FirstTable": "",
+        "Count": 262,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "REPLACE",
+        "FirstTable": "",
+        "Count": 1469,
+        "SumSqliteMs": 8.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "ROLLBACK",
+        "FirstTable": "",
+        "Count": 89,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "accounts",
+        "Count": 18,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "archive_jobs",
+        "Count": 53,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "browser_notifications",
+        "Count": 162,
+        "SumSqliteMs": 2.0,
+        "MaxReplayRows": 3
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "browser_streams",
+        "Count": 72,
+        "SumSqliteMs": 4.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "capture_batch",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "capture_live",
+        "Count": 11,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "capture_migration",
+        "Count": 8,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "captured_media",
+        "Count": 14,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "captured_observation",
+        "Count": 854,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "chat_source",
+        "Count": 257,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "chats",
+        "Count": 9,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "current_message",
+        "Count": 257,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "live_capture_interest",
+        "Count": 14,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "retained_chunk",
+        "Count": 2,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "retained_original",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "SELECT",
+        "FirstTable": "work_account",
+        "Count": 31,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "UPDATE",
+        "FirstTable": "archive_jobs",
+        "Count": 15,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "UPDATE",
+        "FirstTable": "browser_streams",
+        "Count": 20,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "UPDATE",
+        "FirstTable": "retained_original",
+        "Count": 4,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "UPDATE",
+        "FirstTable": "work_attempt",
+        "Count": 8,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "capture",
+        "Verb": "WITH",
+        "FirstTable": "captured_observation",
+        "Count": 24,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "BEGIN",
+        "FirstTable": "",
+        "Count": 16,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "COMMIT",
+        "FirstTable": "",
+        "Count": 8,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "ROLLBACK",
+        "FirstTable": "",
+        "Count": 8,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "SELECT",
+        "FirstTable": "browser_notifications",
+        "Count": 16,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "SELECT",
+        "FirstTable": "browser_streams",
+        "Count": 8,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "BEGIN",
+        "FirstTable": "",
+        "Count": 19,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "COMMIT",
+        "FirstTable": "",
+        "Count": 7,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "PRAGMA",
+        "FirstTable": "",
+        "Count": 30,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "ROLLBACK",
+        "FirstTable": "",
+        "Count": 12,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "",
+        "Count": 1250,
+        "SumSqliteMs": 1090.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "accounts",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "browser_notifications",
+        "Count": 14,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "browser_streams",
+        "Count": 7,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "chats",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "reader_chat_fts",
+        "Count": 10,
+        "SumSqliteMs": 2.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "reader_message_fts",
+        "Count": 10,
+        "SumSqliteMs": 2198.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "BEGIN",
+        "FirstTable": "",
+        "Count": 244,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "COMMIT",
+        "FirstTable": "",
+        "Count": 127,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "CREATE",
+        "FirstTable": "",
+        "Count": 6,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "DROP",
+        "FirstTable": "",
+        "Count": 6,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "INSERT",
+        "FirstTable": "reader_preferences",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "PRAGMA",
+        "FirstTable": "",
+        "Count": 11,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "REPLACE",
+        "FirstTable": "",
+        "Count": 3,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "ROLLBACK",
+        "FirstTable": "",
+        "Count": 117,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "accounts",
+        "Count": 8,
+        "SumSqliteMs": 30.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "archive_jobs",
+        "Count": 10,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "browser_notifications",
+        "Count": 222,
+        "SumSqliteMs": 7.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "browser_streams",
+        "Count": 112,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "capture_migration",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "captured_media",
+        "Count": 48,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "chats",
+        "Count": 3,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "media_store_state",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "reader_preferences",
+        "Count": 2,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "store_identity",
+        "Count": 2,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "telegram_accounts",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "telegram_registration",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "UPDATE",
+        "FirstTable": "reader_preferences",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "WITH",
+        "FirstTable": "captured_observation",
+        "Count": 3,
+        "SumSqliteMs": 38.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "WITH",
+        "FirstTable": "reader_current",
+        "Count": 1,
+        "SumSqliteMs": 27746.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "BEGIN",
+        "FirstTable": "",
+        "Count": 11,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "COMMIT",
+        "FirstTable": "",
+        "Count": 3,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "ROLLBACK",
+        "FirstTable": "",
+        "Count": 8,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "browser_notifications",
+        "Count": 6,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "browser_streams",
+        "Count": 3,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "capture_migration",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "captured_media",
+        "Count": 240,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "chats",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "WITH",
+        "FirstTable": "captured_observation",
+        "Count": 15,
+        "SumSqliteMs": 187.0,
+        "MaxReplayRows": 0
+      }
+    ]
+  },
+  {
+    "File": "measure-4d52b75-scale-full-instrumented-sql.7160.jsonl",
+    "TraceBytes": 22839296,
+    "MalformedLines": 1,
+    "FirstTracedSearchMatchMs": null,
+    "Families": [
+      {
+        "Phase": "startup",
+        "Verb": "BEGIN",
+        "FirstTable": "",
+        "Count": 764,
+        "SumSqliteMs": 46.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "COMMIT",
+        "FirstTable": "",
+        "Count": 513,
+        "SumSqliteMs": 2010.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "CREATE",
+        "FirstTable": "",
+        "Count": 6,
+        "SumSqliteMs": 2.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "DELETE",
+        "FirstTable": "",
+        "Count": 8450,
+        "SumSqliteMs": 474.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "DROP",
+        "FirstTable": "",
+        "Count": 6,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "INSERT",
+        "FirstTable": "",
+        "Count": 16531,
+        "SumSqliteMs": 99.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "INSERT",
+        "FirstTable": "browser_notifications",
+        "Count": 190,
+        "SumSqliteMs": 40.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "INSERT",
+        "FirstTable": "browser_streams",
+        "Count": 190,
+        "SumSqliteMs": 2.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "INSERT",
+        "FirstTable": "capture_batch",
+        "Count": 60,
+        "SumSqliteMs": 238.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "INSERT",
+        "FirstTable": "capture_input",
+        "Count": 3840,
+        "SumSqliteMs": 41.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "INSERT",
+        "FirstTable": "captured_observation",
+        "Count": 3840,
+        "SumSqliteMs": 11665.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "INSERT",
+        "FirstTable": "current_message",
+        "Count": 3840,
+        "SumSqliteMs": 598.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "INSERT",
+        "FirstTable": "history_page",
+        "Count": 61,
+        "SumSqliteMs": 36.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "INSERT",
+        "FirstTable": "work_account",
+        "Count": 4,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "INSERT",
+        "FirstTable": "work_attempt",
+        "Count": 61,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "PRAGMA",
+        "FirstTable": "",
+        "Count": 3911,
+        "SumSqliteMs": 29.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "REPLACE",
+        "FirstTable": "",
+        "Count": 55953,
+        "SumSqliteMs": 530.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "ROLLBACK",
+        "FirstTable": "",
+        "Count": 223,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "",
+        "Count": 3,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "accounts",
+        "Count": 82,
+        "SumSqliteMs": 28.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "archive_jobs",
+        "Count": 650,
+        "SumSqliteMs": 90.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "browser_notifications",
+        "Count": 471,
+        "SumSqliteMs": 21.0,
+        "MaxReplayRows": 9
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "browser_streams",
+        "Count": 140,
+        "SumSqliteMs": 2.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "capture_live",
+        "Count": 123,
+        "SumSqliteMs": 20.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "capture_migration",
+        "Count": 36,
+        "SumSqliteMs": 9.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "captured_media",
+        "Count": 72,
+        "SumSqliteMs": 12.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "captured_observation",
+        "Count": 4428,
+        "SumSqliteMs": 264.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "chat_source",
+        "Count": 3840,
+        "SumSqliteMs": 57.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "chats",
+        "Count": 37,
+        "SumSqliteMs": 7.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "current_message",
+        "Count": 3840,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "live_capture_interest",
+        "Count": 146,
+        "SumSqliteMs": 70.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "media_store_state",
+        "Count": 1,
+        "SumSqliteMs": 2.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "reader_preferences",
+        "Count": 1,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "store_identity",
+        "Count": 2,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "telegram_accounts",
+        "Count": 5,
+        "SumSqliteMs": 2.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "telegram_registration",
+        "Count": 11,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "work_account",
+        "Count": 355,
+        "SumSqliteMs": 2.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "UPDATE",
+        "FirstTable": "archive_jobs",
+        "Count": 126,
+        "SumSqliteMs": 17.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "UPDATE",
+        "FirstTable": "browser_streams",
+        "Count": 190,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "UPDATE",
+        "FirstTable": "retained_original",
+        "Count": 4,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "UPDATE",
+        "FirstTable": "telegram_accounts",
+        "Count": 4,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "UPDATE",
+        "FirstTable": "work_attempt",
+        "Count": 65,
+        "SumSqliteMs": 2.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "WITH",
+        "FirstTable": "captured_observation",
+        "Count": 108,
+        "SumSqliteMs": 30.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "WITH",
+        "FirstTable": "reader_current",
+        "Count": 8,
+        "SumSqliteMs": 665015.0,
+        "MaxReplayRows": 0
+      }
+    ]
+  },
+  {
+    "File": "measure-5d51dc3-scale-full-instrumented-sql.1368.jsonl",
+    "TraceBytes": 387554,
+    "MalformedLines": 0,
+    "FirstTracedSearchMatchMs": 199.0,
+    "Families": [
+      {
+        "Phase": "idle-replay",
+        "Verb": "BEGIN",
+        "FirstTable": "",
+        "Count": 16,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "COMMIT",
+        "FirstTable": "",
+        "Count": 9,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "ROLLBACK",
+        "FirstTable": "",
+        "Count": 8,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "SELECT",
+        "FirstTable": "BrowserNotification",
+        "Count": 8,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "SELECT",
+        "FirstTable": "BrowserStream",
+        "Count": 8,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "SELECT",
+        "FirstTable": "Peer",
+        "Count": 1,
+        "SumSqliteMs": 18.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "SELECT",
+        "FirstTable": "ReaderSettings",
+        "Count": 1,
+        "SumSqliteMs": 15.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "SELECT",
+        "FirstTable": "TelegramAccountGrant",
+        "Count": 8,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "idle-replay",
+        "Verb": "SELECT",
+        "FirstTable": "WorkspaceMembership",
+        "Count": 8,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "BEGIN",
+        "FirstTable": "",
+        "Count": 25,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "COMMIT",
+        "FirstTable": "",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "PRAGMA",
+        "FirstTable": "",
+        "Count": 22,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "ROLLBACK",
+        "FirstTable": "",
+        "Count": 20,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "",
+        "Count": 1234,
+        "SumSqliteMs": 1013.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "BrowserNotification",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "BrowserStream",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "Peer",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "PeerNameIndex",
+        "Count": 10,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "SearchDocumentIndex",
+        "Count": 10,
+        "SumSqliteMs": 2022.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "TelegramAccountGrant",
+        "Count": 15,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "search",
+        "Verb": "SELECT",
+        "FirstTable": "WorkspaceMembership",
+        "Count": 15,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "BEGIN",
+        "FirstTable": "",
+        "Count": 42,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "COMMIT",
+        "FirstTable": "",
+        "Count": 11,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "CREATE",
+        "FirstTable": "",
+        "Count": 6,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "DROP",
+        "FirstTable": "",
+        "Count": 6,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "PRAGMA",
+        "FirstTable": "",
+        "Count": 23,
+        "SumSqliteMs": 2.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "REPLACE",
+        "FirstTable": "",
+        "Count": 3,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "ROLLBACK",
+        "FirstTable": "",
+        "Count": 30,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "__EFMigrationsHistory",
+        "Count": 2,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "ArchiveJob",
+        "Count": 10,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "ArchiveStore",
+        "Count": 3,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "BrowserNotification",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "BrowserStream",
+        "Count": 2,
+        "SumSqliteMs": 20.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "CapturePolicy",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "ChatMigration",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "CurrentConversation",
+        "Count": 3,
+        "SumSqliteMs": 5.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "MediaRevision",
+        "Count": 1,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "MessageObservationRow",
+        "Count": 1,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "Peer",
+        "Count": 2,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "ReaderSettings",
+        "Count": 1,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "sqlite_master",
+        "Count": 2,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "TelegramAccount",
+        "Count": 9,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "TelegramAccountGrant",
+        "Count": 17,
+        "SumSqliteMs": 1.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "TelegramRegistration",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "startup",
+        "Verb": "SELECT",
+        "FirstTable": "WorkspaceMembership",
+        "Count": 17,
+        "SumSqliteMs": 3.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "BEGIN",
+        "FirstTable": "",
+        "Count": 15,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "ROLLBACK",
+        "FirstTable": "",
+        "Count": 15,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "ChatMigration",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "CurrentConversation",
+        "Count": 10,
+        "SumSqliteMs": 6.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "MediaRevision",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "MessageObservationRow",
+        "Count": 5,
+        "SumSqliteMs": 14.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "Peer",
+        "Count": 5,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "TelegramAccountGrant",
+        "Count": 10,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      },
+      {
+        "Phase": "timeline",
+        "Verb": "SELECT",
+        "FirstTable": "WorkspaceMembership",
+        "Count": 10,
+        "SumSqliteMs": 0.0,
+        "MaxReplayRows": 0
+      }
+    ]
+  }
+]

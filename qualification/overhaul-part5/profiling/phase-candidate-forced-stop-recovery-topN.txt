@@ -1,0 +1,7 @@
+Top 5 Functions (Exclusive)                                                  Inclusive           Exclusive
+1. Missing Symbol                                                            100%                80.91%
+2. LowLevelLifoSemaphore.Block(int32)                                        12.84%              12.81%
+3. WaitHandle.WaitForMultipleObjectsIgnoringSyncContext(int*,int32,bool,i    5.13%               5.13%
+4. Buffer.BulkMoveWithWriteBarrier(unsigned int8&,unsigned int8&,unsigned    0.39%               0.39%
+5. LowLevelLifoSemaphore.MaybeWakeWaiterSlow(value class Counts)             0.09%               0.09%
+

@@ -89,7 +89,7 @@ public sealed class TelegramDifferenceTests
     }
 
     [TestMethod]
-    public void ReadsTheRustCursorAndPreservesIndependentPositionsAndHoles()
+    public void CheckpointRoundTripPreservesIndependentPositionsAndHoles()
     {
         var bytes = ImmutableArray.Create("""
             {"version":1,"eligible":{"pts":103,"qts":14,"date":1700000000,"seq":63,

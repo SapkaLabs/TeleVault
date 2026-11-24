@@ -1,0 +1,74 @@
+[
+  {
+    "Collection": "startup-profile",
+    "Results": [
+      {
+        "Variant": "baseline",
+        "Ready": true,
+        "ExitSent": true,
+        "TimedOut": false,
+        "CollectorExit": 0,
+        "TopNExit": 0,
+        "TraceBytes": 2539614,
+        "FreeBefore": 722714624,
+        "FreeAfter": 719187968
+      },
+      {
+        "Variant": "candidate",
+        "Ready": true,
+        "ExitSent": true,
+        "TimedOut": false,
+        "CollectorExit": 0,
+        "TopNExit": 0,
+        "TraceBytes": 8437070,
+        "FreeBefore": 719187968,
+        "FreeAfter": 707112960
+      }
+    ]
+  },
+  {
+    "Collection": "phase-profiles",
+    "Results": [
+      {
+        "Variant": "baseline",
+        "Scenario": "concurrent-backfill",
+        "TraceBytes": 5713250,
+        "TraceExit": 0,
+        "TopNExit": 0,
+        "RunnerExit": 0,
+        "Stop": null,
+        "FreeBytesAfter": 684822528
+      },
+      {
+        "Variant": "baseline",
+        "Scenario": "forced-stop-recovery",
+        "TraceBytes": 4776394,
+        "TraceExit": 0,
+        "TopNExit": 0,
+        "RunnerExit": 0,
+        "Stop": null,
+        "FreeBytesAfter": 682106880
+      },
+      {
+        "Variant": "candidate",
+        "Scenario": "concurrent-backfill",
+        "TraceBytes": 6151266,
+        "TraceExit": 0,
+        "TopNExit": 0,
+        "RunnerExit": 0,
+        "Stop": null,
+        "FreeBytesAfter": 612564992
+      },
+      {
+        "Variant": "candidate",
+        "Scenario": "forced-stop-recovery",
+        "TraceBytes": 6596850,
+        "TraceExit": 0,
+        "TopNExit": 0,
+        "RunnerExit": 0,
+        "Stop": null,
+        "FreeBytesAfter": 609710080
+      }
+    ]
+  }
+]

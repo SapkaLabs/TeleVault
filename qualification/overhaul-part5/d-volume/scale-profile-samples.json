@@ -1,0 +1,258 @@
+[
+  {
+    "Run": "measure-4d52b75-scale-full-instrumented-out.txt",
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "mvp",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 1247.2773,
+        "firstArchivePageMs": 29453.8827,
+        "idle": {
+          "workingSet": 76943360,
+          "privateBytes": 27611136,
+          "managedAllocated": 8488880,
+          "cpuMs": 29843.75
+        },
+        "idleWindow": {
+          "ms": 2016.2248999999974,
+          "cpuMs": 140.625,
+          "managedAllocated": 132552
+        },
+        "timelineMs": [
+          44.799999999813735,
+          45.299999999813735,
+          43.700000000186265,
+          44,
+          47.5
+        ],
+        "searchMs": [
+          460.29999999981374,
+          438.19999999925494,
+          442.3999999994412,
+          433.5,
+          451.70000000018626
+        ]
+      },
+      {
+        "phase": "capture",
+        "kind": "mvp",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 1247.2773,
+        "firstArchivePageMs": 29453.8827,
+        "idle": {
+          "workingSet": 76943360,
+          "privateBytes": 27611136,
+          "managedAllocated": 8488880,
+          "cpuMs": 29843.75
+        },
+        "idleWindow": {
+          "ms": 2016.2248999999974,
+          "cpuMs": 140.625,
+          "managedAllocated": 132552
+        },
+        "timelineMs": [
+          44.799999999813735,
+          45.299999999813735,
+          43.700000000186265,
+          44,
+          47.5
+        ],
+        "searchMs": [
+          460.29999999981374,
+          438.19999999925494,
+          442.3999999994412,
+          433.5,
+          451.70000000018626
+        ],
+        "slowReaderStart": {
+          "workingSet": 113487872,
+          "privateBytes": 55590912,
+          "managedAllocated": 21899384,
+          "cpuMs": 377984.375
+        },
+        "backfillMemory": [
+          {
+            "workingSet": 128212992,
+            "privateBytes": 71385088,
+            "managedAllocated": 28183904,
+            "cpuMs": 381750
+          },
+          {
+            "workingSet": 128208896,
+            "privateBytes": 71516160,
+            "managedAllocated": 28240896,
+            "cpuMs": 382671.875
+          },
+          {
+            "workingSet": 128364544,
+            "privateBytes": 71684096,
+            "managedAllocated": 28532536,
+            "cpuMs": 383609.375
+          },
+          {
+            "workingSet": 133001216,
+            "privateBytes": 75866112,
+            "managedAllocated": 28755472,
+            "cpuMs": 384625
+          },
+          {
+            "workingSet": 132997120,
+            "privateBytes": 75735040,
+            "managedAllocated": 28796264,
+            "cpuMs": 385859.375
+          },
+          {
+            "workingSet": 132997120,
+            "privateBytes": 75759616,
+            "managedAllocated": 28837248,
+            "cpuMs": 386921.875
+          },
+          {
+            "workingSet": 133451776,
+            "privateBytes": 76476416,
+            "managedAllocated": 29279336,
+            "cpuMs": 388093.75
+          },
+          {
+            "workingSet": 136790016,
+            "privateBytes": 79458304,
+            "managedAllocated": 29320272,
+            "cpuMs": 389234.375
+          },
+          {
+            "workingSet": 136732672,
+            "privateBytes": 79331328,
+            "managedAllocated": 29385856,
+            "cpuMs": 390406.25
+          },
+          {
+            "workingSet": 141803520,
+            "privateBytes": 84017152,
+            "managedAllocated": 32297384,
+            "cpuMs": 391500
+          },
+          {
+            "workingSet": 147156992,
+            "privateBytes": 88199168,
+            "managedAllocated": 32371048,
+            "cpuMs": 392734.375
+          },
+          {
+            "workingSet": 147288064,
+            "privateBytes": 88330240,
+            "managedAllocated": 32411720,
+            "cpuMs": 393875
+          },
+          {
+            "workingSet": 147275776,
+            "privateBytes": 88481792,
+            "managedAllocated": 34117184,
+            "cpuMs": 395093.75
+          },
+          {
+            "workingSet": 151621632,
+            "privateBytes": 92508160,
+            "managedAllocated": 35380440,
+            "cpuMs": 396156.25
+          },
+          {
+            "workingSet": 151617536,
+            "privateBytes": 92508160,
+            "managedAllocated": 35421016,
+            "cpuMs": 397390.625
+          },
+          {
+            "workingSet": 151740416,
+            "privateBytes": 92639232,
+            "managedAllocated": 35477648,
+            "cpuMs": 398546.875
+          },
+          {
+            "workingSet": 157589504,
+            "privateBytes": 98963456,
+            "managedAllocated": 38281280,
+            "cpuMs": 399765.625
+          }
+        ],
+        "commitToDisplayMs": {
+          "lower": 392.54541015625,
+          "upper": 394.54541015625
+        },
+        "backfillBeforeForcedStop": 256,
+        "backfillBeforeForcedStopMs": 7031.0087890625,
+        "slowReaderDurableLag": 20,
+        "slowReaderEnd": {
+          "workingSet": 157884416,
+          "privateBytes": 99000320,
+          "managedAllocated": 38359240,
+          "cpuMs": 399906.25
+        }
+      }
+    ],
+    "SanitizedFailure": {
+      "Phase": "forced stop and recovery",
+      "ErrorClass": "Error"
+    }
+  },
+  {
+    "Run": "measure-5d51dc3-scale-full-instrumented-out.txt",
+    "Samples": [
+      {
+        "phase": "reads",
+        "kind": "overhaul",
+        "size": "scale",
+        "scenario": "full",
+        "workerReadyMs": 2754.5971,
+        "firstArchivePageMs": 4110.534,
+        "idle": {
+          "workingSet": 148492288,
+          "privateBytes": 62054400,
+          "managedAllocated": 67310704,
+          "cpuMs": 3390.625
+        },
+        "idleWindow": {
+          "ms": 2012.4574999999995,
+          "cpuMs": 1250,
+          "managedAllocated": 3355672
+        },
+        "timelineMs": [
+          13,
+          11,
+          10.200000000186265,
+          10.800000000745058,
+          11.199999999254942
+        ],
+        "searchMs": [
+          415.20000000018626,
+          405.40000000037253,
+          404.40000000037253,
+          418.79999999981374,
+          418.6000000005588
+        ]
+      }
+    ],
+    "SanitizedFailure": {
+      "Phase": "discovering the capture chat for Fixture B",
+      "ErrorClass": "TimeoutError"
+    }
+  },
+  {
+    "Run": "scale-startup-bounded-4d52b75-out.txt",
+    "Samples": [],
+    "SanitizedFailure": {
+      "Phase": "waiting for the archived message to render",
+      "ErrorClass": "TimeoutError"
+    }
+  },
+  {
+    "Run": "scale-startup-bounded-5d51dc3-out.txt",
+    "Samples": [],
+    "SanitizedFailure": {
+      "Phase": "waiting for the archived message to render",
+      "ErrorClass": "TimeoutError"
+    }
+  }
+]

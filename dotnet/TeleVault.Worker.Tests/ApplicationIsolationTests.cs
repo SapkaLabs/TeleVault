@@ -1,0 +1,259 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using TeleVault.Application;
+using TeleVault.Contracts;
+using TeleVault.Worker.Browser;
+using TeleVault.Worker.Storage;
+using TeleVault.Worker.Telegram;
+
+namespace TeleVault.Worker.Tests;
+
+[TestClass]
+public sealed class ApplicationIsolationTests
+{
+    private const long WorkspaceA = 1;
+    private const long WorkspaceB = 2;
+    private const long MissingWorkspace = 999;
+    private const long Message = 17;
+
+    [TestMethod]
+    [DataRow("Reader.Snapshot")]
+    [DataRow("Reader.Conversation")]
+    [DataRow("Reader.Accounts")]
+    [DataRow("Reader.Roster")]
+    [DataRow("Reader.Timeline")]
+    [DataRow("Reader.Media")]
+    [DataRow("Reader.History")]
+    [DataRow("Reader.Retained")]
+    [DataRow("Reader.Search")]
+    [DataRow("Reader.ReadPreferences")]
+    [DataRow("Reader.SavePreferences")]
+    [DataRow("Reader.Storage")]
+    [DataRow("Reader.ReadRuntime")]
+    [DataRow("Reader.ReplayAfter")]
+    [DataRow("Work.ReadJobs")]
+    [DataRow("Work.Snapshot")]
+    [DataRow("Work.Retry")]
+    [DataRow("Work.RecheckStorage")]
+    [DataRow("Original.Locate")]
+    [DataRow("Original.Open")]
+    [DataRow("Original.ReadBlock")]
+    [DataRow("Telegram.Setup")]
+    [DataRow("Telegram.Register")]
+    [DataRow("Telegram.CreateAccount")]
+    [DataRow("Telegram.Begin")]
+    [DataRow("Telegram.Advance")]
+    [DataRow("Telegram.Control")]
+    [DataRow("Telegram.Discover")]
+    [DataRow("Policy.ReadSelection")]
+    [DataRow("Policy.SaveSelection")]
+    public async Task ForeignAndMissingTargetsHaveTheSameOutcomeAndRevokedAccessIsRejected(string operation)
+    {
+        using var fixture = new ArchiveFixture();
+        var access = new OwnerBrowserAccess(WorkspaceB, TimeProvider.System);
+        string bearer = PrincipalFixture.Authorize(access);
+        var principal = access.ResolvePrincipal(bearer);
+
+        var foreign = await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => fixture.InvokeAsync(operation, principal, WorkspaceA));
+        var missing = await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => fixture.InvokeAsync(operation, principal, MissingWorkspace));
+        Assert.AreEqual(missing.Message, foreign.Message);
+
+        access.Revoke(bearer);
+        await Assert.ThrowsExactlyAsync<BrowserAccessExpiredException>(() => fixture.InvokeAsync(operation, principal, WorkspaceB));
+    }
+
+    [TestMethod]
+    public void OverlappingIdentifiersResolveOnlyToThePrincipalsWorkspace()
+    {
+        using var fixture = new ArchiveFixture();
+        var principal = PrincipalFixture.Local(WorkspaceB);
+        Assert.AreEqual(fixture.First.Scope.AccountId, fixture.Second.Scope.AccountId);
+        Assert.AreEqual(fixture.FirstChat, fixture.SecondChat);
+        Assert.AreEqual("Synthetic B", fixture.Reader.Accounts(principal, WorkspaceB).Single().Name);
+        var query = new ReaderTimelineQuery(ReaderTimelinePage.Latest);
+        var row = fixture.Reader.Timeline(principal, fixture.Second.Scope, fixture.SecondChat, query).Rows.Single();
+        Assert.AreEqual(Message, row.Anchor.Message);
+        Assert.AreEqual("pebble from B", row.Text);
+        Assert.AreEqual(1L, fixture.Reader.Search(principal, fixture.Second.Scope, new ReaderSearchQuery("pebble")).MessageCount);
+        Assert.AreEqual(0L, fixture.Reader.Search(principal, fixture.Second.Scope, new ReaderSearchQuery("from A")).MessageCount);
+
+        var foreign = fixture.Reader.ReplayAfter(principal, WorkspaceB, fixture.FirstCursor);
+        var missing = fixture.Reader.ReplayAfter(principal, WorkspaceB, fixture.FirstCursor with { Workspace = MissingWorkspace });
+        Assert.AreEqual(missing, foreign);
+    }
+
+    [TestMethod]
+    [DataRow("Capture.Receive")]
+    [DataRow("Capture.ReceiveChannel")]
+    [DataRow("Media.Download")]
+    public async Task RuntimeCannotUseAnothersAuthorityOrAStaleFence(string operation)
+    {
+        using var fixture = new ArchiveFixture();
+        var principal = AccessAdmission.ResolveRuntime(fixture.Second);
+        var nonexistent = fixture.First with { Scope = new AccountArchive(MissingWorkspace, fixture.First.Scope.AccountId) };
+        var stale = fixture.Second with { Generation = fixture.Second.Generation + 1 };
+        var foreign = await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => fixture.RunSourceAsync(operation, principal, fixture.First));
+        var missing = await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => fixture.RunSourceAsync(operation, principal, nonexistent));
+        var outdated = await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => fixture.RunSourceAsync(operation, principal, stale));
+        Assert.AreEqual(missing.Message, foreign.Message);
+        Assert.AreEqual(missing.Message, outdated.Message);
+    }
+
+    [TestMethod]
+    public void LaunchExchangeResolveAndRevokeStayBoundToTheIssuingAccess()
+    {
+        var first = new OwnerBrowserAccess(WorkspaceA, TimeProvider.System);
+        var second = new OwnerBrowserAccess(WorkspaceB, TimeProvider.System);
+        var launch = PrincipalFixture.Begin(first);
+        const string missing = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var foreignExchange = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.Exchange(launch.Navigation, launch.Proof));
+        var missingExchange = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.Exchange(missing[..32], missing));
+        Assert.AreEqual(missingExchange.Message, foreignExchange.Message);
+
+        Assert.IsTrue(first.TryApprove(launch.Navigation, launch.Code));
+        string token = first.Exchange(launch.Navigation, launch.Proof)!;
+        var foreignResolve = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.ResolvePrincipal(token));
+        var missingResolve = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.ResolvePrincipal(missing));
+        Assert.AreEqual(missingResolve.Message, foreignResolve.Message);
+        second.Revoke(token);
+        second.Revoke(missing);
+        var principal = first.ResolvePrincipal(token);
+        Assert.AreEqual(WorkspaceA, principal.Workspace);
+
+        using var delivery = principal.OpenStream();
+        first.Revoke(token);
+        Assert.IsTrue(delivery.Revoked.IsCancellationRequested);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => principal.Admit(() => true));
+    }
+
+    private sealed class ArchiveFixture : IDisposable
+    {
+        private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("TeleVault-operation-isolation-");
+        private readonly IArchiveMetadata _archive;
+        private readonly WorkOperations _work;
+        private readonly OriginalOperations _originals;
+        private readonly TelegramOperations _telegram;
+        private readonly CapturePolicyOperations _policy;
+        private readonly TelegramLiveCapture _capture;
+        private readonly ArchiveMediaDownloader _downloader;
+
+        internal ArchiveFixture()
+        {
+            _archive = SqliteArchiveDatabase.Open(_root.FullName,
+                new ArchiveIdentity("0123456789abcdef0123456789abcdef"), create: true);
+            using var connection = new SqliteConnection($"Data Source={Path.Combine(_root.FullName, "archive.sqlite3")};Pooling=False");
+            connection.Open();
+            using var seed = connection.CreateCommand();
+            seed.CommandText = """
+                INSERT INTO Workspace (Id) VALUES (2);
+                INSERT INTO BrowserStream (WorkspaceId, Epoch, HighWater, Floor)
+                VALUES (2, '01112233-4455-6677-8899-AABBCCDDEEFF', 0, 0);
+                INSERT INTO WorkspaceMembership (WorkspaceId, UserId, Active, Role, Revision) VALUES (2, 1, 1, 1, 0);
+                """;
+            seed.ExecuteNonQuery();
+
+            (First, FirstChat) = Seed(WorkspaceA, 101, "A");
+            (Second, SecondChat) = Seed(WorkspaceB, 102, "B");
+            FirstCursor = _archive.ReadArchiveCursor(WorkspaceA);
+
+            Reader = new ReaderOperations(_archive, null!, "1.0.0");
+            _work = new WorkOperations(_archive, null!);
+            _originals = new OriginalOperations(_archive, null!);
+            _telegram = new TelegramOperations(_archive, null!, new TelegramAccounts(_archive,
+                (_, _) => throw new AssertFailedException("An out-of-scope command reached Telegram.")));
+            _policy = new CapturePolicyOperations(_archive);
+            _capture = new TelegramLiveCapture(_archive);
+            _downloader = new ArchiveMediaDownloader(_archive, null!);
+        }
+
+        internal LiveCaptureAuthority First { get; }
+        internal LiveCaptureAuthority Second { get; }
+        internal long FirstChat { get; }
+        internal long SecondChat { get; }
+        internal ArchiveCursor FirstCursor { get; }
+        internal ReaderOperations Reader { get; }
+
+        private (LiveCaptureAuthority, long) Seed(long workspace, long user, string label)
+        {
+            Guid registration = Guid.NewGuid();
+            Assert.IsTrue(_archive.TrySaveTelegramRegistration(workspace, null, registration));
+            var account = _archive.CreateTelegramAccount(workspace, $"Synthetic {label}");
+            Assert.IsNotNull(_archive.TrySaveTelegramAuthorization(account, account.Authorization with
+            {
+                Generation = 1, TelegramUser = user, Registration = registration, Phase = new TelegramAccountPhase.Connected(false),
+            }));
+
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var authority = _archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(authority, [new DiscoveredTelegramChat(peer, $"Synthetic chat {label}")]));
+            var chat = _archive.ReadTelegramCatalog(account.Scope, 0, string.Empty).Chats.Single();
+            Assert.IsNotNull(_archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]));
+            authority = _archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            var observation = new MessageObservation(peer, (int)Message, new SourceTransition(0, 2), [1],
+                new PresentMessage($"pebble from {label}", []));
+            var batch = new LiveCaptureBatch(authority, 0, Guid.NewGuid(), null, [observation]);
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(batch));
+            return (authority, chat.Id);
+        }
+
+        internal async Task InvokeAsync(string operation, Principal principal, long workspace)
+        {
+            var scope = new AccountArchive(workspace, First.Scope.AccountId);
+            var anchor = new ReaderAnchor(FirstChat, Message);
+            var revision = new MediaRevisionId(1);
+            var reference = new OriginalOperations.OriginalReference(scope, revision,
+                new ReaderOriginal(MediaObjectKey.Create(), 0, [], null, null));
+
+            switch (operation)
+            {
+                case "Reader.Snapshot": Reader.Snapshot(principal, workspace); break;
+                case "Reader.Conversation": Reader.Conversation(principal, scope, FirstChat); break;
+                case "Reader.Accounts": Reader.Accounts(principal, workspace); break;
+                case "Reader.Roster": Reader.Roster(principal, scope, null); break;
+                case "Reader.Timeline": Reader.Timeline(principal, scope, FirstChat, new(ReaderTimelinePage.Latest)); break;
+                case "Reader.Media": Reader.Media(principal, scope, FirstChat, null); break;
+                case "Reader.History": Reader.History(principal, scope, anchor, null); break;
+                case "Reader.Retained": Reader.Retained(principal, scope, anchor, 1); break;
+                case "Reader.Search": Reader.Search(principal, scope, new("pebble")); break;
+                case "Reader.ReadPreferences": Reader.ReadPreferences(principal, workspace); break;
+                case "Reader.SavePreferences": Reader.SavePreferences(principal, workspace, new ReaderPreferenceChange.Location(scope.AccountId, FirstChat)); break;
+                case "Reader.Storage": Reader.Storage(principal, workspace); break;
+                case "Reader.ReadRuntime": Reader.ReadRuntime(principal, workspace); break;
+                case "Reader.ReplayAfter": Reader.ReplayAfter(principal, workspace, FirstCursor); break;
+                case "Work.ReadJobs": _work.ReadJobs(principal, workspace, scope.AccountId, 0); break;
+                case "Work.Snapshot": _work.Snapshot(principal, workspace, scope.AccountId, 0); break;
+                case "Work.Retry": _work.Retry(principal, workspace, 1); break;
+                case "Work.RecheckStorage": _work.RecheckStorage(principal, workspace, 1); break;
+                case "Original.Locate": _originals.Locate(principal, scope, revision); break;
+                case "Original.Open": _originals.Open(principal, reference).Dispose(); break;
+                case "Original.ReadBlock":
+                    new OriginalOperations.OpenOriginal(null!, reference, _archive).ReadBlock(principal, 0, []);
+                    break;
+                case "Telegram.Setup": _telegram.Setup(principal, workspace); break;
+                case "Telegram.Register": _telegram.Register(principal, workspace, 1, "0123456789abcdef0123456789abcdef"); break;
+                case "Telegram.CreateAccount": _telegram.CreateAccount(principal, workspace, "Synthetic create"); break;
+                case "Telegram.Begin": _telegram.Begin(principal, scope, "+15550100001"); break;
+                case "Telegram.Advance": _telegram.Advance(principal, scope, Guid.NewGuid(), new TelegramLoginAction.Cancel()); break;
+                case "Telegram.Control": _telegram.Control(principal, scope, TelegramAccountControl.Pause); break;
+                case "Telegram.Discover": await _telegram.DiscoverAsync(principal, scope, false, CancellationToken.None); break;
+                case "Policy.ReadSelection": _policy.ReadSelection(principal, scope, 0, string.Empty); break;
+                case "Policy.SaveSelection": _policy.SaveSelection(principal, scope, 1, [new TelegramSelectionEdit(FirstChat, false)]); break;
+                default: throw new ArgumentOutOfRangeException(nameof(operation), operation, null);
+            }
+        }
+
+        internal Task RunSourceAsync(string operation, Principal principal, LiveCaptureAuthority authority) => operation switch
+        {
+            "Capture.Receive" => _capture.ReceiveAsync(principal, authority, null!),
+            "Capture.ReceiveChannel" => _capture.ReceiveChannelAsync(principal, authority, null!, new TelegramPeer(TelegramPeerKind.Channel, 99)),
+            "Media.Download" => _downloader.DownloadAsync(principal, authority, null!),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
+        };
+
+        public void Dispose()
+        {
+            _archive.Dispose();
+            _root.Delete(recursive: true);
+        }
+    }
+}

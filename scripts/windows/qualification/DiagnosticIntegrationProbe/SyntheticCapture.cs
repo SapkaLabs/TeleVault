@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
 using TeleVault.Worker;
+using TeleVault.Worker.Browser;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
 
@@ -24,17 +26,24 @@ internal static class SyntheticCapture
     {
         string path = Path.Combine(root, "archive");
         Directory.CreateDirectory(path);
-        using var archive = SqliteArchiveMetadata.Open(path, new ArchiveIdentity(ArchiveIdentityValue), create: true);
+        using var archive = SqliteArchiveDatabase.Open(path, new ArchiveIdentity(ArchiveIdentityValue), create: true);
         var account = archive.CreateTelegramAccount(1, AccountName);
         if (!archive.TrySaveTelegramRegistration(1, null, Guid.NewGuid()))
             throw new InvalidOperationException("Could not prepare synthetic capture registration.");
 
+        var access = new OwnerBrowserAccess(account.Scope.WorkspaceId, TimeProvider.System);
+        string navigation = access.MintLaunchPath().Split('/')[^1];
+        byte[] proof = RandomNumberGenerator.GetBytes(32);
+        string code = access.CreateChallenge(navigation, Convert.ToHexStringLower(SHA256.HashData(proof)));
+        if (!access.TryApprove(navigation, code) || access.Exchange(navigation, Convert.ToHexStringLower(proof)) is not { } grant)
+            throw new InvalidOperationException("Could not approve the synthetic capture principal.");
+        var principal = access.ResolvePrincipal(grant);
         var client = new FailingOnceClient();
         var owner = new TelegramAccounts(archive, (_, _) => client, diagnostics: diagnostics);
         try
         {
-            await owner.BeginAsync(account.Scope, Phone);
-            await owner.DiscoverAsync(account.Scope, restart: true);
+            await owner.BeginAsync(principal, account.Scope, Phone);
+            await owner.DiscoverAsync(principal, account.Scope, restart: true);
             var chat = archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
             archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
             await owner.StartAsync(CancellationToken.None);

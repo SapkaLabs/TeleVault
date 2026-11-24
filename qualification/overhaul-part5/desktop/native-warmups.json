@@ -1,0 +1,162 @@
+{
+  "CompletedSamples": 0,
+  "Failures": [
+    {
+      "Phase": "package verification and guest-local unpack",
+      "Exception": "CommandNotFoundException"
+    },
+    {
+      "Variant": "MVP",
+      "Sample": 0,
+      "Phase": "waiting for native ready status",
+      "Exception": "MethodInvocationException",
+      "NativeReadyMs": null
+    },
+    {
+      "Variant": "Overhaul",
+      "Sample": 0,
+      "Phase": "waiting for native ready status",
+      "Exception": "MethodInvocationException",
+      "NativeReadyMs": null
+    },
+    {
+      "Variant": "Overhaul-ReadyToRun",
+      "Sample": 0,
+      "Phase": "waiting for native ready status",
+      "Exception": "MethodInvocationException",
+      "NativeReadyMs": null
+    },
+    {
+      "Variant": "MVP",
+      "Sample": 0,
+      "Phase": "waiting for native ready status",
+      "Exception": "MethodInvocationException",
+      "InnerException": "ArgumentException",
+      "HResult": -2147024809,
+      "Line": 16,
+      "DesktopExit": {},
+      "NativeReadyMs": null
+    },
+    {
+      "Variant": "Overhaul",
+      "Sample": 0,
+      "Phase": "waiting for native ready status",
+      "Exception": "MethodInvocationException",
+      "InnerException": "ArgumentException",
+      "HResult": -2147024809,
+      "Line": 16,
+      "DesktopExit": {},
+      "NativeReadyMs": null
+    },
+    {
+      "Variant": "Overhaul-ReadyToRun",
+      "Sample": 0,
+      "Phase": "waiting for native ready status",
+      "Exception": "MethodInvocationException",
+      "InnerException": "ArgumentException",
+      "HResult": -2147024809,
+      "Line": 16,
+      "DesktopExit": {},
+      "NativeReadyMs": null
+    },
+    {
+      "Variant": "MVP",
+      "Sample": 0,
+      "Phase": "waiting for native ready status",
+      "Exception": "RuntimeException",
+      "InnerException": {},
+      "HResult": null,
+      "Line": 99,
+      "DesktopExit": {},
+      "NativeReadyMs": null
+    },
+    {
+      "Variant": "Overhaul",
+      "Sample": 0,
+      "Phase": "waiting for native ready status",
+      "Exception": "RuntimeException",
+      "InnerException": {},
+      "HResult": null,
+      "Line": 99,
+      "DesktopExit": {},
+      "NativeReadyMs": null
+    },
+    {
+      "Variant": "Overhaul-ReadyToRun",
+      "Sample": 0,
+      "Phase": "waiting for native ready status",
+      "Exception": "RuntimeException",
+      "InnerException": {},
+      "HResult": null,
+      "Line": 99,
+      "DesktopExit": {},
+      "NativeReadyMs": null
+    },
+    {
+      "Variant": "MVP",
+      "Sample": 0,
+      "Phase": "waiting for native ready status",
+      "Exception": "RuntimeException",
+      "InnerException": {},
+      "HResult": null,
+      "Line": 107,
+      "DesktopExit": {},
+      "NativeReadyMs": null
+    },
+    {
+      "Variant": "Overhaul",
+      "Sample": 0,
+      "Phase": "waiting for browser content and native approval",
+      "Exception": "RuntimeException",
+      "InnerException": {},
+      "HResult": null,
+      "Line": 112,
+      "DesktopExit": {},
+      "NativeReadyMs": 6289.6315
+    },
+    {
+      "Variant": "Overhaul-ReadyToRun",
+      "Sample": 0,
+      "Phase": "waiting for browser content and native approval",
+      "Exception": "RuntimeException",
+      "InnerException": {},
+      "HResult": null,
+      "Line": 112,
+      "DesktopExit": {},
+      "NativeReadyMs": 6143.922100000001
+    }
+  ],
+  "GuestSeeds": [
+    {
+      "Variant": "MVP",
+      "Dimensions": "1 workspace / 2 accounts / 40 chats / 100000 messages",
+      "DatabaseBytes": 32903168
+    },
+    {
+      "Variant": "Overhaul",
+      "Dimensions": "1 workspace / 2 accounts / 40 chats / 100000 messages",
+      "DatabaseBytes": 50679808
+    },
+    {
+      "Variant": "Overhaul-ReadyToRun",
+      "Dimensions": "1 workspace / 2 accounts / 40 chats / 100000 messages",
+      "DatabaseBytes": 50679808
+    }
+  ],
+  "GuestEvents": {
+    "Session": 1,
+    "DiagnosticEvents": {
+      "LaunchStarted": 6,
+      "WorkerStartFailed": 3,
+      "WorkerStarting": 6,
+      "WorkerStarted": 3,
+      "BrowserOpened": 3
+    }
+  },
+  "Notes": [
+    "Initial UI Automation FromHandle failed with ArgumentException 0x80070057.",
+    "The early archive-folder warmup used an existing archive. The guest-local prepare retry used freshly initialized profiles.",
+    "The guest-local MVP warmup timed out at native readiness. Overhaul and ReadyToRun reached readiness but automation could not read the Edge approval code.",
+    "Disposable guest stopped."
+  ]
+}

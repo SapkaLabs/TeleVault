@@ -1,0 +1,2 @@
+{"Variant":"baseline","Exit":0,"StopReason":null,"Statements":5838,"ByPhase":{"timeline":278,"search":493,"capture":5067},"ReplayStatements":70,"MaxReplayRows":5,"Bytes":1639988.0,"FreeBytesAfter":701620224}
+{"Variant":"candidate","Exit":0,"StopReason":null,"Statements":6312,"ByPhase":{"timeline":80,"search":501,"capture":5731},"ReplayStatements":67,"MaxReplayRows":5,"Bytes":1837602.0,"FreeBytesAfter":695234560}

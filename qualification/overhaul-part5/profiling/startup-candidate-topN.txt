@@ -1,0 +1,7 @@
+Top 5 Functions (Exclusive)                                                  Inclusive           Exclusive
+1. LowLevelThreadBlocker.TimedWait(int32)                                    47.32%              47.32%
+2. WaitHandle.WaitForMultipleObjectsIgnoringSyncContext(int*,int32,bool,i    32.99%              32.99%
+3. Missing Symbol                                                            18.09%              2.98%
+4. PortableThreadPool+IOCompletionPoller.Poll()                              1.06%               1.05%
+5. ManagedModule!dynamicClass.ResolveService(pMT: [address],pMT: 0    0.57%               0.48%
+

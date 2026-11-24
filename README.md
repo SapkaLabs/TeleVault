@@ -2,7 +2,7 @@
 
 TeleVault archives selected Telegram chats and media and serves a browser reader with account and capture administration.
 
-The existing Windows application is the Rust parity reference. The next implementation targets C# and .NET 11 on Windows 11 with the same desktop controls and web interface. The development build uses installed .NET 11. Diagnostic logging is a prerequisite for the first live collection. [Implementation status](docs/specs/baseline.md#windows-implementation-status) · [.NET architecture](docs/specs/architecture.md) · [Diagnostic logging](docs/specs/windows-diagnostic-logging.md)
+The Windows application runs on .NET 11 with native desktop controls and a web reader. It starts a fresh archive in the EF Core SQLite format. The Rust parity reference remains available at its pinned Git revision. [Implementation status](docs/specs/baseline.md#windows-implementation-status) · [Development build](docs/implementation/dotnet11-development-build.md) · [Rust reference](https://github.com/SapkaLabs/TeleVault/tree/f108a002af943f5d6628ce8cdd85c2483a0ba91b)
 
 ## Start here
 
@@ -20,6 +20,6 @@ Run locally and open a browser, or deploy with Docker. Sign into Telegram throug
 
 ## Source references and licensing
 
-The small [Telegram-Archive reference snapshot](third_party/telegram-archive/README.md) contains unmodified upstream source and tests under their original GPL-3.0-or-later declaration, with the upstream license and a SHA-256 manifest. It is research material, not an application dependency or a complete upstream installation. No Rust port has been made.
+The small [Telegram-Archive reference snapshot](third_party/telegram-archive/README.md) contains unmodified upstream source and tests under their original GPL-3.0-or-later declaration, with the upstream license and a SHA-256 manifest. The snapshot is research material.
 
 TeleVault is independently implemented under the [MIT license](LICENSE). Third-party sources retain their own terms. See [third-party notices](THIRD_PARTY_NOTICES.md).

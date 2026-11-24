@@ -1,14 +1,14 @@
-# Threat model: Windows MVP security and recovery
+# Threat model: TeleVault desktop security and recovery
 
-Status: user-approved protection/recovery policy; the [Windows access](https://github.com/SapkaLabs/TeleVault/pull/53) and [storage recovery](https://github.com/SapkaLabs/TeleVault/pull/55) records document checks on their respective candidates. Independent adversarial design review completed; attachment-rendering and restored-authorization gaps were incorporated by the primary agent.
+Status: Windows MVP protection/recovery policy accepted. The [Windows access](https://github.com/SapkaLabs/TeleVault/pull/53) and [storage recovery](https://github.com/SapkaLabs/TeleVault/pull/55) records describe historical qualification. The overhaul flow controls below are design requirements awaiting their implementation gates.
 Owner: TeleVault maintainers.
-Date: 2026-11-12.
+Date: 2026-11-12. Overhaul update: 2026-11-22.
 
 Decision: [Choose threat boundaries, encryption and key recovery](https://github.com/SapkaLabs/TeleVault/issues/8). The human approved both proposed choices: protect Telegram secrets with Windows user-scoped protection, keep the archive in a private local folder without application-wide encryption, and allow fresh Telegram login after losing the Windows profile or moving PCs.
 
 ## 1. Scope
 
-One Windows profile runs a local executable and browser UI for one workspace with multiple Telegram accounts. Protect supported browser/account operations, durable Telegram authorization and local archive handling. Full archive encryption, portable Telegram authorization, server/remote storage, external processors and multi-user/MCP access are later stages.
+The Windows 11 x64 owner profile runs the local executable and browser UI for the MVP. Linux/macOS and the OpenID Connect flows below document later targets with separate verification. The access foundation models several application users and workspaces, each with independently connected Telegram accounts. Protect application sign-in and membership, archive and Telegram operations, persistent source authorization, local handoff and recovery. General remote sign-in, headless deployment, MCP, remote storage, full archive encryption, portable authorization and external processors have later delivery gates.
 
 This is pre-implementation design evidence, not a penetration test or proof of working controls. No real sessions, account identifiers, private messages or machine security settings were read or changed.
 
@@ -16,41 +16,54 @@ This is pre-implementation design evidence, not a penetration test or proof of w
 
 ```mermaid
 flowchart LR
-  Owner["Local owner"]
+  User["Application user at local browser"]
+  Caller["First launch or second local launch"]
   Foreign["Untrusted web page or local caller"]
   Telegram["Telegram service"]
-  subgraph Profile["Owning Windows profile"]
+  IdP["Later: configured OpenID Connect provider"]
+  LinuxSecret["Later Linux: owner secret store"]
+  MacSecret["Later macOS: owner Keychain"]
+  subgraph Profile["Owning desktop OS profile"]
     direction TB
-    Launcher["L: executable and local handoff"]
+    Launcher["L: resident desktop host"]
     Browser["B: browser UI"]
-    API["A: loopback API and event delivery"]
-    Engine["E: account and archive engine"]
-    Archive[("D: metadata, media, jobs and temporary files")]
-    Secrets[("S: protected account authorization")]
-    DPAPI["K: Windows user-scoped DPAPI"]
+    API["A: loopback Delivery and events"]
+    Access["Access: verify sign-in and resolve principals"]
+    Memberships[("Application users, memberships and grants")]
+    Audit[("Scoped security audit")]
+    Engine["E: Accounts, Archive, Work and Reader"]
+    Archive[("D: scoped metadata, media, jobs and temporary files")]
+    DPAPI["K/S: Windows current-user DPAPI and protected files"]
     Logs[("R: redacted operational records")]
-    Launcher -->|"one-use browser bootstrap"| Browser
-    Launcher -->|"owner-authorized instance handoff"| API
+    Launcher -->|"F07 native launch approval and one-use browser exchange"| Browser
     Browser -->|"authorized commands and reads"| API
-    API -->|"principal, workspace and account context"| Engine
+    API -->|"F01 sign-in evidence or grant and requested workspace"| Access
+    Access <-->|"F02 users, memberships, grants and revisions"| Memberships
+    Access -->|"F03 scoped security audit event"| Audit
+    Access -->|"F04 resolved principal and revocation"| Engine
     Engine -->|"durable records and verified bytes"| Archive
-    Engine -->|"protect or unprotect authorization"| DPAPI
-    DPAPI -->|"protected bytes only"| Secrets
+    Engine <-->|"F05 Windows session and registration protection"| DPAPI
     Engine -->|"non-secret status and failures"| Logs
   end
-  Owner -->|"start or reopen"| Launcher
+  User -->|"F08 application-user input and workspace selection"| Browser
+  Caller <-->|"F06 Windows owner-only named pipe"| Launcher
+  Engine -.->|"F09 later Linux session and registration protection"| LinuxSecret
+  Caller -.->|"F10 later Linux owner-only socket"| Launcher
+  Engine -.->|"F11 later macOS session and registration protection"| MacSecret
+  Caller -.->|"F12 later macOS owner-only socket"| Launcher
+  IdP -.->|"F13 later sign-in evidence"| Access
   Foreign -.->|"reject unauthorized or foreign-origin requests"| API
   Engine <-->|"library-managed source protocol and observations"| Telegram
-  Archive -->|"consistent recovery copy; no live authorization export"| Restore["Owner-controlled recovery storage"]
+  Archive -->|"consistent recovery copy without live authorization"| Restore["Owner-controlled recovery storage"]
   classDef boundary stroke:#a33,stroke-dasharray:5 5
-  class Launcher,API,Engine,DPAPI,Archive,Secrets,Logs boundary
+  class Launcher,API,Access,Engine,DPAPI,Archive,Memberships,Audit,Logs boundary
 ```
 
-Validate crossings at the launcher/IPC, browser/API, Telegram, filesystem, DPAPI and recovery boundaries. The processes share one OS profile; the diagram does not imply containers, extra services or independent cryptographic isolation.
+Validate crossings at local IPC, browser/HTTP, Access and the membership/audit records, account runtime, Telegram, protected storage and recovery. The local processes share an OS profile. Each F-number identifies an overhaul flow traced into STRIDE and verification.
 
 ## 3. Protection and key custody
 
-- Use Windows DPAPI in the **current-user** scope for every persisted Telegram authorization secret. Do not use machine-wide protection, an embedded encryption password or a custom cipher/key hierarchy.
+- Use Windows DPAPI in the **current-user** scope for persisted Telegram session and application-registration secrets on Windows. Do not use machine-wide protection, an embedded encryption password or a custom cipher/key hierarchy.
 - Version the protected payload and bind its expected workspace/account identity inside the protected data. Validate identity and format after unprotection before use; swapping two accounts' protected records must not swap their ownership.
 - Protect the actual selected client library's authorization persistence. Encrypting a configuration wrapper while leaving an SDK session database/auth key in plaintext does not satisfy the contract. The transport choice must demonstrate a compatible persistence adapter.
 - Keep raw Telegram codes and 2FA passwords transient. Restrict decrypted authorization to the process paths that need it; no durable plaintext copies, URL parameters, fixtures, diagnostics or crash attachments. Memory-hardening claims require separate evidence.
@@ -62,17 +75,39 @@ Validate crossings at the launcher/IPC, browser/API, Telegram, filesystem, DPAPI
 - Corrupt/unavailable protected authorization affects its account, requests a fresh supported login, and preserves existing archive data and provenance. Never silently recreate or discard the archive to recover access.
 - Reauthorization replaces the obsolete protected authorization. Explicit disconnect follows the separate pending/revoked semantics; revocation is not claimed until confirmed. Older stored copies/backups are not cryptographically erased by deleting one local file.
 
+### Candidate protection after the Windows MVP
+
+Linux would use the [Secret Service](https://specifications.freedesktop.org/secret-service/latest/) in the owning desktop session to protect Telegram session and application-registration payloads, either through scoped secret items or an OS-custodied key for verified protected storage. Keep scope and provenance in the protected payload, with only nonsecret lookup attributes. A locked, missing or unavailable provider blocks affected source operations and preserves the archive. Qualify the actual desktop keyring, payload durability and owner separation. Use private native filesystem roots and reject unsafe ownership, links and read/write capabilities.
+
+macOS would use the owning user's [Keychain](https://developer.apple.com/documentation/security/keychain-services) for scoped protected payloads or the key that protects them. Choose a local, non-synchronizing protection policy. A missing, locked or inaccessible Keychain fails closed and prompts recovery or new Telegram authorization. Qualify the signed app and ownership/access controls before supporting it. Both designs need approval and qualification when their platform enters delivery. [Post-MVP validation](../planning/staged-delivery.md#post-mvp-validation-work)
+
 ## 4. Browser and local handoff contract
 
-Retain the [selected local access policy](local-access.md): one legitimate launch, authenticated browser access, loopback-only listening and no separate TeleVault password.
+Retain the [local access policy](local-access.md): legitimate OS-user launch, authenticated browser access, loopback-only listening and no separate TeleVault password. Resolve the workspace and Telegram account grants through Access. The finished desktop uses [a URL-free exchange](local-access.md#target-launch-credential-transport) with bounded, one-use proof; the Windows MVP fragment exchange is historical.
 
 Require unpredictable one-use bootstrap authorization scoped to the intended backend instance, bounded validity, strict input parsing and replay rejection. Reject unauthorized API/media/event reads as well as writes. Bind to the intended socket before launching the browser; reopen an existing instance only through an owner-authorized local mechanism.
 
 State-changing requests need explicit origin/CSRF defenses; do not rely on loopback, CORS, SameSite or cookie flags alone. Reject invalid Host/Origin/authority information and avoid public/LAN listeners. Session credentials must not become lasting URLs, persistent browser storage or logs.
 
-A focused [protocol prototype](https://github.com/SapkaLabs/TeleVault/blob/aab8f9af131e6edc1c6f55bd6a9ad38d101a6c2c/docs/prototypes/windows-browser-auth/README.md) exercised synthetic Windows IPC and Chromium access. On 2026-11-17 the human accepted reopening the executable after a tab refresh/closure or the 12-hour absolute access limit, with capture and Telegram authorization continuing. The [selected protocol direction](local-access.md#accepted-browser-behavior-and-selected-protocol-direction-2026-11-17) uses an owner-only named pipe, exclusive IPv4/IPv6 loopback listeners, per-instance random origin, one-use 60-second bootstrap and in-memory tab bearer. API/fetch-SSE and per-client worker-mediated media requests carry explicit authorization; no cookie-only or persistent-browser credential fallback is selected.
+The historical Windows [protocol prototype](https://github.com/SapkaLabs/TeleVault/blob/aab8f9af131e6edc1c6f55bd6a9ad38d101a6c2c/docs/prototypes/windows-browser-auth/README.md) exercised synthetic Windows IPC and Chromium access. On 2026-11-17 the human accepted reopening the executable after a tab refresh/closure or the 12-hour absolute access limit, with capture and Telegram authorization continuing. The [historical protocol direction](local-access.md#accepted-browser-behavior-and-selected-protocol-direction-2026-11-17) uses an owner-only named pipe, exclusive IPv4/IPv6 loopback listeners, per-instance random origin, one-use 60-second bootstrap and in-memory tab bearer. API/fetch-SSE and per-client worker-mediated media requests carry explicit authorization; no cookie-only or persistent-browser credential fallback is selected.
 
-The [browser protocol release gates](local-access.md#browser-protocol-release-gates) remain mandatory: actual default-browser/executable launch and restoration, supported browser/host behavior, stronger Windows-user/remote-client cases, forced worker termination, full network/resource bounds, durable snapshot/replay and production media/HTTP handling. The experiment's in-memory events and restricted-token check do not prove these. User approval selects behavior, not completed implementation/security evidence. If a required gate fails, revise the mechanism rather than disabling authentication.
+The [browser protocol release gates](local-access.md#browser-protocol-release-gates) remain mandatory. Run them on the final Windows package. Run their applicable equivalents when another desktop OS enters post-MVP qualification. Qualify actual default-browser launch and restoration, wrong-user/local peer cases, forced termination, resource bounds, durable replay and media admission. A failed required gate holds that platform's release.
+
+### Windows 11 x64 verification
+
+| Control | Verification |
+| --- | --- |
+| Current-user DPAPI for Telegram session and application registration | Round-trip the synthetic registration and actual WTelegram session payload, reopen the protected session in a fresh process, and reject corrupted or mismatched payloads. Copy a synthetic ciphertext to a second Windows user's context and verify that unprotect fails. |
+| Owner-only local handoff | Verify the named pipe's protected single-owner DACL and first-instance lifetime. Exercise same-owner activation, including concurrent launches and a different profile argument, and denial for true second-user, alternate elevation and remote SMB clients. Both peers verify the Windows SID, session and elevation; the client requests Identification-level impersonation. |
+| URL-free browser approval | Verify default-browser launch with no credential in the URL, approval bound to the entered tab's proof, rejection of copied links without approval and expired, cancelled or replayed proofs, and grant invalidation on Stop. The approval action exists in the trusted desktop, and the browser endpoints accept proof registration and exchange only. |
+
+These checks run against the Windows Part 4 candidate. The framework prototype records native control and same-owner handoff checks. [Avalonia decision and prototype](../adr/0013-avalonia-desktop-host.md) · [Windows qualification scope](../adr/0009-windows-only-mvp-desktop-qualification.md)
+
+### Candidate local handoffs after the Windows MVP
+
+Linux would use a pathname Unix-domain socket under an owner-verified private [runtime directory](https://specifications.freedesktop.org/basedir/latest/#variables), with kernel peer credentials, an owning-session policy and fresh-instance verification. macOS would use a pathname Unix-domain socket in a verified owner-only directory with kernel peer identity and an owning-session check. Use bounded frames and deadlines, protect against stale, replaced or redirected endpoints, and refuse an unverified peer or endpoint. Keep archive writer locking separate. [Linux unix(7)](https://man7.org/linux/man-pages/man7/unix.7.html) · [Apple getpeereid(3)](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/getpeereid.3.html)
+
+Later non-local sign-in verifies the administrator-configured OpenID Connect issuer and subject and binds the result to a TeleVault application user. Validate the sign-in response before membership resolution, reject replay and use a response transport that keeps credentials out of URLs. Test the later provider before claiming remote sign-in. [Access decision](../adr/0010-application-users-and-client-grants.md) · [OpenID Form Post Response Mode](https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html)
 
 ## 5. STRIDE review
 
@@ -131,6 +166,24 @@ Likelihood and impact are qualitative planning judgments, not measured incident 
 | S/T/E/R | Host owner edits status/history or impersonates the process | M/H | Accept no tamper-proof audit or non-repudiation against host compromise; enforce application authorization for supported commands |
 | D | Logging consumes the archive volume | M/M | Mitigate: bounded retention/output; storage pressure must not cause unbounded retries or silent archive destruction |
 
+### Overhaul flow review
+
+| STRIDE | Threat | Likelihood / impact | Response |
+| --- | --- | --- | --- |
+| S/E · F01 | A forged, replayed or stale sign-in/grant claims another application user or workspace | M/H | Verify sign-in evidence and exact instance, origin, subject and expiry. Resolve membership independently of request selectors. Reject invalid evidence before granting protected access. |
+| T/E/I · F02 | A membership edit escalates permissions or leaks a foreign account | M/H | Check grant-management authority and expected membership revision. Use tenant-scoped keys and intersect current grants. Reject conflicting updates and grant escalation without authorized administration. |
+| R/T/I · F03 | A privilege change is obscured or audit exposes archive content | M/H | Write a scoped actor/target/action/outcome and revision atomically with the change. Use a protected audit read operation and keep secrets or content out of the entry. |
+| E/I · F04 | A stale principal delivers search results, events or media after revocation or crosses account scope | M/H | Admission checks target scope and grant revision. Cancel active streams and recheck every bounded delivery. Serialize revocation with final command admission. |
+| T/I/D · F05 | An OS profile, corrupt secret or swapped scope opens the wrong Windows secret or blocks runtime recovery | M/H | Use DPAPI current-user, private paths and authenticated payload scope/version. Reject mismatches and enable fresh sign-in for the affected scope without resetting archive data. |
+| S/T/E/D · F06 | A wrong user, elevated or remote caller, fake resident or connection flood gains desktop actions | M/H | Authenticate both pipe peers against owner SID/session/elevation, verify first-instance/DACL ownership, reject remote clients and cap commands, concurrency and deadlines. |
+| S/I/E · F07 | Restored or copied URLs, another tab or a stale local instance receives a browser grant | M/H | Keep URLs credential-free and bind the one-use proof and native approval to the intended tab, live instance, exact origin and expiry. Reject replay and retire stale origins. |
+| S/I/E · F08 | A shared or restored browser tab silently keeps the previous user's workspace access | M/H | Resolve each access context from the current sign-in, avoid persistent grants, reauthorize workspace selection and discard old scoped state on sign-out or revocation. |
+| T/I/D · F09 | Linux keyring item substitution, unavailable/unlocked store configuration or wrong desktop user leaks credentials or stalls capture | M/H | Verify scope on read, permit only the qualified owner keyring and fail closed on lock/unavailability or identity mismatch. Keep scoped archive reading available. |
+| S/T/E/D · F10 | Linux socket impersonation across users/sessions, replaced paths or flooding triggers resident actions | M/H | Require a private runtime directory, authenticated peer identity and continued instance ownership. Use bounded frames and verify cleanup/restart before accepting a replacement. |
+| T/I/D · F11 | A wrong macOS user, sync setting or restored/locked Keychain exposes or substitutes Telegram authorization | M/H | Require owner-bound Keychain with chosen local-only custody, purpose/scoped payload checks and visible fail-closed recovery. |
+| S/T/E/D · F12 | A spoofed macOS owner socket, other user/session or stale endpoint delivers lifecycle commands | M/H | Verify directory ownership and peer credentials in both directions, check owning session and enforce frame/deadline limits. |
+| S/T/E/I · F13 | A foreign issuer, replayed or leaked response or untrusted claims gain workspace rights | M/H | Use a configured OpenID Connect issuer, validate the callback and verified subject, bind to a TeleVault user and perform separate membership/grant checks. Keep authentication credentials out of URLs and logs. |
+
 Abuse cases: a malicious page tries to control an already-running archive; a local service attempts to receive its browser credential; a pending disconnect completes a stale login; a restored archive is mistaken for another account; and a copied unencrypted archive is presented as confidential. The controls/checks above address each without claiming protection from a compromised owning OS profile.
 
 ## 6. Recovery and later-stage boundaries
@@ -143,11 +196,11 @@ The supported recovery procedure excludes live authorization and browser grants.
 
 No portable live Telegram session export, key escrow service or archive-encryption recovery password is introduced. The fuller export/backup/restore decision remains a later stage; the MVP still needs a documented consistent local recovery check for the archive it claims to retain.
 
-Server/remote blob encryption, search/index exposure, provider-egress controls, key rotation/custody and cross-host recovery require a later-specific decision before those features ship. Multi-user/MCP grants retain their existing later ticket. None becomes a prerequisite to local archival functionality unless it changes a foundational contract.
+Server/remote blob encryption, search/index exposure, provider-egress controls, key rotation/custody and cross-host recovery require a later-specific decision before those features ship. Application-user membership and revocation are in the overhaul foundation. Later sign-in and MCP client grants are covered by [#19](https://github.com/SapkaLabs/TeleVault/issues/19).
 
 ## 7. Verification and review
 
-The table records the state at the November 12 design review. For subsequent implementation evidence and the outstanding real-account gate, see the [Windows implementation status](baseline.md#windows-implementation-status).
+Rows without a flow ID retain the November 12 design review context. F-numbered checks apply to the overhaul and must be reported on the candidate at their named gate. See the [final qualification](../planning/staged-delivery.md#final-overhaul-qualification).
 
 | Control/check | Owner | Gate | State |
 | --- | --- | --- | --- |
@@ -159,6 +212,19 @@ The table records the state at the November 12 design review. For subsequent imp
 | Restore under a fresh owner context with hostile/stale connected/job/revocation state; verify permissions, keep source work disabled, and reconnect only after matching identity/new authorization generation | Archive/storage implementers | Before claiming local recovery | Pending |
 | Independent adversarial design pass | Separate reviewer; corrections by primary agent | Before closing this planning decision | Completed; two material gaps addressed in the design, no runtime verification |
 | Future server/remote/provider encryption and recoverable key custody | Later security decision owner | Before delivering those deferred features | Deferred |
+| F01 · Reject synthetic forged/expired grant and authenticate approved local launcher; switching workspaces requires membership and fresh scoped admission. Future sign-in repeats invalid subject/issuer/replay cases. | Access and Delivery implementers | Parts 2–5 local; before any later remote sign-in claim | Planned |
+| F02 · Exercise two users and workspaces, overlapping accounts, denied cross-scope/role change and rejected stale grant edit. | Access and Data implementers | Parts 2–3 and Part 5, A03 | Planned |
+| F03 · Record successful privileged change and verify rollback semantics, authorized audit read, actor/target/revision and absence of content or credentials. | Access and Data implementers | Part 3 and Part 5, A03/R19 | Planned |
+| F04 · Revoke membership/grant during a queued command, SSE, search and slow range. Verify uniform missing/foreign behavior and deny subsequent admission in both workspaces. | Access, Reader and Delivery implementers | Parts 2–5, A03/A05 and browser gates | Planned |
+| F05 · Protect synthetic registration and actual client session persistence. Under another profile, locked/unavailable protection, corruption or swapped scope, deny source work and preserve the archive. Compare wrong-profile recovery with an ordinary restart. | Windows Platform and Accounts implementers | Part 4 and Part 5, Windows custody gate | Planned |
+| F06 · Relaunch the package from the same OS owner and confirm resident activation. Reject second user, wrong session/elevation, remote and mismatched peer; observe bounded refusal and stale-instance recovery. | Windows Platform and Desktop implementers | Part 4 and Part 5, browser gates 1–3 | Planned |
+| F07 · Run packaged default-browser launch and reload/restore. Inspect launched URLs, local logs and browser storage for synthetic credentials; reject a copied URL, wrong tab, expired/replayed proof, revoked grant and forced-exit reuse. | Desktop and Delivery implementers | Part 4 and Part 5, browser gates 1–2 | Planned |
+| F08 · Select another authorized workspace, then revoke the prior grant or sign out. Confirm caches, active requests and restoration cannot retain the old user's scoped access. | Delivery and Access implementers | Part 5, A03 and browser gates | Planned |
+| F09 · Check Linux session and registration restoration with synthetic secrets, wrong user, swapped scope, locked store and missing provider. Verify no plaintext fallback and preserved archive. | Linux Platform and Accounts implementers | Post-MVP, before Linux desktop support | Deferred |
+| F10 · Run Linux second-launch activation, wrong peer/session, stale socket, unsafe runtime directory, forced exit and bounded refusal in a full desktop session. | Linux Platform and Desktop implementers | Post-MVP, Linux equivalents of browser gates 1–3 | Deferred |
+| F11 · Check macOS session and registration restoration with synthetic secrets, wrong user/access group, locked or absent Keychain, swapped payload and secure recovery. | macOS Platform and Accounts implementers | Post-MVP, before macOS desktop support | Deferred |
+| F12 · Run macOS second-launch activation and refuse foreign peers, replaced sockets and wrong sessions. Verify deadline, bounded requests and crash/restart handling. | macOS Platform and Desktop implementers | Post-MVP, macOS equivalents of browser gates 1–3 | Deferred |
+| F13 · Qualify selected OpenID Connect provider with synthetic issuer/subject and failure cases. Reject wrong issuer/audience, stale/replayed/altered response and unauthorized membership. Verify no credentials in URLs or diagnostics. | Access and later identity-provider implementers | Before enabling non-local sign-in under #19 | Deferred |
 
 Traceability: R02/R04–R08/R10/R15/R17–R19 and applicable A01/A02/A03/A05/A06/A09/A11. R03/R11–R13/R21 retain staged decisions; they do not justify claims that remote security, transcoding or complete export/restore already work.
 

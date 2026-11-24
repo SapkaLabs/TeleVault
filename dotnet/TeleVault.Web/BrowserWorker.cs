@@ -1,0 +1,101 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using TeleVault.Contracts;
+
+namespace TeleVault.Worker.Browser;
+
+internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerBrowserAccess> mapArchiveEndpoints,
+    Func<long, long, WorkspaceAccess?> resolveMembership) : IHostedService
+{
+    private Run? _running;
+
+    internal Uri? MintLaunch() => Volatile.Read(ref _running) is { } active
+        ? new Uri(active.Loopback.Origin + active.Access.MintLaunchPath()) : null;
+
+    internal bool TryApproveLaunch(Uri launch, string code) =>
+        RunForLaunch(launch) is { } active && active.Access.TryApprove(launch.Segments[^1], code);
+
+    internal void CancelLaunch(Uri launch) =>
+        RunForLaunch(launch)?.Access.CancelLaunch(launch.Segments[^1]);
+
+    private Run? RunForLaunch(Uri launch) =>
+        Volatile.Read(ref _running) is { } active &&
+        launch.GetLeftPart(UriPartial.Authority) == active.Loopback.Origin &&
+        launch.Segments is ["/", "open/", _] ? active : null;
+
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        var loopback = new OwnerLoopback();
+        var access = new OwnerBrowserAccess(workspace: 1, TimeProvider.System, resolveMembership);
+        WebApplication? app = null;
+        try
+        {
+            var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+            {
+                Args = [],
+                ContentRootPath = assets,
+                EnvironmentName = Environments.Production,
+            });
+            builder.Logging.ClearProviders();
+            builder.WebHost.UseSockets(options => options.CreateBoundListenSocket = loopback.SocketFor);
+            builder.WebHost.ConfigureKestrel(options =>
+            {
+                options.AddServerHeader = false;
+                options.Limits.MaxRequestBodySize = BrowserAccessEndpoints.BodyLimit;
+                options.Limits.MaxConcurrentConnections = 64;
+                options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(5);
+                options.Listen(IPAddress.Loopback, loopback.Port, endpoint => endpoint.Protocols = HttpProtocols.Http1);
+                options.Listen(IPAddress.IPv6Loopback, loopback.Port, endpoint => endpoint.Protocols = HttpProtocols.Http1);
+            });
+            builder.Services.ConfigureHttpJsonOptions(options =>
+            {
+                var serialization = options.SerializerOptions;
+                serialization.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+                serialization.PropertyNameCaseInsensitive = false;
+                serialization.AllowDuplicateProperties = false;
+                serialization.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+                serialization.RespectRequiredConstructorParameters = true;
+                serialization.RespectNullableAnnotations = true;
+                serialization.NumberHandling = JsonNumberHandling.Strict;
+                serialization.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false));
+            });
+
+            app = builder.Build();
+            app.MapBrowserAccess(access, loopback, assets);
+            mapArchiveEndpoints(app, access);
+            await app.StartAsync(cancellationToken).ConfigureAwait(false);
+            Volatile.Write(ref _running, new Run(app, loopback, access));
+        }
+        catch
+        {
+            access.Close();
+            loopback.Dispose();
+            if (app is not null)
+                await app.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (Interlocked.Exchange(ref _running, null) is not { } active)
+            return;
+
+        active.Access.Close();
+        try { await active.App.StopAsync(cancellationToken).ConfigureAwait(false); }
+        finally
+        {
+            try { await active.App.DisposeAsync().ConfigureAwait(false); }
+            finally { active.Loopback.Dispose(); }
+        }
+    }
+
+    private sealed record Run(WebApplication App, OwnerLoopback Loopback, OwnerBrowserAccess Access);
+}

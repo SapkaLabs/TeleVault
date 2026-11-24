@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ReaderRoot>$(MSBuildProjectDirectory)/../../web</ReaderRoot>
+    <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TeleVault.Application/TeleVault.Application.csproj" />
+    <ProjectReference Include="../TeleVault.Contracts/TeleVault.Contracts.csproj" />
+    <InternalsVisibleTo Include="TeleVault.Worker" />
+    <InternalsVisibleTo Include="TeleVault.Worker.Tests" />
+    <InternalsVisibleTo Include="TeleVault.Windows.Tests" />
+    <InternalsVisibleTo Include="TeleVault.ReaderBrowserFixture" />
+    <InternalsVisibleTo Include="TeleVault.DiagnosticIntegrationProbe" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(ReaderRoot)/dist/app.js')">
+    <Content Include="$(ReaderRoot)/index.html;$(ReaderRoot)/app.css;$(ReaderRoot)/media-worker.js;$(ReaderRoot)/dist/app.js"
+             Link="reader/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(ReaderRoot)/node_modules/react/LICENSE" Link="licenses/react.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(ReaderRoot)/node_modules/react-dom/LICENSE" Link="licenses/react-dom.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(ReaderRoot)/node_modules/zod/LICENSE" Link="licenses/zod.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

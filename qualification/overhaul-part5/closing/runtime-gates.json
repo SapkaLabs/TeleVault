@@ -1,0 +1,26 @@
+[
+  {
+    "Omitted": "Microsoft.NETCore.App",
+    "Included": [
+      "Microsoft.AspNetCore.App"
+    ],
+    "RequestedVersion": "11.0.0",
+    "ExitCode": -2147450730,
+    "IdentifiedMissingFramework": true,
+    "ProfileCreated": false,
+    "TimedOut": false,
+    "Passed": true
+  },
+  {
+    "Omitted": "Microsoft.AspNetCore.App",
+    "Included": [
+      "Microsoft.NETCore.App"
+    ],
+    "RequestedVersion": "11.0.0",
+    "ExitCode": -2147450730,
+    "IdentifiedMissingFramework": true,
+    "ProfileCreated": false,
+    "TimedOut": false,
+    "Passed": true
+  }
+]

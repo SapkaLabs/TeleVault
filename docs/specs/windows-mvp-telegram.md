@@ -1,10 +1,10 @@
 # Windows MVP Telegram transport and ownership
 
-The new adapter must preserve every committed revision, reconcile accessible history and show uncertain coverage even during live capture. Stock Grammers was the Rust implementation. The earlier decisions supply parity cases for the C# adapter. [Transport history](https://github.com/SapkaLabs/TeleVault/issues/9) · [Recovery verdict](https://github.com/SapkaLabs/TeleVault/issues/24)
+The new adapter must preserve every committed revision, reconcile accessible history and show uncertain coverage even during live capture. Stock Grammers was the Rust implementation. The earlier decisions supply historical capture and recovery scenarios for the C# adapter. [Transport history](https://github.com/SapkaLabs/TeleVault/issues/9) · [Recovery verdict](https://github.com/SapkaLabs/TeleVault/issues/24)
 
 ## Selected direction and alternatives
 
-Select a .NET Telegram adapter using evidence for ordinary user accounts, protected sessions, full update/checkpoint recovery and original media. WTelegramClient is a candidate. Record pinned dependencies and licenses. [Host architecture](architecture.md#technology-choices-requiring-evidence)
+Select a .NET Telegram adapter using evidence for ordinary user accounts, protected sessions, full update/checkpoint recovery and original media. WTelegramClient is a candidate. Record pinned dependencies and licenses. [Host architecture](module-interfaces.md#telegram)
 
 Evaluate a maintained .NET client against the [adapter qualification](https://github.com/SapkaLabs/TeleVault/issues/78). If the selected client cannot preserve authorization, recovery or media invariants, document the failed case and evaluate a bounded alternative.
 
@@ -70,4 +70,4 @@ Exercise the first-release live workflow with one authorized, operator-controlle
 R01/R02/R06–R08/R15/R17/R19/R20 and applicable A01/A02/A05/A11/A13 drive these checks. R03 and broader platforms remain later delivery. No numeric throughput, capacity or timing target is newly accepted. Re-run the inherited capture and browser handoff scenarios on the chosen .NET adapter. Carry the production SQLite commit, live login/recovery, media and [Windows browser release checks](local-access.md#browser-protocol-release-gates) into implementation acceptance.
 
 
-During cutover a fresh sign-in is permitted if the protected Rust session cannot be reused. Preserve existing archive identities, original media, selections and committed checkpoints. Resume a restored account only after verifying its identity and acquiring a fresh ownership generation. On mismatch keep the archive readable and source work blocked.
+For recovery of a supported TeleVault archive, preserve archive identities, original media, selections and committed checkpoints. If protected authorization is unavailable, require fresh sign-in. Resume source work only after verifying the account identity and acquiring a fresh ownership generation. On mismatch keep the archive readable and source work blocked. The [independent archive decision](../adr/0004-independent-dotnet-archive.md) supersedes the historical Rust release cutover.
