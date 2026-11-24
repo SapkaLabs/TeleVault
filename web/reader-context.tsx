@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { mediaUrl } from "./media";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { dateTime, loadHistory, loadRetained, loadSharedMedia, type Anchor, type History, type Media, type SharedMedia } from "./reader-api";
+import { loadHistory, loadRetained, loadSharedMedia, type Anchor, type History, type Media, type SharedMedia } from "./reader-api";
+import { useDisplayTime } from "./display-time";
 
 const mediaLabels: Record<Media["state"], string> = {
   pending: "Waiting to download",
@@ -52,6 +53,7 @@ export function ObservationHistory({ grant, account, anchor, highlighted, latest
   grant: BrowserGrant; account: ChatScope["account"]; anchor: Anchor; highlighted?: number; latestContent?: boolean;
   mediaReady: boolean; lock: () => void; sequence?: number;
 }) {
+  const { dateTime } = useDisplayTime();
   const [history, setHistory] = useState<History | null>(null);
   const [after, setAfter] = useState<number | null>(null);
   const [error, setError] = useState("");

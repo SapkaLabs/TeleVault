@@ -50,7 +50,7 @@ test("The dashboard has distinct loading, empty, stale and scoped populated stat
   assert.match(stale, /<dt>Paused<\/dt><dd>1<\/dd>/);
   assert.match(stale, /<dt>Needs attention<\/dt><dd>1<\/dd>/);
   assert.match(stale, /href="\/1"[^>]*>Open viewer/);
-  assert.match(stale, /href="\/\?account=2"[^>]*>Workshop/);
+  assert.match(stale, /href="\/\?account=2"[^>]*>.*?Workshop/);
   assert.match(stale, /href="\/configuration\/telegram-accounts"[^>]*>Manage accounts/);
   assert.doesNotMatch(stale, /Add account/);
 });

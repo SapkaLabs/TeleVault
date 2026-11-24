@@ -76,6 +76,7 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(Message, row.Anchor.Message);
         Assert.AreEqual("pebble from B", row.Text);
         Assert.AreEqual(1L, fixture.Reader.Search(principal, fixture.Second.Scope, new ReaderSearchQuery("pebble")).MessageCount);
+        Assert.AreEqual(1L, fixture.Reader.Search(principal, fixture.Second.Scope, new ReaderSearchQuery("peb")).MessageCount);
         Assert.AreEqual(0L, fixture.Reader.Search(principal, fixture.Second.Scope, new ReaderSearchQuery("from A")).MessageCount);
 
         var foreign = fixture.Reader.ReplayAfter(principal, WorkspaceB, fixture.FirstCursor);
@@ -100,6 +101,26 @@ public sealed class ApplicationIsolationTests
         Assert.IsNotNull(receiving.LastCaptureAt);
         Assert.AreEqual(1, receiving.SelectedChats);
         Assert.AreEqual(fixture.DashboardTime, dashboard.SampledAt);
+    }
+
+    [TestMethod]
+    public void ChatRosterPagesWithoutDuplicatesAndSkipsDeletedMessagesInThePreview()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.PreparePagedRoster();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var first = fixture.Reader.Roster(principal, fixture.First.Scope, null);
+        Assert.AreEqual(50, first.Chats.Count);
+        Assert.IsNotNull(first.Next);
+        var second = fixture.Reader.Roster(principal, fixture.First.Scope, first.Next);
+        Assert.AreEqual(2, second.Chats.Count);
+        Assert.IsNull(second.Next);
+        var chats = first.Chats.Concat(second.Chats).ToArray();
+        Assert.AreEqual(52, chats.Select(chat => chat.Chat).Distinct().Count());
+        Assert.IsTrue(chats.All(chat => chat.AccountName == "Synthetic A"));
+        var preview = chats.Single(chat => chat.Chat == fixture.FirstChat);
+        Assert.AreEqual("You: newest retained preview", preview.Preview);
+        Assert.AreEqual(1_700_000_000, preview.SourceTime);
     }
 
     [TestMethod]
@@ -206,6 +227,26 @@ public sealed class ApplicationIsolationTests
             Assert.AreEqual(1, command.ExecuteNonQuery());
             var access = new OwnerBrowserAccess(WorkspaceA, new FixedClock(DashboardTime), _archive.ReadWorkspaceAccess);
             DashboardPrincipal = access.ResolvePrincipal(access.IssueGrant());
+        }
+
+        internal void PreparePagedRoster()
+        {
+            var scope = First.Scope;
+            var extra = Enumerable.Range(1, 51)
+                .Select(index => new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.Group, 1000 + index), $"Extra {index}"))
+                .ToArray();
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, extra));
+            var catalog = _archive.ReadTelegramCatalog(scope, 0, "Extra");
+            var updates = catalog.Chats.Select(chat => new TelegramSelectionEdit(chat.Id, true)).ToArray();
+            Assert.IsNotNull(_archive.TrySetTelegramSelection(scope, catalog.Revisions.Desired, updates));
+            var authority = _archive.ReadTelegramLivePlan(scope)!.Authority;
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var preview = new MessageObservation(peer, 18, new SourceTransition(0, 3), [2],
+                new PresentMessage("newest retained preview", [], SentAt: 1_700_000_000, Outgoing: true));
+            var removed = new MessageObservation(peer, 19, new SourceTransition(0, 4), [3],
+                new PresentMessage("preview disappears", [], SentAt: 1_700_000_001));
+            var deletion = new MessageObservation(peer, 19, new SourceTransition(0, 5), [4], new DeletedMessage());
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 1, Guid.NewGuid(), null, [preview, removed, deletion])));
         }
 
         private (LiveCaptureAuthority, long) Seed(long workspace, long user, string label)

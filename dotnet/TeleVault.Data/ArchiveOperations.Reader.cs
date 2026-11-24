@@ -8,6 +8,7 @@ namespace TeleVault.Data;
 internal sealed partial class ArchiveOperations
 {
     private const int TimelineSize = 48;
+    private const int RosterSize = 50;
     private const int HistorySize = 32;
     private const int SharedMediaSize = 24;
 
@@ -116,13 +117,15 @@ internal sealed partial class ArchiveOperations
             var account = RequireReaderAccount(db, scope);
             var policy = Policy(db, scope);
             var current = db.InAccount<CurrentConversation>(scope);
+            var present = current.Where(row => !row.Observation.Deleted);
             var visible = db.InAccount<Peer>(scope).Where(peer => peer.Selected || current.Any(row => row.PeerId == peer.Id))
                 .Select(peer => new
                 {
                     Peer = peer,
-                    Preview = current.Where(row => row.PeerId == peer.Id).OrderByDescending(row => row.SourceId)
-                        .Select(row => row.Observation.Deleted ? "Deleted in Telegram" : row.Observation.Body).FirstOrDefault(),
-                    Time = current.Where(row => row.PeerId == peer.Id).Select(row => row.SentAt).Max()
+                    Latest = present.Where(row => row.PeerId == peer.Id).OrderByDescending(row => row.SourceId)
+                        .Select(row => (ObservationId?)row.ObservationId).FirstOrDefault(),
+                    Time = present.Where(row => row.PeerId == peer.Id).OrderByDescending(row => row.SourceId)
+                        .Select(row => row.SentAt).FirstOrDefault(),
                 });
             if (after is { } boundary)
             {
@@ -130,13 +133,44 @@ internal sealed partial class ArchiveOperations
                 visible = visible.Where(row => (row.Time ?? 0) < boundary.Time ||
                     (row.Time ?? 0) == boundary.Time && row.Peer.Id < peerId);
             }
-            var rows = visible.OrderByDescending(row => row.Time ?? 0).ThenByDescending(row => row.Peer.Id)
-                .Take(101).AsEnumerable().Select(row => new ReaderRosterChat(scope.AccountId, account.Name,
-                    row.Peer.Id.Value, row.Peer.Name, row.Peer.Selected, policy.Desired.Value, policy.Applied.Value,
-                    (ReaderPeerKind)row.Peer.Kind, row.Preview is { Length: > 140 } text ? text[..140] : row.Preview, row.Time)).ToList();
-            var tail = rows.Count > 100 ? rows[99] : null;
-            return new ReaderRoster(rows.Take(100).ToArray(), tail is null ? null : new(tail.SourceTime ?? 0, tail.Chat));
+            var observations = db.InAccount<MessageObservationRow>(scope);
+            var media = db.InAccount<MediaRevision>(scope);
+            var page = visible.OrderByDescending(row => row.Time ?? 0).ThenByDescending(row => row.Peer.Id).Take(RosterSize + 1);
+            var rows = (from row in page
+                        join observed in observations on row.Latest equals (ObservationId?)observed.Id into latest
+                        from observed in latest.DefaultIfEmpty()
+                        select new
+                        {
+                            row.Peer.Id, row.Peer.Name, row.Peer.Selected, row.Peer.Kind, row.Time,
+                            observed.Body, observed.Outgoing, observed.SenderDisplay,
+                            MediaType = media.Where(item => (ObservationId?)item.ObservationId == row.Latest)
+                                .OrderBy(item => item.Id).Select(item => (CapturedMediaKind?)item.Kind).FirstOrDefault(),
+                        }).AsEnumerable().Select(row =>
+            {
+                var kind = (ReaderPeerKind)row.Kind;
+                var preview = ChatPreview(row.Body, row.Outgoing, row.SenderDisplay, row.MediaType, kind);
+                return new ReaderRosterChat(scope.AccountId, account.Name, row.Id.Value, row.Name, row.Selected,
+                    policy.Desired.Value, policy.Applied.Value, kind, preview, row.Time);
+            }).ToList();
+            var tail = rows.Count > RosterSize ? rows[RosterSize - 1] : null;
+            return new ReaderRoster(rows.Take(RosterSize).ToArray(), tail is null ? null : new(tail.SourceTime ?? 0, tail.Chat));
         });
+    }
+
+    private static string? ChatPreview(string? body, bool? outgoing, string? sender, CapturedMediaKind? media, ReaderPeerKind kind)
+    {
+        var text = !string.IsNullOrWhiteSpace(body) ? body : media switch
+        {
+            CapturedMediaKind.Photo => "Photo",
+            CapturedMediaKind.Document => "File",
+            CapturedMediaKind.Other => "Attachment",
+            _ => null,
+        };
+        if (text is null)
+            return null;
+        var prefix = outgoing == true ? "You" : kind == ReaderPeerKind.Group ? sender : null;
+        var preview = string.IsNullOrWhiteSpace(prefix) ? text : $"{prefix}: {text}";
+        return preview.Length <= 140 ? preview : preview[..(char.IsHighSurrogate(preview[139]) ? 139 : 140)];
     }
 
     public ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query)
@@ -191,6 +225,7 @@ internal sealed partial class ArchiveOperations
         {
             row.PeerId, row.SourceId, row.ObservationId, row.SentAt, row.Observation.Body, row.Observation.EditedAt,
             row.Observation.Batch.ObservedAt, row.Observation.SenderDisplay, row.Observation.Outgoing, row.Observation.ReplyTo,
+            row.Observation.SenderKind, row.Observation.SenderId,
             row.Observation.Deleted, Versions = versions.Count(version => version.MessageId == row.MessageId),
             PriorSender = row.Observation.Deleted
                 ? versions.Where(v => v.MessageId == row.MessageId && v.Id < row.ObservationId &&
@@ -204,7 +239,8 @@ internal sealed partial class ArchiveOperations
                 : null,
         }).AsEnumerable().Select(row => new ReaderMessage(new(row.PeerId.Value, row.SourceId.Value), row.ObservationId.Value,
             row.Body, row.SentAt, row.EditedAt, row.ObservedAt, row.SenderDisplay ?? row.PriorSender,
-            row.Outgoing ?? row.PriorOutgoing, row.ReplyTo?.Value, row.Deleted, row.Versions, [])).ToList();
+            row.Outgoing ?? row.PriorOutgoing, row.ReplyTo?.Value, row.Deleted, row.Versions, [],
+            row.SenderKind is { } kind && row.SenderId is { } id ? $"{(int)kind}:{id.Value}" : null)).ToList();
         if (older)
             results.Reverse();
         return results;

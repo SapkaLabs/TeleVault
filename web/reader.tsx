@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArchiveSearch } from "./archive-search";
 import { Conversation } from "./conversation";
 import { Discovery } from "./discovery";
 import { useMediaClient } from "./media";
 import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke, type BrowserGrant, type ChatScope, type ReplayCursor } from "./protocol";
-import { dateTime, loadDashboard, loadPreferences, loadRoster, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor } from "./reader-api";
+import { loadDashboard, loadPreferences, loadRoster, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor } from "./reader-api";
 import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
-import { CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
+import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
 import { dashboardPath, readerNavigation, readRoute, viewerPath } from "./reader-route";
+import { PaneResize } from "./pane-resize";
+import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidths, type ViewerPane } from "./pane-widths";
+import { DisplayTimeProvider, useDisplayTime } from "./display-time";
+import { peerKind } from "./timeline-groups";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
@@ -88,6 +92,10 @@ function useNavigation() {
 }
 
 export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
+  return <DisplayTimeProvider>{zoneControl => <ReaderSession grant={grant} lock={lock} zoneControl={zoneControl} />}</DisplayTimeProvider>;
+}
+
+function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock: () => void; zoneControl: ReactNode }) {
   const mediaReady = useMediaClient(grant);
   const { route, position, navigate } = useNavigation();
   const [dashboard, setDashboard] = useState<DashboardSample | null>(null);
@@ -96,6 +104,9 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
   const [connection, setConnection] = useState<Connection>("Connecting");
   const [sequence, setSequence] = useState<number>();
   const [tick, setTick] = useState(0);
+  const [viewerChanges, setViewerChanges] = useState<{ global: number; accounts: ReadonlyMap<ChatScope["account"], number> }>({
+    global: 0, accounts: new Map(),
+  });
   const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -116,6 +127,9 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
           position = snapshot.cursor;
           setSequence(position.sequence);
           setTick(value => value + 1);
+          setViewerChanges(previous => ({
+            global: Math.max(previous.global, ...previous.accounts.values()) + 1, accounts: new Map(),
+          }));
           if (resnapshot) {
             setNotice("The archive view refreshed after a gap in live updates.");
             resnapshot = false;
@@ -123,12 +137,20 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
         }
         await followChanges({
           grant, mark: position, signal, connected: () => setConnection("Connected"),
-          changed: async next => {
+          changed: async event => {
             if (signal.aborted) return;
-            position = next;
+            position = event.cursor;
             failures = 0;
-            setSequence(next.sequence);
+            setSequence(event.cursor.sequence);
             setTick(value => value + 1);
+            if (event.resource !== "work") {
+              const account = event.account;
+              setViewerChanges(previous => ({
+                global: account === null ? Math.max(previous.global, ...previous.accounts.values()) + 1 : previous.global,
+                accounts: account === null ? new Map() : new Map(previous.accounts).set(account,
+                  Math.max(previous.global, previous.accounts.get(account) ?? 0) + 1),
+              }));
+            }
           },
         });
       } catch (failure) {
@@ -185,6 +207,7 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
   }
 
   const account = route.kind === "viewer" ? dashboard?.accounts.find(item => item.id === route.account) : undefined;
+  const viewerTick = route.kind === "viewer" ? viewerChanges.accounts.get(route.account) ?? viewerChanges.global : 0;
   const viewer = route.kind === "viewer";
   const workspaceClass = viewer ? "archive viewer-shell" : "archive workspace-shell";
   return <main className={workspaceClass} data-theme={preferences?.theme ?? "system"}
@@ -193,11 +216,12 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
       <div className="masthead-brand">
         <span className="brand-icon" aria-hidden="true">TV</span><span className="wordmark">TeleVault</span>
         {viewer ? <><Follow to="/" navigate={navigate} className="quiet">Dashboard</Follow>
-          {account && <span className="viewer-account">{account.name}</span>}</>
+          {account && <AccountIdentity account={account} />}</>
           : <span className="workspace-label note">Local workspace</span>}
       </div>
       <div className="session">
-        {account && <CaptureStatus account={account} />}
+        {account && (connection === "Connected" && !dashboardError
+          ? <CaptureStatus account={account} /> : <span className="note" role="status">Capture status may be stale</span>)}
         {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetry(value => value + 1)}>Refresh archive</button>}
         <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
         <Follow to="/profile" navigate={navigate} className="quiet">Profile</Follow>
@@ -239,7 +263,7 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
       {route.kind === "missing" && <MissingArchive navigate={navigate} />}
     </div>}
     {viewer && (account
-      ? <Viewer key={route.account} route={route} position={position} navigate={navigate} grant={grant} tick={tick} lock={lock}
+      ? <Viewer key={route.account} route={route} position={position} navigate={navigate} grant={grant} tick={viewerTick} lock={lock} zoneControl={zoneControl}
         mediaReady={mediaReady} notice={error || notice} />
       : <div className="unavailable-viewer">
         {dashboard ? <MissingArchive navigate={navigate} /> : dashboardError
@@ -256,11 +280,12 @@ function MissingArchive({ navigate }: { navigate: Navigate }) {
   </section>;
 }
 
-function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, notice }: {
+function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, notice, zoneControl }: {
   route: Extract<ReturnType<typeof readRoute>, { kind: "viewer" }>;
   position: EntryPosition | undefined;
-  navigate: Navigate; grant: BrowserGrant; tick: number; lock: () => void; mediaReady: boolean; notice: string;
+  navigate: Navigate; grant: BrowserGrant; tick: number; lock: () => void; mediaReady: boolean; notice: string; zoneControl: ReactNode;
 }) {
+  const { dateTime } = useDisplayTime();
   const { account, chat, search, target } = route;
   const [roster, setRoster] = useState<Roster | null>(null);
   const [after, setAfter] = useState<RosterCursor | null>(null);
@@ -269,12 +294,50 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
   const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; inChat: boolean } | null>(null);
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const list = useRef<HTMLElement>(null);
+  const nextPage = useRef<HTMLButtonElement>(null);
+  const layout = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState(() => window.innerWidth);
+  const [preferred, setPreferred] = useState(() => readPaneWidths(() => window.localStorage));
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const sizes = fitPanes(preferred, available, detailsOpen && search === null);
+
+  useEffect(() => {
+    const frame = layout.current;
+    if (!frame) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setAvailable(entry.contentRect.width);
+    });
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    layout.current?.style.setProperty("--viewer-chats", `${sizes.chats}px`);
+    layout.current?.style.setProperty("--viewer-details", `${sizes.details}px`);
+  }, [sizes.chats, sizes.details]);
+
+  useEffect(() => { savePaneWidths(() => window.localStorage, preferred); }, [preferred]);
+
+  function resize(pane: ViewerPane, width: number) {
+    setPreferred(current => ({ ...current, [pane]: width }));
+  }
 
   useEffect(() => {
     if (!position || !roster) return;
     const frame = list.current?.querySelector(".chat-roster");
     if (frame) frame.scrollTop = position.chats;
   }, [position, roster !== null]);
+
+  useEffect(() => {
+    const button = nextPage.current;
+    const cursor = roster?.next;
+    if (!button || !cursor || rosterError || (after?.time === cursor.time && after.chat === cursor.chat)) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setAfter(cursor);
+    }, { root: button.closest(".chat-roster"), rootMargin: "0px 0px 120px" });
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [roster?.next, rosterError, after]);
 
   useEffect(() => {
     if (search) setSearchOpened(current => current?.chat === chat && current.inChat === (search === "chat")
@@ -303,8 +366,11 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
   const scope = chat === null ? null : { account, chat };
   const message = target?.kind === "messages" ? target.id : undefined;
   const hit = selectedHit && selectedHit.anchor.chat === chat && selectedHit.anchor.message === message ? selectedHit : undefined;
-  return <>
-    <nav className="chats" aria-label="Chats" tabIndex={-1} ref={list}>
+  return <div className="viewer-layout" ref={layout}>
+    <nav id="viewer-chats" className="chats" aria-label="Chats" tabIndex={-1} ref={list}>
+      <PaneResize pane="chats" value={sizes.chats}
+        limits={paneLimits("chats", available, detailsOpen && available > overlayDetailsWidth ? sizes.details : 0)}
+        resize={width => resize("chats", width)} />
       <div className="account-picker">
         <h2>Chats</h2>
         <Follow to={path + "?search=account"} navigate={navigate} className="quiet rail-search" focusKey="archive-search">Search archive</Follow>
@@ -316,15 +382,15 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
           <Follow to={viewerPath(account, item.chat)} navigate={navigate} className="chat" current={item.chat === chat} focusKey={`chat-${item.chat}`}>
             <span className="avatar" aria-hidden="true">{item.name.trim().slice(0, 2).toLocaleUpperCase()}</span>
             <span className="chat-label"><strong>{item.name}</strong>
-              {item.preview && <span className="chat-preview">{item.preview}</span>}
+              <span className="chat-preview" title={item.preview ?? undefined}>{item.preview ?? peerKind(item.peer_kind)}</span>
               {item.source_time !== null && <small>{dateTime(item.source_time)}</small>}
             </span>
           </Follow>
         </li>)}</ul>
         {roster?.chats.length === 0 && <p className="note">No archived or selected chats are available yet.</p>}
-        {roster?.next && <button className="quiet" onClick={() => setAfter(roster.next)}>More chats</button>}
+        {roster?.next && <button className="quiet" ref={nextPage} onClick={() => setAfter(roster.next)}>More chats</button>}
       </div>
-      <div className="rail-actions"><Follow to={dashboardPath(account)} navigate={navigate} className="quiet">Capture status</Follow></div>
+      <div className="rail-actions">{zoneControl}<Follow to={dashboardPath(account)} navigate={navigate} className="quiet">Capture status</Follow></div>
     </nav>
     <div className="reader-body" data-active-view={search ? "search" : "archive"}>
       {notice && <p className="note replay-notice" role="status">{notice}</p>}
@@ -336,6 +402,9 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
         {target?.kind === "topics" && <p className="note replay-notice">Topic details are unavailable. Showing all messages.</p>}
         <Conversation key={`${chat}:${message ?? ""}`} grant={grant} scope={scope} sequence={tick} active={!search}
           lock={lock} mediaReady={mediaReady} message={message} hit={hit} restore={position?.anchor}
+          reportContext={setDetailsOpen}
+          resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
+            resize={width => resize("details", width)} />}
           openMessage={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }))} />
       </div>}
       {!search && !scope && <section className="reader-welcome">
@@ -351,5 +420,5 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
           }} />
       </div>}
     </div>
-  </>;
+  </div>;
 }

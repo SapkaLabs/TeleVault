@@ -50,7 +50,8 @@ internal enum ReaderMediaAvailability { Pending, Downloading, Waiting, Paused, R
 internal sealed record ReaderMedia(long Id, string? Name, string? Preview, ReaderMediaAvailability State);
 
 internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, string? Text, long? SentAt, long? EditedAt,
-    long? ObservedAt, string? Sender, bool? Outgoing, long? ReplyTo, bool Deleted, long Revisions, IReadOnlyList<ReaderMedia> Media);
+    long? ObservedAt, string? Sender, bool? Outgoing, long? ReplyTo, bool Deleted, long Revisions, IReadOnlyList<ReaderMedia> Media,
+    string? SenderKey = null);
 
 internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summary, IReadOnlyList<ReaderMessage> Rows,
     bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration);

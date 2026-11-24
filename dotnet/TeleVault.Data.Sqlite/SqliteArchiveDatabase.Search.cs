@@ -7,14 +7,16 @@ namespace TeleVault.Worker.Storage;
 
 internal sealed partial class SqliteArchiveDatabase
 {
-    private const int MessagePageSize = 30;
+    private const int MessagePageSize = 20;
     private const int ChatPageSize = 20;
+    private const int CountLimit = 1001;
 
     public ReaderSearchResult Search(ArchiveDbContext db, AccountArchive scope, ReaderSearchQuery query, string[] terms)
     {
         string[] quoted = terms.Select(term => "\"" + term.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"").ToArray();
-        var messages = SearchMessages(db, scope, query, string.Join(" AND ", quoted));
-        var chats = SearchChats(db, scope, query, string.Join(" AND ", quoted.Select(term => term + "*")));
+        string prefixes = string.Join(" AND ", quoted.Select(term => term + "*"));
+        var messages = SearchMessages(db, scope, query, prefixes);
+        var chats = SearchChats(db, scope, query, prefixes);
         return new(scope.AccountId, chats.Hits, messages.Hits, messages.Count, chats.Count, chats.Next, messages.Next);
     }
 
@@ -35,16 +37,25 @@ internal sealed partial class SqliteArchiveDatabase
                 AND ($peer IS NULL OR document.PeerId = $peer)
             """;
         using var command = SearchCommand(db, scope, query.Chat, term);
-        command.CommandText = $"SELECT COUNT(*) {matches}";
+        command.Parameters.AddWithValue("$count_limit", CountLimit);
+        command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 {matches} LIMIT $count_limit)";
         long count = (long)command.ExecuteScalar()!;
         command.Parameters.AddWithValue("$after", (object?)query.After ?? DBNull.Value);
+        if (query.ChatAfter.HasValue)
+            return ([], count, null);
         command.Parameters.AddWithValue("$limit", MessagePageSize + 1);
         command.CommandText = $"""
+            WITH boundary AS (
+                SELECT COALESCE(SentAt, -9223372036854775808) AS SentAt
+                FROM SearchDocument WHERE WorkspaceId = $workspace AND AccountId = $account AND Id = $after
+                    AND ($peer IS NULL OR PeerId = $peer)
+            )
             SELECT document.Id, document.PeerId, document.SourceId, document.ObservationId, peer.Name,
                 snippet(SearchDocumentIndex, 0, '', '', ' … ', 16), document.SentAt, document.Deleted
             {matches}
-                AND ($after IS NULL OR document.Id < $after)
-            ORDER BY document.Id DESC LIMIT $limit
+                AND ($after IS NULL OR (COALESCE(document.SentAt, -9223372036854775808), document.Id) <
+                    ((SELECT SentAt FROM boundary), $after))
+            ORDER BY document.SentAt DESC, document.Id DESC LIMIT $limit
             """;
         var rows = new List<ReaderSearchHit>(MessagePageSize + 1);
         using var reader = command.ExecuteReader();
@@ -65,7 +76,8 @@ internal sealed partial class SqliteArchiveDatabase
                     WHERE document.WorkspaceId = peer.WorkspaceId AND document.AccountId = peer.AccountId AND document.PeerId = peer.Id))
             """;
         using var command = SearchCommand(db, scope, query.Chat, term);
-        command.CommandText = $"SELECT COUNT(*) {matches}";
+        command.Parameters.AddWithValue("$count_limit", CountLimit);
+        command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 {matches} LIMIT $count_limit)";
         long count = (long)command.ExecuteScalar()!;
         if (query.After.HasValue)
             return ([], count, null);

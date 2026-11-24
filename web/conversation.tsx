@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import {
-  dateTime, keyOf, loadTimeline,
+  keyOf, loadTimeline,
   type Anchor, type Hit, type Message, type Timeline, type TimelinePage,
 } from "./reader-api";
 import { ChatMedia, MediaList, ObservationHistory } from "./reader-context";
+import { useDisplayTime } from "./display-time";
+import { peerKind, sameSenderRun } from "./timeline-groups";
 
 type Context =
   | { kind: "details" | "media" }
@@ -29,7 +31,7 @@ function orderedRows(prior: Message[], received: Message[], direction: "before" 
 }
 
 export function Conversation({
-  grant, scope, sequence, lock, mediaReady, active, hit, message, restore, openMessage,
+  grant, scope, sequence, lock, mediaReady, active, hit, message, restore, openMessage, reportContext, resize,
 }: {
   grant: BrowserGrant;
   scope: ChatScope;
@@ -40,8 +42,11 @@ export function Conversation({
   message?: number;
   restore?: Anchor & { offset: number };
   openMessage: (anchor: Anchor) => void;
+  reportContext: (open: boolean) => void;
+  resize: ReactNode;
   active: boolean;
 }) {
+  const { dateTime, day, label, zone } = useDisplayTime();
   const [state, setState] = useState<Timeline | null>(null);
   const [context, setContext] = useState<Context | null>(
     hit?.deleted ? { kind: "history", key: hit.anchor, observation: hit.observation } : null,
@@ -136,6 +141,10 @@ export function Conversation({
   }, [state]);
 
   useLayoutEffect(() => { if (context) contextTitle.current?.focus(); }, [context]);
+  useEffect(() => {
+    reportContext(context !== null);
+    return () => reportContext(false);
+  }, [context, reportContext]);
 
   function open(section: Context, trigger: HTMLElement) {
     returnFocus.current = trigger;
@@ -168,7 +177,8 @@ export function Conversation({
   return <div className="conversation-space" data-context={context !== null}>
     <section className="conversation" aria-label="Conversation">
       <header className="conversation-heading">
-        <div><h1 tabIndex={-1} data-page-heading>{state?.summary.name ?? "Conversation"}</h1><p>{state?.summary.account_name}</p></div>
+        <div><h1 tabIndex={-1} data-page-heading>{state?.summary.name ?? "Conversation"}</h1>
+          {state && <p>{peerKind(state.summary.peer_kind)} · {state.summary.account_name}</p>}</div>
         {state && <div className="conversation-actions">
           <button className="quiet" onClick={event => open({ kind: "details" }, event.currentTarget)}>Details</button>
           <button className="quiet" onClick={event => open({ kind: "media" }, event.currentTarget)}>Media</button>
@@ -184,16 +194,27 @@ export function Conversation({
       <div className="timeline" ref={list} tabIndex={0} aria-label="Message timeline" aria-busy={loading}>
         {state?.older && first && <button className="quiet page-messages" disabled={loading}
           onClick={() => go({ page: "before", anchor: first.anchor }, "before")}>Load earlier messages</button>}
+        {state && !state.older && first && <p className="note timeline-boundary">Start of retained history. Earlier Telegram messages may be unavailable.</p>}
         {!state && loading && <p role="status">Loading conversation…</p>}
         {state?.rows.length === 0 && <p className="empty">No archived messages yet.</p>}
         <ol className="messages" aria-label="Archived messages">
           {state?.rows.map((row, index, rows) => {
             const key = keyOf(row.anchor);
-            const boundary = migration?.successor !== null && row.anchor.chat !== rows[index - 1]?.anchor.chat;
+            const prior = rows[index - 1];
+            const starts = !sameSenderRun(prior, row, day);
+            const ends = !sameSenderRun(row, rows[index + 1], day);
+            const separator = row.sent_at !== null && (!prior || prior.sent_at === null || day(prior.sent_at) !== day(row.sent_at)) ? label(row.sent_at) : null;
+            const boundary = migration?.successor !== null && row.anchor.chat !== prior?.anchor.chat;
             const sourceName = row.anchor.chat === migration?.predecessor ? migration.predecessor_name : migration?.successor_name;
-            return <li key={key} data-message={key} data-outgoing={row.outgoing === true} tabIndex={-1}>
+            const sender = row.outgoing === true ? "You" : row.sender ?? "Unknown sender";
+            return <Fragment key={key}>
+              {separator && <li className="message-day"><span>{separator}</span></li>}
+              <li data-message={key} data-outgoing={row.outgoing === true} data-run-start={starts} tabIndex={-1}>
               {boundary && sourceName && <p className="note">{sourceName}</p>}
-              <div className="message-meta"><strong>{row.sender ?? "Unknown sender"}</strong><small>{dateTime(row.sent_at)}</small></div>
+              <div className="message-meta"><strong className={starts ? undefined : "visually-hidden"}>{sender}</strong>
+                <small title={zone}>{dateTime(row.sent_at)}</small></div>
+              {ends && row.outgoing !== true && state.summary.peer_kind === "group" &&
+                <span className="avatar message-avatar" aria-hidden="true">{sender.trim().slice(0, 2).toLocaleUpperCase()}</span>}
               {row.reply_to !== null && <button className="quiet message-link" onClick={() =>
                 openMessage({ chat: row.anchor.chat, message: row.reply_to ?? 0 })}>Go to replied-to message</button>}
               {row.deleted ? <strong>Deleted in Telegram</strong> : row.text && <p className="message-body">{row.text}</p>}
@@ -208,7 +229,8 @@ export function Conversation({
                 onClick={event => open({ kind: "history", key: row.anchor }, event.currentTarget)}>
                 {row.edited_at !== null && !row.deleted ? "Edited · View captured history" : "View captured history"}
               </button>}
-            </li>;
+              </li>
+            </Fragment>;
           })}
         </ol>
         {state?.newer && last && <button className="quiet page-messages" disabled={loading}
@@ -216,7 +238,8 @@ export function Conversation({
       </div>
       {unseen && <button className="primary newest" onClick={() => go({ page: "latest" })}>Go to newest</button>}
     </section>
-    {context && <aside className="reader-context" aria-label="Conversation context">
+    {context && <aside id="viewer-details" className="reader-context" aria-label="Conversation context">
+      {resize}
       <button className="quiet" onClick={close}>Back to conversation</button>
       <h2 tabIndex={-1} ref={contextTitle}>{context.kind === "history" ? "Captured history" : context.kind === "media" ? "Shared media" : "Chat details"}</h2>
       {context.kind === "details" && state && <dl>

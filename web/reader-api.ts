@@ -25,6 +25,7 @@ const row = z.object({
   anchor, observation: z.int(), text, sent_at: timestamp, edited_at: timestamp, observed_at: timestamp,
   sender: text, outgoing: z.nullable(z.boolean()), reply_to: z.nullable(z.int()),
   deleted: z.boolean(), revisions: z.int(), media: z.array(media),
+  sender_key: z.optional(text),
 });
 const timeline = z.object({
   account: accountId, chat: chatId, summary: chatView, rows: z.array(row), older: z.boolean(),
@@ -143,9 +144,6 @@ export const loadStorage = (grant: BrowserGrant, signal?: AbortSignal) =>
   load(storage, grant, `${base}/storage`, signal);
 
 export function keyOf(value: Anchor) { return `${value.chat}:${value.message}`; }
-export function dateTime(value: number | null) {
-  return value === null ? "Unknown time" : new Date(value * 1000).toLocaleString();
-}
 
 export const loadSqliteRuntime = (grant: BrowserGrant, signal: AbortSignal) =>
   load(sqliteRuntime, grant, `${base}/storage/runtime`, signal);

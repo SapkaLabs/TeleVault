@@ -44,6 +44,7 @@ export type Chat = z.infer<typeof chatView>;
 export type ChatScope = Pick<Chat, "account" | "chat">;
 export type Snapshot = z.infer<typeof snapshot>;
 export type ReplayCursor = z.infer<typeof cursor>;
+export type ArchiveNotification = z.infer<typeof notification>;
 export type BrowserGrant = z.infer<typeof bearer>;
 
 export class HttpError extends Error {
@@ -136,7 +137,7 @@ export async function followChanges({
   mark: ReplayCursor;
   signal: AbortSignal;
   connected: () => void;
-  changed: (position: ReplayCursor) => Promise<void>;
+  changed: (event: ArchiveNotification) => Promise<void>;
 }) {
   const query = new URLSearchParams({
     archive: mark.archive, epoch: mark.epoch,
@@ -171,7 +172,7 @@ export async function followChanges({
             throw new ReplayReset();
           }
           if (position.sequence > last) {
-            await changed(position);
+            await changed(event);
             last = position.sequence;
           }
         }

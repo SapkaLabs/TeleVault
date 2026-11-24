@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import { HttpError, accountId, auth, request, type BrowserGrant } from "./protocol";
 import { mediaUrl } from "./media";
-import { dateTime } from "./reader-api";
+import { useDisplayTime } from "./display-time";
 
 const kinds = z.enum(["projection", "reconciliation", "media", "backfill"]);
 const states = z.enum([
@@ -70,6 +70,7 @@ export function WorkPanel({
   backendKnown: boolean;
   account: Job["account"] | null;
 }) {
+  const { dateTime } = useDisplayTime();
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [after, setAfter] = useState(0);
   const [refresh, setRefresh] = useState(0);

@@ -3,6 +3,7 @@ import { type DashboardAccount, type DashboardSample } from "./reader-api";
 import { dashboardPath, viewerPath } from "./reader-route";
 import { type BrowserGrant, type ChatScope } from "./protocol";
 import { WorkPanel } from "./work";
+import { useDisplayTime } from "./display-time";
 
 export type Navigate = (path: string) => void;
 type Filter = "all" | "active" | "attention";
@@ -16,7 +17,6 @@ const connectionLabels: Record<DashboardAccount["connection"], string> = {
   interrupted: "Authorization interrupted", revoking: "Revocation pending",
 };
 const active = (account: DashboardAccount) => account.capture === "receiving" || account.capture === "backfilling";
-const displayTime = (value: string) => new Date(value).toLocaleString();
 
 export function Follow({ to, navigate, children, className, current, focusKey }: {
   to: string; navigate: Navigate; children: React.ReactNode; className?: string;
@@ -37,11 +37,20 @@ export function CaptureStatus({ account }: { account: DashboardAccount }) {
   </span>;
 }
 
+export function AccountIdentity({ account }: { account: Pick<DashboardAccount, "id" | "name"> }) {
+  return <span className="account-identity" data-account-color={account.id % 4}>
+    <span className="avatar" aria-hidden="true">{account.name.trim().slice(0, 2).toLocaleUpperCase()}</span>
+    <span>{account.name}</span>
+  </span>;
+}
+
 export function Dashboard({ grant, selected, sample, stale, error, retry, navigate, sequence, lock, mediaReady }: {
   grant: BrowserGrant; selected: ChatScope["account"] | null; sample: DashboardSample | null;
   stale: boolean; error: string; retry: () => void; navigate: Navigate; sequence: number | undefined;
   lock: () => void; mediaReady: boolean;
 }) {
+  const { dateTime } = useDisplayTime();
+  const displayTime = (value: string) => dateTime(Date.parse(value) / 1000);
   const [filter, setFilter] = useState<Filter>("all");
   const accounts = sample?.accounts ?? [];
   const account = selected === null ? null : accounts.find(item => item.id === selected);
@@ -97,7 +106,7 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
             <thead><tr><th scope="col">Account</th><th scope="col">Authorization</th><th scope="col">Capture</th>
               <th scope="col">Last capture</th><th scope="col"><span className="visually-hidden">Viewer</span></th></tr></thead>
             <tbody>{visible.map(item => <tr key={item.id}>
-              <th scope="row"><Follow to={dashboardPath(item.id)} navigate={navigate} focusKey={`work-${item.id}`}>{item.name}</Follow>
+              <th scope="row"><Follow to={dashboardPath(item.id)} navigate={navigate} focusKey={`work-${item.id}`}><AccountIdentity account={item} /></Follow>
                 <small>{item.selected_chats} selected {item.selected_chats === 1 ? "chat" : "chats"}</small></th>
               <td>{connectionLabels[item.connection]}</td>
               <td><CaptureStatus account={item} />{item.needs_attention && <small className="error">Needs attention</small>}
