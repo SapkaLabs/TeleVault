@@ -18,7 +18,7 @@ const job = z.object({
   account: accountId,
   original: z.nullable(z.object({
     id: z.int(),
-    mime: z.nullable(z.enum(["image/jpeg", "image/png", "audio/wav", "audio/ogg", "video/mp4"])),
+    mime: z.nullable(z.enum(["image/jpeg", "image/png", "image/gif", "image/webp", "audio/wav", "audio/ogg", "video/mp4"])),
   })),
   account_name: z.string(),
   kind: kinds,
@@ -163,6 +163,8 @@ function OriginalPreview({ source, mime }: {
   switch (mime) {
     case "image/jpeg":
     case "image/png":
+    case "image/gif":
+    case "image/webp":
       return <img className="original-preview" src={source} alt="Retained original" />;
     case "audio/wav":
     case "audio/ogg":

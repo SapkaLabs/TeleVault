@@ -102,6 +102,19 @@ internal static class ArchiveReaderEndpoints
             });
         }).WithName("ReadEditedMessages").WithSummary("List retained edited messages in an authorized chat");
 
+        chatReader.MapGet("/deleted", (HttpRequest request, long account, long chat, string? text, long? time, long? after,
+            CancellationToken cancellation) =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return Read(access, request, principal =>
+            {
+                if (time.HasValue != after.HasValue)
+                    throw new ArgumentException("Supply both deletion cursor fields.");
+                var cursor = time is { } stamp && after is { } observation ? new ReaderDeletedCursor(stamp, observation) : null;
+                return operations.DeletedMessages(principal, Scope(principal, account), chat, text, cursor);
+            });
+        }).WithName("ReadDeletedMessages").WithSummary("List messages with retained source deletions in an authorized chat");
+
         accountReader.MapPost("/search", async (HttpRequest request, long account, CancellationToken cancellation) =>
         {
             var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));

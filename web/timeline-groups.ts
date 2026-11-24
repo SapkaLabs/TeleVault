@@ -1,6 +1,19 @@
 import { type Message } from "./reader-api";
 
 type Groupable = Pick<Message, "anchor" | "outgoing" | "sender_key" | "sent_at" | "deleted">;
+type AlbumItem = Pick<Message, "anchor" | "album">;
+
+export function groupAlbums<T extends AlbumItem>(rows: readonly T[]) {
+  const groups: { start: number; rows: T[] }[] = [];
+  for (const [index, row] of rows.entries()) {
+    const last = groups.at(-1);
+    const previous = last?.rows.at(-1);
+    if (last && previous && row.album && row.album === previous.album && row.anchor.chat === previous.anchor.chat) {
+      last.rows.push(row);
+    } else groups.push({ start: index, rows: [row] });
+  }
+  return groups;
+}
 
 export function sameSenderRun(earlier: Groupable | undefined, later: Groupable | undefined, day: (time: number) => string) {
   if (!earlier || !later || earlier.deleted || later.deleted || earlier.sent_at === null || later.sent_at === null) return false;

@@ -60,6 +60,11 @@ internal sealed class MessageObservationRow : IAccountRow
     public bool Deleted { get; init; }
     public string? Body { get; init; }
     public string? TextEntities { get; init; }
+    public long? Album { get; init; }
+    public bool Forwarded { get; init; }
+    public TelegramPeerKind? ForwardKind { get; init; }
+    public SourcePeerId? ForwardPeer { get; init; }
+    public SourceMessageId? ForwardPost { get; init; }
     public long? SentAt { get; init; }
     public long? EditedAt { get; init; }
     public TelegramPeerKind? SenderKind { get; init; }
@@ -120,6 +125,10 @@ internal sealed class MediaRevision : IAccountRow
     public string? Mime { get; init; }
     public string? FileName { get; init; }
     public long? Length { get; init; }
+    public ArchivedMediaKind? DisplayKind { get; init; }
+    public int? Width { get; init; }
+    public int? Height { get; init; }
+    public double? DurationSeconds { get; init; }
     public byte[]? ProtectedLocator { get; init; }
     public byte[]? ProtectedMetadata { get; init; }
     public MessageObservationRow Observation { get; init; } = null!;

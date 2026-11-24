@@ -13,6 +13,7 @@ const logic = build({
       export * from "./reader-route";
       export * from "./rich-text";
       export * from "./edit-marker";
+      export * from "./inline-media";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -97,4 +98,13 @@ test("Editing one of two repeated words marks exactly one removal and keeps the 
   const parts = removedWords("Proof   proof proof ready", "Proof proof ready");
   assert.equal(parts.map(part => part.text).join(""), "Proof   proof proof ready");
   assert.deepEqual(parts.filter(part => part.removed).map(part => part.text), ["proof"]);
+});
+
+test("Album grouping keeps deleted members and scoped identities, and media reserves panorama space", async () => {
+  const { groupAlbums, previewSize } = await logic;
+  const asset = (chat, message, deleted = false) => ({ anchor: { chat, message }, album: "9223372036854775807", deleted });
+  const rows = [asset(91, 17), asset(91, 18, true), asset(92, 17)];
+  assert.deepEqual(groupAlbums(rows), [{ start: 0, rows: rows.slice(0, 2) }, { start: 2, rows: rows.slice(2) }]);
+  assert.deepEqual(previewSize(480, 120), { ratio: 4, width: 480, height: 120 });
+  assert.equal(previewSize(null, undefined).ratio, 4 / 3);
 });

@@ -50,7 +50,8 @@ internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte
         MapMedia(message.media, media, depth: 0);
         string body = message.message ?? string.Empty;
         var state = new PresentMessage(body, [.. media.Select(item => item.Media)], sent, edited,
-            outgoing, replyTo, sender, message.From is { } from ? display(from) : null, TextEntities(message.entities, body.Length));
+            outgoing, replyTo, sender, message.From is { } from ? display(from) : null, TextEntities(message.entities, body.Length),
+            ReadForward(message.fwd_from), message.grouped_id == 0 ? null : message.grouped_id);
 
         byte[] identity = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -63,6 +64,17 @@ internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte
             }).ToArray(),
         });
         return new MessageObservation(peer, message.id, position, ImmutableArray.Create(SHA256.HashData(identity)), state);
+    }
+
+    private static CapturedForward? ReadForward(MessageFwdHeader? header)
+    {
+        if (header is null)
+            return null;
+        if (header.saved_from_msg_id > 0 && ReadPeer(header.saved_from_peer) is { } saved)
+            return new CapturedForward(saved, header.saved_from_msg_id);
+        var source = ReadPeer(header.from_id);
+        return new CapturedForward(source, source?.Kind == TelegramPeerKind.Channel && header.channel_post > 0
+            ? header.channel_post : null);
     }
 
     private static ImmutableArray<ArchivedTextEntity> TextEntities(MessageEntity[]? entities, int textLength)
@@ -180,7 +192,15 @@ internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte
             {
                 id = photo.id, access_hash = photo.access_hash, file_reference = photo.file_reference ?? [], thumb_size = size.Type,
             };
-            AddOriginal(media, CapturedMediaKind.Photo, photo.id, photo.dc_id, location, "image/jpeg", null, size.FileSize);
+            var (width, height) = size switch
+            {
+                PhotoSize dimensions => (dimensions.w, dimensions.h),
+                PhotoSizeProgressive dimensions => (dimensions.w, dimensions.h),
+                PhotoCachedSize dimensions => (dimensions.w, dimensions.h),
+                _ => (0, 0),
+            };
+            AddOriginal(media, CapturedMediaKind.Photo, photo.id, photo.dc_id, location, "image/jpeg", null, size.FileSize,
+                ArchivedMediaKind.Photo, width, height);
         }
         else
             media.Add(new Attachment(new CapturedMedia(CapturedMediaKind.Photo, null, null, null, null)));
@@ -194,8 +214,19 @@ internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte
             {
                 id = document.id, access_hash = document.access_hash, file_reference = document.file_reference ?? [], thumb_size = string.Empty,
             };
+            var video = document.attributes?.OfType<DocumentAttributeVideo>().FirstOrDefault();
+            var image = document.attributes?.OfType<DocumentAttributeImageSize>().FirstOrDefault();
+            var audio = document.attributes?.OfType<DocumentAttributeAudio>().FirstOrDefault();
+            var kind = document.attributes?.Any(item => item is DocumentAttributeSticker) == true ? ArchivedMediaKind.Sticker
+                : video?.flags.HasFlag(DocumentAttributeVideo.Flags.round_message) == true ? ArchivedMediaKind.RoundVideo
+                : document.attributes?.Any(item => item is DocumentAttributeAnimated) == true || document.mime_type == "image/gif"
+                    ? ArchivedMediaKind.Animation
+                : video is not null ? ArchivedMediaKind.Video
+                : audio is not null ? audio.flags.HasFlag(DocumentAttributeAudio.Flags.voice) ? ArchivedMediaKind.Voice : ArchivedMediaKind.Audio
+                : ArchivedMediaKind.File;
             AddOriginal(media, CapturedMediaKind.Document, document.id, document.dc_id, location,
-                document.mime_type, document.Filename, document.size);
+                document.mime_type, document.Filename, document.size, kind, video?.w ?? image?.w ?? 0,
+                video?.h ?? image?.h ?? 0, video?.duration ?? audio?.duration);
         }
         else
             media.Add(new Attachment(new CapturedMedia(CapturedMediaKind.Document, null, null, null, null)));
@@ -215,11 +246,13 @@ internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte
     }
 
     private void AddOriginal(List<Attachment> items, CapturedMediaKind kind, long id, int dc, InputFileLocationBase location,
-        string? mime, string? name, long length)
+        string? mime, string? name, long length, ArchivedMediaKind display, int width, int height, double? duration = null)
     {
         var locator = dc > 0 && length >= 0
             ? protect(TelegramCaptureSecret.OriginalReference, Encode(location, dc)) : ImmutableArray<byte>.Empty;
-        items.Add(new Attachment(new CapturedMedia(kind, id, mime, name, length >= 0 ? length : null, locator)));
+        items.Add(new Attachment(new CapturedMedia(kind, id, mime, name, length >= 0 ? length : null, locator,
+            DisplayKind: display, Width: width is > 0 and <= 32768 ? width : null, Height: height is > 0 and <= 32768 ? height : null,
+            DurationSeconds: duration is > 0 and < double.PositiveInfinity ? duration : null)));
     }
 
     private void AddEvidence(IObject value, List<Attachment> items)

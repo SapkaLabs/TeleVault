@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
@@ -240,15 +241,47 @@ internal sealed partial class ArchiveOperations
                 .Select(row => new { row.PeerId, row.SourceId }).Take(1).AsEnumerable()
                 .Select(row => new ReaderAnchor(row.PeerId.Value, row.SourceId.Value)).FirstOrDefault();
             bool older = rows.Count > 0 && Bound(conversation, route, route.Key(rows[0].Anchor), older: true).Any();
+            int arrivals = query.SeenThrough is { } seen
+                ? Bound(conversation, route, route.Key(seen), older: false).Where(row => !row.Observation.Deleted).Take(100).Count()
+                : 0;
             var media = ReaderMediaFor(db, scope, rows.Select(row => new ObservationId(row.Observation)).ToArray());
             var replies = ReaderReplies(db, scope, rows);
+            var forwards = ReaderForwards(db, scope, rows);
             return new ReaderTimeline(scope.AccountId, chat, summary, rows.Select(row => row with
             {
                 Media = media.GetValueOrDefault(new(row.Observation), []),
                 Reply = row.ReplyTo is { } reply ? replies.GetValueOrDefault(new(row.Anchor.Chat, reply)) : null,
+                Forward = row.ForwardSource is { } forward ? forwards.GetValueOrDefault(forward) ?? new(null, null) : null,
             }).ToArray(),
-                older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration);
+                older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals);
         });
+    }
+
+    private static Dictionary<ReaderForwardSource, ReaderForward> ReaderForwards(ArchiveDbContext db, AccountArchive scope, List<ReaderMessage> rows)
+    {
+        var sources = rows.Select(row => row.ForwardSource).OfType<ReaderForwardSource>()
+            .Where(item => item.Kind.HasValue && item.Peer.HasValue).ToHashSet();
+        if (sources.Count == 0)
+            return [];
+        var sourceIds = sources.Select(item => new SourcePeerId(item.Peer!.Value)).Distinct().ToArray();
+        var peers = ReaderPeers(db, scope).Where(peer => sourceIds.Contains(peer.SourceId))
+            .Select(peer => new { peer.Id, peer.Kind, peer.SourceId, peer.Name }).AsEnumerable()
+            .ToDictionary(peer => (peer.Kind, peer.SourceId.Value));
+        var originalIds = sources.Where(item => item.Post.HasValue).Select(item => new SourceMessageId(item.Post!.Value)).Distinct().ToArray();
+        var peerIds = peers.Values.Select(peer => peer.Id).ToArray();
+        var originals = db.InAccount<CurrentConversation>(scope)
+            .Where(row => peerIds.Contains(row.PeerId) && originalIds.Contains(row.SourceId))
+            .Select(row => new { row.PeerId, row.SourceId }).AsEnumerable()
+            .Select(row => new ReaderAnchor(row.PeerId.Value, row.SourceId.Value)).ToHashSet();
+        var forwards = new Dictionary<ReaderForwardSource, ReaderForward>();
+        foreach (var item in sources)
+        {
+            if (!peers.TryGetValue((item.Kind!.Value, item.Peer!.Value), out var peer))
+                continue;
+            var anchor = item.Post is { } post ? new ReaderAnchor(peer.Id.Value, post) : null;
+            forwards[item] = new(peer.Name, anchor is not null && originals.Contains(anchor) ? anchor : null);
+        }
+        return forwards;
     }
 
     private static Dictionary<ReaderAnchor, ReaderReply> ReaderReplies(ArchiveDbContext db, AccountArchive scope, List<ReaderMessage> rows)
@@ -295,11 +328,13 @@ internal sealed partial class ArchiveOperations
             ? conversation.OrderByDescending(row => row.PeerId != route.First).ThenByDescending(row => row.SourceId)
             : conversation.OrderBy(row => row.PeerId != route.First).ThenBy(row => row.SourceId);
         var versions = db.InAccount<MessageObservationRow>(route.Scope);
+        var media = db.InAccount<MediaRevision>(route.Scope);
         var results = ordered.Take(limit).Select(row => new
         {
             row.PeerId, row.SourceId, row.ObservationId, row.SentAt, row.Observation.Body, row.Observation.EditedAt,
             row.Observation.Batch.ObservedAt, row.Observation.SenderDisplay, row.Observation.Outgoing, row.Observation.ReplyTo,
-            row.Observation.SenderKind, row.Observation.SenderId, row.Observation.TextEntities,
+            row.Observation.SenderKind, row.Observation.SenderId, row.Observation.TextEntities, row.Observation.Album,
+            row.Observation.Forwarded, row.Observation.ForwardKind, row.Observation.ForwardPeer, row.Observation.ForwardPost,
             row.Observation.Deleted, Versions = versions.Count(version => version.MessageId == row.MessageId),
             PriorSender = row.Observation.Deleted
                 ? versions.Where(v => v.MessageId == row.MessageId && v.Id < row.ObservationId &&
@@ -311,11 +346,28 @@ internal sealed partial class ArchiveOperations
                     !v.Deleted && v.Disposition == ObservationDisposition.Current).OrderByDescending(v => v.Id)
                     .Select(v => v.Outgoing).FirstOrDefault()
                 : null,
+            PriorAlbum = row.Observation.Deleted
+                ? versions.Where(v => v.MessageId == row.MessageId && v.Id < row.ObservationId &&
+                    !v.Deleted && v.Disposition == ObservationDisposition.Current).OrderByDescending(v => v.Id)
+                    .Select(v => v.Album).FirstOrDefault()
+                : null,
+            PriorMediaKind = row.Observation.Deleted
+                ? (from version in versions
+                   join attachment in media on version.Id equals attachment.ObservationId
+                   where version.MessageId == row.MessageId && version.Id < row.ObservationId &&
+                         !version.Deleted && version.Disposition == ObservationDisposition.Current
+                   orderby version.Id descending, attachment.Position
+                   select attachment.DisplayKind ?? (attachment.Kind == CapturedMediaKind.Photo
+                       ? ArchivedMediaKind.Photo : attachment.Kind == CapturedMediaKind.Document
+                       ? ArchivedMediaKind.File : ArchivedMediaKind.Other)).Select(kind => (ArchivedMediaKind?)kind).FirstOrDefault()
+                : null,
         }).AsEnumerable().Select(row => new ReaderMessage(new(row.PeerId.Value, row.SourceId.Value), row.ObservationId.Value,
             row.Body, row.SentAt, row.EditedAt, row.ObservedAt, row.SenderDisplay ?? row.PriorSender,
             row.Outgoing ?? row.PriorOutgoing, row.ReplyTo?.Value, row.Deleted, row.Versions, [],
             row.SenderKind is { } kind && row.SenderId is { } id ? $"{(int)kind}:{id.Value}" : null,
-            ReadTextEntities(row.TextEntities))).ToList();
+            ReadTextEntities(row.TextEntities), Album: (row.Album ?? row.PriorAlbum)?.ToString(CultureInfo.InvariantCulture),
+            DeletedMediaKind: row.PriorMediaKind,
+            ForwardSource: row.Forwarded ? new(row.ForwardKind, row.ForwardPeer?.Value, row.ForwardPost?.Value) : null)).ToList();
         if (older)
             results.Reverse();
         return results;
@@ -376,6 +428,39 @@ internal sealed partial class ArchiveOperations
         });
     }
 
+    public ReaderDeletedPage ReadDeletedMessages(AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after)
+    {
+        const int pageSize = 20;
+        string? filter = text?.Trim().ToLowerInvariant();
+        if (filter?.Length > 128 || after is { Observation: <= 0 })
+            throw new ArgumentException("Invalid deleted message filter.");
+        return _database.Read(db =>
+        {
+            RequireChat(db, scope, chat);
+            var route = ReadRoute(db, scope, chat);
+            var retained = db.InAccount<SearchDocument>(scope);
+            var deleted = from row in Conversation(db, route)
+                          where row.Observation.Deleted
+                          join document in retained on row.MessageId equals document.MessageId into documents
+                          from document in documents.DefaultIfEmpty()
+                          select new { row.PeerId, row.SourceId, row.ObservationId, row.Observation.Batch.ObservedAt, document.Body };
+            if (!string.IsNullOrEmpty(filter))
+                deleted = deleted.Where(row => row.Body != null && row.Body.ToLower().Contains(filter));
+            int count = deleted.Count();
+            if (after is { } cursor)
+            {
+                var observation = new ObservationId(cursor.Observation);
+                deleted = deleted.Where(row => row.ObservedAt < cursor.ObservedAt ||
+                    row.ObservedAt == cursor.ObservedAt && row.ObservationId < observation);
+            }
+            var rows = deleted.OrderByDescending(row => row.ObservedAt).ThenByDescending(row => row.ObservationId).Take(pageSize + 1)
+                .AsEnumerable().Select(row => new ReaderDeletedMessage(new(row.PeerId.Value, row.SourceId.Value),
+                    row.ObservationId.Value, TruncatePreview(row.Body), row.ObservedAt)).ToArray();
+            var last = rows.Length > pageSize ? rows[pageSize - 1] : null;
+            return new ReaderDeletedPage(count, rows.Take(pageSize).ToArray(), last is null ? null : new(last.ObservedAt, last.Observation));
+        });
+    }
+
     public ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation) =>
         History(scope, anchor, null, true, observation);
 
@@ -396,7 +481,16 @@ internal sealed partial class ArchiveOperations
                     .Select(row => (ObservationId?)row.ObservationId)
                     .SingleOrDefault()?.Value;
                 if (observation is null)
-                    return new ReaderHistory(scope.AccountId, anchor, [], null);
+                {
+                    if (!db.InAccount<CurrentConversation>(scope).Any(row => row.PeerId == chat && row.SourceId == source && row.Observation.Deleted))
+                        return new ReaderHistory(scope.AccountId, anchor, [], null);
+                    var prior = history.Where(row => row.Message.PeerId == chat && row.Message.SourceId == source &&
+                        !row.Deleted && row.Disposition == ObservationDisposition.Current)
+                        .OrderByDescending(row => row.Id).Select(row => (ObservationId?)row.Id).FirstOrDefault();
+                    observation = prior?.Value;
+                    if (observation is null)
+                        return new ReaderHistory(scope.AccountId, anchor, [], null);
+                }
             }
 
             var start = new ObservationId(after ?? 0);
@@ -469,18 +563,22 @@ internal sealed partial class ArchiveOperations
                    orderby media.ObservationId, media.Position
                    select new
                    {
-                       media.Id, media.ObservationId, media.Position, media.FileName,
+                       media.Id, media.ObservationId, media.Position, media.FileName, media.Kind, media.DisplayKind,
+                       media.Length, media.Width, media.Height, media.DurationSeconds,
                        HasLocator = media.ProtectedLocator != null,
                        Damaged = media.Acquisition != null && media.Acquisition!.Damaged,
                        Phase = media.Acquisition == null ? null : (MediaRecoveryPhase?)media.Acquisition!.Phase,
                        Preview = media.Acquisition == null ? null : media.Acquisition!.Preview,
                        Status = job == null ? null : (ArchiveJobStatus?)job.Status,
+                       Condition = job == null ? null : job.Condition,
                        peer.Selected, control.Paused, control.SourceEnabled,
                    };
         return rows.AsEnumerable().GroupBy(row => row.ObservationId).ToDictionary(group => group.Key,
             group => (IReadOnlyList<ReaderMedia>)group.Select(row => new ReaderMedia(row.Id.Value, row.FileName,
                 row.Preview?.Mime(), MediaAvailability(row.Status, row.Damaged, row.Phase, row.HasLocator,
-                    row.Selected, row.Paused, row.SourceEnabled))).ToArray());
+                    row.Selected, row.Paused, row.SourceEnabled), row.DisplayKind ?? (row.Kind == CapturedMediaKind.Photo
+                    ? ArchivedMediaKind.Photo : row.Kind == CapturedMediaKind.Document ? ArchivedMediaKind.File : ArchivedMediaKind.Other),
+                row.Length, row.Width, row.Height, row.DurationSeconds, row.Condition)).ToArray());
     }
 
     private static ReaderMediaAvailability MediaAvailability(ArchiveJobStatus? status, bool damaged, MediaRecoveryPhase? phase,

@@ -39,7 +39,7 @@ test("Dashboard, viewer, chat and message resolve on Back, Forward and reload", 
   assert.deepEqual(routes.open(messagePath).target, { kind: "messages", id: 17 });
   assert.deepEqual(readRoute(messagePath), routes.current());
   browser.move(-1);
-  assert.deepEqual(routes.current(), { kind: "viewer", account: 2, chat: 91, target: null, search: null, folder: null, edited: false });
+  assert.deepEqual(routes.current(), { kind: "viewer", account: 2, chat: 91, target: null, search: null, folder: null, filter: null });
   browser.move(-1);
   assert.equal(routes.current().chat, null);
   browser.move(-1);
@@ -57,10 +57,11 @@ test("Account work, configuration, topic and search retain their scope", async (
   assert.deepEqual(readRoute("/", "?account=2"), { kind: "dashboard", selected: 2 });
   assert.deepEqual(readRoute("/configuration/telegram-accounts"), { kind: "configuration", section: "telegram-accounts" });
   assert.deepEqual(readRoute("/2/91/topics/17", "?search=chat"),
-    { kind: "viewer", account: 2, chat: 91, target: { kind: "topics", id: 17 }, search: "chat", folder: null, edited: false });
+    { kind: "viewer", account: 2, chat: 91, target: { kind: "topics", id: 17 }, search: "chat", folder: null, filter: null });
   assert.deepEqual(readRoute("/2/91", "?folder=archived"),
-    { kind: "viewer", account: 2, chat: 91, target: null, search: null, folder: "archived", edited: false });
-  assert.equal(readRoute("/2/91", "?show=edited").edited, true);
+    { kind: "viewer", account: 2, chat: 91, target: null, search: null, folder: "archived", filter: null });
+  assert.equal(readRoute("/2/91", "?show=edited").filter, "edited");
+  assert.equal(readRoute("/2/91", "?show=deleted").filter, "deleted");
   assert.equal(readRoute("/2", "?folder=8").folder, 8);
   for (const invalid of ["/api/v1/reader/dashboard", "/2/0", "/2/91/17", "/2/91/messages", "/9007199254740993", "/2/91/messages/17/other"]) {
     assert.equal(readRoute(invalid).kind, "missing", invalid);

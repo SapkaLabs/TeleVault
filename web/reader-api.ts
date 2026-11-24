@@ -27,10 +27,16 @@ const textEntity = z.object({
   offset: z.int(), length: z.int(), value: text,
 });
 const archivedEntities = z.optional(z.nullable(z.array(textEntity)));
+const mediaKind = z.enum(["photo", "video", "animation", "round_video", "sticker", "voice", "audio", "file", "other"]);
 const media = z.object({
   id: z.int(), name: text,
-  preview: z.nullable(z.enum(["image/jpeg", "image/png", "audio/wav", "audio/ogg", "video/mp4"])),
+  preview: z.nullable(z.enum(["image/jpeg", "image/png", "image/gif", "image/webp", "audio/wav", "audio/ogg", "video/mp4"])),
   state: z.enum(["pending", "downloading", "waiting", "paused", "repair", "unavailable", "available"]),
+  kind: z.optional(z.nullable(mediaKind)),
+  length: z.optional(timestamp), width: z.optional(timestamp), height: z.optional(timestamp),
+  duration_seconds: z.optional(z.nullable(z.number())),
+  condition: z.optional(z.nullable(z.enum(["offline", "telegram", "storage_pressure", "storage_missing",
+    "authorization", "historical_bytes", "integrity_repair"]))),
 });
 const row = z.object({
   anchor, observation: z.int(), text, sent_at: timestamp, edited_at: timestamp, observed_at: timestamp,
@@ -39,10 +45,14 @@ const row = z.object({
   sender_key: z.optional(text),
   entities: archivedEntities,
   reply: z.optional(z.nullable(z.object({ anchor, sender: text, excerpt: text, deleted: z.boolean() }))),
+  album: z.optional(text),
+  forward: z.optional(z.nullable(z.object({ source_name: text, anchor: z.nullable(anchor) }))),
+  deleted_media_kind: z.optional(z.nullable(mediaKind)),
 });
 const timeline = z.object({
   account: accountId, chat: chatId, summary: chatView, rows: z.array(row), older: z.boolean(),
   newer: z.boolean(), newest: z.nullable(anchor), migration: z.nullable(migrationView),
+  arrivals: z.optional(z.int()),
 });
 const sharedMedia = z.object({
   groups: z.array(z.object({ anchor, observation: z.int(), media: z.array(media) })),
@@ -63,6 +73,12 @@ const editedPage = z.object({
   count: z.int(),
   messages: z.array(z.object({ anchor, observation: z.int(), text, edited_at: z.int() })),
   next: z.nullable(editedCursor),
+});
+const deletedCursor = z.object({ observed_at: z.int(), observation: z.int() });
+const deletedPage = z.object({
+  count: z.int(),
+  messages: z.array(z.object({ anchor, observation: z.int(), text, observed_at: z.int() })),
+  next: z.nullable(deletedCursor),
 });
 const hit = z.object({
   key: z.int(), anchor, observation: z.int(), chat_name: z.string(), text: z.string(), sent_at: timestamp, deleted: z.boolean(),
@@ -102,7 +118,12 @@ export type TimelinePage = { page: "latest" } | { page: "before" | "after" | "ar
 export type Message = z.infer<typeof row>;
 export type Media = z.infer<typeof media>;
 export type TextEntity = z.infer<typeof textEntity>;
-export type EditedPage = z.infer<typeof editedPage>;
+type ChangeCursor = { time: number; observation: number };
+export type ChangedPage = {
+  count: number;
+  messages: { anchor: Anchor; observation: number; text: string | null; time: number }[];
+  next: ChangeCursor | null;
+};
 export type SharedMedia = z.infer<typeof sharedMedia>;
 export type History = z.infer<typeof history>;
 export type Hit = z.infer<typeof hit>;
@@ -153,8 +174,8 @@ export const loadChatGroups = (grant: BrowserGrant, account: ChatScope["account"
 export const resolveTelegramLink = (grant: BrowserGrant, account: ChatScope["account"], link: string, signal: AbortSignal) =>
   load(anchor, grant, `${accountPath(account)}/telegram-message-link`, signal, { method: "POST", data: { link } });
 
-export const loadTimeline = (grant: BrowserGrant, scope: ChatScope, page: TimelinePage, signal: AbortSignal) =>
-  load(timeline, grant, chatPath(scope), signal, { method: "POST", data: page });
+export const loadTimeline = (grant: BrowserGrant, scope: ChatScope, page: TimelinePage, signal: AbortSignal, seen?: Anchor) =>
+  load(timeline, grant, chatPath(scope), signal, { method: "POST", data: seen ? { ...page, seen_through: seen } : page });
 
 export const loadSharedMedia = (grant: BrowserGrant, scope: ChatScope, after: number | null, signal: AbortSignal) =>
   load(sharedMedia, grant, `${chatPath(scope)}/media${after === null ? "" : `?after=${after}`}`, signal);
@@ -168,13 +189,22 @@ export const loadRetained = (grant: BrowserGrant, account: ChatScope["account"],
 export const loadPreviousEdit = (grant: BrowserGrant, account: ChatScope["account"], key: Anchor, current: number, signal: AbortSignal) =>
   load(editPreview, grant, `${chatPath({ account, chat: key.chat })}/messages/${key.message}/previous-edit?current=${current}`, signal);
 
-export function loadEdited(grant: BrowserGrant, scope: ChatScope, text: string, after: EditedPage["next"], signal: AbortSignal) {
+export async function loadChanged(grant: BrowserGrant, scope: ChatScope, kind: "edited" | "deleted", text: string,
+  after: ChangeCursor | null, signal: AbortSignal): Promise<ChangedPage> {
   const params = new URLSearchParams({ text });
   if (after) {
-    params.set("time", String(after.edited_at));
+    params.set("time", String(after.time));
     params.set("after", String(after.observation));
   }
-  return load(editedPage, grant, `${chatPath(scope)}/edited?${params}`, signal);
+  const path = `${chatPath(scope)}/${kind}?${params}`;
+  if (kind === "edited") {
+    const page = await load(editedPage, grant, path, signal);
+    return { count: page.count, messages: page.messages.map(row => ({ ...row, time: row.edited_at })),
+      next: page.next && { observation: page.next.observation, time: page.next.edited_at } };
+  }
+  const page = await load(deletedPage, grant, path, signal);
+  return { count: page.count, messages: page.messages.map(row => ({ ...row, time: row.observed_at })),
+    next: page.next && { observation: page.next.observation, time: page.next.observed_at } };
 }
 
 export const searchArchive = (

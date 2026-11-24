@@ -4,19 +4,34 @@ import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadHistory, loadRetained, loadSharedMedia, type Anchor, type History, type Media, type SharedMedia } from "./reader-api";
 import { useDisplayTime } from "./display-time";
 import { RichText } from "./rich-text";
+import { InlineMedia } from "./inline-media";
 
 const mediaLabels: Record<Media["state"], string> = {
   pending: "Waiting to download",
   downloading: "Downloading",
   waiting: "Waiting for a condition",
   paused: "Paused",
-  repair: "Needs attention",
-  unavailable: "Original unavailable",
+  repair: "Storage fault. The original needs repair.",
+  unavailable: "Original was not captured",
   available: "Verified original",
 };
 
-export function MediaList({ items, account, ready, empty }: {
-  items: Media[]; account: ChatScope["account"]; ready: boolean; empty?: string;
+const contentLabels: Record<NonNullable<Media["kind"]>, string> = {
+  photo: "Photo", video: "Video", animation: "Animation", round_video: "Video message",
+  sticker: "Sticker", voice: "Voice message", audio: "Audio", file: "File", other: "Attachment",
+};
+
+export function contentLabel(kind: Media["kind"]) {
+  return kind ? contentLabels[kind] : "Retained attachment";
+}
+const conditionLabels: Record<NonNullable<Media["condition"]>, string> = {
+  offline: "Waiting for connectivity", telegram: "Waiting for Telegram", storage_pressure: "Waiting for free disk space",
+  storage_missing: "Archive volume unavailable", authorization: "Waiting for Telegram authorization",
+  historical_bytes: "Earlier bytes unavailable from Telegram", integrity_repair: "Storage integrity needs attention",
+};
+
+export function MediaList({ items, account, ready, empty, inline }: {
+  items: Media[]; account: ChatScope["account"]; ready: boolean; empty?: string; inline?: boolean;
 }) {
   const [preview, setPreview] = useState<Set<number>>(() => new Set());
   if (!items.length) return empty ? <p className="note">{empty}</p> : null;
@@ -24,11 +39,18 @@ export function MediaList({ items, account, ready, empty }: {
     const available = item.state === "available" && ready;
     const source = mediaUrl(account, item.id, true);
     const open = available && item.preview && preview.has(item.id);
-    return <div key={item.id} className="media-item">
-      <span className="media-name">{item.name ?? "Retained attachment"}</span>
-      <span className="note">{mediaLabels[item.state]}</span>
+    const visual = Boolean(inline && (item.preview?.startsWith("image/") || item.preview === "video/mp4" ||
+      item.kind && ["photo", "video", "animation", "round_video", "sticker"].includes(item.kind)));
+    const playable = visual && available && Boolean(item.preview);
+    const label = item.name ?? contentLabel(item.kind);
+    return <div key={item.id} className="media-item" data-state={item.state}>
+      {playable && <InlineMedia item={item} label={label} source={source} />}
+      {visual && !playable && <div className="media-placeholder"><span>{label}</span></div>}
+      {!playable && <span className="media-name">{label}</span>}
+      <span className="note">{item.condition ? conditionLabels[item.condition] : mediaLabels[item.state]}
+        {item.length != null && ` · ${item.length.toLocaleString()} bytes`}</span>
       {available && <a href={mediaUrl(account, item.id)}>Save original</a>}
-      {available && item.preview && <button className="quiet" aria-expanded={Boolean(open)} onClick={() => {
+      {!playable && available && item.preview && <button className="quiet" aria-expanded={Boolean(open)} onClick={() => {
         setPreview(current => {
           const next = new Set(current);
           if (next.has(item.id)) next.delete(item.id);

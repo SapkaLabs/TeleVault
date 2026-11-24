@@ -46,18 +46,24 @@ internal sealed record ReaderAnchor(long Chat, long Message);
 
 internal enum ReaderTimelinePage { Latest, Before, After, Around }
 
-internal sealed record ReaderTimelineQuery(ReaderTimelinePage Page, ReaderAnchor? Anchor = null);
+internal sealed record ReaderTimelineQuery(ReaderTimelinePage Page, ReaderAnchor? Anchor = null, ReaderAnchor? SeenThrough = null);
 
 internal enum ReaderMediaAvailability { Pending, Downloading, Waiting, Paused, Repair, Unavailable, Available }
-internal sealed record ReaderMedia(long Id, string? Name, string? Preview, ReaderMediaAvailability State);
+internal sealed record ReaderMedia(long Id, string? Name, string? Preview, ReaderMediaAvailability State,
+    ArchivedMediaKind? Kind = null, long? Length = null, int? Width = null, int? Height = null, double? DurationSeconds = null,
+    ArchiveJobCondition? Condition = null);
 internal sealed record ReaderReply(ReaderAnchor Anchor, string? Sender, string? Excerpt, bool Deleted);
+internal sealed record ReaderForward(string? SourceName, ReaderAnchor? Anchor);
+internal sealed record ReaderForwardSource(TelegramPeerKind? Kind, long? Peer, long? Post);
 
 internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, string? Text, long? SentAt, long? EditedAt,
     long? ObservedAt, string? Sender, bool? Outgoing, long? ReplyTo, bool Deleted, long Revisions, IReadOnlyList<ReaderMedia> Media,
-    string? SenderKey = null, IReadOnlyList<ArchivedTextEntity>? Entities = null, ReaderReply? Reply = null);
+    string? SenderKey = null, IReadOnlyList<ArchivedTextEntity>? Entities = null, ReaderReply? Reply = null,
+    string? Album = null, ReaderForward? Forward = null, ArchivedMediaKind? DeletedMediaKind = null,
+    [property: JsonIgnore] ReaderForwardSource? ForwardSource = null);
 
 internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summary, IReadOnlyList<ReaderMessage> Rows,
-    bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration);
+    bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration, int Arrivals = 0);
 
 internal enum ReaderProvenance { Legacy = 0, Live = 1, Backfill = 2, Reconciliation = 3 }
 internal enum ReaderResolution { Confirmed, Historical, Unresolved }
@@ -69,6 +75,9 @@ internal sealed record ReaderEditPreview(string? Text, long? ObservedAt);
 internal sealed record ReaderEditedCursor(long EditedAt, long Observation);
 internal sealed record ReaderEditedMessage(ReaderAnchor Anchor, long Observation, string? Text, long EditedAt);
 internal sealed record ReaderEditedPage(int Count, IReadOnlyList<ReaderEditedMessage> Messages, ReaderEditedCursor? Next);
+internal sealed record ReaderDeletedCursor(long ObservedAt, long Observation);
+internal sealed record ReaderDeletedMessage(ReaderAnchor Anchor, long Observation, string? Text, long ObservedAt);
+internal sealed record ReaderDeletedPage(int Count, IReadOnlyList<ReaderDeletedMessage> Messages, ReaderDeletedCursor? Next);
 
 internal sealed record ReaderMediaGroup(ReaderAnchor Anchor, long Observation, IReadOnlyList<ReaderMedia> Media);
 internal sealed record ReaderSharedMedia(IReadOnlyList<ReaderMediaGroup> Groups, long? Next);

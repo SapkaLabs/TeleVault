@@ -387,6 +387,26 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .messages > li[data-outgoing="true"] .edit-preview { inset-inline-start: auto; inset-inline-end: 0; }
 .edit-preview-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .edit-preview del { color: var(--danger); }
+.forwarded-source { color: var(--pine); background: transparent; border: 0; padding: .25rem 0; text-decoration: underline; }
+.media-item[data-state="repair"] .note { color: var(--danger); }
+.inline-media, .media-placeholder { display: grid; place-items: center; position: relative; width: min(100%, 30rem); max-height: 23rem;
+  overflow: hidden; border-radius: .5rem; background: var(--raised); flex: 1 0 100%; }
+.inline-media > :is(img, video) { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.inline-media[data-round="true"] { width: min(100%, 13rem); flex-basis: auto; border-radius: 50%; }
+.inline-media[data-round="true"] video { object-fit: cover; }
+.round-sound { position: absolute; inset-block-start: .5rem; }
+.media-placeholder { aspect-ratio: 4 / 3; color: var(--muted); }
+.messages > li.media-album { max-width: min(100%, 42rem); }
+.album-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; list-style: none; padding: 0; }
+.album-tiles[data-size="3"] > li:first-child { grid-column: 1 / -1; }
+.album-tiles[data-size="5"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.album-tiles > li { border: 1px solid var(--line); border-radius: .5rem; padding: .45rem; min-width: 0; }
+.album-tiles .media-item { padding: 0; border: 0; }
+.album-tiles .inline-media { max-height: 14rem; }
+@media (max-width: 48rem) {
+  .inline-media, .media-placeholder { max-height: 15rem; }
+  .album-tiles[data-size="5"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .spoiler button { padding: .05rem .2rem; border: 0; border-radius: .2rem; background: var(--selection); color: var(--pine); }
 .spoiler button[aria-expanded="false"] { color: transparent; user-select: none; }
 .spoiler button[aria-expanded="false"]:focus-visible { outline-offset: 2px; }

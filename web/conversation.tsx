@@ -4,9 +4,9 @@ import {
   keyOf, loadTimeline,
   type Anchor, type Hit, type Message, type Timeline, type TimelinePage,
 } from "./reader-api";
-import { ChatMedia, MediaList, ObservationHistory } from "./reader-context";
+import { ChatMedia, contentLabel, MediaList, ObservationHistory } from "./reader-context";
 import { useDisplayTime } from "./display-time";
-import { peerKind, sameSenderRun } from "./timeline-groups";
+import { groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
 import { CopyMessageLink } from "./message-link";
 import { RichText } from "./rich-text";
 import { EditMarker } from "./edit-marker";
@@ -65,7 +65,9 @@ export function Conversation({
   const restoration = useRef<Scroll | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const contextTitle = useRef<HTMLHeadingElement>(null);
-  const [unseen, setUnseen] = useState(false);
+  const [unseen, setUnseen] = useState(0);
+  const [away, setAway] = useState(false);
+  const seen = useRef<Anchor | null>(null);
   const action = useRef<((page: TimelinePage, mode: "replace" | "before" | "after" | "refresh") => void) | null>(null);
 
   useEffect(() => {
@@ -76,7 +78,7 @@ export function Conversation({
       pending.current = controller;
       setError("");
       if (mode !== "refresh") setLoading(true);
-      void loadTimeline(grant, scope, page, controller.signal).then(result => {
+      void loadTimeline(grant, scope, page, controller.signal, seen.current ?? undefined).then(result => {
         if (controller.signal.aborted || result.account !== scope.account || result.chat !== scope.chat) return;
         const prior = stateRef.current;
         const position = list.current && readingPosition(list.current);
@@ -97,7 +99,10 @@ export function Conversation({
         }
         stateRef.current = result;
         setState(result);
-        setUnseen(result.newer);
+        if (!seen.current || page.page === "latest") {
+          seen.current = result.newest;
+          setUnseen(0);
+        } else setUnseen(result.arrivals ?? 0);
       }).catch((failure: unknown) => {
         if (controller.signal.aborted) return;
         if (failure instanceof HttpError && failure.status === 401) lock();
@@ -131,6 +136,7 @@ export function Conversation({
     if (!frame || !restore || !frame.clientHeight) return;
     if (restore.kind === "bottom") {
       frame.scrollTop = frame.scrollHeight;
+      setAway(false);
       return;
     }
     const row = Array.from(frame.querySelectorAll<HTMLElement>("[data-message]"))
@@ -143,6 +149,17 @@ export function Conversation({
       frame.scrollTop += row.getBoundingClientRect().top - frame.getBoundingClientRect().top - restore.offset;
     }
   }, [state]);
+
+  function followReadingPosition() {
+    const frame = list.current;
+    if (!frame) return;
+    const scrolledUp = frame.scrollHeight - frame.clientHeight - frame.scrollTop >= 36;
+    setAway(scrolledUp);
+    if (!scrolledUp && !stateRef.current?.newer) {
+      seen.current = stateRef.current?.newest ?? null;
+      setUnseen(0);
+    }
+  }
 
   useLayoutEffect(() => { if (context) contextTitle.current?.focus(); }, [context]);
   useEffect(() => {
@@ -178,6 +195,55 @@ export function Conversation({
   const first = state?.rows[0];
   const last = state?.rows.at(-1);
   const migration = state?.migration;
+  function renderMessage(row: Message, index: number, rows: Message[], albumTile = false) {
+    const key = keyOf(row.anchor);
+    const prior = rows[index - 1];
+    const starts = !sameSenderRun(prior, row, day);
+    const ends = !sameSenderRun(row, rows[index + 1], day);
+    const separator = row.sent_at !== null && (!prior || prior.sent_at === null || day(prior.sent_at) !== day(row.sent_at)) ? label(row.sent_at) : null;
+    const boundary = migration?.successor !== null && row.anchor.chat !== prior?.anchor.chat;
+    const sourceName = row.anchor.chat === migration?.predecessor ? migration.predecessor_name : migration?.successor_name;
+    const sender = row.outgoing === true ? "You" : row.sender ?? "Unknown sender";
+    const forward = row.forward;
+    return <Fragment key={key}>
+      {separator && !albumTile && <li className="message-day"><span>{separator}</span></li>}
+      <li data-message={key} data-outgoing={row.outgoing === true} data-run-start={starts} tabIndex={-1}>
+        {boundary && sourceName && !albumTile && <p className="note">{sourceName}</p>}
+        <div className="message-meta"><strong className={starts || albumTile ? undefined : "visually-hidden"}>{sender}</strong>
+          <button className="message-time" title={zone}
+            aria-label={`Message details, ${dateTime(row.sent_at)}`}
+            onClick={event => open({ kind: "message", key: row.anchor }, event.currentTarget)}>{dateTime(row.sent_at)}</button>
+        </div>
+        {!albumTile && ends && row.outgoing !== true && state?.summary.peer_kind === "group" &&
+          <span className="avatar message-avatar" aria-hidden="true">{sender.trim().slice(0, 2).toLocaleUpperCase()}</span>}
+        {row.reply && <button className="message-quote" onClick={() => row.reply && openMessage(row.reply.anchor)}>
+          <strong>{row.reply.sender ?? "Replied-to message"}{row.reply.deleted ? " · Deleted in Telegram" : ""}</strong>
+          {row.reply.excerpt && <span>{row.reply.excerpt}</span>}
+        </button>}
+        {row.reply_to !== null && !row.reply && <p className="note">Replied-to message unavailable</p>}
+        {forward && (forward.anchor
+          ? <button className="forwarded-source" onClick={() => forward.anchor && openMessage(forward.anchor)}>
+            Forwarded from {forward.source_name}
+          </button>
+          : <p className="note">{forward.source_name ? `Forwarded from ${forward.source_name} · Original unavailable` : "Forwarded message"}</p>)}
+        {row.deleted ? <strong>{row.deleted_media_kind ? `Deleted ${contentLabel(row.deleted_media_kind).toLowerCase()}` : "Deleted in Telegram"}</strong>
+          : row.text && <RichText text={row.text} entities={row.entities} />}
+        {row.deleted && row.observed_at !== null && <p className="note">Observed deleted {dateTime(row.observed_at)}</p>}
+        {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} inline />}
+        {row.deleted && <button className="quiet" aria-expanded={expanded.has(key)} onClick={() => expand(row)}>
+          {expanded.has(key) ? "Hide retained content" : "Show retained content"}
+        </button>}
+        {row.deleted && expanded.has(key) && <ObservationHistory grant={grant} account={scope.account} anchor={row.anchor}
+          highlighted={hit?.observation} latestContent mediaReady={mediaReady} lock={lock} sequence={sequence} />}
+        {!row.deleted && row.edited_at !== null ? <EditMarker key={row.observation} grant={grant} account={scope.account}
+          row={row} lock={lock} history={event => open({ kind: "history", key: row.anchor }, event.currentTarget)} />
+        : (row.deleted || row.revisions > 1) && <button className="quiet"
+          onClick={event => open({ kind: "history", key: row.anchor }, event.currentTarget)}>
+          View captured history
+        </button>}
+      </li>
+    </Fragment>;
+  }
   return <div className="conversation-space" data-context={context !== null}>
     <section className="conversation" aria-label="Conversation">
       <header className="conversation-heading">
@@ -195,52 +261,25 @@ export function Conversation({
         {migration.state === "kept_unselected" && " The successor is unselected."}
         {migration.state === "needs_selection" && " Review chat selection before continuing capture."}
       </p>}
-      <div className="timeline" ref={list} tabIndex={0} aria-label="Message timeline" aria-busy={loading}>
+      <div className="timeline" ref={list} tabIndex={0} aria-label="Message timeline" aria-busy={loading} onScroll={followReadingPosition}>
         {state?.older && first && <button className="quiet page-messages" disabled={loading}
           onClick={() => go({ page: "before", anchor: first.anchor }, "before")}>Load earlier messages</button>}
         {state && !state.older && first && <p className="note timeline-boundary">Start of retained history. Earlier Telegram messages may be unavailable.</p>}
         {!state && loading && <p role="status">Loading conversation…</p>}
         {state?.rows.length === 0 && <p className="empty">No archived messages yet.</p>}
         <ol className="messages" aria-label="Archived messages">
-          {state?.rows.map((row, index, rows) => {
-            const key = keyOf(row.anchor);
-            const prior = rows[index - 1];
-            const starts = !sameSenderRun(prior, row, day);
-            const ends = !sameSenderRun(row, rows[index + 1], day);
-            const separator = row.sent_at !== null && (!prior || prior.sent_at === null || day(prior.sent_at) !== day(row.sent_at)) ? label(row.sent_at) : null;
-            const boundary = migration?.successor !== null && row.anchor.chat !== prior?.anchor.chat;
-            const sourceName = row.anchor.chat === migration?.predecessor ? migration.predecessor_name : migration?.successor_name;
-            const sender = row.outgoing === true ? "You" : row.sender ?? "Unknown sender";
-            return <Fragment key={key}>
-              {separator && <li className="message-day"><span>{separator}</span></li>}
-              <li data-message={key} data-outgoing={row.outgoing === true} data-run-start={starts} tabIndex={-1}>
-              {boundary && sourceName && <p className="note">{sourceName}</p>}
-              <div className="message-meta"><strong className={starts ? undefined : "visually-hidden"}>{sender}</strong>
-                <button className="message-time" title={zone}
-                  aria-label={`Message details, ${dateTime(row.sent_at)}`}
-                  onClick={event => open({ kind: "message", key: row.anchor }, event.currentTarget)}>{dateTime(row.sent_at)}</button>
-              </div>
-              {ends && row.outgoing !== true && state.summary.peer_kind === "group" &&
-                <span className="avatar message-avatar" aria-hidden="true">{sender.trim().slice(0, 2).toLocaleUpperCase()}</span>}
-              {row.reply && <button className="message-quote" onClick={() => row.reply && openMessage(row.reply.anchor)}>
-                <strong>{row.reply.sender ?? "Replied-to message"}{row.reply.deleted ? " · Deleted in Telegram" : ""}</strong>
-                {row.reply.excerpt && <span>{row.reply.excerpt}</span>}
-              </button>}
-              {row.reply_to !== null && !row.reply && <p className="note">Replied-to message unavailable</p>}
-              {row.deleted ? <strong>Deleted in Telegram</strong> : row.text && <RichText text={row.text} entities={row.entities} />}
-              {row.deleted && row.observed_at !== null && <p className="note">Observed deleted {dateTime(row.observed_at)}</p>}
-              {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} />}
-              {row.deleted && <button className="quiet" aria-expanded={expanded.has(key)} onClick={() => expand(row)}>
-                {expanded.has(key) ? "Hide retained content" : "Show retained content"}
-              </button>}
-              {row.deleted && expanded.has(key) && <ObservationHistory grant={grant} account={scope.account} anchor={row.anchor}
-                highlighted={hit?.observation} latestContent mediaReady={mediaReady} lock={lock} sequence={sequence} />}
-              {!row.deleted && row.edited_at !== null ? <EditMarker key={row.observation} grant={grant} account={scope.account}
-                row={row} lock={lock} history={event => open({ kind: "history", key: row.anchor }, event.currentTarget)} />
-              : (row.deleted || row.revisions > 1) && <button className="quiet"
-                onClick={event => open({ kind: "history", key: row.anchor }, event.currentTarget)}>
-                View captured history
-              </button>}
+          {state && groupAlbums(state.rows).map(group => {
+            const top = group.rows[0];
+            if (!top) return null;
+            if (group.rows.length === 1) return renderMessage(top, group.start, state.rows);
+            const prior = state.rows[group.start - 1];
+            const newDay = top.sent_at !== null && (prior?.sent_at == null || day(top.sent_at) !== day(prior.sent_at));
+            return <Fragment key={keyOf(top.anchor)}>
+              {newDay && top.sent_at !== null && <li className="message-day"><span>{label(top.sent_at)}</span></li>}
+              <li className="media-album" data-outgoing={top.outgoing === true} aria-label={`Album, ${group.rows.length} messages`}>
+                <ol className="album-tiles" data-size={Math.min(group.rows.length, 5)}>
+                  {group.rows.map((row, index) => renderMessage(row, group.start + index, state.rows, true))}
+                </ol>
               </li>
             </Fragment>;
           })}
@@ -248,7 +287,9 @@ export function Conversation({
         {state?.newer && last && <button className="quiet page-messages" disabled={loading}
           onClick={() => go({ page: "after", anchor: last.anchor }, "after")}>Load newer messages</button>}
       </div>
-      {unseen && <button className="primary newest" onClick={() => go({ page: "latest" })}>Go to newest</button>}
+      {(away || state?.newer || unseen > 0) && <button className="primary newest" onClick={() => go({ page: "latest" })}>
+        Go to newest{unseen > 0 && ` · ${unseen > 99 ? "99+" : unseen} unseen`}
+      </button>}
     </section>
     {context && <aside id="viewer-details" className="reader-context" aria-label="Conversation context">
       {resize}

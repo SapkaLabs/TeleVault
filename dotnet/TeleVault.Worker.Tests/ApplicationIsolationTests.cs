@@ -171,6 +171,10 @@ public sealed class ApplicationIsolationTests
         var original = fixture.Reader.History(principal, fixture.First.Scope, new(fixture.FirstChat, 18), null);
         Assert.AreEqual(new ArchivedTextEntity(ArchivedTextKind.Spoiler, 0, 8), original.Revisions[0].Entities!.Single());
         Assert.IsTrue(original.Revisions[1].Deleted);
+        var deleted = fixture.Reader.DeletedMessages(principal, fixture.First.Scope, fixture.FirstChat, "retained", null);
+        Assert.AreEqual(1, deleted.Count);
+        Assert.AreEqual("Retained original", deleted.Messages.Single().Text);
+        Assert.AreEqual(0, fixture.Reader.DeletedMessages(principal, fixture.First.Scope, fixture.FirstChat, "unmatched", null).Count);
     }
 
     [TestMethod]
@@ -190,6 +194,34 @@ public sealed class ApplicationIsolationTests
         Assert.IsNull(fixture.Reader.PreviousEdit(principal, scope, firstSeen.Anchor, firstSeen.Observation));
         Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.PreviousEdit(principal, scope,
             new(fixture.FirstChat, Message), present.Observation));
+    }
+
+    [TestMethod]
+    public void ForwardOriginsAndAlbumMembersRemainScopedAndRetained()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.CaptureAlbumForwards();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var rows = fixture.Reader.Timeline(principal, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest)).Rows;
+        var live = rows.Single(row => row.Anchor.Message == 18);
+        var deleted = rows.Single(row => row.Anchor.Message == 19);
+        var hidden = rows.Single(row => row.Anchor.Message == 20);
+        Assert.AreEqual(new ReaderForward("Synthetic chat A", new(fixture.FirstChat, Message)), live.Forward);
+        Assert.AreEqual(new ReaderForward(null, null), hidden.Forward);
+        Assert.AreEqual("9223372036854775807", live.Album);
+        Assert.AreEqual(live.Album, deleted.Album);
+        Assert.AreEqual(ArchivedMediaKind.Photo, deleted.DeletedMediaKind);
+        var media = live.Media.Single();
+        Assert.AreEqual(480, media.Width);
+        Assert.AreEqual(120, media.Height);
+        Assert.AreEqual(ReaderMediaAvailability.Unavailable, media.State);
+        var retained = fixture.Reader.Retained(principal, scope, deleted.Anchor, null);
+        Assert.AreEqual(ArchivedMediaKind.Photo, retained.Revisions.Single().Media.Single().Kind);
+        var before = new ReaderAnchor(fixture.FirstChat, Message);
+        var whileReading = fixture.Reader.Timeline(principal, scope, fixture.FirstChat, new(ReaderTimelinePage.Around, before, before));
+        Assert.AreEqual(2, whileReading.Arrivals);
+        Assert.AreEqual(before, whileReading.Rows[0].Anchor);
     }
 
     [TestMethod]
@@ -345,6 +377,22 @@ public sealed class ApplicationIsolationTests
                 new PresentMessage("First seen edited", [], EditedAt: 1_700_000_011));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null,
                 [original, removal, reply, missingReply, edited, firstSeenEdited])));
+        }
+
+        internal void CaptureAlbumForwards()
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var photo = new CapturedMedia(CapturedMediaKind.Photo, 19, "image/jpeg", null, 1200,
+                DisplayKind: ArchivedMediaKind.Photo, Width: 480, Height: 120);
+            var first = new MessageObservation(peer, 18, new SourceTransition(0, 3), [2],
+                new PresentMessage("Proofs", [photo], Forward: new(peer, (int)Message), Album: long.MaxValue));
+            var second = new MessageObservation(peer, 19, new SourceTransition(0, 4), [3],
+                new PresentMessage("", [photo], Album: long.MaxValue));
+            var removed = new MessageObservation(peer, 19, new SourceTransition(0, 5), [4], new DeletedMessage());
+            var hidden = new MessageObservation(peer, 20, new SourceTransition(0, 6), [5],
+                new PresentMessage("Forward", [], Forward: new(new TelegramPeer(TelegramPeerKind.Channel, 12345), 17)));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null,
+                [first, second, removed, hidden])));
         }
 
         private (LiveCaptureAuthority, long) Seed(long workspace, long user, string label)

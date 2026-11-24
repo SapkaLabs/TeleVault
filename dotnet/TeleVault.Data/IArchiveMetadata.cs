@@ -35,6 +35,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderAnchor ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link);
     ReaderEditPreview? ReadPreviousEdit(AccountArchive scope, ReaderAnchor anchor, long current);
     ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after);
+    ReaderDeletedPage ReadDeletedMessages(AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after);
     ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query);
     ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after);
     ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation);

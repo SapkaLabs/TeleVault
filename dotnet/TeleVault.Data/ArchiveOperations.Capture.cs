@@ -234,6 +234,9 @@ internal sealed partial class ArchiveOperations
                 StreamId = stream, StreamKind = transition?.Kind, Pts = transition?.Pts,
                 SourceIdentity = identityBytes, Deleted = deleted, Body = present?.Body, SentAt = present?.SentAt,
                 TextEntities = present is { } content && !content.Entities.IsDefaultOrEmpty ? JsonSerializer.Serialize(content.Entities) : null,
+                Album = present?.Album, Forwarded = present?.Forward is not null, ForwardKind = present?.Forward?.Peer?.Kind,
+                ForwardPeer = present?.Forward?.Peer is { } forward ? new(forward.Id) : null,
+                ForwardPost = present?.Forward?.Post is > 0 and { } post ? new(post) : null,
                 EditedAt = present?.EditedAt, SenderKind = present?.Sender?.Kind,
                 SenderId = present?.Sender is { } sender ? new(sender.Id) : null, SenderDisplay = present?.SenderDisplay,
                 Outgoing = present?.Outgoing, ReplyTo = present?.ReplyTo is { } reply ? new(reply) : null,
@@ -257,6 +260,7 @@ internal sealed partial class ArchiveOperations
                         ObservationId = observation.Id, Position = position, Kind = media.Kind,
                         SourceId = media.SourceId is { } source ? new(source) : null,
                         Mime = media.Mime, FileName = media.FileName, Length = media.Length,
+                        DisplayKind = media.DisplayKind, Width = media.Width, Height = media.Height, DurationSeconds = media.DurationSeconds,
                         ProtectedLocator = Bytes(media.ProtectedLocator), ProtectedMetadata = Bytes(media.ProtectedMetadata),
                     };
                     db.Add(revision);

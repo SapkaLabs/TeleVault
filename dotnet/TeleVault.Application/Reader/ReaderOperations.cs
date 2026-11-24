@@ -35,6 +35,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderEditedPage EditedMessages(Principal principal, AccountArchive scope, long chat, string? text, ReaderEditedCursor? after) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadEditedMessages(scope, chat, text, after));
 
+    internal ReaderDeletedPage DeletedMessages(Principal principal, AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadDeletedMessages(scope, chat, text, after));
+
     internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderTimeline(scope, chat, query));
 

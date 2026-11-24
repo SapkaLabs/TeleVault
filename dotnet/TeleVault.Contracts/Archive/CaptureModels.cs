@@ -110,8 +110,10 @@ internal abstract record CapturedMessageState;
 internal sealed record PresentMessage(
     string Body, ImmutableArray<CapturedMedia> Media, long? SentAt = null, long? EditedAt = null,
     bool? Outgoing = null, int? ReplyTo = null, TelegramPeer? Sender = null, string? SenderDisplay = null,
-    ImmutableArray<ArchivedTextEntity> Entities = default)
+    ImmutableArray<ArchivedTextEntity> Entities = default, CapturedForward? Forward = null, long? Album = null)
     : CapturedMessageState;
+
+internal sealed record CapturedForward(TelegramPeer? Peer, int? Post);
 
 internal enum ArchivedTextKind { Bold, Italic, Underline, Strike, Code, Pre, Quote, Mention, Email, Url, TextUrl, Spoiler, Hashtag, Cashtag }
 internal sealed record ArchivedTextEntity(ArchivedTextKind Kind, int Offset, int Length, string? Value = null);
@@ -119,7 +121,9 @@ internal sealed record ArchivedTextEntity(ArchivedTextKind Kind, int Offset, int
 internal sealed record DeletedMessage : CapturedMessageState;
 
 internal enum CapturedMediaKind { Photo = 1, Document = 2, Other = 3 }
+internal enum ArchivedMediaKind { Photo, Video, Animation, RoundVideo, Sticker, Voice, Audio, File, Other }
 
 internal sealed record CapturedMedia(
     CapturedMediaKind Kind, long? SourceId, string? Mime, string? FileName, long? Length,
-    ImmutableArray<byte> ProtectedLocator = default, ImmutableArray<byte> ProtectedMetadata = default);
+    ImmutableArray<byte> ProtectedLocator = default, ImmutableArray<byte> ProtectedMetadata = default,
+    ArchivedMediaKind? DisplayKind = null, int? Width = null, int? Height = null, double? DurationSeconds = null);

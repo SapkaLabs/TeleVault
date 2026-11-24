@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124200344_ViewerArchiveMetadata";
+    public override string LastMigrationId => "20261124201341_ViewerMediaContext";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -605,8 +605,17 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("Id")
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("DisplayKind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double?>("DurationSeconds")
+                    .HasColumnType("REAL");
+
                 b.Property<string>("FileName")
                     .HasColumnType("TEXT");
+
+                b.Property<int?>("Height")
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("Kind")
                     .HasColumnType("INTEGER");
@@ -630,6 +639,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("BLOB");
 
                 b.Property<long?>("SourceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Width")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("WorkspaceId", "AccountId", "Id");
@@ -676,6 +688,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("Id")
                     .HasColumnType("INTEGER");
 
+                b.Property<long?>("Album")
+                    .HasColumnType("INTEGER");
+
                 b.Property<long>("BatchId")
                     .HasColumnType("INTEGER");
 
@@ -689,6 +704,18 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<long?>("EditedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("ForwardKind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("ForwardPeer")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("ForwardPost")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Forwarded")
                     .HasColumnType("INTEGER");
 
                 b.Property<long>("MessageId")
