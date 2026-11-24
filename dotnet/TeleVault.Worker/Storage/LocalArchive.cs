@@ -65,6 +65,8 @@ public sealed class LocalArchive
     public void RegisterBrowser(IServiceCollection services, string assetDirectory)
     {
         services.AddHostedService(provider => new BrowserReplayMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
+        services.AddSingleton(provider => new PreparedChatExports(
+            new ChatExportWriter(provider.GetRequiredService<MountedArchive>().Metadata), _data.Root));
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();
@@ -74,11 +76,13 @@ public sealed class LocalArchive
             var reader = new ReaderOperations(archive.Metadata, archive.BinaryStore, version, _data.Root);
             var work = new WorkOperations(archive.Metadata, archive.BinaryStore);
             var originals = new OriginalOperations(archive.Metadata, archive.BinaryStore);
+            var exports = provider.GetRequiredService<PreparedChatExports>();
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
                 app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata));
                 app.MapArchiveWork(access, work);
                 app.MapArchiveReader(access, reader);
+                app.MapArchiveChatExports(access, exports);
                 new ArchiveMediaEndpoint(originals, access).Map(app);
                 new BrowserEventStream(reader, access).Map(app);
             }, archive.Metadata.ReadWorkspaceAccess, access => new LocalAdministrator(archive.Metadata, access, TimeProvider.System));

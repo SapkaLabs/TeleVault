@@ -36,6 +36,9 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderReactionHistory ReadReaderReactionHistory(AccountArchive scope, ReaderAnchor anchor, ReaderReactionCursor? after);
     long? TryRetainTranscript(LiveCaptureAuthority authority, MediaRevisionId revision, Guid delivery, long? expected, TranscriptResult result);
     ReaderTranscriptPage ReadTranscript(AccountArchive scope, ReaderAnchor anchor, MediaRevisionId revision, long? after);
+    long? FirstExportDate(AccountArchive scope, long chat);
+    void VisitChatExport(AccountArchive scope, long chat, ChatExportSelection selection, int maximum,
+        Action<ChatExportHeader> header, Action<ChatExportMessage> message, CancellationToken cancellation);
     ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat);
     ReaderAnchor ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link);
     ReaderEditPreview? ReadPreviousEdit(AccountArchive scope, ReaderAnchor anchor, long current);

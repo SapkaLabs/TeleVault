@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Text.Json;
 using TeleVault.Application;
 using TeleVault.Contracts;
 using TeleVault.Worker.Browser;
@@ -121,6 +122,110 @@ public sealed class ApplicationIsolationTests
         var preview = chats.Single(chat => chat.Chat == fixture.FirstChat);
         Assert.AreEqual("You: newest retained preview", preview.Preview);
         Assert.AreEqual(1_700_000_000, preview.SourceTime);
+    }
+
+    [TestMethod]
+    public void JsonExportKeepsItsGenerationSnapshotWhileCaptureAddsAndEditsMessages()
+    {
+        using var fixture = new ArchiveFixture();
+        var sent = new DateTimeOffset(2024, 3, 10, 4, 30, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var recording = fixture.CaptureTranscriptRevisions(sent);
+        var writer = fixture.ExportWriter();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var day = new DateOnly(2024, 3, 9);
+        var selected = new ChatExportSelection(ChatExportFormat.Json, day, day, "America/New_York");
+        Assert.AreEqual(sent, writer.Options(principal, scope, fixture.FirstChat).FirstSentAt);
+        using var output = new OnWriteStream(() => fixture.CaptureWhileExporting(sent));
+        writer.Write(principal, scope, fixture.FirstChat, selected, output, CancellationToken.None);
+        using var snapshot = JsonDocument.Parse(output.ToArray());
+        var json = snapshot.RootElement;
+        Assert.AreEqual(1, json.GetProperty("schema_version").GetInt32());
+        var export = json.GetProperty("archive");
+        Assert.AreEqual(1, export.GetProperty("message_count").GetInt32());
+        Assert.AreEqual(fixture.DashboardTime, export.GetProperty("snapshot_at").GetDateTimeOffset());
+        var message = json.GetProperty("messages")[0];
+        Assert.AreEqual(18L, message.GetProperty("message").GetProperty("anchor").GetProperty("message").GetInt64());
+        Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), message.GetProperty("message").GetProperty("created_at").GetInt64());
+        var revision = message.GetProperty("revisions").EnumerateArray().Single();
+        Assert.AreEqual("Synthetic recording", revision.GetProperty("observation").GetProperty("text").GetString());
+        var media = revision.GetProperty("media")[0];
+        Assert.AreEqual(recording.Value, media.GetProperty("recording").GetProperty("id").GetInt64());
+        Assert.AreEqual("unavailable", media.GetProperty("recording").GetProperty("state").GetString());
+        Assert.HasCount(3, media.GetProperty("transcripts").EnumerateArray().ToArray());
+        Assert.AreEqual(0, message.GetProperty("reactions").GetArrayLength());
+        Assert.IsFalse(json.GetRawText().Contains("protected_locator", StringComparison.Ordinal));
+        Assert.IsFalse(json.GetRawText().Contains("Synthetic after cutoff", StringComparison.Ordinal));
+        Assert.IsFalse(json.GetRawText().Contains("Synthetic edit after cutoff", StringComparison.Ordinal));
+        using var after = new MemoryStream();
+        writer.Write(principal, scope, fixture.FirstChat, selected, after, CancellationToken.None);
+        using var later = JsonDocument.Parse(after.ToArray());
+        Assert.AreEqual(2, later.RootElement.GetProperty("archive").GetProperty("message_count").GetInt32());
+        StringAssert.Contains(later.RootElement.GetRawText(), "Synthetic edit after cutoff");
+        Assert.AreEqual(1, later.RootElement.GetProperty("messages")[0].GetProperty("reactions").GetArrayLength());
+        using var allOutput = new MemoryStream();
+        writer.Write(principal, scope, fixture.FirstChat, selected with { From = null, Through = null }, allOutput, CancellationToken.None);
+        using var all = JsonDocument.Parse(allOutput.ToArray());
+        var deleted = all.RootElement.GetProperty("messages")[0];
+        Assert.IsTrue(deleted.GetProperty("message").GetProperty("deleted").GetBoolean());
+        Assert.AreEqual("pebble from A", deleted.GetProperty("revisions")[0].GetProperty("observation").GetProperty("text").GetString());
+        Assert.IsTrue(deleted.GetProperty("revisions")[1].GetProperty("observation").GetProperty("deleted").GetBoolean());
+        using var overLimit = new MemoryStream();
+        Assert.ThrowsExactly<ChatExportLimitException>(() => fixture.ExportWriter(1).Write(principal, scope, fixture.FirstChat,
+            selected, overLimit, CancellationToken.None));
+        Assert.AreEqual(0L, overLimit.Length);
+    }
+
+    [TestMethod]
+    public async Task PreparedExportRechecksTheGrantAndCleansUnusedFilesOnRestart()
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        long chat = fixture.FirstChat;
+        var selection = new ChatExportSelection(ChatExportFormat.Json, null, null, "UTC");
+        var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime));
+        string token = PrincipalFixture.Authorize(access);
+        var grant = access.ResolvePrincipal(token);
+        var foreign = PrincipalFixture.Local(WorkspaceB);
+        var root = fixture.Root;
+        var temporary = Path.Combine(root, "viewer-exports");
+        ChatExportReceipt completed;
+        using (var exports = new PreparedChatExports(fixture.ExportWriter(), root))
+        {
+            Assert.ThrowsExactly<KeyNotFoundException>(() => exports.Stage(foreign, scope, chat, selection, CancellationToken.None));
+            Assert.ThrowsExactly<OperationCanceledException>(() => exports.Stage(grant, scope, chat, selection, new CancellationToken(true)));
+            Assert.IsEmpty(Directory.GetFiles(temporary));
+            var receipt = exports.Stage(grant, scope, chat, selection, CancellationToken.None);
+            Assert.ThrowsExactly<KeyNotFoundException>(() => exports.Check(foreign, scope, chat, receipt.Id));
+            exports.Check(grant, scope, chat, receipt.Id);
+            using (var delivery = exports.Take(grant, scope, chat, receipt.Id))
+            using (var output = new MemoryStream())
+            {
+                await delivery.DeliverAsync(grant, output, CancellationToken.None);
+                Assert.AreEqual(receipt.Length, output.Length);
+                Assert.ThrowsExactly<KeyNotFoundException>(() => exports.Check(grant, scope, chat, receipt.Id));
+            }
+            completed = exports.Stage(grant, scope, chat, selection, CancellationToken.None);
+            access.Revoke(token);
+            Assert.ThrowsExactly<BrowserAccessExpiredException>(() => exports.Check(grant, scope, chat, completed.Id));
+        }
+        Assert.IsEmpty(Directory.GetFiles(temporary));
+        string abandoned = Path.Combine(temporary, Guid.NewGuid().ToString("N") + ".partial");
+        File.WriteAllText(abandoned, "Interrupted synthetic output");
+        using var reopened = new PreparedChatExports(fixture.ExportWriter(), root);
+        Assert.IsFalse(File.Exists(abandoned));
+        var fresh = access.ResolvePrincipal(PrincipalFixture.Authorize(access));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reopened.Check(fresh, scope, chat, completed.Id));
+    }
+
+    private sealed class OnWriteStream(Action beforeFirstWrite) : MemoryStream
+    {
+        private Action? _callback = beforeFirstWrite;
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Interlocked.Exchange(ref _callback, null)?.Invoke();
+            base.Write(buffer);
+        }
     }
 
     [TestMethod]
@@ -516,6 +621,8 @@ public sealed class ApplicationIsolationTests
         internal long SecondChat { get; }
         internal ArchiveCursor FirstCursor { get; }
         internal ReaderOperations Reader { get; }
+        internal string Root => _root.FullName;
+        internal ChatExportWriter ExportWriter(int limit = 100_000) => new(_archive, limit);
         internal DateTimeOffset DashboardTime { get; } = DateTimeOffset.Parse("2030-03-04T05:06:07Z");
         internal Principal DashboardPrincipal { get; private set; } = null!;
 
@@ -567,11 +674,11 @@ public sealed class ApplicationIsolationTests
             Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [chat], folders));
         }
 
-        internal MediaRevisionId CaptureTranscriptRevisions()
+        internal MediaRevisionId CaptureTranscriptRevisions(long? sentAt = null)
         {
             var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
             var audio = new CapturedMedia(CapturedMediaKind.Document, 87, "audio/ogg", "demo.ogg", 128, DisplayKind: ArchivedMediaKind.Voice);
-            var message = new MessageObservation(peer, 18, new SourceTransition(0, 3), [2], new PresentMessage("Synthetic recording", [audio]));
+            var message = new MessageObservation(peer, 18, new SourceTransition(0, 3), [2], new PresentMessage("Synthetic recording", [audio], SentAt: sentAt));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null, [message])));
             var scope = First.Scope;
             var recording = new MediaRevisionId(_archive.ReadReaderTimeline(scope, FirstChat, new(ReaderTimelinePage.Latest))
@@ -593,6 +700,18 @@ public sealed class ApplicationIsolationTests
             Assert.ThrowsExactly<KeyNotFoundException>(() => connector.Admit(runtime, Second, recording, Guid.NewGuid(), null, processing));
             Assert.IsNull(connector.Admit(AccessAdmission.ResolveRuntime(Second), Second, recording, Guid.NewGuid(), null, processing));
             return recording;
+        }
+
+        internal void CaptureWhileExporting(long sent)
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var edit = new MessageObservation(peer, 18, new SourceTransition(0, 4), [3],
+                new PresentMessage("Synthetic edit after cutoff", [], SentAt: sent, EditedAt: sent + 10));
+            var added = new MessageObservation(peer, 19, new SourceTransition(0, 5), [4],
+                new PresentMessage("Synthetic after cutoff", [], SentAt: sent + 1));
+            var deleted = new MessageObservation(peer, (int)Message, new SourceTransition(0, 6), [5], new DeletedMessage());
+            var reaction = new ReactionObservation(peer, 18, new ArchiveReactionSet([new(ArchivedReactionKind.Emoji, "👍", 1)]));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 2, Guid.NewGuid(), null, [edit, added, deleted, reaction])));
         }
 
         internal void CaptureReactionChanges()

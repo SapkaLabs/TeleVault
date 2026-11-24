@@ -44,7 +44,7 @@ function orderedRows(prior: Message[], received: Message[], direction: "before" 
 
 export function Conversation({
   grant, scope, sequence, lock, mediaReady, active, hit, message, recording, expandTranscripts, restore,
-  openMessage, openRecording, openChat, reportContext, resize, tagLink,
+  openMessage, openRecording, openChat, openExport, reportContext, resize, tagLink,
 }: {
   grant: BrowserGrant;
   scope: ChatScope;
@@ -59,6 +59,7 @@ export function Conversation({
   openMessage: (anchor: Anchor) => void;
   openRecording: (anchor: Anchor, recording: number) => void;
   openChat: (chat: ChatScope["chat"]) => void;
+  openExport: () => void;
   tagLink: TagLink;
   reportContext: (open: boolean) => void;
   resize: ReactNode;
@@ -377,12 +378,15 @@ export function Conversation({
       </dl>}
       {context.kind === "message" && <CopyMessageLink key={keyOf(context.key)}
         scope={{ account: scope.account, chat: context.key.chat }} message={context.key.message} />}
-      {context.kind === "details" && state && <dl>
-        <dt>Account</dt><dd>{state.summary.account_name}</dd>
-        <dt>Chat</dt><dd>{state.summary.name}</dd>
-        <dt>Capture</dt><dd>{state.summary.selected ? "Selected" : "Unselected"}</dd>
-        <dt>Selection revision</dt><dd>Desired {state.summary.desired_revision} · Applied {state.summary.applied_revision}</dd>
-      </dl>}
+      {context.kind === "details" && state && <>
+        <dl>
+          <dt>Account</dt><dd>{state.summary.account_name}</dd>
+          <dt>Chat</dt><dd>{state.summary.name}</dd>
+          <dt>Capture</dt><dd>{state.summary.selected ? "Selected" : "Unselected"}</dd>
+          <dt>Selection revision</dt><dd>Desired {state.summary.desired_revision} · Applied {state.summary.applied_revision}</dd>
+        </dl>
+        <button className="quiet" type="button" onClick={openExport}>Export chat</button>
+      </>}
       {context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence} lock={lock} openRecording={openRecording}
         open={key => {
           setContext(null);

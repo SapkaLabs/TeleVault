@@ -142,6 +142,16 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
         }
     }
 
+    public T ReadSnapshot<T>(Func<ArchiveDbContext, T> operation)
+    {
+        // A long-running export keeps its own WAL snapshot without holding the interactive read lock.
+        using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
+        using var snapshot = reader.BeginTransaction(deferred: true);
+        using var db = Context(reader, readOnly: true);
+        db.Database.UseTransaction(snapshot);
+        return operation(db);
+    }
+
     public T Write<T>(Func<ArchiveDbContext, T> operation, Action<T>? committed = null)
     {
         lock (_writes)

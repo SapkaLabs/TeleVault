@@ -648,7 +648,7 @@ internal sealed partial class ArchiveOperations
     }
 
     private static Dictionary<ObservationId, IReadOnlyList<ReaderMedia>> ReaderMediaFor(ArchiveDbContext db, AccountArchive scope,
-        ObservationId[] observations, bool compare = false, MediaRevisionId? only = null)
+        ObservationId[] observations, bool compare = false, MediaRevisionId? only = null, bool includeAll = false)
     {
         if (observations.Length == 0)
             return [];
@@ -656,7 +656,7 @@ internal sealed partial class ArchiveOperations
         var peers = db.InAccount<Peer>(scope);
         var owners = db.InAccount<AccountControl>(scope);
         var rows = from media in db.InAccount<MediaRevision>(scope)
-                   where observations.Contains(media.ObservationId) && (only == null ? media.Position < 256 : media.Id == only)
+                   where observations.Contains(media.ObservationId) && (only == null ? includeAll || media.Position < 256 : media.Id == only)
                    join peer in peers on media.Observation.Message.PeerId equals peer.Id
                    join control in owners on media.AccountId equals control.AccountId
                    join job in jobs on (MediaRevisionId?)media.Id equals job.MediaId into matches

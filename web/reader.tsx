@@ -18,6 +18,7 @@ import { peerKind } from "./timeline-groups";
 import { ChangedMessages } from "./changed-messages";
 import { ActionMenu } from "./action-menu";
 import { ArchiveStatistics } from "./archive-statistics";
+import { ChatExportDialog } from "./chat-export";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
@@ -314,6 +315,8 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; search: NonNullable<typeof search> } | null>(null);
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const [expandedTranscripts, setExpandedTranscripts] = useState(new Set<ChatScope["chat"]>());
+  const [exportChat, setExportChat] = useState<ChatScope["chat"] | null>(null);
+  useEffect(() => { setExportChat(null); }, [chat]);
   const list = useRef<HTMLElement>(null);
   const nextPage = useRef<HTMLButtonElement>(null);
   const layout = useRef<HTMLDivElement>(null);
@@ -452,6 +455,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
             <Follow to={viewerQuery("show=edited")} navigate={navigate} menu>Edited messages</Follow>
             <Follow to={viewerQuery("show=deleted")} navigate={navigate} menu>Deleted messages</Follow>
             <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>
+            <button type="button" role="menuitem" onClick={() => setExportChat(scope.chat)}>Export chat</button>
             <button type="button" role="menuitem" onClick={() => setExpandedTranscripts(current => {
               const next = new Set(current);
               if (next.has(scope.chat)) next.delete(scope.chat);
@@ -472,10 +476,13 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
             resize={width => resize("details", width)} />}
           openChat={chatId => navigate(viewerPath(account, chatId, undefined, folder))}
+          openExport={() => setExportChat(scope.chat)}
           openRecording={(anchor, id) => navigate(recordingPath(account, anchor.chat, anchor.message, id, folder))}
           tagLink={{ path: token => tagSearchPath(path, { token, scope: "chat" }), navigate }}
           openMessage={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} />
       </div>}
+      {scope && exportChat === scope.chat && !search && !filter && !statistics &&
+        <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} close={() => setExportChat(null)} />}
       {!search && !statistics && filter && scope && <ChangedMessages key={`${scope.chat}:${filter}`}
         grant={grant} scope={scope} folder={folder} lock={lock} navigate={navigate} sequence={tick} kind={filter} />}
       {!search && statistics && <ArchiveStatistics key={`${account}:${chat}`}

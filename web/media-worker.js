@@ -1,4 +1,5 @@
 const mediaPath = /^\/api\/v1\/accounts\/[1-9]\d{0,18}\/media\/[1-9]\d{0,18}$/;
+const exportPath = /^\/api\/v1\/reader\/accounts\/[1-9]\d{0,18}\/chats\/[1-9]\d{0,18}\/exports\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const launchPath = /^\/open\/[a-f0-9]{32}$/;
 const viewerPath = /^\/[1-9]\d{0,18}(?:\/[1-9]\d{0,18}(?:\/(?:messages|topics)\/[1-9]\d{0,18})?)?\/?$/;
 
@@ -7,7 +8,7 @@ self.addEventListener("activate", event => event.waitUntil(self.clients.claim())
 
 self.addEventListener("fetch", event => {
   const target = new URL(event.request.url);
-  if (target.origin !== self.location.origin || !mediaPath.test(target.pathname)) return;
+  if (target.origin !== self.location.origin || (!mediaPath.test(target.pathname) && !exportPath.test(target.pathname))) return;
   event.respondWith(authorize(event, target));
 });
 

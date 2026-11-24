@@ -1,0 +1,197 @@
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { z } from "zod/mini";
+import { useDisplayTime } from "./display-time";
+import { auth, HttpError, request, type BrowserGrant, type ChatScope } from "./protocol";
+
+const formatType = z.enum(["json", "html_zip"]);
+type ExportFormat = z.infer<typeof formatType>;
+const exportOptions = z.object({ first_sent_at: z.nullable(z.int()), message_limit: z.int(), formats: z.array(formatType) });
+const exportReceipt = z.object({ id: z.uuid(), file_name: z.string(), length: z.int() });
+type ExportReceipt = z.infer<typeof exportReceipt>;
+type Dates = { from: string; through: string };
+
+export function chatExportDefaults(first: number | null, now: number, day: (seconds: number) => string): Dates {
+  return { from: first === null ? "" : day(first), through: day(now / 1000) };
+}
+
+export function validChatExportDates({ from, through }: Dates) {
+  return (!from || validDate(from)) && (!through || validDate(through)) && (!from || !through || from <= through);
+}
+
+function validDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < "0002-01-01" || value > "9998-12-31") return false;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function chatExportPath(scope: ChatScope, id?: string) {
+  const root = `/api/v1/reader/accounts/${scope.account}/chats/${scope.chat}/exports`;
+  return id === undefined ? root : root + "/" + encodeURIComponent(id);
+}
+
+async function loadOptions(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal) {
+  const response = await request(chatExportPath(scope), { headers: auth(grant), signal });
+  return exportOptions.parse(await response.json());
+}
+
+async function stageExport(grant: BrowserGrant, scope: ChatScope, format: ExportFormat, dates: Dates, zone: string, signal: AbortSignal) {
+  const response = await request(chatExportPath(scope), {
+    method: "POST", headers: { ...auth(grant), "Content-Type": "application/json" }, signal,
+    body: JSON.stringify({ format, from: dates.from || null, through: dates.through || null, zone }),
+  });
+  return exportReceipt.parse(await response.json());
+}
+
+function exportError(failure: unknown, operation: "options" | "stage" | "download", limit?: number) {
+  if (failure instanceof HttpError) {
+    if (failure.status === 401) return "Sign in again to export this chat.";
+    if (failure.status === 404 || failure.status === 403) return operation === "download"
+      ? "This export has expired or is unavailable. Generate a new export."
+      : "Export is unavailable for this chat.";
+    if (failure.status === 429) return "Other archive work is using the export slots. Try again shortly.";
+    if (failure.status === 413) return `The export exceeds ${limit?.toLocaleString() ?? "the supported number of"} messages. Narrow the date range.`;
+    if (failure.status === 400) return "Check the date range, display time zone, and format.";
+  }
+  return operation === "download" ? "Could not start the download. Generate a new export."
+    : "Could not contact the archive worker. Try again.";
+}
+
+export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, now = Date.now }: {
+  grant: BrowserGrant; scope: ChatScope; mediaReady: boolean; close: () => void; signIn: () => void; now?: () => number;
+}) {
+  const { zone, day } = useDisplayTime();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const operation = useRef<AbortController>(null);
+  const [options, setOptions] = useState<Awaited<ReturnType<typeof loadOptions>> | null>(null);
+  const [dates, setDates] = useState<Dates>(() => chatExportDefaults(null, now(), day));
+  const [format, setFormat] = useState<ExportFormat>("json");
+  const [receipt, setReceipt] = useState<ExportReceipt | null>(null);
+  const [pending, setPending] = useState(false);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const valid = validChatExportDates(dates);
+
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => { if (element?.open) element.close(); };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setError("");
+    void loadOptions(grant, scope, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setOptions(result);
+      setDates(chatExportDefaults(result.first_sent_at, now(), day));
+    }).catch((failure: unknown) => {
+      if (!controller.signal.aborted) setError(exportError(failure, "options"));
+    });
+    return () => controller.abort();
+  }, [grant, scope.account, scope.chat, day, now, retry]);
+
+  useEffect(() => () => operation.current?.abort(), []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!valid || pending || !options?.formats.includes(format)) return;
+    const controller = new AbortController();
+    operation.current = controller;
+    setPending(true);
+    setReceipt(null);
+    setStatus("Generating export…");
+    setError("");
+    try {
+      const result = await stageExport(grant, scope, format, dates, zone, controller.signal);
+      if (!controller.signal.aborted) {
+        setReceipt(result);
+        setStatus("Export ready to download.");
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        setStatus("");
+        setError(exportError(failure, "stage", options.message_limit));
+      }
+    } finally { if (!controller.signal.aborted) setPending(false); }
+  }
+
+  async function download() {
+    if (!receipt || !mediaReady || pending) return;
+    const controller = new AbortController();
+    operation.current = controller;
+    const path = chatExportPath(scope, receipt.id);
+    setPending(true);
+    setError("");
+    try {
+      await request(path, { method: "HEAD", headers: auth(grant), signal: controller.signal });
+      if (controller.signal.aborted) return;
+      const link = document.createElement("a");
+      link.href = path;
+      link.download = receipt.file_name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setReceipt(null);
+      setStatus("Download requested.");
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        setStatus("");
+        setError(exportError(failure, "download"));
+      }
+    } finally { if (!controller.signal.aborted) setPending(false); }
+  }
+
+  function clearReceipt() {
+    if (receipt)
+      void request(chatExportPath(scope, receipt.id), { method: "DELETE", headers: auth(grant) }).catch(() => {});
+    setReceipt(null);
+    setStatus("");
+    setError("");
+  }
+
+  function dismiss() {
+    operation.current?.abort();
+    clearReceipt();
+    close();
+  }
+
+  return <dialog ref={dialog} className="chat-export-dialog" aria-labelledby="chat-export-title" onCancel={event => {
+    event.preventDefault();
+    dismiss();
+  }}>
+    <header><h2 id="chat-export-title">Export chat</h2><button type="button" className="quiet" onClick={dismiss}>{pending ? "Cancel" : "Close"}</button></header>
+    {!options && !error && <p role="status">Loading export options…</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {error && !options && <button type="button" className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button>}
+    {error.startsWith("Sign in") && <button type="button" className="quiet" onClick={signIn}>Sign in again</button>}
+    {options && <form className="settings-form" onSubmit={event => void submit(event)}>
+      <label>Format<select value={format} disabled={pending || !!receipt} onChange={event => {
+        const parsed = formatType.safeParse(event.currentTarget.value);
+        if (parsed.success) setFormat(parsed.data);
+      }}>
+        <option value="json" disabled={!options.formats.includes("json")}>JSON</option>
+        <option value="html_zip" disabled={!options.formats.includes("html_zip")}>Offline HTML ZIP</option>
+      </select></label>
+      <p className="note">Inclusive dates in {zone}. Clear a date to leave that end open.</p>
+      <div className="chat-export-dates">
+        <label>From<input type="date" value={dates.from} disabled={pending || !!receipt} onChange={event => {
+          const from = event.currentTarget.value;
+          setDates(prior => ({ ...prior, from }));
+        }} /></label>
+        <label>Through<input type="date" value={dates.through} disabled={pending || !!receipt} onChange={event => {
+          const through = event.currentTarget.value;
+          setDates(prior => ({ ...prior, through }));
+        }} /></label>
+      </div>
+      {!valid && <p className="error" role="alert">Enter a valid start date on or before the end date.</p>}
+      {!receipt && <button className="primary" disabled={!valid || pending}>Generate export</button>}
+    </form>}
+    {status && <p role="status">{status}</p>}
+    {receipt && <div className="chat-export-download">
+      <button type="button" className="primary" disabled={pending || !mediaReady} onClick={() => void download()}>Download {receipt.file_name}</button>
+      <button type="button" className="quiet" disabled={pending} onClick={clearReceipt}>Change options</button>
+      {!mediaReady && <p className="note">The tab download worker is unavailable. Reload and sign in before downloading.</p>}
+    </div>}
+  </dialog>;
+}

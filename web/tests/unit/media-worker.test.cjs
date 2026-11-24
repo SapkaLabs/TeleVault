@@ -73,3 +73,16 @@ test("Unknown routes, other origins, and missing tab grants cannot use the media
   assert.equal(service.request(origin + "/2/91/messages/17"), undefined);
   assert.equal(service.network.length, 0);
 });
+
+test("Only a specific export receipt can use the authorized download worker", async () => {
+  const service = worker(origin + "/2/91");
+  const exports = origin + "/api/v1/reader/accounts/2/chats/91/exports";
+  const receipt = exports + "/01234567-89ab-cdef-0123-456789abcdef";
+  assert.equal((await service.request(receipt)).status, 206);
+  assert.equal(service.network[0].options.headers.get("Authorization"), "Bearer " + grant);
+  assert.equal(service.network[0].options.cache, "no-store");
+  assert.equal(service.request(exports), undefined);
+  assert.equal(service.request(exports + "/invalid"), undefined);
+  assert.equal((await service.request(receipt, "viewer", "POST")).status, 401);
+  assert.equal(service.network.length, 1);
+});

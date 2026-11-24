@@ -21,6 +21,7 @@ const logic = build({
       export * from "./reader-context";
       export * from "./reactions";
       export * from "./transcripts";
+      export * from "./chat-export";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -29,6 +30,20 @@ const logic = build({
   const module = { exports: {} };
   new Function("require", "module", result.outputFiles[0].text)(require, module);
   return module.exports;
+});
+
+test("Export selections use display-zone dates and allow either end to be cleared", async () => {
+  const { chatExportDefaults, validChatExportDates, makeDisplayTime, chatExportPath } = await logic;
+  const display = makeDisplayTime("America/New_York");
+  const first = Date.UTC(2024, 2, 10, 4, 30) / 1000;
+  const now = Date.UTC(2024, 2, 11, 2);
+  assert.deepEqual(chatExportDefaults(first, now, display.day), { from: "2024-03-09", through: "2024-03-10" });
+  assert.deepEqual(chatExportDefaults(null, now, display.day), { from: "", through: "2024-03-10" });
+  assert.equal(validChatExportDates({ from: "2024-02-29", through: "" }), true);
+  assert.equal(validChatExportDates({ from: "", through: "" }), true);
+  assert.equal(validChatExportDates({ from: "2023-02-29", through: "" }), false);
+  assert.equal(validChatExportDates({ from: "2024-03-11", through: "2024-03-10" }), false);
+  assert.equal(chatExportPath({ account: 2, chat: 91 }), "/api/v1/reader/accounts/2/chats/91/exports");
 });
 
 test("Retained transcript disclosure reports processing, expansion and escaped provenance", async () => {
