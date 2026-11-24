@@ -47,7 +47,7 @@ export type ReplayCursor = z.infer<typeof cursor>;
 export type BrowserGrant = z.infer<typeof bearer>;
 
 export class HttpError extends Error {
-  constructor(public readonly status: number) {
+  constructor(public readonly status: number, public readonly response?: Response) {
     super("TeleVault could not complete this request.");
   }
 }
@@ -60,7 +60,7 @@ export async function request(path: string, options: RequestInit) {
     cache: "no-store",
     mode: "same-origin",
   });
-  if (!response.ok) throw new HttpError(response.status);
+  if (!response.ok) throw new HttpError(response.status, response);
   return response;
 }
 
@@ -72,31 +72,39 @@ function conversationPath(scope: ChatScope) {
   return `/api/v1/accounts/${scope.account}/chats/${scope.chat}`;
 }
 
-const challenge = z.object({ code: z.string().check(z.regex(/^[0-9]{8}$/)) });
 const authorizedTab = z.object({ bearer });
-const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+const recoverySet = z.object({ codes: z.array(z.string()) });
+const adminStatus = z.object({ configured: z.boolean() });
 
-export async function authorize(path: string, showCode: (code: string) => void, signal: AbortSignal) {
-  const navigation = /^\/open\/([a-f0-9]{32})$/.exec(path)?.[1];
-  if (!navigation) throw new HttpError(401);
-  const random = crypto.getRandomValues(new Uint8Array(32));
-  const proof = hex(random);
-  const proof_digest = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", random)));
-  random.fill(0);
-  const post = (endpoint: string, body: object) => request(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal,
+export async function administratorConfigured(signal: AbortSignal) {
+  const response = await request("/api/v1/access/status", { signal });
+  return adminStatus.parse(await response.json()).configured;
+}
+
+function postAccess(action: string, body: object) {
+  return request(`/api/v1/access/${action}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
-  const registration = await post("/api/v1/access/challenge", { navigation, proof_digest });
-  showCode(challenge.parse(await registration.json()).code);
-  while (!signal.aborted) {
-    await new Promise<void>(resolve => setTimeout(resolve, 700));
-    const response = await post("/api/v1/access/bootstrap", { navigation, proof });
-    if (response.status !== 202) return authorizedTab.parse(await response.json()).bearer;
-  }
-  throw signal.reason;
+}
+
+export async function signIn(password: string) {
+  const response = await postAccess("login", { password });
+  return authorizedTab.parse(await response.json()).bearer;
+}
+
+export async function configureAdministrator(password: string, setupToken: string) {
+  const response = await postAccess("setup", { password, setup_token: setupToken });
+  return recoverySet.parse(await response.json()).codes;
+}
+
+export async function recoverAdministrator(password: string, code: string) {
+  const response = await postAccess("recover", { password, code });
+  return recoverySet.parse(await response.json()).codes;
+}
+
+export async function rotateRecoveryCodes(grant: BrowserGrant) {
+  const response = await request("/api/v1/access/recovery-codes", { method: "POST", headers: auth(grant) });
+  return recoverySet.parse(await response.json()).codes;
 }
 
 export async function loadSnapshot(grant: BrowserGrant, scope: ChatScope | null, signal: AbortSignal) {

@@ -6,23 +6,20 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Desktop;
 
-/// <summary>Composes a new worker for each Start. The CLI folder is used on the first successful start.</summary>
+/// <summary>Composes a new worker for each Start.</summary>
 internal sealed class DesktopService : IDesktopService
 {
     private readonly ArchiveWorkerHost _worker;
     private readonly DiagnosticLog _diagnostics;
     private readonly IBrowserLauncher _browser;
-    private string? _initialDirectory;
     private Guid _run;
 
-    internal DesktopService(WindowsArchiveProfile archive, string? initialDirectory, DiagnosticLog diagnostics,
-        IBrowserLauncher browser)
+    internal DesktopService(LocalArchive archive, DiagnosticLog diagnostics, IBrowserLauncher browser)
     {
         _diagnostics = diagnostics;
         _browser = browser;
-        _initialDirectory = initialDirectory;
         _worker = ArchiveWorkerHost.ForArchive(archive, Path.Combine(AppContext.BaseDirectory, "reader"),
-            () => _initialDirectory, () => new WorkerDiagnostics(_run, _diagnostics));
+            () => new WorkerDiagnostics(_run, _diagnostics));
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -33,7 +30,6 @@ internal sealed class DesktopService : IDesktopService
         try
         {
             await _worker.StartAsync(cancellationToken).ConfigureAwait(false);
-            _initialDirectory = null;
             Record(DiagnosticLevel.Info, DiagnosticEvent.WorkerStarted, elapsed: elapsed);
         }
         catch (Exception error)
@@ -72,10 +68,9 @@ internal sealed class DesktopService : IDesktopService
     {
         Guid run = _run;
         Guid operation = Guid.NewGuid();
-        Uri? launch = null;
         try
         {
-            launch = await _worker.MintBrowserLaunchAsync(cancellationToken).ConfigureAwait(false);
+            var launch = await _worker.MintBrowserLaunchAsync(cancellationToken).ConfigureAwait(false);
             if (launch is null)
                 return null;
             cancellationToken.ThrowIfCancellationRequested();
@@ -85,18 +80,11 @@ internal sealed class DesktopService : IDesktopService
         }
         catch (Exception error)
         {
-            if (launch is not null)
-                await CancelBrowserLaunchAsync(launch).ConfigureAwait(false);
             _diagnostics.Write(run, new(DiagnosticLevel.Warn, DiagnosticComponent.Browser, DiagnosticEvent.BrowserOpenFailed,
                 operation, request, DiagnosticEntry.Classify(error)));
             throw;
         }
     }
-
-    internal Task<bool> TryApproveBrowserLaunchAsync(Uri launch, string code, CancellationToken cancellationToken) =>
-        _worker.TryApproveBrowserLaunchAsync(launch, code, cancellationToken);
-
-    internal Task CancelBrowserLaunchAsync(Uri launch) => _worker.CancelBrowserLaunchAsync(launch);
 
     private void Record(DiagnosticLevel level, DiagnosticEvent step, Exception? error = null, Stopwatch? elapsed = null) =>
         _diagnostics.Write(_run, new(level, DiagnosticComponent.Worker, step,

@@ -27,39 +27,32 @@ internal static partial class Program
         var root = Directory.CreateTempSubdirectory("TeleVault-reader-browser-");
         try
         {
-            var profile = new WindowsArchiveProfile(Path.Combine(root.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+            var profile = new LocalArchive(Path.Combine(root.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);
                 services.RemoveAll<TelegramAccounts>();
                 services.AddSingleton(provider =>
                 {
-                    var mounted = provider.GetRequiredService<WindowsArchiveProfile.MountedArchive>();
+                    var mounted = provider.GetRequiredService<LocalArchive.MountedArchive>();
                     return new TelegramAccounts(mounted.Metadata, (owner, _) => new SyntheticSource(owner.Account.AccountId),
                         media: new ArchiveMediaDownloader(mounted.Metadata, mounted.BinaryStore));
                 });
                 profile.RegisterBrowser(services, assets);
             });
             await host.StartAsync();
-            Uri launch = await SendLaunchAsync(host);
+            await SendLaunchAsync(host);
             while (await Console.In.ReadLineAsync() is { } command)
             {
-                if (command.StartsWith("approve ", StringComparison.Ordinal))
-                {
-                    bool approved = await host.TryApproveBrowserLaunchAsync(launch, command["approve ".Length..]);
-                    Console.WriteLine(approved ? "TV_APPROVED" : "TV_DENIED");
-                    continue;
-                }
                 switch (command)
                 {
                     case "open":
-                        await host.CancelBrowserLaunchAsync(launch);
-                        launch = await SendLaunchAsync(host);
+                        await SendLaunchAsync(host);
                         break;
                     case "restart":
                         await host.StopAsync();
                         await host.StartAsync();
-                        launch = await SendLaunchAsync(host);
+                        await SendLaunchAsync(host);
                         break;
                     case "exit":
                         return 0;
@@ -75,11 +68,10 @@ internal static partial class Program
         }
     }
 
-    private static async Task<Uri> SendLaunchAsync(ArchiveWorkerHost host)
+    private static async Task SendLaunchAsync(ArchiveWorkerHost host)
     {
         var launch = await host.MintBrowserLaunchAsync() ?? throw new InvalidOperationException("The synthetic reader did not start.");
         Console.WriteLine("TV_READER " + JsonSerializer.Serialize(new { url = launch.AbsoluteUri }));
-        return launch;
     }
 
     private sealed class SyntheticSource(long account) : ITelegramAccountClient, ITelegramLiveSource, ITelegramHistorySource, ITelegramOriginalSource

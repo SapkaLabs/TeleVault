@@ -218,15 +218,15 @@ public sealed class ArchiveMediaTransferTests
     {
         private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("TeleVault-original-job-");
         private readonly TelegramPeer _peer = new(TelegramPeerKind.Group, 111);
-        private readonly WindowsArchiveProfile _profile;
+        private readonly LocalArchive _profile;
         private readonly string _archiveLocation;
         private TelegramAccountSnapshot _account;
 
         internal Fixture()
         {
-            _profile = new WindowsArchiveProfile(Path.Combine(_root.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
             _archiveLocation = Path.Combine(_root.FullName, "archive");
-            Archive = _profile.Open(_archiveLocation);
+            _profile = new LocalArchive(_archiveLocation, new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+            Archive = _profile.Open();
             var metadata = Archive.Metadata;
             Guid registration = Guid.NewGuid();
             Assert.IsTrue(metadata.TrySaveTelegramRegistration(1, null, registration));
@@ -240,7 +240,7 @@ public sealed class ArchiveMediaTransferTests
             Assert.IsNotNull(metadata.TrySetTelegramSelection(_account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]));
         }
 
-        internal WindowsArchiveProfile.MountedArchive Archive { get; private set; }
+        internal LocalArchive.MountedArchive Archive { get; private set; }
         internal LiveCaptureAuthority Authority => Archive.Metadata.ReadTelegramLivePlan(_account.Scope)!.Authority;
         internal string OriginalPath(MediaObjectKey key) => Path.Combine(_archiveLocation, "media", "originals", key.Value);
 
@@ -254,7 +254,7 @@ public sealed class ArchiveMediaTransferTests
         {
             using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
             {
-                DataSource = Path.Combine(_archiveLocation, "archive.sqlite3"), Mode = SqliteOpenMode.ReadWrite, Pooling = false,
+                DataSource = Path.Combine(_archiveLocation, "database", "archive.sqlite3"), Mode = SqliteOpenMode.ReadWrite, Pooling = false,
             }.ToString());
             connection.Open();
             using var command = connection.CreateCommand();

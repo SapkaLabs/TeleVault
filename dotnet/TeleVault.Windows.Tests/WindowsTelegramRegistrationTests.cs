@@ -57,13 +57,13 @@ public sealed class WindowsTelegramRegistrationTests
 
         using var fixture = new Fixture();
         using var archive = fixture.Open();
-        Directory.CreateDirectory(fixture.Registrations);
+        File.WriteAllText(fixture.Registrations, "synthetic obstruction");
         var store = new ProtectedTelegramRegistration(fixture.Profile, archive.Identity,
             archive.ReadTelegramRegistration, archive.TrySaveTelegramRegistration, new DpapiSecretProtector(), new WindowsArchiveFiles());
         var registration = new TelegramApplicationRegistration(1, "0123456789abcdef0123456789abcdef");
-        Assert.ThrowsExactly<UnauthorizedAccessException>(() => store.TrySave(1, null, registration));
+        Assert.ThrowsExactly<IOException>(() => store.TrySave(1, null, registration));
         Assert.IsNull(archive.ReadTelegramRegistration(1));
-        Assert.IsEmpty(Directory.GetFiles(fixture.Registrations));
+        Assert.AreEqual("synthetic obstruction", File.ReadAllText(fixture.Registrations));
     }
 
     private sealed class Fixture : IDisposable
@@ -76,7 +76,7 @@ public sealed class WindowsTelegramRegistrationTests
             Profile = Path.Combine(_root.FullName, "profile");
             _archive = Path.Combine(_root.FullName, "archive");
             Directory.CreateDirectory(_archive);
-            using var profile = new WindowsArchiveFiles().PinPrivate(Profile, create: true);
+            using var profile = new WindowsArchiveFiles().PinFolder(Profile, create: true);
         }
 
         internal string Profile { get; }

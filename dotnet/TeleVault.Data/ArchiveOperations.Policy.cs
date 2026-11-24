@@ -86,7 +86,8 @@ internal sealed partial class ArchiveOperations
 
     public bool TryPublishTelegramDiscovery(LiveCaptureAuthority authority, IReadOnlyList<DiscoveredTelegramChat> chats)
     {
-        if (chats.Count > 64 || chats.Any(chat => chat.Name.Length == 0 || Encoding.UTF8.GetByteCount(chat.Name) > 1024))
+        // The requested Telegram page size does not constrain the returned vector.
+        if (chats.Any(chat => chat.Name.Length == 0 || Encoding.UTF8.GetByteCount(chat.Name) > 1024))
             throw new ArgumentException("Invalid Telegram chat discovery page.", nameof(chats));
         var scope = authority.Scope;
         return _database.Write(db =>

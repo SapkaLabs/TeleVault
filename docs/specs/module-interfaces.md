@@ -1,5 +1,7 @@
 # Module interfaces and deployment roles
 
+The current desktop uses the [local administrator](local-access.md), [single data directory](windows-mvp-storage.md#data-location-and-ownership) and [Serilog diagnostics](windows-diagnostic-logging.md). Earlier interface descriptions for launcher approval, profile locators, archive moves and CLI log controls describe the previous desktop.
+
 Use the [project reference directions](architecture.md#projects-and-reference-direction) with the interfaces below. Names describe the operations and their invariants. Part 2 preserves existing HTTP contracts and worker behavior while moving callers to these interfaces. Part 3 changes the schema and provider implementation. Part 4 qualifies the native host and OS adapters. [Final evidence](../planning/staged-delivery.md#final-overhaul-qualification)
 
 ## Authority and operation coverage
@@ -57,7 +59,7 @@ The figures below are inherited implementation settings or engineering limits to
 - **Interface** WTelegramClient transport for begin/advance/verify/revoke, scoped discovery, live/history receive, read original chunks and refresh a reference for the same revision. Offer normalized envelopes and durable checkpoint candidates. Keep SDK shapes inside the module. The existing scripted client and concrete WTelegramClient exercise the source-client seam.
 - **Authority** Accounts and Capture admits the user's command and supplies the scoped internal account principal or login attempt. Telegram checks the active runtime/attempt, bound secret identity and expected source/account when mounting, reading or revoking. Resume only against verified identity and committed position.
 - **Secrets** Scoped Telegram application registration, active session payload, transient login inputs and source access metadata. Use the platform protector for every durable authorization path.
-- **Bounds** No unbounded stream or per-message task creation. Use 64-entry history/discovery pages initially, bounded source batches and the supported media chunk size. Use the MVP finite input count and protected byte/position ceilings as starting bounds. One mounted client per runtime.
+- **Bounds** No unbounded stream or per-message task creation. Request 64-entry history and discovery pages. Commit the complete returned discovery page, including rows above the requested count. Use bounded source batches, the supported media chunk size and the existing protected byte and position limits. One mounted client per runtime.
 - **Transaction** No Telegram network or protection-store calls inside a database transaction. Return candidate checkpoints to Data through Accounts and Capture after receiving.
 
 ### Capture Policy

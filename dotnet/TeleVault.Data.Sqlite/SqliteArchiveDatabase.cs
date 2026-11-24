@@ -10,7 +10,7 @@ namespace TeleVault.Worker.Storage;
 internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
 {
     internal const int ApplicationId = 0x54564145;
-    internal const int SchemaVersion = 1;
+    internal const int SchemaVersion = 2;
     private readonly object _writes = new();
     private readonly object _reads = new();
     private readonly SqliteConnection _writer;
@@ -18,15 +18,12 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
     private readonly FileStream _fileLease;
     private readonly IDisposable? _identityLease;
 
-    private SqliteArchiveDatabase(string folder, SqliteConnection writer, FileStream fileLease, IDisposable? identityLease)
+    private SqliteArchiveDatabase(SqliteConnection writer, FileStream fileLease, IDisposable? identityLease)
     {
-        Folder = folder;
         _writer = writer;
         _fileLease = fileLease;
         _identityLease = identityLease;
     }
-
-    public string Folder { get; }
 
     internal static IArchiveMetadata Open(string directory, ArchiveIdentity identity, bool create, IArchiveWriterLease? lease = null)
     {
@@ -69,7 +66,7 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
                     bootstrap.Commit();
                 }
             }
-            return new ArchiveOperations(new SqliteArchiveDatabase(root, writer, fileLease, identityLease), identity);
+            return new ArchiveOperations(new SqliteArchiveDatabase(writer, fileLease, identityLease), identity);
         }
         catch
         {
@@ -183,45 +180,6 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
                 (string)Scalar(_writer, "PRAGMA journal_mode"), (long)Scalar(_writer, "PRAGMA synchronous"),
                 (long)Scalar(_writer, "PRAGMA foreign_keys") == 1,
                 (long)Scalar(_writer, "SELECT sqlite_compileoption_used('ENABLE_FTS5')") == 1, options);
-        }
-    }
-
-    internal static void VerifyOfflineSnapshot(string root, ArchiveIdentity identity, Func<IBinaryStore> openStore)
-    {
-        string directory = Path.GetFullPath(root);
-        EnsureSafeDirectory(directory);
-        string marker = Path.Combine(directory, "store.id");
-        string database = Path.Combine(directory, "archive.sqlite3");
-        ValidateBeforeWrite(database, marker, identity, create: false);
-        using var reader = OpenConnection(database, SqliteOpenMode.ReadOnly, immutable: !ValidateSidecars(database));
-        if (Scalar(reader, "PRAGMA integrity_check(1)") is not "ok")
-            throw new InvalidDataException("SQLite reported that the recovery snapshot is damaged.");
-        using (var check = reader.CreateCommand())
-        {
-            check.CommandText = "PRAGMA foreign_key_check";
-            using var failures = check.ExecuteReader();
-            if (failures.Read())
-                throw new InvalidDataException("The recovery snapshot contains a broken archive reference.");
-        }
-
-        using var db = Context(reader, readOnly: true);
-        IBinaryStore? store = db.Set<ArchiveStore>().Single().MediaInitialized ? openStore() : null;
-        var after = new ArchiveKey<Blob>(0);
-        while (true)
-        {
-            var rows = db.Set<MediaAcquisition>().Where(row => row.BlobId > after).OrderBy(row => row.BlobId)
-                .Include(row => row.Blob).Take(100).ToList();
-            if (rows.Count == 0)
-                return;
-            foreach (var row in rows)
-            {
-                if (row.Damaged || !Enum.IsDefined(row.Phase))
-                    throw new InvalidDataException("An original is damaged or has an unsupported recovery phase.");
-                var manifest = ArchiveOperations.ReadManifest(db, row);
-                store ??= openStore();
-                store.VerifyRecovery(manifest, row.Phase);
-            }
-            after = rows[^1].BlobId;
         }
     }
 

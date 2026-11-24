@@ -3,7 +3,7 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Application;
 
-internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore store, string version)
+internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore store, string version, string dataFolder)
 {
     internal ReaderSnapshot Snapshot(Principal principal, long workspace) =>
         AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderSnapshot(workspace));
@@ -49,7 +49,7 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         try { free = store.AvailableBytes; }
         catch (IOException) { free = null; }
         return AccessAdmission.InWorkspace(principal, workspace,
-            () => new ReaderStorage(archive.ReaderFolder, free, free is < ArchiveStorageFacts.VolumeReserve, version));
+            () => new ReaderStorage(dataFolder, free, free is < ArchiveStorageFacts.VolumeReserve, version));
     }
 
     internal SqliteRuntime ReadRuntime(Principal principal, long workspace) =>

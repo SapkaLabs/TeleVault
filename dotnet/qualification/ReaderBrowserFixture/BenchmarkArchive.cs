@@ -24,7 +24,11 @@ internal static partial class Program
         {
             var size = sizeName == "desktop" ? new ArchiveSize(1, 20, 2500) : new ArchiveSize(5, 100, 10000);
             string profileRoot = Path.Combine(Path.GetFullPath(root), "profile");
+#if MVP_BASELINE
             string archive = Path.Combine(Path.GetFullPath(root), "archive");
+#else
+            string archive = Path.Combine(profileRoot, "database");
+#endif
             if (operation == "prepare")
             {
                 if (Directory.Exists(root) || File.Exists(root))
@@ -66,18 +70,26 @@ internal static partial class Program
 #if MVP_BASELINE
         var profile = new WindowsArchiveProfile(profileRoot);
 #else
-        var profile = new WindowsArchiveProfile(profileRoot, new TeleVault.Platform.Windows.DpapiSecretProtector(),
+        var profile = new LocalArchive(profileRoot, new TeleVault.Platform.Windows.DpapiSecretProtector(),
             new TeleVault.Platform.Windows.WindowsArchiveFiles(), new TeleVault.Platform.Windows.WindowsArchiveWriterLease());
 #endif
         return new(services =>
         {
+#if MVP_BASELINE
             profile.RegisterArchive(services, archive);
+#else
+            profile.RegisterArchive(services);
+#endif
             if (workload is not null)
             {
                 services.RemoveAll<TelegramAccounts>();
                 services.AddSingleton(provider =>
                 {
+#if MVP_BASELINE
                     var mounted = provider.GetRequiredService<WindowsArchiveProfile.MountedArchive>();
+#else
+                    var mounted = provider.GetRequiredService<LocalArchive.MountedArchive>();
+#endif
                     return new TelegramAccounts(mounted.Metadata, (owner, _) => new BenchmarkSource(owner.Account.AccountId, workload),
                         media: new ArchiveMediaDownloader(mounted.Metadata, mounted.BinaryStore));
                 });

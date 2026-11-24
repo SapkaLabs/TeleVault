@@ -2,7 +2,7 @@ using TeleVault.Worker;
 
 namespace TeleVault.Platform;
 
-public enum ResidentCommand : byte { Activate = 1, ReadLevel = 4, SetLevel = 5 }
+public enum ResidentCommand : byte { Activate = 1 }
 
 public readonly record struct ResidentRequest(ResidentCommand Command, Guid Launch, Guid Request,
     DiagnosticLevel Level = DiagnosticLevel.Trace);

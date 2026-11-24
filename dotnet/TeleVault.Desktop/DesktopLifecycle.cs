@@ -1,7 +1,3 @@
-using TeleVault.Platform;
-using TeleVault.Diagnostics;
-using TeleVault.Worker.Storage;
-
 namespace TeleVault.Desktop;
 
 internal interface IDesktopService : IAsyncDisposable
@@ -11,10 +7,10 @@ internal interface IDesktopService : IAsyncDisposable
     Task StopAsync();
 }
 
-internal enum DesktopPhase { Stopped, Starting, Started, Stopping, Moving, Unsafe, Ending, Exited }
+internal enum DesktopPhase { Stopped, Starting, Started, Stopping, Unsafe, Ending, Exited }
 
 /// <summary>Serializes owner actions. Call from the UI thread; background work never depends on that thread to drain.</summary>
-internal sealed class DesktopLifecycle(IDesktopService service, IArchiveLocation archive, DiagnosticLog? diagnostics = null) : IAsyncDisposable
+internal sealed class DesktopLifecycle(IDesktopService service) : IAsyncDisposable
 {
     private readonly CancellationTokenSource _ending = new();
     private Task _operation = Task.CompletedTask;
@@ -23,47 +19,20 @@ internal sealed class DesktopLifecycle(IDesktopService service, IArchiveLocation
     internal event Action? Changed;
     internal DesktopPhase Phase { get; private set; }
     internal string Status { get; private set; } = "Stopped";
-    internal string? SelectedFolder { get; private set; }
     internal bool ControlledFatal { get; private set; }
     internal bool CanStartOrStop => Phase is DesktopPhase.Stopped or DesktopPhase.Started;
     internal bool CanOpenBrowser => Phase == DesktopPhase.Started;
-    internal bool CanChangeFolder => CanStartOrStop && SelectedFolder is not null;
     internal CancellationToken Ending => _ending.Token;
 
     internal Task<bool> StartAsync() => Phase == DesktopPhase.Stopped
         ? TransitionAsync(DesktopPhase.Starting, "Starting…", () => service.StartAsync(Ending),
-            DesktopPhase.Started, "Started", "Could not start. Check the archive location and select Start to retry.")
+            DesktopPhase.Started, "Started", "Could not start. Select Start to retry.")
         : Task.FromResult(false);
 
     internal Task<bool> StopAsync() => Phase == DesktopPhase.Started
         ? TransitionAsync(DesktopPhase.Stopping, "Stopping…", service.StopAsync,
             DesktopPhase.Stopped, "Stopped. Select Start to make the reader available.", "The service could not stop cleanly.")
         : Task.FromResult(false);
-
-    internal Task<bool> MoveAsync(string destination, IProgress<ArchiveMovePhase> progress)
-    {
-        if (!CanChangeFolder)
-            return Task.FromResult(false);
-        bool running = CanOpenBrowser;
-        return TransitionAsync(DesktopPhase.Moving, "Moving archive…", async () =>
-        {
-            if (running)
-                await service.StopAsync().ConfigureAwait(false);
-            Ending.ThrowIfCancellationRequested();
-            var move = diagnostics is null ? null : new MoveDiagnostics(diagnostics, progress);
-            try
-            {
-                archive.MoveArchive(destination, move ?? progress, Ending);
-                move?.Committed();
-            }
-            catch (Exception error)
-            {
-                move?.Failed(error);
-                throw;
-            }
-        }, DesktopPhase.Stopped, "Archive moved. Select Start to resume.",
-            "The archive move failed. Check the active folder and destination in Settings.");
-    }
 
     internal Task EndSessionAsync()
     {
@@ -107,7 +76,7 @@ internal sealed class DesktopLifecycle(IDesktopService service, IArchiveLocation
         {
             await _operation;
         }
-        catch (Exception)
+        catch (Exception error)
         {
             if (Phase == DesktopPhase.Ending)
                 return false;
@@ -118,26 +87,19 @@ internal sealed class DesktopLifecycle(IDesktopService service, IArchiveLocation
             }
             else
             {
-                RefreshFolder();
-                SetPhase(DesktopPhase.Stopped, failure);
+                SetPhase(DesktopPhase.Stopped, failure + Reason(error));
             }
             return false;
         }
         if (Phase == DesktopPhase.Ending)
             return false;
-        RefreshFolder();
         SetPhase(finished, success);
         return true;
     }
 
-    private void RefreshFolder()
-    {
-        try { SelectedFolder = archive.SelectedDirectory; }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
-        {
-            SelectedFolder = null;
-        }
-    }
+    // These exception types carry messages written for the user, such as a missing database or a folder in use.
+    private static string Reason(Exception error) => error is IOException or InvalidDataException or
+        UnauthorizedAccessException or InvalidOperationException ? " " + error.Message : "";
 
     private void SetPhase(DesktopPhase phase, string status)
     {

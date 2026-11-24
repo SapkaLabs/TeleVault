@@ -7,6 +7,7 @@ const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 const { test } = require("node:test");
 const { chromium } = require("playwright");
+const { signInFixture } = require("./fixture-sign-in.cjs");
 
 function launchFixture() {
   const { TELEVAULT_READER_FIXTURE_DLL, TELEVAULT_READER_ASSETS, DOTNET_ROOT_X64 } = process.env;
@@ -31,11 +32,6 @@ function launchFixture() {
         if (value.startsWith("TV_READER ")) return JSON.parse(value.slice(10)).url;
       }
     },
-    async approve(code) {
-      assert.match(code, /^[0-9]{8}$/);
-      child.stdin.write("approve " + code + "\n");
-      assert.equal(await next(), "TV_APPROVED");
-    },
     async close() {
       if (child.exitCode === null && child.signalCode === null) child.stdin.end("exit\n");
       const [code] = await exited;
@@ -44,12 +40,11 @@ function launchFixture() {
   };
 }
 
-async function openTab(context, launch, backend) {
+async function openTab(context, launch) {
   const page = await context.newPage();
   page.setDefaultTimeout(12_000);
   await page.goto(launch);
-  const code = await page.getByLabel("Browser approval code").textContent();
-  await backend.approve(code);
+  await signInFixture(page, launch);
   await page.getByRole("heading", { name: "Chats" }).waitFor();
   assert.equal(new URL(page.url()).hash, "");
   return page;
@@ -92,7 +87,7 @@ test("ASP.NET reader supports protected setup, independent challenges, capture, 
       browser = await chromium.launch({ channel: "msedge", args: ["--disable-background-networking"], timeout: 15_000 });
       const context = await browser.newContext({ acceptDownloads: true });
       const firstLaunch = await backend.open();
-      let page = await openTab(context, firstLaunch, backend);
+      let page = await openTab(context, firstLaunch);
       const firstOrigin = new URL(firstLaunch).origin;
       assert.equal(await page.evaluate(async () => (await fetch("/api/v1/archive", { credentials: "omit" })).status), 401);
 
@@ -121,7 +116,7 @@ test("ASP.NET reader supports protected setup, independent challenges, capture, 
 
       phase = "resuming the same challenge in a newly authorized tab";
       await page.close();
-      page = await openTab(context, await backend.open("open"), backend);
+      page = await openTab(context, await backend.open("open"));
       await page.getByRole("button", { name: "Settings" }).click();
       first = page.getByRole("article", { name: "Fixture A", exact: true });
       second = page.getByRole("article", { name: "Fixture B", exact: true });
@@ -169,10 +164,10 @@ test("ASP.NET reader supports protected setup, independent challenges, capture, 
       await active.getByText("Pebble from Fixture B", { exact: true }).waitFor();
       assert.equal(await active.getByText("Pebble from Fixture A", { exact: true }).count(), 0);
       await page.getByRole("button", { name: "Lock tab" }).click();
-      await page.getByText("Open TeleVault.exe to access your archive in a new browser tab.").waitFor();
+      await page.getByRole("heading", { name: "Administrator sign-in" }).waitFor();
       const restarted = await backend.open("restart");
       assert.notEqual(new URL(restarted).origin, firstOrigin);
-      page = await openTab(context, restarted, backend);
+      page = await openTab(context, restarted);
       await page.getByRole("button", { name: "Settings" }).click();
       await page.getByRole("article", { name: "Fixture A", exact: true }).getByText("Telegram connected").waitFor();
       await page.getByRole("article", { name: "Fixture B", exact: true }).getByText("Telegram connected").waitFor();

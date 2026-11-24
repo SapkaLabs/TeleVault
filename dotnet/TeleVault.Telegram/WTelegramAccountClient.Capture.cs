@@ -22,6 +22,8 @@ internal sealed partial class WTelegramAccountClient
     public async Task<TelegramDifferencePage<TelegramCommonPosition>> ReadCommonDifferenceAsync(TelegramCommonPosition saved)
     {
         var response = await ReadCaptureAsync(() => _client.Updates_GetDifference(saved.Pts, saved.Date, saved.Qts, pts_limit: 128));
+        if (_diagnostics is { } diagnostics)
+            TelegramReplyDiagnostics.Common(diagnostics, response);
         return ReadDifference().Common(response, saved);
     }
 
@@ -40,6 +42,8 @@ internal sealed partial class WTelegramAccountClient
         if (saved is { } position)
         {
             var response = await ReadCaptureAsync(() => _client.Updates_GetChannelDifference(channel, filter: null, pts: position, limit: 128));
+            if (_diagnostics is { } diagnostics)
+                TelegramReplyDiagnostics.Channel(diagnostics, response);
             page = ReadDifference().Channel(response, peer, position);
         }
         else
@@ -72,6 +76,8 @@ internal sealed partial class WTelegramAccountClient
             throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(10));
         var result = await ReadCaptureAsync(() => _client.Messages_GetHistory(input, offset_id: request.Before,
             limit: TelegramHistory.PageSize));
+        if (_diagnostics is { } diagnostics)
+            TelegramReplyDiagnostics.History(diagnostics, result);
         return new TelegramHistory(new TelegramObservationMapper(_session.ProtectCaptureRecord)).Map(request, result);
     }
 

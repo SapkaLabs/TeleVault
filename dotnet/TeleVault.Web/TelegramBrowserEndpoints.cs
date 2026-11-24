@@ -3,6 +3,7 @@ using TeleVault.Contracts;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
 using static TeleVault.Worker.Browser.BrowserAccessEndpoints;
@@ -88,12 +89,23 @@ internal static class TelegramBrowserEndpoints
         })
             .WithName("GetTelegramChatPolicy").WithSummary("Read one page of the account's chat catalog");
 
-        telegram.MapPost("/accounts/{account:long}/discovery", async (long account, HttpRequest request, CancellationToken cancellation) =>
+        telegram.MapPost("/accounts/{account:long}/discovery", async Task<Results<Ok<DiscoveryResponse>, JsonHttpResult<DiscoveryFailureResponse>>> (
+            long account, HttpRequest request, CancellationToken cancellation) =>
         {
             var grant = access.ResolvePrincipal(Bearer(request));
             var input = await ReadBodyAsync<DiscoverChatsRequest>(request, cancellation);
-            return TypedResults.Ok(new DiscoveryResponse(await operations.DiscoverAsync(grant, Scope(grant, account), input.Restart, cancellation)));
-        }).WithName("DiscoverTelegramChats").WithSummary("Discover named chats in the authorized Telegram account");
+            try
+            {
+                return TypedResults.Ok(new DiscoveryResponse(await operations.DiscoverAsync(grant, Scope(grant, account), input.Restart, cancellation)));
+            }
+            catch (TelegramDiscoveryUnavailableException error)
+            {
+                grant.Admit(() => true);
+                return TypedResults.Json(new DiscoveryFailureResponse(error.Problem, error.RpcCode, error.RetryAfterSeconds),
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        }).WithName("DiscoverTelegramChats").WithSummary("Discover named chats in the authorized Telegram account")
+            .Produces<DiscoveryFailureResponse>(StatusCodes.Status503ServiceUnavailable);
 
         telegram.MapPut("/accounts/{account:long}/selection", async (long account, HttpRequest request, CancellationToken cancellation) =>
         {
@@ -149,6 +161,8 @@ internal static class TelegramBrowserEndpoints
     private sealed record DiscoverChatsRequest(bool Restart);
 
     /// <summary>Whether another page of discovered chats is available.</summary>
+    /// <summary>Allowlisted discovery failure details suitable for the local browser.</summary>
+    private sealed record DiscoveryFailureResponse(TelegramDiscoveryProblem Problem, int? RpcCode, int? RetryAfterSeconds);
     private sealed record DiscoveryResponse(bool More);
 
     /// <summary>One selection change with its expected policy revision.</summary>

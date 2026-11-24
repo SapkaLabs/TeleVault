@@ -20,7 +20,7 @@ public sealed class WTelegramWindowsSessionTests
         try
         {
             string profile = Path.Combine(root.FullName, "profile");
-            using (new WindowsArchiveFiles().PinPrivate(profile, create: true)) { }
+            using (new WindowsArchiveFiles().PinFolder(profile, create: true)) { }
             var owner = new TelegramSessionOwner(new ArchiveIdentity("0123456789abcdef0123456789abcdef"),
                 new AccountArchive(1, 11), Guid.NewGuid(), 1);
             bool current = true;

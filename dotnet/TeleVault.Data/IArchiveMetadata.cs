@@ -7,7 +7,8 @@ namespace TeleVault.Worker.Storage;
 internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDisposable
 {
     ArchiveIdentity Identity { get; }
-    string ReaderFolder { get; }
+    AdministratorCredentials? ReadAdministrator();
+    bool TrySetAdministrator(AdministratorCredentials? expected, AdministratorCredentials updated);
     WorkspaceAccess? ReadWorkspaceAccess(long workspace, long applicationUser);
 
     void RecoverBulkWork(AccountArchive scope);
@@ -19,7 +20,6 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     void ScheduleTelegramReconciliation(LiveCaptureAuthority authority);
     bool IsMediaStoreInitialized();
     void MarkMediaStoreInitialized();
-    void RequireFreshAuthorization();
     SqliteRuntime ReadRuntime();
     ArchiveMediaTransfer? TryClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes);
     RetryArchiveJob RecheckMediaStorage(long workspace, long job, long freeBytes);
@@ -63,3 +63,5 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long? account, long after);
     RetryArchiveJob RetryJob(long workspace, long job);
 }
+
+internal sealed record AdministratorCredentials(string PasswordHash, string RecoveryHashes);

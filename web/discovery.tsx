@@ -6,6 +6,32 @@ import { loadSetup, type TelegramAccount } from "./telegram";
 const revisions = z.object({ desired: z.int(), applied: z.int() });
 const catalog = z.object({ revisions, chats: z.array(chatView), next: z.nullable(z.int()) });
 const pageResult = z.object({ more: z.boolean() });
+const discoveryFailure = z.object({
+  problem: z.enum([
+    "session_unavailable", "session_expired", "session_storage", "rate_limited", "transport",
+    "rpc_rejected", "client_failure", "unexpected_reply", "cursor_unavailable", "catalog_write",
+  ]),
+  rpc_code: z.nullable(z.int()),
+  retry_after_seconds: z.nullable(z.int()),
+});
+
+function discoveryMessage(failure: z.infer<typeof discoveryFailure>): string {
+  switch (failure.problem) {
+    case "session_expired": return "Telegram says this session has expired. Reconnect the account in Settings.";
+    case "session_unavailable": return "TeleVault could not open this account’s saved Telegram session. Check the diagnostics log.";
+    case "session_storage": return "TeleVault could not save the Telegram session. Check access to the data folder and available space.";
+    case "rate_limited": return failure.retry_after_seconds === null
+      ? "Telegram is limiting chat requests. Try again later."
+      : `Telegram is limiting chat requests. Try again in ${failure.retry_after_seconds} seconds.`;
+    case "transport": return "The connection to Telegram failed while finding chats. Check the connection and try again.";
+    case "cursor_unavailable": return "Telegram did not provide a usable position for the next page. Chats already saved are shown below.";
+    case "catalog_write": return "TeleVault received chats but could not save them to the local catalog. Check the diagnostics log.";
+    case "unexpected_reply": return "Telegram returned an unexpected chat list response. Check the diagnostics log.";
+    case "rpc_rejected": return `Telegram rejected the chat list request (RPC ${failure.rpc_code ?? "unknown"}). Check the diagnostics log.`;
+    case "client_failure": return "The Telegram client could not read the chat list. Check the diagnostics log.";
+  }
+}
+
 type Catalog = z.infer<typeof catalog>;
 
 async function loadCatalog(grant: BrowserGrant, account: Chat["account"], after: number, search: string, signal?: AbortSignal) {
@@ -82,6 +108,7 @@ export function Discovery({ grant, sequence, lock, initialAccount }: {
   const [after, setAfter] = useState(0);
   const [search, setSearch] = useState("");
   const [more, setMore] = useState(false);
+  const [discoveryStatus, setDiscoveryStatus] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -169,6 +196,7 @@ export function Discovery({ grant, sequence, lock, initialAccount }: {
     if (account === null) return;
     setLoading(true);
     setError("");
+    setDiscoveryStatus("");
     try {
       const response = await request(`/api/v1/telegram/accounts/${account}/discovery`, {
         method: "POST", headers: { ...auth(grant), "Content-Type": "application/json" },
@@ -176,11 +204,27 @@ export function Discovery({ grant, sequence, lock, initialAccount }: {
       });
       const result = pageResult.parse(await response.json());
       setMore(result.more);
+      setDiscoveryStatus(result.more ? "Chat list updated. More chats are available from Telegram." : "Chat list updated.");
       if (restart) setAfter(0);
       setReload(value => value + 1);
     } catch (failure) {
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setError("Telegram could not refresh this account’s chats. Confirm that it is connected and try again.");
+      if (failure instanceof HttpError && failure.status === 401) {
+        lock();
+        return;
+      }
+      if (failure instanceof HttpError && failure.status === 409) {
+        setError("The account changed or is busy. Check its connection and try again.");
+        return;
+      }
+      const body: unknown = failure instanceof HttpError && failure.status === 503
+        ? await failure.response?.json().catch(() => null) : null;
+      const detail = discoveryFailure.safeParse(body);
+      if (detail.success && detail.data.problem === "cursor_unavailable") {
+        setMore(false);
+        if (restart) setAfter(0);
+        setReload(value => value + 1);
+      }
+      setError(detail.success ? discoveryMessage(detail.data) : "Could not refresh chats. Check the TeleVault diagnostics log.");
     } finally {
       setLoading(false);
     }
@@ -197,7 +241,7 @@ export function Discovery({ grant, sequence, lock, initialAccount }: {
           const next = accounts.find(item => String(item.id) === event.currentTarget.value)?.id ?? null;
           if (next === account) return;
           setAccount(next);
-          setView(null); setAfter(0); setMore(false); setError("");
+          setView(null); setAfter(0); setMore(false); setError(""); setDiscoveryStatus("");
         }}>
           <option value="">Choose an account</option>
           {accounts.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -209,7 +253,8 @@ export function Discovery({ grant, sequence, lock, initialAccount }: {
     {account !== null && <label className="chat-search">Find by name<input value={search} maxLength={96}
       onChange={event => { setAfter(0); setSearch(event.currentTarget.value); }} /></label>}
     {error && <p className="error" role="alert">{error}</p>}
-    {loading && <p role="status">Finding chats…</p>}
+    {loading && <p role="status">Requesting chats from Telegram…</p>}
+    {discoveryStatus && <p role="status">{discoveryStatus}</p>}
     {view && <>
       <p className="policy-status" role="status">
         Desired {view.revisions.desired} · Applied {view.revisions.applied}

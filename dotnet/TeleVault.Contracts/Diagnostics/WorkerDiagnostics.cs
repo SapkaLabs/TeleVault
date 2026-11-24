@@ -1,7 +1,9 @@
+using TeleVault.Worker.Telegram;
+
 namespace TeleVault.Worker;
 
 // The worker can report reviewed events and counts. Free-form strings and exceptions cannot cross this seam.
-internal enum DiagnosticComponent { Desktop, Handoff, Browser, Worker, Telegram, Capture, ArchiveWork, Media, Storage, Diagnostics }
+internal enum DiagnosticComponent { Desktop, Handoff, Browser, Worker, Telegram, Capture, ArchiveWork, Media, Storage, Diagnostics, WTelegram }
 
 internal enum DiagnosticEvent
 {
@@ -9,23 +11,27 @@ internal enum DiagnosticEvent
     BrowserOpened, BrowserOpenFailed, WorkerStarting, WorkerStarted, WorkerStartFailed, WorkerStopping,
     WorkerStopped, WorkerStopFailed, EndSessionStarted, EndSessionDrained, EndSessionTimedOut,
     TelegramConnecting, TelegramConnected, TelegramDisconnected, TelegramRetry,
+    TelegramDiscoveryStarted, TelegramDiscoveryCompleted, TelegramDiscoveryFailed,
     CaptureAdmitted, CaptureCommitted, CaptureFailed, CaptureResumed, CheckpointCommitted,
     WorkStarted, WorkCheckpointed, WorkRetry, WorkCompleted, WorkFailed,
     OriginalStarted, OriginalProgress, OriginalPublished, OriginalRetry, OriginalFailed,
-    MovePreparing, MoveCopying, MoveVerifying, MoveSelecting, MoveCommitted, MoveFailed, MoveInterrupted,
-    ArchiveCopyStarted, ArchiveCopyCompleted, ArchiveRestoreStarted, ArchiveRestoreCompleted, ArchiveCommandFailed,
-    LevelChanged, LevelChangeFailed, UnsafeWriterState, ShutdownFailed
+    StartupFailed,
+    LevelChanged, LevelChangeFailed, UnsafeWriterState, ShutdownFailed,
+    LibraryStarted, LibraryConnecting, LibraryConnected, LibraryDisconnected, LibraryDisposed,
+    LibraryDialogsRequested, LibraryDialogsReceived, LibraryDialogsSliceReceived, LibraryDialogsNotModified,
+    LibraryRpcError, LibrarySocketError, LibraryReactorError, LibraryDecodeError, LibraryReplyShape
 }
 
 internal enum DiagnosticOutcome
 {
     Complete, Canceled, Unavailable, AccessDenied, InvalidData, InvalidState, Io, Database, Transport, Backoff,
-    StoragePressure, Unexpected
+    StoragePressure, Unexpected, Busy
 }
 
 internal readonly record struct DiagnosticEntry(DiagnosticLevel Level, DiagnosticComponent Component, DiagnosticEvent Event,
     Guid Operation = default, Guid Request = default, DiagnosticOutcome? Outcome = null, long? Count = null,
-    int? Attempt = null, long? ElapsedMs = null)
+    int? Attempt = null, long? ElapsedMs = null, TelegramDiscoveryProblem? DiscoveryProblem = null,
+    int? RpcCode = null, int? RetryAfterSeconds = null, TelegramReplyShape? ReplyShape = null)
 {
     internal static DiagnosticOutcome Classify(Exception error) => error switch
     {

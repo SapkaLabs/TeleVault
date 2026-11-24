@@ -10,7 +10,7 @@ internal static partial class Program
     private static async Task ServeBenchmarkAsync(ArchiveWorkerHost host, string database, BenchmarkWorkload workload,
         BenchmarkSqlTrace? sql)
     {
-        var launch = await MintBenchmarkLaunchAsync(host);
+        await MintBenchmarkLaunchAsync(host);
         using var process = Process.GetCurrentProcess();
         using var reader = OpenBenchmarkDatabase(database, SqliteOpenMode.ReadOnly);
         while (await Console.In.ReadLineAsync() is { } command)
@@ -18,7 +18,7 @@ internal static partial class Program
             switch (command)
             {
                 case "open":
-                    launch = await MintBenchmarkLaunchAsync(host);
+                    await MintBenchmarkLaunchAsync(host);
                     break;
                 case "memory":
                     process.Refresh();
@@ -57,12 +57,6 @@ internal static partial class Program
                     sql?.SetPhase(phase[4..]);
                     Console.WriteLine("TV_SQL");
                     break;
-#if !MVP_BASELINE
-                case string approval when approval.StartsWith("approve ", StringComparison.Ordinal):
-                    bool approved = await host.TryApproveBrowserLaunchAsync(launch, command["approve ".Length..]);
-                    Console.WriteLine(approved ? "TV_APPROVED" : "TV_DENIED");
-                    break;
-#endif
                 default:
                     throw new InvalidOperationException("Unexpected benchmark command.");
             }
@@ -114,10 +108,9 @@ internal static partial class Program
         return (long)command.ExecuteScalar()! == 1;
     }
 
-    private static async Task<Uri> MintBenchmarkLaunchAsync(ArchiveWorkerHost host)
+    private static async Task MintBenchmarkLaunchAsync(ArchiveWorkerHost host)
     {
         var launch = await host.MintBrowserLaunchAsync() ?? throw new InvalidOperationException("The synthetic reader did not start.");
         Console.WriteLine("TV_READER " + JsonSerializer.Serialize(new { url = launch.AbsoluteUri }));
-        return launch;
     }
 }

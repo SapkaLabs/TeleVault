@@ -43,6 +43,33 @@ public sealed class TelegramDifferenceTests
     }
 
     [TestMethod]
+    public void CommonReplyCanCarrySeveralNewChannelMessagesAndAnUnrelatedUpdate()
+    {
+        // The live reply contained three channel messages, one with media, plus one other update.
+        var peer = new PeerChannel { channel_id = Channel.Id };
+        var attachment = MakeMessage("Synthetic attachment", 3, peer);
+        attachment.media = new MessageMediaDocument
+        {
+            document = new Document { id = 100, access_hash = 12, dc_id = 4, file_reference = [10], size = 256,
+                mime_type = "application/octet-stream", attributes = [new DocumentAttributeFilename { file_name = "sample.bin" }] },
+        };
+        var reply = new Updates_Difference
+        {
+            new_messages = [MakeMessage("Synthetic first post", 1, peer), MakeMessage("Synthetic second post", 2, peer), attachment],
+            other_updates = [new UpdateConfig()],
+            state = new Updates_State { pts = 15, date = Start.AddSeconds(1) },
+        };
+
+        var page = new TelegramDifference(Mapper).Common(reply, new TelegramCommonPosition(12, 0, 0, Start));
+        Assert.AreEqual(15, page.Eligible?.Pts);
+        var observations = page.Inputs.OfType<MessageObservation>().ToArray();
+        CollectionAssert.AreEqual(new[] { 1, 2, 3 }, observations.Select(item => item.MessageId).ToArray());
+        Assert.IsTrue(observations.All(item => item.Peer == Channel));
+        Assert.IsTrue(observations[2].State is PresentMessage { Media.Length: 1 });
+        Assert.IsTrue(page.Inputs[3] is OutsideMessageArchive);
+    }
+
+    [TestMethod]
     public void ChannelSnapshotDoesNotAdvanceThePositionAndKnownDeleteStaysScoped()
     {
         var reply = new Updates_ChannelDifferenceTooLong
@@ -105,6 +132,38 @@ public sealed class TelegramDifferenceTests
         Assert.IsFalse(again.SecondaryHole);
         Assert.IsTrue(again.ChannelHoles.SetEquals([9002]));
         Assert.ThrowsExactly<InvalidDataException>(() => TelegramReceiveCheckpoint.Read([6]));
+    }
+
+    [TestMethod]
+    [DataRow(7)]
+    [DataRow(9)]
+    public void HistoryMapsFullChannelPagesWithTheObservedMediaMix(int mediaMessages)
+    {
+        const int pageSize = 64;
+        var peer = new PeerChannel { channel_id = Channel.Id };
+        // The trial produced 64-entry history replies with these media counts.
+        var messages = Enumerable.Range(1, pageSize).Reverse().Select(id =>
+        {
+            var message = MakeMessage("Synthetic history entry", id, peer);
+            if (id <= mediaMessages)
+                message.media = new MessageMediaDocument
+                {
+                    document = new Document
+                    {
+                        id = 1000 + id, access_hash = 1, dc_id = 2, file_reference = [3], size = 256,
+                        mime_type = "application/octet-stream", attributes = [new DocumentAttributeFilename { file_name = "sample.bin" }],
+                    },
+                };
+            return (MessageBase)message;
+        }).ToArray();
+
+        var reply = new Messages_ChannelMessages { messages = messages, users = [], chats = [] };
+        var page = new TelegramHistory(Mapper).Map(new TelegramHistoryRequest(Channel, Before: 0, UpperBound: 0), reply);
+        Assert.AreEqual(pageSize, page.UpperBound);
+        Assert.AreEqual(1, page.NextBefore);
+        Assert.HasCount(pageSize, page.Inputs);
+        Assert.AreEqual(mediaMessages, page.Inputs.OfType<MessageObservation>()
+            .Count(input => input.State is PresentMessage { Media.Length: 1 }));
     }
 
     [TestMethod]

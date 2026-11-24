@@ -99,13 +99,13 @@ internal sealed class DiagnosticLog : IWorkerDiagnostics, IDisposable
             var assembly = typeof(DiagnosticLog).Assembly;
             string version = assembly.GetName().Version!.ToString();
             string build = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? version;
-            using var folder = Preferences.PinFolder();
+            Directory.CreateDirectory(Preferences.Folder);
             using var writer = new DiagnosticFileWriter(Preferences.Folder, _policy, RecordFailure);
             _started.TrySetResult();
             await foreach (Record record in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
             {
                 try { writer.Write(record, version, build); }
-                catch (Exception error) when (IsFileFailure(error) || error is java.lang.RuntimeException or NLog.NLogRuntimeException)
+                catch (Exception error) when (IsFileFailure(error))
                 {
                     RecordFailure();
                     Interlocked.Increment(ref _dropped);

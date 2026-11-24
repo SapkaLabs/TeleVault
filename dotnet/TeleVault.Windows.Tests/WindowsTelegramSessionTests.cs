@@ -124,7 +124,7 @@ public sealed class WindowsTelegramSessionTests
         internal PrivateProfile()
         {
             Path = System.IO.Path.Combine(_root.FullName, "profile");
-            using var profile = new WindowsArchiveFiles().PinPrivate(Path, create: true);
+            using var profile = new WindowsArchiveFiles().PinFolder(Path, create: true);
         }
 
         internal string Path { get; }

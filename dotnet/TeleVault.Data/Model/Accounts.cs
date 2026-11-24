@@ -29,6 +29,8 @@ internal sealed class Workspace
 internal sealed class ApplicationUser
 {
     public ApplicationUserId Id { get; init; }
+    public string? PasswordHash { get; set; }
+    public string? RecoveryHashes { get; set; }
 }
 
 internal sealed class WorkspaceMembership : IWorkspaceRow

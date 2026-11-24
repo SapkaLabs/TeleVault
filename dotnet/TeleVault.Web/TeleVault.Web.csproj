@@ -13,7 +13,6 @@
     <InternalsVisibleTo Include="TeleVault.Worker.Tests" />
     <InternalsVisibleTo Include="TeleVault.Windows.Tests" />
     <InternalsVisibleTo Include="TeleVault.ReaderBrowserFixture" />
-    <InternalsVisibleTo Include="TeleVault.DiagnosticIntegrationProbe" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup Condition="Exists('$(ReaderRoot)/dist/app.js')">

@@ -4,6 +4,12 @@ TeleVault archives selected Telegram chats and media and serves a browser reader
 
 The Windows application runs on .NET 11 with native desktop controls and a web reader. It starts a fresh archive in the EF Core SQLite format. The Rust parity reference remains available at its pinned Git revision. [Implementation status](docs/specs/baseline.md#windows-implementation-status) · [Development build](docs/implementation/dotnet11-development-build.md) · [Rust reference](https://github.com/SapkaLabs/TeleVault/tree/f108a002af943f5d6628ce8cdd85c2483a0ba91b)
 
+## Run on Windows
+
+Install the x64 .NET 11 and ASP.NET Core 11 runtimes, extract the development ZIP and start `TeleVault.exe`. On first launch, set the administrator password in the browser and save the recovery codes. Sign in to open the dashboard. The reader listens only on this PC.
+
+The default data folder is `%LOCALAPPDATA%\TeleVault`. To use another folder, start `TeleVault.exe --data-dir "D:\TeleVault"`. To relocate it, choose **Exit TeleVault** from the tray, move the whole folder and supply its new path on each launch. [Build and run](docs/implementation/dotnet11-development-build.md)
+
 ## Start here
 
 1. [Baseline requirements and acceptance scenarios](docs/specs/baseline.md) — authoritative product scope, with requirement provenance.

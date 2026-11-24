@@ -13,7 +13,7 @@ internal static class BrowserAccessEndpoints
     private const string Policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self'; " +
         "img-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
-    internal static void MapBrowserAccess(this WebApplication app, OwnerBrowserAccess access, OwnerLoopback loopback, string assets)
+    internal static void MapBrowserAccess(this WebApplication app, OwnerBrowserAccess access, LocalAdministrator administrator, OwnerLoopback loopback, string assets)
     {
         var budget = new RequestBudget();
         app.Use(async (context, next) =>
@@ -64,28 +64,28 @@ internal static class BrowserAccessEndpoints
 
         app.MapGet("/", (CancellationToken _) => Asset(assets, "index.html", "text/html; charset=utf-8"))
             .WithName("ReaderPage").WithSummary("Get the local reader shell");
-        app.MapGet("/open/{navigation}", Results<PhysicalFileHttpResult, NotFound> (string navigation, CancellationToken _) =>
-            navigation.Length == 32 && navigation.All(char.IsAsciiHexDigit)
-                ? Asset(assets, "index.html", "text/html; charset=utf-8") : TypedResults.NotFound())
-            .WithName("OwnerLaunchPage").WithSummary("Open the reader shell for a new launch");
         app.MapGet("/app.js", (CancellationToken _) => Asset(assets, "app.js", "text/javascript; charset=utf-8"));
         app.MapGet("/app.css", (CancellationToken _) => Asset(assets, "app.css", "text/css; charset=utf-8"));
         app.MapGet("/media-worker.js", (CancellationToken _) => Asset(assets, "media-worker.js", "text/javascript; charset=utf-8"));
 
-        app.MapPost("/api/v1/access/challenge", async (HttpRequest request, CancellationToken cancellation) =>
+        app.MapGet("/api/v1/access/status", () => new { configured = administrator.Configured });
+        app.MapPost("/api/v1/access/setup", async (HttpRequest request, CancellationToken cancellation) =>
         {
-            var input = await ReadBodyAsync<ChallengeRequest>(request, cancellation);
-            return TypedResults.Ok(new ChallengeResponse(access.CreateChallenge(input.Navigation, input.ProofDigest)));
-        }).WithName("ChallengeOwnerLaunch").WithSummary("Create a tab challenge for native desktop approval");
-
-        app.MapPost("/api/v1/access/bootstrap", async Task<Results<Ok<BrowserGrantResponse>, Accepted>> (
-            HttpRequest request, CancellationToken cancellation) =>
+            var input = await ReadBodyAsync<SetupRequest>(request, cancellation, BodyLimit);
+            return TypedResults.Ok(new { codes = administrator.Configure(input.SetupToken, input.Password) });
+        });
+        app.MapPost("/api/v1/access/login", async (HttpRequest request, CancellationToken cancellation) =>
         {
-            var input = await ReadBodyAsync<BootstrapRequest>(request, cancellation);
-            return access.Exchange(input.Navigation, input.Proof) is { } bearer
-                ? TypedResults.Ok(new BrowserGrantResponse(bearer))
-                : TypedResults.Accepted((string?)null);
-        }).WithName("ExchangeOwnerLaunch").WithSummary("Exchange the approved tab proof for an in-memory grant");
+            var input = await ReadBodyAsync<LoginRequest>(request, cancellation, BodyLimit);
+            return TypedResults.Ok(new BrowserGrantResponse(administrator.SignIn(input.Password)));
+        });
+        app.MapPost("/api/v1/access/recover", async (HttpRequest request, CancellationToken cancellation) =>
+        {
+            var input = await ReadBodyAsync<RecoveryRequest>(request, cancellation, BodyLimit);
+            return TypedResults.Ok(new { codes = administrator.Recover(input.Code, input.Password) });
+        });
+        app.MapPost("/api/v1/access/recovery-codes", (HttpRequest request) =>
+            TypedResults.Ok(new { codes = administrator.RotateCodes(Bearer(request)) }));
 
         app.MapDelete("/api/v1/access", (HttpRequest request, CancellationToken _) =>
         {
@@ -127,11 +127,11 @@ internal static class BrowserAccessEndpoints
 
     private static PhysicalFileHttpResult Asset(string root, string name, string type) => TypedResults.PhysicalFile(Path.Combine(root, name), type);
 
-    private sealed record ChallengeRequest(string Navigation, string ProofDigest);
-    private sealed record ChallengeResponse(string Code);
-    private sealed record BootstrapRequest(string Navigation, string Proof);
+    private sealed record SetupRequest(string SetupToken, string Password);
+    private sealed record LoginRequest(string Password);
+    private sealed record RecoveryRequest(string Code, string Password);
 
-    /// <summary>The separate in-memory grant returned only to the tab which exchanged the launch.</summary>
+    /// <summary>The in-memory grant returned to an authenticated tab.</summary>
     private sealed record BrowserGrantResponse(string Bearer);
 
     private sealed class RequestBudget

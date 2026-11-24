@@ -8,8 +8,6 @@ using static TeleVault.Worker.Telegram.TelegramObservationMapper;
 
 namespace TeleVault.Worker.Telegram;
 
-internal sealed class TelegramDiscoveryUnavailableException() : IOException("Telegram chat discovery is unavailable. Try again.");
-
 internal sealed partial class WTelegramAccountClient
 {
     private const int DialogPageSize = 64;
@@ -24,32 +22,60 @@ internal sealed partial class WTelegramAccountClient
             return false;
 
         var previous = restart ? null : _discoveryPosition;
+        CheckDiscoverySession();
         Messages_DialogsBase response;
         try
         {
-            _session.ThrowIfSaveFailed();
             await _client.ConnectAsync();
             response = await _client.Messages_GetDialogs(previous?.Date ?? default, previous?.MessageId ?? 0,
                 previous?.Input, DialogPageSize, exclude_pinned: previous is not null);
-            _session.ThrowIfSaveFailed();
         }
-        catch (Exception error) when (error is RpcException or WTException or IOException or SocketException or CryptographicException)
+        catch (RpcException error)
         {
-            throw new TelegramDiscoveryUnavailableException();
+            throw ClassifyDiscoveryRpc(error);
+        }
+        catch (Exception error) when (error is IOException or SocketException or TimeoutException)
+        {
+            throw new TelegramDiscoveryUnavailableException(TelegramDiscoveryProblem.Transport);
+        }
+        catch (Exception error) when (error is WTException or InvalidDataException or CryptographicException)
+        {
+            throw new TelegramDiscoveryUnavailableException(TelegramDiscoveryProblem.ClientFailure);
         }
 
+        CheckDiscoverySession();
+        if (_diagnostics is { } diagnostics)
+            TelegramReplyDiagnostics.Dialogs(diagnostics, response);
         if (response is not Messages_Dialogs)
-            throw new TelegramDiscoveryUnavailableException();
+            throw new TelegramDiscoveryUnavailableException(TelegramDiscoveryProblem.UnexpectedReply);
 
         var chats = ReadDiscoveredChats(response);
-        var next = AdvanceDialogs(response, previous);
         if (!publish(chats))
             throw new TelegramAccountConflictException();
         CachePeerAccess(response);
+        // Keep a valid page even when Telegram did not supply a usable continuation.
+        var next = AdvanceDialogs(response, previous);
         _discoveryPosition = next;
         _discoveryComplete = next is null;
         return !_discoveryComplete;
     }
+
+    private void CheckDiscoverySession()
+    {
+        try { _session.ThrowIfSaveFailed(); }
+        catch (IOException)
+        {
+            throw new TelegramDiscoveryUnavailableException(TelegramDiscoveryProblem.SessionStorage);
+        }
+    }
+
+    internal static TelegramDiscoveryUnavailableException ClassifyDiscoveryRpc(RpcException error) => error switch
+    {
+        _ when IsFloodWait(error) => new(TelegramDiscoveryProblem.RateLimited, error.Code, error.X),
+        _ when IsRevoked(error) || error.Code == 401 => new(TelegramDiscoveryProblem.SessionExpired, error.Code),
+        { Message: "OFFSET_PEER_ID_INVALID" } => new(TelegramDiscoveryProblem.CursorUnavailable, error.Code),
+        _ => new(TelegramDiscoveryProblem.RpcRejected, error.Code),
+    };
 
     private static DialogPosition? AdvanceDialogs(Messages_DialogsBase response, DialogPosition? previous)
     {
@@ -66,7 +92,7 @@ internal sealed partial class WTelegramAccountClient
         }
         if (response.Dialogs.Length == 0)
             return null;
-        throw new TelegramDiscoveryUnavailableException();
+        throw new TelegramDiscoveryUnavailableException(TelegramDiscoveryProblem.CursorUnavailable);
     }
 
     private void CachePeerAccess(Messages_DialogsBase response)

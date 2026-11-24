@@ -8,10 +8,11 @@ import {
   dateTime, loadAccounts, loadPreferences, loadRoster, savePreference,
   type Hit, type Preferences, type ReaderAccount, type Roster, type RosterCursor,
 } from "./reader-api";
+import { AdministratorProfile } from "./administrator-profile";
 import { ReaderSettings } from "./reader-settings";
 import { WorkPanel } from "./work";
 
-type View = "archive" | "settings" | "work" | "discovery" | "search";
+type View = "profile" | "archive" | "settings" | "work" | "discovery" | "search";
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
 function isLocked(error: unknown) { return error instanceof HttpError && error.status === 401; }
@@ -264,6 +265,7 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
       <div className="rail-actions">
         <button className="quiet" onClick={() => setView(view === "discovery" ? "archive" : "discovery")}>{view === "discovery" ? "Back to archive" : "Discover chats"}</button>
         <button className="quiet" onClick={() => setView(view === "work" ? "archive" : "work")}>{view === "work" ? "Back to archive" : "Capture status"}</button>
+        <button className="quiet" onClick={() => setView(view === "profile" ? "archive" : "profile")}>{view === "profile" ? "Back to archive" : "Profile"}</button>
         <button className="quiet" onClick={() => setView(view === "settings" ? "archive" : "settings")}>{view === "settings" ? "Back to archive" : "Settings"}</button>
       </div>
     </nav>
@@ -284,6 +286,7 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
           {accounts.length ? "Find chats to capture" : "Set up Telegram"}
         </button>}
       </section>}
+      {view === "profile" && <AdministratorProfile grant={grant} lock={lock} />}
       {view === "settings" && <ReaderSettings grant={grant} sequence={sequence} preferences={preferences}
         onPreference={setPreferences} lock={lock} discover={() => setView("discovery")} />}
       {view === "discovery" && <Discovery grant={grant} sequence={sequence} lock={lock} initialAccount={account} />}

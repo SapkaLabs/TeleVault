@@ -12,23 +12,12 @@ using TeleVault.Contracts;
 namespace TeleVault.Worker.Browser;
 
 internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerBrowserAccess> mapArchiveEndpoints,
-    Func<long, long, WorkspaceAccess?> resolveMembership) : IHostedService
+    Func<long, long, WorkspaceAccess?> resolveMembership, Func<OwnerBrowserAccess, LocalAdministrator> createAdministrator) : IHostedService
 {
     private Run? _running;
 
     internal Uri? MintLaunch() => Volatile.Read(ref _running) is { } active
-        ? new Uri(active.Loopback.Origin + active.Access.MintLaunchPath()) : null;
-
-    internal bool TryApproveLaunch(Uri launch, string code) =>
-        RunForLaunch(launch) is { } active && active.Access.TryApprove(launch.Segments[^1], code);
-
-    internal void CancelLaunch(Uri launch) =>
-        RunForLaunch(launch)?.Access.CancelLaunch(launch.Segments[^1]);
-
-    private Run? RunForLaunch(Uri launch) =>
-        Volatile.Read(ref _running) is { } active &&
-        launch.GetLeftPart(UriPartial.Authority) == active.Loopback.Origin &&
-        launch.Segments is ["/", "open/", _] ? active : null;
+        ? new Uri(active.Loopback.Origin + active.Administrator.LaunchPath) : null;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -68,10 +57,11 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
             });
 
             app = builder.Build();
-            app.MapBrowserAccess(access, loopback, assets);
+            var administrator = createAdministrator(access);
+            app.MapBrowserAccess(access, administrator, loopback, assets);
             mapArchiveEndpoints(app, access);
             await app.StartAsync(cancellationToken).ConfigureAwait(false);
-            Volatile.Write(ref _running, new Run(app, loopback, access));
+            Volatile.Write(ref _running, new Run(app, loopback, access, administrator));
         }
         catch
         {
@@ -97,5 +87,5 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
         }
     }
 
-    private sealed record Run(WebApplication App, OwnerLoopback Loopback, OwnerBrowserAccess Access);
+    private sealed record Run(WebApplication App, OwnerLoopback Loopback, OwnerBrowserAccess Access, LocalAdministrator Administrator);
 }

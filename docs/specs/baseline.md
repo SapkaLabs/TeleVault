@@ -2,6 +2,16 @@
 
 Use this document for product scope and requirement provenance. The [target architecture](architecture.md) describes the planned implementation. The [MVP requirement inventory](mvp-requirement-coverage.md) records the MVP code paths and remaining evidence.
 
+## Local desktop decisions (2026-11-24)
+
+Origin **U**. These decisions supersede the earlier local access, directory selection and logging controls below.
+
+- One local administrator sets a password on first launch and signs in to the dashboard on this PC. Display recovery codes once and allow replacement from Profile. Administrator sign-in precedes Telegram setup. Use unit tests for the administrator workflow.
+- Store configuration, SQLite, media, diagnostics and protected Telegram secrets together. Default to `%LOCALAPPDATA%\TeleVault` on Windows. The sole startup parameter is the data directory. To relocate it, exit the application, move the directory and restart with the new path. Permit ordinary folder permissions. Drive format, OneDrive and program-folder location are the owner's choice.
+- Keep Windows-user DPAPI protection for Telegram registration and sessions. Use Serilog with framework-managed rolling files and set the log level in the desktop window.
+
+The implementation uses `--data-dir`, a salted password hash in SQLite and eight random recovery codes. [Run guide](../implementation/dotnet11-development-build.md)
+
 ## Overhaul clarification (2026-11-21)
 
 Origin **U**. The owner directed the following changes.
@@ -22,7 +32,7 @@ Use Owner, Operator and Reader workspace roles with explicit Telegram account gr
 
 ## Windows implementation status
 
-The Windows .NET 11 MVP contains the executable and browser reader, independent Telegram account controls, selected-chat capture, retained history and originals, SQLite/FTS5 search, replay, interrupted-work recovery, native archive moves and diagnostics. The implementation inventory links the code and identifies outstanding qualification. Scope and sequencing for the new release follow the clarification above.
+The Windows .NET 11 MVP contains the executable and browser reader, independent Telegram account controls, selected-chat capture, retained history and originals, SQLite/FTS5 search, replay, interrupted-work recovery, manual offline data relocation and diagnostics. The implementation inventory links the code and identifies outstanding qualification. Scope and sequencing for the new release follow the clarification above.
 
 ## Origin and scope
 
@@ -80,7 +90,7 @@ The user agreed to SQLite for archive/configuration/work records, FTS5 for text 
 
 The [local storage specification](windows-mvp-storage.md) records the derived ownership, publication, pressure and recovery rules. Missing/full storage must fail visibly without resetting the archive or automatically deleting retained media. A documented offline copy/verify/cutover procedure supports a larger drive. Qualification is tracked in the [staged delivery plan](../planning/staged-delivery.md#final-overhaul-qualification). PostgreSQL and separately deployable remote media storage are required later targets. The remote product and conformance matrix remain open.
 
-On 2026-11-20 the owner required **native desktop Settings** to configure the database location. The GUI must let the owner select a folder and move the archive without a console. Confirmation starts a blocking desktop progress dialog. The whole service must stop before copying and stay offline through verification and cutover. The CLI remains supported. [Required folder change workflow](windows-mvp-storage.md#change-the-folder-in-native-desktop-settings)
+On 2026-11-20 the owner required **native desktop Settings** to configure the database location. The GUI must let the owner select a folder and move the archive without a console. Confirmation starts a blocking desktop progress dialog. The whole service must stop before copying and stay offline through verification and cutover. The CLI remains supported. [Required folder change workflow](windows-mvp-storage.md#relocate-the-data-directory)
 
 ## Captured history clarification (2026-11-12)
 
@@ -134,14 +144,14 @@ Archive identity clarification (2026-11-17): the user accepted separate account 
 | R12 | U | Integrate third-party media-to-text processing. | At least one selected provider works through the common connector contract; results are linked to source media. |
 | R13 | U | Built-in media transcoder. | Installation packages the transcoder integration; jobs can progress, fail, retry, and be cancelled visibly. |
 | R14 | U | Use a familiar Telegram Web-like main interface, informed by Telegram-Archive and adapted for archive browsing, account controls and application settings; pixel-perfect reproduction is not required. | Review the chat-list/conversation/media navigation and archive-specific states against the UI direction; retain a usable Windows MVP before fine visual polish. See the dated clarification above. |
-| R15 | U, amended 2026-11-20 | Preserve all-media capture in chosen chats and allow the owner to configure the archive location in native desktop Settings. | Keep all-media capture free of hidden universal cutoffs. Exercise explicit quotas/free-space policy and a verified folder move through the GUI. Confirm retained media opens after restart. |
+| R15 | U, amended 2026-11-24 | Preserve all-media capture in chosen chats and configure the data directory at startup. | Exercise storage pressure and reopen a relocated data directory with retained messages and media. |
 | R16 | D | Apply normal configuration changes live, retaining Telegram authorization and archive content. | Saved and applied configuration revisions are visible; routine policy changes require no container recreation. |
 | R17 | D | Durable synchronization and processing recover after interruption. | Injected crashes and retries preserve checkpoints, avoid duplicate logical records, and expose incomplete work. |
 | R18 | D | Share authorization and application behavior across UI, HTTP, MCP, and callbacks. | Contract tests exercise identical permissions and commands through the supported entry points. |
 | R19 | D | Protect credentials and sessions; provide auditability and recoverable key management. | Secrets are encrypted and redacted; role changes and administrative actions audited; recovery is exercised. |
 | R20 | E; U history clarification (2026-11-12) | Preserve full captured text/media change history, including deletion observations, as explicitly clarified above. Meaningful metadata and processing provenance remain evidence-informed additions. | Distinct observed revisions and source deletions survive re-ingestion without overwriting prior observations/media; duplicate delivery does not create fake history; availability states remain explicit. |
 | R21 | E | Provide export/import and archive verification appropriate to long-term ownership. | A defined portable export/import path and metadata/blob verification exercise are specified before claiming archival completeness. |
-| R22 | U | Provide detailed diagnostics before the first live collection, with selectable severity, launch/version correlation, and library-managed rotation and expiry. | Exercise native GUI and CLI level changes, scaled checks of age and 2 GB oldest-first retention, and TRACE privacy on a synthetic Windows archive. Run long-duration retention and real UTC rollover post-MVP. [Diagnostic logging specification](windows-diagnostic-logging.md) |
+| R22 | U | Provide detailed diagnostics before the first live collection, with selectable severity, launch/version correlation, and library-managed rotation and expiry. | Exercise native GUI level changes, scaled checks of age and 2 GB oldest-first retention, and TRACE privacy on a synthetic Windows archive. Run long-duration retention and real UTC rollover post-MVP. [Diagnostic logging specification](windows-diagnostic-logging.md) |
 
 ## User journeys
 
@@ -171,9 +181,9 @@ These scenarios specify observable behavior, not a required internal framework. 
 - **A12 (R09/R20):** excluded media retain discoverable metadata and a reason where capture policy permits it; relaxing a download rule can enqueue a re-evaluation without pretending Telegram will still have the file.
 - **A13 (R03/R17):** in server mode, a worker loses account ownership and stops writes; another worker resumes with a newer ownership generation. The old worker cannot commit late results.
 - **A14 (R19/R21):** recover a disposable archive from metadata, blobs, and separately protected keys; verify representative messages and media. Replication alone is not counted as backup.
-- **A15 (R02/R15/R17/R19)** — Run the [desktop lifecycle checks](desktop-lifecycle.md#proposed-windows-acceptance-checks) against the packaged executable, including a native Settings folder move and a real OS end-session event during active work.
+- **A15 (R02/R15/R17/R19)** — Run the [desktop lifecycle checks](desktop-lifecycle.md#proposed-windows-acceptance-checks) against the packaged executable, including an offline data-directory move and a real OS end-session event during active work.
 
-- **A16 (R22)** — Verify six thresholds and live GUI/CLI controls, private correlated records, bounded synthetic age/size behavior across launches, bounded shutdown and TRACE privacy before the one-account live run. Defer the long-running tests to post-MVP. [Diagnostic checks](windows-diagnostic-logging.md)
+- **A16 (R22)** — Verify six thresholds and the desktop level control, correlated records with allowlisted fields, bounded synthetic age/size behavior across launches, bounded shutdown and TRACE privacy before the one-account live run. Defer the long-running tests to post-MVP. [Diagnostic checks](windows-diagnostic-logging.md)
 
 ## Policy semantics to decide explicitly
 

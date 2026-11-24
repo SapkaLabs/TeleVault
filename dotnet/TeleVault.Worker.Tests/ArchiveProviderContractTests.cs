@@ -2,6 +2,7 @@ using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
+using TL;
 
 namespace TeleVault.Worker.Tests;
 
@@ -97,6 +98,102 @@ public abstract class ArchiveProviderContract
         Assert.AreEqual(hit, after.Messages.Single());
         Assert.AreEqual(2L, archive.SearchReader(second.Authority.Scope, new("pebble")).MessageCount);
         Assert.HasCount(2, archive.ReadReaderHistory(scope, new(first.Chat, 1), null).Revisions);
+    }
+
+    [TestMethod]
+    [DataRow(64)]
+    [DataRow(65)]
+    public void DiscoverySavesEveryChatEvenWhenAReplyExceedsTheRequestedPageSize(int chatCount)
+    {
+        using var fixture = new ContractDirectory();
+        using var archive = Open(fixture.Path, Identity, true);
+        var live = Connect(archive, "Synthetic account", 1001);
+        // The live 65-chat reply yielded 13 people, one group and 51 channels.
+        // These identities and titles are generated independently of the live archive.
+        var users = Enumerable.Range(1, chatCount - 52)
+            .ToDictionary(id => (long)id, id => new User { id = id, first_name = $"Synthetic person {id}" });
+        var entities = Enumerable.Range(2, 51)
+            .ToDictionary(id => (long)id, id => (ChatBase)new Channel { id = id, title = $"Synthetic channel {id}" });
+        entities.Add(1, new Chat { id = 1, title = "Synthetic group" });
+        var reply = new Messages_DialogsSlice
+        {
+            users = users,
+            chats = entities,
+            dialogs =
+            [
+                .. users.Keys.Select(id => new Dialog { peer = new PeerUser { user_id = id } }),
+                new Dialog { peer = new PeerChat { chat_id = 1 } },
+                .. entities.Keys.Where(id => id != 1).Select(id => new Dialog { peer = new PeerChannel { channel_id = id } }),
+            ],
+        };
+        for (int index = 0; index < 2; index++)
+            ((Dialog)reply.dialogs[index]).flags = Dialog.Flags.pinned;
+        reply.messages = reply.dialogs.Cast<Dialog>().Select((dialog, index) =>
+        {
+            dialog.top_message = index + 1;
+            return (MessageBase)new Message
+            {
+                id = dialog.top_message, peer_id = dialog.Peer,
+                date = DateTime.UnixEpoch.AddDays(1), message = "Synthetic top message",
+            };
+        }).ToArray();
+        var chats = WTelegramAccountClient.ReadDiscoveredChats(reply);
+        Assert.IsTrue(archive.TryPublishTelegramDiscovery(live.Authority, chats));
+        var catalog = archive.ReadTelegramCatalog(live.Authority.Scope, 0, "Synthetic");
+        var discovered = catalog.Chats.Where(chat => chat.Id != live.Chat).ToArray();
+        Assert.HasCount(chatCount, discovered);
+        CollectionAssert.AreEqual(chats.Select(chat => chat.Peer).ToArray(), discovered.Select(chat => chat.Peer).ToArray());
+        Assert.IsTrue(discovered.All(chat => !chat.Selected));
+
+        var before = archive.ReadArchiveCursor(live.Authority.Scope.WorkspaceId);
+        Assert.IsTrue(archive.TryPublishTelegramDiscovery(live.Authority, chats));
+        Assert.AreEqual(before, archive.ReadArchiveCursor(live.Authority.Scope.WorkspaceId));
+    }
+
+    [TestMethod]
+    public void LiveRepliesArchiveNewMessagesFromEachSelectedChatType()
+    {
+        using var fixture = new ContractDirectory();
+        using var archive = Open(fixture.Path, Identity, true);
+        var live = Connect(archive, "Synthetic account", 1001);
+        var scope = live.Authority.Scope;
+        var person = new TelegramPeer(TelegramPeerKind.User, 41);
+        var group = new TelegramPeer(TelegramPeerKind.Group, 41);
+        Assert.IsTrue(archive.TryPublishTelegramDiscovery(live.Authority, [new(person, "Synthetic person"), new(group, "Synthetic group")]));
+        var chats = archive.ReadTelegramCatalog(scope, 0, "").Chats;
+        Assert.IsNotNull(archive.TrySetTelegramSelection(scope, 1, chats.Where(chat => !chat.Selected)
+            .Select(chat => new TelegramSelectionEdit(chat.Id, true)).ToArray()));
+        live = live with { Authority = archive.ReadTelegramLivePlan(scope)!.Authority };
+
+        var date = DateTime.UnixEpoch.AddDays(1);
+        var mapper = new TelegramDifference(new TelegramObservationMapper((purpose, _) => [(byte)purpose]));
+        var common = mapper.Common(new Updates_Difference
+        {
+            new_messages =
+            [
+                new Message { id = 1, peer_id = new PeerUser { user_id = person.Id }, message = "Synthetic direct message", date = date },
+                new Message { id = 1, peer_id = new PeerChat { chat_id = group.Id }, message = "Synthetic group message", date = date },
+            ],
+            other_updates = [],
+            state = new Updates_State { pts = 2, seq = 2, date = date },
+        }, new TelegramCommonPosition(1, 0, 1, date));
+        var channel = mapper.Channel(new Updates_ChannelDifference
+        {
+            pts = 2,
+            new_messages =
+            [
+                new Message { id = 1, peer_id = new PeerChannel { channel_id = Source.Id }, message = "Synthetic channel message", date = date },
+            ],
+            other_updates = [],
+        }, Source, 1);
+
+        Assert.AreEqual(CaptureCommit.Committed, archive.CommitLive(Batch(live, 0, common.Inputs)));
+        Assert.AreEqual(CaptureCommit.Committed, archive.CommitLive(Batch(live, 1, channel.Inputs)));
+        foreach (var chat in chats)
+        {
+            var row = archive.ReadReaderTimeline(scope, chat.Id, new(ReaderTimelinePage.Latest)).Rows.Single();
+            Assert.AreEqual(1L, row.Anchor.Message);
+        }
     }
 
     [TestMethod]

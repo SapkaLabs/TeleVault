@@ -1,5 +1,7 @@
 # Threat model: TeleVault desktop security and recovery
 
+The November 24 decision assigns folder permissions and offline relocation to the owner. Local administrator sign-in and recovery replace the native tab-approval protocol. The earlier gate descriptions below apply to their dated candidates. Current controls are described in [Local access](local-access.md) and [Storage](windows-mvp-storage.md).
+
 Status: Windows MVP protection/recovery policy accepted. The [Windows access](https://github.com/SapkaLabs/TeleVault/pull/53) and [storage recovery](https://github.com/SapkaLabs/TeleVault/pull/55) records describe historical qualification. The overhaul flow controls below are design requirements awaiting their implementation gates.
 Owner: TeleVault maintainers.
 Date: 2026-11-12. Overhaul update: 2026-11-22.

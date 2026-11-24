@@ -8,6 +8,22 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
+    public AdministratorCredentials? ReadAdministrator() => _database.Read(db =>
+    {
+        var user = db.Set<ApplicationUser>().Single(row => row.Id == ArchiveDbContext.LocalUser);
+        return user.PasswordHash is null ? null : new AdministratorCredentials(user.PasswordHash, user.RecoveryHashes!);
+    });
+
+    public bool TrySetAdministrator(AdministratorCredentials? expected, AdministratorCredentials updated) => _database.Write(db =>
+    {
+        var user = db.Set<ApplicationUser>().Single(row => row.Id == ArchiveDbContext.LocalUser);
+        if (user.PasswordHash != expected?.PasswordHash || user.RecoveryHashes != expected?.RecoveryHashes)
+            return false;
+        user.PasswordHash = updated.PasswordHash;
+        user.RecoveryHashes = updated.RecoveryHashes;
+        return true;
+    });
+
     public WorkspaceAccess? ReadWorkspaceAccess(long workspace, long applicationUser) => _database.Read(db =>
     {
         var key = WorkspaceKey(workspace);
@@ -145,53 +161,6 @@ internal sealed partial class ArchiveOperations
                 Audit(db, row.WorkspaceId, row.AccountId, null, "telegram-authorization-changed", saved.Revision);
             return expected with { Authorization = saved };
         });
-
-    public void RequireFreshAuthorization() => Write(db =>
-    {
-        var accounts = db.Set<TelegramAccount>().Include(row => row.Control).Include(row => row.Session).ToList();
-        bool changed = false;
-        foreach (var row in accounts)
-        {
-            var auth = Authorization(row);
-            bool fenced = auth.Phase is TelegramAccountPhase.Disconnected or
-                TelegramAccountPhase.Interrupted { Problem.Kind: TelegramLoginProblem.FreshLoginRequired } &&
-                auth.Attempt is null && auth.Registration is null && !auth.UnconfirmedLogin &&
-                auth.Generation == row.Control.Generation.Value && !row.Control.SourceEnabled;
-            if (fenced)
-                continue;
-            long generation = checked(Math.Max(auth.Generation, row.Control.Generation.Value) + 1);
-            ApplySession(row, auth with
-            {
-                Attempt = null, Registration = null, Generation = generation, UnconfirmedLogin = false,
-                Revision = checked(auth.Revision + 1),
-                Phase = auth.Phase is TelegramAccountPhase.Disconnected
-                    ? auth.Phase : new TelegramAccountPhase.Interrupted(new(TelegramLoginProblem.FreshLoginRequired)),
-            });
-            row.Control.Generation = new(generation);
-            row.Control.SourceEnabled = false;
-            row.Control.Revision = new(checked(row.Control.Revision.Value + 1));
-            changed = true;
-        }
-        changed |= db.Set<TelegramRegistration>().ExecuteDelete() > 0;
-        if (!changed)
-            return;
-        db.SaveChanges();
-        var interrupted = db.Set<ArchiveJob>().Where(row => row.Status == ArchiveJobStatus.Running && !row.Account.Control.SourceEnabled);
-        db.Set<JobAttempt>().Where(row => row.Result == null && interrupted.Any(job => job.WorkspaceId == row.WorkspaceId &&
-            job.AccountId == row.AccountId && job.Id == row.JobId))
-            .ExecuteUpdate(setters => setters.SetProperty(row => row.Result, AttemptOutcome.Cancelled));
-        db.Set<MediaAcquisition>().Where(row => row.Reserved > 0 && interrupted.Any(job => job.WorkspaceId == row.WorkspaceId &&
-            job.AccountId == row.AccountId && job.Id == row.JobId))
-            .ExecuteUpdate(setters => setters.SetProperty(row => row.Reserved, 0L));
-        interrupted.ExecuteUpdate(setters => setters.SetProperty(row => row.Status, ArchiveJobStatus.Ready)
-            .SetProperty(row => row.AttemptId, (JobAttemptId?)null));
-        db.Set<SourceCheckpoint>().ExecuteUpdate(setters => setters.SetProperty(row => row.Connection, CaptureConnection.Interrupted));
-        foreach (var stream in db.Set<BrowserStream>())
-        {
-            stream.Epoch = new(Guid.NewGuid());
-            stream.Floor = stream.HighWater;
-        }
-    });
 
     private static TelegramRegistration? Registration(ArchiveDbContext db, WorkspaceId workspace) =>
         db.InWorkspace<TelegramRegistration>(workspace).SingleOrDefault();

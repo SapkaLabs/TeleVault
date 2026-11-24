@@ -14,15 +14,15 @@ public sealed partial class BrowserWorkerTests
     public async Task VerifiedOriginalsUseOnlyTheApprovedInlineFormats()
     {
         using var scratch = new ReaderTestDirectory();
-        var profile = new WindowsArchiveProfile(Path.Combine(scratch.Path, "profile"), new DpapiSecretProtector(),
+        var profile = new LocalArchive(Path.Combine(scratch.Path, "profile"), new DpapiSecretProtector(),
             new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
-        WindowsArchiveProfile.MountedArchive? mounted = null;
+        LocalArchive.MountedArchive? mounted = null;
         await using var host = new ArchiveWorkerHost(services =>
         {
             profile.RegisterArchive(services);
             profile.RegisterBrowser(services, scratch.Path);
             services.AddHostedService(provider => new ReplayRecorder(() =>
-                mounted = provider.GetRequiredService<WindowsArchiveProfile.MountedArchive>()));
+                mounted = provider.GetRequiredService<LocalArchive.MountedArchive>()));
         });
         await host.StartAsync();
         var archive = mounted!.Metadata;
@@ -36,7 +36,7 @@ public sealed partial class BrowserWorkerTests
         {
             Timeout = TimeSpan.FromSeconds(15),
         };
-        using var exchange = await ApproveTabAsync(host, http, launch, IPAddress.Loopback);
+        using var exchange = await SignInAsync(http, launch, IPAddress.Loopback);
         string bearer = (await ReadJsonAsync(exchange)).GetProperty("bearer").GetString()!;
 
         byte[] largePng = new byte[24 * 1024 * 1024];

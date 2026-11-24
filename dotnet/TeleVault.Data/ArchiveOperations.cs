@@ -7,7 +7,6 @@ internal sealed partial class ArchiveOperations(IArchiveDatabase database, Archi
     private readonly IArchiveDatabase _database = database;
 
     public ArchiveIdentity Identity => identity;
-    public string ReaderFolder => _database.Folder;
     public SqliteRuntime ReadRuntime() => _database.ReadRuntime();
     public void Dispose() => _database.Dispose();
     public bool IsMediaStoreInitialized() => _database.Read(db => db.Set<ArchiveStore>().Single().MediaInitialized);

@@ -28,7 +28,7 @@ internal sealed class LocalMediaStore : IBinaryStore
 
     internal static LocalMediaStore Open(string root, ArchiveIdentity identity, bool create, IArchiveFiles files)
     {
-        var store = new LocalMediaStore(files.LocalPath(root, ArchivePathUse.Media), identity, files);
+        var store = new LocalMediaStore(files.LocalPath(root), identity, files);
         using var pins = store.Pin(create);
         return store;
     }
@@ -275,7 +275,8 @@ internal sealed class LocalMediaStore : IBinaryStore
             while (parents.TryPop(out string? parent))
                 pins.Add(_files.PinDirectory(parent));
 
-            PinMarker(pins, Path.Combine(_root, "store.id"), create: false);
+            pins.Add(_files.PinDirectory(Path.Combine(_root, "database")));
+            PinMarker(pins, Path.Combine(_root, "database", "store.id"), create: false);
             uint mediaVolume = PinMediaDirectory(pins, _media, create);
             if (PinMediaDirectory(pins, _staging, create) != mediaVolume ||
                 PinMediaDirectory(pins, _originals, create) != mediaVolume)

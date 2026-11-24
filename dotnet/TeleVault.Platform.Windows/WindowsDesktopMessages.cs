@@ -28,16 +28,9 @@ public sealed class WindowsDesktopMessages : IEndSessionNotification
         }
     }
 
-    public static void AttachParentConsole()
-    {
-        if (GetStdHandle(-11) is 0 or -1)
-            AttachConsole(uint.MaxValue);
-    }
+    /// <summary>Tells the user why the application could not start, before any window exists.</summary>
+    public static void ShowError(string caption, string text) => MessageBoxW(0, text, caption, 0x10);
 
-    [DllImport("kernel32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AttachConsole(uint processId);
-
-    [DllImport("kernel32.dll")]
-    private static extern nint GetStdHandle(int standardHandle);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
 }

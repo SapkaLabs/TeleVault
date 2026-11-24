@@ -14,19 +14,20 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
     private readonly ProtectedTelegramSession _session;
     private readonly TelegramApplicationRegistration _registration;
     private readonly bool _restoredSession;
+    private readonly WorkerDiagnostics? _diagnostics;
     private TelegramChallenge? _challenge;
 
     static WTelegramAccountClient()
     {
-        // The dependency can log raw RPC and authorization details.
-        Helpers.Log = static (_, _) => { };
+        Helpers.Log = WTelegramLibraryLog.Forward;
     }
 
     internal WTelegramAccountClient(TelegramApplicationRegistration registration, ProtectedTelegramSession session,
-        bool requireExistingSession)
+        bool requireExistingSession, WorkerDiagnostics? diagnostics = null)
     {
         _registration = registration;
         _session = session;
+        _diagnostics = diagnostics;
         byte[]? saved = session.Load();
         if (requireExistingSession && saved is null)
             throw new FileNotFoundException("The protected Telegram session is unavailable.");

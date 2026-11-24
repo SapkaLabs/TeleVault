@@ -100,18 +100,12 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
-    public void LaunchExchangeResolveAndRevokeStayBoundToTheIssuingAccess()
+    public void ResolveAndRevokeStayBoundToTheIssuingAccess()
     {
         var first = new OwnerBrowserAccess(WorkspaceA, TimeProvider.System);
         var second = new OwnerBrowserAccess(WorkspaceB, TimeProvider.System);
-        var launch = PrincipalFixture.Begin(first);
         const string missing = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        var foreignExchange = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.Exchange(launch.Navigation, launch.Proof));
-        var missingExchange = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.Exchange(missing[..32], missing));
-        Assert.AreEqual(missingExchange.Message, foreignExchange.Message);
-
-        Assert.IsTrue(first.TryApprove(launch.Navigation, launch.Code));
-        string token = first.Exchange(launch.Navigation, launch.Proof)!;
+        string token = first.IssueGrant();
         var foreignResolve = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.ResolvePrincipal(token));
         var missingResolve = Assert.ThrowsExactly<BrowserAccessExpiredException>(() => second.ResolvePrincipal(missing));
         Assert.AreEqual(missingResolve.Message, foreignResolve.Message);
@@ -156,7 +150,7 @@ public sealed class ApplicationIsolationTests
             (Second, SecondChat) = Seed(WorkspaceB, 102, "B");
             FirstCursor = _archive.ReadArchiveCursor(WorkspaceA);
 
-            Reader = new ReaderOperations(_archive, null!, "1.0.0");
+            Reader = new ReaderOperations(_archive, null!, "1.0.0", _root.FullName);
             _work = new WorkOperations(_archive, null!);
             _originals = new OriginalOperations(_archive, null!);
             _telegram = new TelegramOperations(_archive, null!, new TelegramAccounts(_archive,

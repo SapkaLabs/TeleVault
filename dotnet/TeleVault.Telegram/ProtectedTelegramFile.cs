@@ -11,10 +11,10 @@ internal sealed class ProtectedTelegramFile(string profile, string directory, st
 
     internal byte[]? Read()
     {
-        using var profilePath = files.PinPrivate(profile, create: false);
+        using var profilePath = files.PinFolder(profile, create: false);
         try
         {
-            using var storage = files.PinPrivate(_directory, create: false);
+            using var storage = files.PinFolder(_directory, create: false);
             using var file = files.OpenFile(Path.Combine(_directory, _name),
                 FileAccess.Read, FileShare.Read, FileMode.Open);
             var encrypted = new byte[checked((int)file.Length)];
@@ -55,8 +55,8 @@ internal sealed class ProtectedTelegramFile(string profile, string directory, st
             CryptographicOperations.ZeroMemory(payload);
         }
 
-        using var profilePath = files.PinPrivate(profile, create: false);
-        using var storage = files.PinPrivate(_directory, create: true);
+        using var profilePath = files.PinFolder(profile, create: false);
+        using var storage = files.PinFolder(_directory, create: true);
         string temporary = Path.Combine(_directory, $".{Guid.NewGuid():N}.pending");
         var file = files.OpenFile(temporary, FileAccess.ReadWrite, FileShare.None, FileMode.CreateNew);
         try
@@ -78,10 +78,10 @@ internal sealed class ProtectedTelegramFile(string profile, string directory, st
 
     internal void Delete()
     {
-        using var profilePath = files.PinPrivate(profile, create: false);
+        using var profilePath = files.PinFolder(profile, create: false);
         try
         {
-            using var storage = files.PinPrivate(_directory, create: false);
+            using var storage = files.PinFolder(_directory, create: false);
             File.Delete(Path.Combine(_directory, _name));
         }
         catch (DirectoryNotFoundException)

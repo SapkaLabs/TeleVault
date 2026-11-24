@@ -1,5 +1,7 @@
 # TeleVault staged delivery and release gates
 
+For current desktop work, the [November 24 decisions](../specs/baseline.md#local-desktop-decisions-2026-11-24) supersede the older walkthrough steps for native tab approval, verified GUI moves, folder permissions and CLI logging. Administrator access uses focused unit tests. The 10M benchmark remains a separate performance workload.
+
 This plan retains the Windows acceptance walkthrough for the [overhaul target](../specs/architecture.md), including [qualified development diagnostics](../specs/windows-diagnostic-logging.md). The Windows MVP build order and completed implementation tickets are historical. Open Windows work follows [final overhaul qualification](#final-overhaul-qualification).
 
 ## Windows build order

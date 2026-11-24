@@ -144,32 +144,77 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
 
     private Task<bool> DiscoverAsync(AccountArchive scope, bool restart, Principal principal)
     {
+        Guid operation = Guid.NewGuid();
+        long started = Stopwatch.GetTimestamp();
+        diagnostics?.Write(new(DiagnosticLevel.Debug, DiagnosticComponent.Telegram, DiagnosticEvent.TelegramDiscoveryStarted, operation));
         lock (_state)
         {
             var account = Read(scope);
             var runtime = Runtime(scope);
             if (runtime.Pending is { IsCompleted: false })
-                throw new TelegramAccountConflictException();
+                throw RejectDiscovery(DiagnosticOutcome.Busy);
             if (account.Authorization.Phase is not Connected { Paused: false } ||
                 archive.ReadTelegramLivePlan(scope) is not { Authority: { } authority } || authority.Generation != account.Authorization.Generation)
-                throw new TelegramAccountConflictException();
+                throw RejectDiscovery(DiagnosticOutcome.InvalidState);
 
-            return Schedule(runtime, async () =>
-            {
-                var client = MountClient(runtime, account) ?? throw new TelegramDiscoveryUnavailableException();
-                return await client.DiscoverAsync(restart, chats =>
-                {
-                    try
-                    {
-                        return AccessAdmission.InAccount(principal, scope, () => archive.TryPublishTelegramDiscovery(authority, chats), WorkspaceRole.Operator);
-                    }
-                    catch (Browser.BrowserAccessExpiredException)
-                    {
-                        return false;
-                    }
-                });
-            });
+            return Schedule(runtime, () => DiscoverPageAsync(runtime, account, restart, principal, authority, operation, started));
         }
+
+        TelegramAccountConflictException RejectDiscovery(DiagnosticOutcome outcome)
+        {
+            diagnostics?.Write(new(DiagnosticLevel.Warn, DiagnosticComponent.Telegram, DiagnosticEvent.TelegramDiscoveryFailed,
+                operation, Outcome: outcome, ElapsedMs: (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+            return new TelegramAccountConflictException();
+        }
+    }
+
+    private async Task<bool> DiscoverPageAsync(AccountRuntime runtime, TelegramAccountSnapshot account,
+        bool restart, Principal principal, LiveCaptureAuthority authority, Guid operation, long started)
+    {
+        int? published = null;
+        int? received = null;
+        DiagnosticOutcome? catalogFailure = null;
+
+        try
+        {
+            var client = MountClient(runtime, account)
+                ?? throw new TelegramDiscoveryUnavailableException(TelegramDiscoveryProblem.SessionUnavailable);
+            bool more = await client.DiscoverAsync(restart, chats =>
+            {
+                received = chats.Count;
+                try
+                {
+                    bool saved = AccessAdmission.InAccount(principal, account.Scope,
+                        () => archive.TryPublishTelegramDiscovery(authority, chats), WorkspaceRole.Operator);
+                    if (saved)
+                        published = chats.Count;
+                    return saved;
+                }
+                catch (Browser.BrowserAccessExpiredException)
+                {
+                    return false;
+                }
+                catch (Exception error) when (error is DbException or IOException or ArgumentException or InvalidOperationException)
+                {
+                    catalogFailure = error is ArgumentException ? DiagnosticOutcome.InvalidData : DiagnosticEntry.Classify(error);
+                    throw new TelegramDiscoveryUnavailableException(TelegramDiscoveryProblem.CatalogWrite);
+                }
+            });
+            diagnostics?.Write(new(DiagnosticLevel.Info, DiagnosticComponent.Telegram, DiagnosticEvent.TelegramDiscoveryCompleted,
+                operation, Outcome: DiagnosticOutcome.Complete, Count: published ?? 0, ElapsedMs: Elapsed()));
+            return more;
+        }
+        catch (Exception error)
+        {
+            var failure = error as TelegramDiscoveryUnavailableException;
+            diagnostics?.Write(new(DiagnosticLevel.Warn, DiagnosticComponent.Telegram, DiagnosticEvent.TelegramDiscoveryFailed,
+                operation, Outcome: failure is null ? DiagnosticEntry.Classify(error) : catalogFailure,
+                Count: received, ElapsedMs: Elapsed(),
+                DiscoveryProblem: failure?.Problem, RpcCode: failure?.RpcCode, RetryAfterSeconds: failure?.RetryAfterSeconds));
+            throw;
+        }
+
+        long Elapsed() => (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
     }
 
     public Task StartAsync(CancellationToken cancellationToken)

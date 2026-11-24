@@ -1,6 +1,8 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System.Data.Common;
 using TeleVault.Data;
@@ -47,6 +49,30 @@ public sealed class SqliteArchiveMetadataTests
         using var command = inspect.CreateCommand();
         command.CommandText = "SELECT hex(Position) FROM SourceCheckpoint WHERE WorkspaceId = 1 AND AccountId = 11";
         Assert.AreEqual("1122", command.ExecuteScalar());
+    }
+
+    [TestMethod]
+    public void VersionOneArchiveUpgradesItsExistingAdministratorAndRetainsTheArchive()
+    {
+        using var temporary = new TemporaryArchive();
+        File.WriteAllText(Path.Combine(temporary.Root, "store.id"), temporary.Identity.Value);
+        using (var connection = OpenDatabase(temporary))
+        using (var db = SqliteArchiveDatabase.Context(connection))
+        {
+            db.GetService<IMigrator>().Migrate("20261122190209_InitialArchive");
+            db.Add(new ArchiveStore { Identity = temporary.Identity, LastId = 51 });
+            db.SaveChanges();
+        }
+        using var migrated = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false);
+        Assert.IsNull(migrated.ReadAdministrator());
+        var credentials = new AdministratorCredentials("synthetic verifier", "synthetic digest");
+        Assert.IsTrue(migrated.TrySetAdministrator(null, credentials));
+        using var inspect = OpenDatabase(temporary);
+        using var command = inspect.CreateCommand();
+        command.CommandText = "SELECT LastId FROM ArchiveStore";
+        Assert.AreEqual(51L, command.ExecuteScalar());
+        command.CommandText = "PRAGMA user_version";
+        Assert.AreEqual(2L, command.ExecuteScalar());
     }
 
     [TestMethod]

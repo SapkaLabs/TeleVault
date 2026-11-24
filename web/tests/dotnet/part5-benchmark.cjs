@@ -5,6 +5,7 @@ const { request } = require("node:http");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require("playwright");
+const { signInFixture } = require("./fixture-sign-in.cjs");
 
 const [kind, size, dotnet, dll, assets, root, mode = "full"] = process.argv.slice(2);
 assert.ok(["mvp", "overhaul"].includes(kind) && ["desktop", "scale"].includes(size));
@@ -31,7 +32,6 @@ function openBackend() {
       const next = await iterator.next();
       if (next.done) throw new Error("The synthetic worker stopped while waiting for " + prefix);
       line = next.value;
-      if (line === "TV_DENIED") throw new Error("The synthetic browser approval was denied.");
     } while (!line.startsWith(prefix));
     return line.slice(prefix.length).trim();
   }
@@ -69,10 +69,8 @@ async function firstPage(context, backend) {
   phase = "navigating to the launched page";
   await page.goto(url, { waitUntil: "domcontentloaded" });
   if (kind === "overhaul") {
-    phase = "reading the approval code from Edge";
-    const code = await page.getByLabel("Browser approval code").textContent();
-    phase = "approving the Edge tab";
-    await backend.command("approve " + code, "TV_APPROVED");
+    phase = "signing in to the reader";
+    await signInFixture(page, url);
   }
   phase = "waiting for the archived message to render";
   const conversation = page.locator(".reader-conversation");
@@ -278,8 +276,7 @@ async function main() {
     recoveredPage.setDefaultTimeout(pageTimeoutMs);
     await recoveredPage.goto(recovered);
     if (kind === "overhaul") {
-      const code = await recoveredPage.getByLabel("Browser approval code").textContent();
-      await backend.command("approve " + code, "TV_APPROVED");
+      await signInFixture(recoveredPage, recovered);
     }
     await recoveredPage.locator(".reader-conversation").getByText("Benchmark live 1", { exact: true }).waitFor();
     result.forcedStopToReaderMs = now() - stopped;

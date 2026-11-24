@@ -24,7 +24,7 @@ public sealed partial class BrowserWorkerTests
         try
         {
             string assets = Directory.CreateDirectory(Path.Combine(scratch.FullName, "reader")).FullName;
-            var profile = new WindowsArchiveProfile(Path.Combine(scratch.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+            var profile = new LocalArchive(Path.Combine(scratch.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);
@@ -34,7 +34,7 @@ public sealed partial class BrowserWorkerTests
             Uri launch = (await host.MintBrowserLaunchAsync())!;
             Assert.IsTrue(launch.Host.StartsWith("tv-", StringComparison.Ordinal));
             Assert.IsTrue(launch.Host.EndsWith(".localhost", StringComparison.Ordinal));
-            Assert.AreEqual(string.Empty, launch.Fragment);
+            Assert.IsTrue(launch.Fragment.StartsWith("#setup=", StringComparison.Ordinal));
             Assert.AreEqual(string.Empty, launch.Query);
 
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
@@ -43,10 +43,10 @@ public sealed partial class BrowserWorkerTests
             };
             using var noGrant = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Get, "/api/v1/telegram/setup");
             Assert.AreEqual(HttpStatusCode.Unauthorized, noGrant.StatusCode);
-            using var noOrigin = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, "/api/v1/access/challenge",
-                body: new { navigation = launch.Segments[^1], proof_digest = PrincipalFixture.NewProof().Digest }, origin: false);
+            using var noOrigin = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, "/api/v1/access/login",
+                body: new { password = "synthetic-test-password" }, origin: false);
             Assert.AreEqual(HttpStatusCode.Forbidden, noOrigin.StatusCode);
-            using var bootstrap = await ApproveTabAsync(host, http, launch, IPAddress.IPv6Loopback);
+            using var bootstrap = await SignInAsync(http, launch, IPAddress.IPv6Loopback);
             Assert.AreEqual(HttpStatusCode.OK, bootstrap.StatusCode);
             Assert.IsTrue(bootstrap.Headers.CacheControl?.NoStore);
             Assert.IsFalse(bootstrap.Headers.Contains("Set-Cookie"));
@@ -95,13 +95,14 @@ public sealed partial class BrowserWorkerTests
         var root = Directory.CreateTempSubdirectory("TeleVault-browser-login-");
         try
         {
-            var profile = new WindowsArchiveProfile(Path.Combine(root.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+            var profile = new LocalArchive(Path.Combine(root.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+            var diagnosticSink = new DiscoveryDiagnosticSink();
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);
                 services.AddSingleton(provider => new TelegramAccounts(
-                    provider.GetRequiredService<WindowsArchiveProfile.MountedArchive>().Metadata,
-                    (_, _) => new SyntheticLogin()));
+                    provider.GetRequiredService<LocalArchive.MountedArchive>().Metadata,
+                    (_, _) => new SyntheticLogin(), diagnostics: new WorkerDiagnostics(Guid.NewGuid(), diagnosticSink)));
                 profile.RegisterBrowser(services, root.FullName);
             });
             await host.StartAsync();
@@ -110,7 +111,7 @@ public sealed partial class BrowserWorkerTests
             {
                 Timeout = TimeSpan.FromSeconds(5),
             };
-            using var bootstrap = await ApproveTabAsync(host, http, launch, IPAddress.Loopback);
+            using var bootstrap = await SignInAsync(http, launch, IPAddress.Loopback);
             using var bootstrapBody = JsonDocument.Parse(await bootstrap.Content.ReadAsStringAsync());
             string bearer = bootstrapBody.RootElement.GetProperty("bearer").GetString()!;
             using var register = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Put, "/api/v1/telegram/setup", bearer,
@@ -144,6 +145,20 @@ public sealed partial class BrowserWorkerTests
             var connected = await WaitForPhaseAsync(http, launch, bearer, "connected");
             Assert.IsFalse(connected.GetProperty("phase").GetProperty("paused").GetBoolean());
             Assert.IsFalse(connected.TryGetProperty("telegram_user", out _));
+
+            using var discovery = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post,
+                "/api/v1/telegram/accounts/1/discovery", bearer, new { restart = true });
+            Assert.AreEqual(HttpStatusCode.ServiceUnavailable, discovery.StatusCode);
+            using var discoveryBody = JsonDocument.Parse(await discovery.Content.ReadAsStringAsync());
+            Assert.AreEqual("rate_limited", discoveryBody.RootElement.GetProperty("problem").GetString());
+            Assert.AreEqual(19, discoveryBody.RootElement.GetProperty("retry_after_seconds").GetInt32());
+            var events = diagnosticSink.Entries.ToArray();
+            var started = events.Single(entry => entry.Event == DiagnosticEvent.TelegramDiscoveryStarted);
+            var failed = events.Single(entry => entry.Event == DiagnosticEvent.TelegramDiscoveryFailed);
+            Assert.AreEqual(started.Operation, failed.Operation);
+            Assert.AreEqual(TelegramDiscoveryProblem.RateLimited, failed.DiscoveryProblem);
+            Assert.AreEqual(420, failed.RpcCode);
+            Assert.AreEqual(19, failed.RetryAfterSeconds);
         }
         finally
         {
@@ -161,13 +176,13 @@ public sealed partial class BrowserWorkerTests
         try
         {
             IArchiveMetadata? metadata = null;
-            var profile = new WindowsArchiveProfile(Path.Combine(scratch.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+            var profile = new LocalArchive(Path.Combine(scratch.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);
                 profile.RegisterBrowser(services, scratch.FullName);
                 services.AddHostedService(provider => new ReplayRecorder(() =>
-                    metadata = provider.GetRequiredService<WindowsArchiveProfile.MountedArchive>().Metadata));
+                    metadata = provider.GetRequiredService<LocalArchive.MountedArchive>().Metadata));
             });
             await host.StartAsync();
             Uri launch = (await host.MintBrowserLaunchAsync())!;
@@ -175,7 +190,7 @@ public sealed partial class BrowserWorkerTests
             {
                 Timeout = TimeSpan.FromSeconds(5),
             };
-            using var bootstrap = await ApproveTabAsync(host, http, launch, IPAddress.Loopback);
+            using var bootstrap = await SignInAsync(http, launch, IPAddress.Loopback);
             using var grant = JsonDocument.Parse(await bootstrap.Content.ReadAsStringAsync());
             string bearer = grant.RootElement.GetProperty("bearer").GetString()!;
             using var work = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Get, "/api/v1/work/snapshot", bearer);
@@ -246,6 +261,12 @@ public sealed partial class BrowserWorkerTests
         throw new AssertFailedException($"Timed out waiting for Telegram phase {kind}.");
     }
 
+    private sealed class DiscoveryDiagnosticSink : IWorkerDiagnostics
+    {
+        internal System.Collections.Concurrent.ConcurrentQueue<DiagnosticEntry> Entries { get; } = new();
+        public void Write(Guid run, DiagnosticEntry entry) => Entries.Enqueue(entry);
+    }
+
     private sealed class SyntheticLogin : ITelegramAccountClient
     {
         public Task<TelegramLoginReply> SendCodeAsync(string phone) => Task.FromResult<TelegramLoginReply>(new TelegramLoginReply.Code(
@@ -257,30 +278,17 @@ public sealed partial class BrowserWorkerTests
         public Task<TelegramLoginReply> VerifyAsync() => throw new AssertFailedException("Verification was not requested");
         public Task<TelegramLoginReply> RevokeAsync(bool unconfirmedLogin) => throw new AssertFailedException("Revocation was not requested");
         public Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish) =>
-            throw new AssertFailedException("Discovery was not requested");
+            throw new TelegramDiscoveryUnavailableException(TelegramDiscoveryProblem.RateLimited, rpcCode: 420, retryAfterSeconds: 19);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private static async Task<HttpResponseMessage> ApproveTabAsync(ArchiveWorkerHost host, HttpClient http, Uri launch, IPAddress address)
+    private static async Task<HttpResponseMessage> SignInAsync(HttpClient http, Uri launch, IPAddress address)
     {
-        string navigation = launch.Segments[^1];
-        var (proof, proofDigest) = PrincipalFixture.NewProof();
-        using var challenge = await SendAsync(http, launch, address, HttpMethod.Post, "/api/v1/access/challenge",
-            body: new { navigation, proof_digest = proofDigest });
-        Assert.AreEqual(HttpStatusCode.OK, challenge.StatusCode);
-        using var challengeBody = JsonDocument.Parse(await challenge.Content.ReadAsStringAsync());
-        string code = challengeBody.RootElement.GetProperty("code").GetString()!;
-        using var pending = await ExchangeAsync();
-        Assert.AreEqual(HttpStatusCode.Accepted, pending.StatusCode);
-        Assert.IsTrue(await host.TryApproveBrowserLaunchAsync(launch, code));
-        var accepted = await ExchangeAsync();
-        Assert.AreEqual(HttpStatusCode.OK, accepted.StatusCode);
-        using var replay = await ExchangeAsync();
-        Assert.AreEqual(HttpStatusCode.Unauthorized, replay.StatusCode);
-        return accepted;
-
-        Task<HttpResponseMessage> ExchangeAsync() => SendAsync(http, launch, address, HttpMethod.Post,
-            "/api/v1/access/bootstrap", body: new { navigation, proof });
+        const string password = "synthetic-test-password";
+        using var setup = await SendAsync(http, launch, address, HttpMethod.Post, "/api/v1/access/setup",
+            body: new { setup_token = launch.Fragment["#setup=".Length..], password });
+        Assert.AreEqual(HttpStatusCode.OK, setup.StatusCode);
+        return await SendAsync(http, launch, address, HttpMethod.Post, "/api/v1/access/login", body: new { password });
     }
 
     private static async Task<HttpResponseMessage> SendAsync(HttpClient http, Uri launch, IPAddress address, HttpMethod method,

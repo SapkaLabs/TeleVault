@@ -13,7 +13,7 @@ namespace TeleVault.Desktop;
 
 [SupportedOSPlatform("windows")]
 internal sealed class DesktopApplication(DesktopService service, DesktopLifecycle lifecycle, DiagnosticLog diagnostics,
-    Action<MainWindow> listen) : Avalonia.Application
+    string dataFolder, Action<MainWindow> listen) : Avalonia.Application
 {
     private static readonly TimeSpan EndSessionBudget = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan DiagnosticDrainBudget = TimeSpan.FromSeconds(1);
@@ -40,7 +40,7 @@ internal sealed class DesktopApplication(DesktopService service, DesktopLifecycl
     {
         using var iconBytes = AssetLoader.Open(new Uri("avares://TeleVault/televault.ico"));
         var icon = new WindowIcon(iconBytes);
-        var window = new MainWindow(service, lifecycle, diagnostics, icon,
+        var window = new MainWindow(service, lifecycle, diagnostics, dataFolder, icon,
             (open, exit) => new AvaloniaTrayIcon(true, this, icon, open, exit), WatchEndSession);
         _mainWindow = window;
         _messages.Ending += () => EndSession(window);

@@ -1,6 +1,6 @@
 # .NET 11 development build
 
-The Windows x64 development host starts one worker run in an Avalonia control window. Stop drains and disposes the Generic Host. Start creates a fresh run in the same window. The worker opens the selected archive on startup. The application opens the default browser and asks you to enter the tab's approval code in the desktop window.
+The Windows x64 development host starts one worker run in an Avalonia control window. Stop drains and disposes the Generic Host. Start creates a fresh run in the same window. The worker opens the selected archive on startup. The application opens the default browser for administrator setup on first launch and sign-in on later launches.
 
 ## Build and verify
 
@@ -35,15 +35,16 @@ Unzip the candidate and start `TeleVault.exe`. The Windows apphost reports the m
 
 The package carries the pinned reader dependencies, TeleVault's license and redistribution notices for the desktop toolkit and its rendering, interop and platform dependencies, the archive and Telegram libraries, and diagnostic writers. [Reader lockfile](../../web/package-lock.json) · [TeleVault license](../../LICENSE) · [Third-party notices](../../THIRD_PARTY_NOTICES.md)
 
-## Archive selection and recovery
+## Data directory and administrator access
 
-The .NET build stores its archive selection in the private `%LOCALAPPDATA%\TeleVault.NET.Archive1` profile. First launch creates an archive in the new EF Core SQLite format. Keep earlier archives with the versions that created them. Restore accepts a verified copy of the new format and requires fresh Telegram authorization before capture. [Fresh archive decision](../adr/0011-fresh-overhaul-archive.md)
+The default Windows folder is `%LOCALAPPDATA%\TeleVault`. The only startup option is an absolute data directory. Start with a missing or empty directory, or reopen a TeleVault directory created with this layout.
 
 ```powershell
-.\TeleVault.exe --restore-archive 'C:\Private Backup\TeleVault' 'C:\Recovered TeleVault'
-.\TeleVault.exe
+.\TeleVault.exe --data-dir 'D:\TeleVault'
 ```
 
-On a fresh .NET profile, set a new archive location with `--archive-folder <path>` before the first launch. Choose **Exit TeleVault** from the tray before using `--copy-archive <path>` to make a verified backup or `--move-archive <path>` to select a verified copy. All destinations require an existing local NTFS parent. For synthetic runs, put `--profile <absolute-path>` before the archive operation to use a disposable profile. Each Windows user can run one TeleVault instance at a time across all profile paths.
+The browser opened by the desktop lets you set the local administrator password. Save the eight recovery codes when shown and sign in. **Use a recovery code** sets a new password, invalidates existing tabs and replaces the entire code set. **Profile → Replace recovery codes** issues another set while signed in. Telegram account authorization follows separately in Settings.
 
-With TeleVault stopped, run `TeleVault.exe --rebuild-projections <workspace> <account>` to rebuild the selected account's conversation and search views from retained history. The local owner workspace ID is `1`. Use the Telegram account ID shown by the reader for the target account.
+The directory holds `config.json`, `database\archive.sqlite3`, managed originals under `media\`, diagnostic files under `logs\` and Windows-user DPAPI-protected Telegram credentials under `secrets\`. Desktop Settings shows the active directory and saves the diagnostic level. One Windows user runs one resident desktop. A second launch reopens the resident instance.
+
+To back up or relocate the data, exit TeleVault from the tray and copy or move the entire directory. Supply a non-default path every time you start the app. Ordinary folder permissions and disk encryption are under the owner's control. DPAPI material needs the same Windows user and protection keys. Earlier split-profile archives stay with the builds that created them.

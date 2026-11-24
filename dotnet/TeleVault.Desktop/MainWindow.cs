@@ -3,12 +3,10 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using TeleVault.Diagnostics;
 using TeleVault.Platform;
 using TeleVault.Worker;
-using TeleVault.Worker.Storage;
 
 namespace TeleVault.Desktop;
 
@@ -21,19 +19,17 @@ internal sealed class MainWindow : Window
     private readonly TextBlock _status = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly Button _toggle = new();
     private readonly Button _openBrowser = new() { Content = "Open browser" };
-    private readonly Button _changeFolder = new() { Content = "Change folder…" };
-    private readonly TextBox _folder = new() { IsReadOnly = true };
     private readonly ComboBox _logLevel = new();
     private readonly TextBlock _diagnosticHealth = new();
     private readonly DispatcherTimer _diagnosticRefresh = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly ITrayIcon _tray;
     private Window? _dialog;
-    private bool _choosingFolder;
     private bool _updatingLevel;
     private Task? _browserInteraction;
     private string? _browserError;
 
-    internal MainWindow(DesktopService service, DesktopLifecycle lifecycle, DiagnosticLog diagnostics, WindowIcon icon,
+    internal MainWindow(DesktopService service, DesktopLifecycle lifecycle, DiagnosticLog diagnostics, string dataFolder,
+        WindowIcon icon,
         Func<Action, Func<Task>, ITrayIcon> createTray, Action<Window> watchEndSession)
     {
         _service = service;
@@ -51,11 +47,10 @@ internal sealed class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         _watchEndSession(this);
 
-        AutomationProperties.SetName(_folder, "Active archive folder");
+        var folder = new TextBox { Text = dataFolder, IsReadOnly = true };
+        AutomationProperties.SetName(folder, "Data folder");
         AutomationProperties.SetName(_logLevel, "Diagnostic level");
         AutomationProperties.SetName(_diagnosticHealth, "Diagnostic health");
-        var diagnosticFolder = new TextBox { Text = diagnostics.Preferences.Folder, IsReadOnly = true };
-        AutomationProperties.SetName(diagnosticFolder, "Diagnostic folder");
         _logLevel.ItemsSource = Enum.GetValues<DiagnosticLevel>().Select(DiagnosticPreferences.Name).ToArray();
         var actions = new StackPanel
         {
@@ -76,9 +71,13 @@ internal sealed class MainWindow : Window
                 {
                     _status, actions,
                     new TextBlock { Text = "Settings", FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 0) },
-                    new TextBlock { Text = "Archive folder" }, _folder, _changeFolder,
-                    new TextBlock { Text = "Diagnostic level" }, _logLevel,
-                    new TextBlock { Text = "Diagnostic folder" }, diagnosticFolder, _diagnosticHealth
+                    new TextBlock { Text = "Data folder (database, media, logs)" }, folder,
+                    new TextBlock
+                    {
+                        Text = "To move it: exit TeleVault, move the folder, then start TeleVault with --data-dir <new folder>.",
+                        TextWrapping = Avalonia.Media.TextWrapping.Wrap, Opacity = 0.7
+                    },
+                    new TextBlock { Text = "Diagnostic level" }, _logLevel, _diagnosticHealth
                 }
             }
         };
@@ -86,7 +85,6 @@ internal sealed class MainWindow : Window
         _lifecycle.Changed += RefreshControls;
         _toggle.Click += async (_, _) => await ToggleAsync();
         _openBrowser.Click += async (_, _) => await OpenBrowserAsync();
-        _changeFolder.Click += async (_, _) => await ChooseFolderAsync();
         _logLevel.SelectionChanged += async (_, _) => await ChangeDiagnosticLevelAsync();
         _diagnosticRefresh.Tick += (_, _) => RefreshDiagnostics();
         Opened += OnFirstOpened;
@@ -113,13 +111,7 @@ internal sealed class MainWindow : Window
     internal async Task ActivateFromLaunchAsync(Guid request)
     {
         Reveal();
-        if (_dialog is BrowserApprovalWindow approval)
-        {
-            approval.Close(false);
-            if (_browserInteraction is { } interaction)
-                await interaction;
-        }
-        if (_dialog is null && !_choosingFolder)
+        if (_dialog is null)
             await OpenBrowserAsync(request);
     }
 
@@ -142,7 +134,7 @@ internal sealed class MainWindow : Window
     {
         base.OnPropertyChanged(change);
         if (change.Property == WindowStateProperty && WindowState == WindowState.Minimized &&
-            _tray?.IsSupported == true && _dialog is null && !_choosingFolder)
+            _tray?.IsSupported == true && _dialog is null)
             Hide();
     }
 
@@ -151,7 +143,7 @@ internal sealed class MainWindow : Window
         if (_lifecycle.Phase is DesktopPhase.Ending or DesktopPhase.Exited)
             return;
         args.Cancel = true;
-        if (_dialog is not null || _choosingFolder)
+        if (_dialog is not null)
             return;
         if (_tray.IsSupported)
             Hide();
@@ -174,17 +166,17 @@ internal sealed class MainWindow : Window
 
     private async Task ExitAsync()
     {
-        if (_dialog is null && !_choosingFolder && await _lifecycle.ExitAsync())
+        if (_dialog is null && await _lifecycle.ExitAsync())
             Close();
     }
 
     private async Task OpenBrowserAsync(Guid request = default)
     {
-        if (!_lifecycle.CanOpenBrowser || _browserInteraction is not null || _dialog is not null || _choosingFolder)
+        if (!_lifecycle.CanOpenBrowser || _browserInteraction is not null || _dialog is not null)
             return;
         _browserError = null;
         _openBrowser.IsEnabled = false;
-        _browserInteraction = OpenAndApproveAsync(request);
+        _browserInteraction = LaunchReaderAsync(request);
         try { await _browserInteraction; }
         finally
         {
@@ -193,17 +185,11 @@ internal sealed class MainWindow : Window
         }
     }
 
-    private async Task OpenAndApproveAsync(Guid request)
+    private async Task LaunchReaderAsync(Guid request)
     {
-        Uri? launch = null;
-        bool approved = false;
         try
         {
-            launch = await Task.Run(() => _service.OpenBrowserAsync(_lifecycle.Ending, request));
-            if (launch is null || !_lifecycle.CanOpenBrowser || !IsVisible)
-                return;
-            var approval = new BrowserApprovalWindow(code => _service.TryApproveBrowserLaunchAsync(launch, code, _lifecycle.Ending));
-            approved = await ShowOwnedDialogAsync<bool>(approval);
+            await _service.OpenBrowserAsync(_lifecycle.Ending, request);
         }
         catch (OperationCanceledException) when (_lifecycle.Ending.IsCancellationRequested)
         {
@@ -212,73 +198,6 @@ internal sealed class MainWindow : Window
         {
             if (_lifecycle.CanOpenBrowser)
                 _browserError = "Started. The browser could not open. Select Open browser to retry.";
-        }
-        finally
-        {
-            if (launch is not null && !approved && !_lifecycle.Ending.IsCancellationRequested)
-                await _service.CancelBrowserLaunchAsync(launch);
-        }
-    }
-
-    private async Task ChooseFolderAsync()
-    {
-        if (!_lifecycle.CanChangeFolder || _lifecycle.SelectedFolder is not { } selected)
-            return;
-        _choosingFolder = true;
-        IReadOnlyList<IStorageFolder> folders;
-        try
-        {
-            folders = await StorageProvider.OpenFolderPickerAsync(new()
-            {
-                Title = "Choose the folder that will contain TeleVault Archive"
-            });
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception)
-        {
-            if (!_lifecycle.Ending.IsCancellationRequested)
-                await InformAsync("Archive folder", "The folder chooser could not open. Try again.");
-            return;
-        }
-        finally { _choosingFolder = false; }
-        if (folders is not [var folder])
-            return;
-        using (folder)
-        {
-            if (_lifecycle.Ending.IsCancellationRequested)
-                return;
-            if (folder.TryGetLocalPath() is not { } parent)
-            {
-                await InformAsync("Archive folder", "Choose a folder on a local drive.");
-                return;
-            }
-            string destination = Path.Combine(parent, "TeleVault Archive");
-            if (string.Equals(selected, destination, StringComparison.OrdinalIgnoreCase))
-            {
-                await InformAsync("Archive folder", "That archive folder is already selected.");
-                return;
-            }
-            await ConfirmMoveAsync(selected, destination);
-        }
-    }
-
-    private async Task ConfirmMoveAsync(string selected, string destination)
-    {
-        string message = $"Current folder\n{selected}\n\nNew folder\n{destination}\n\nA verified copy will become the active archive. The source will be kept.";
-        if (_lifecycle.CanOpenBrowser)
-            message += "\n\nThe browser reader, capture, backfill, and downloads will go offline until you select Start.";
-        if (!await ConfirmAsync("Move the archive?", message, "Move") || !_lifecycle.CanChangeFolder)
-            return;
-        _browserError = null;
-        var progress = new MoveProgressWindow();
-        Task modal = ShowOwnedDialogAsync<object?>(progress);
-        try
-        {
-            await _lifecycle.MoveAsync(destination, new Progress<ArchiveMovePhase>(progress.UpdatePhase));
-        }
-        finally
-        {
-            progress.Complete();
-            await modal;
         }
     }
 
@@ -328,10 +247,8 @@ internal sealed class MainWindow : Window
     private void RefreshControls()
     {
         _status.Text = _lifecycle.CanOpenBrowser && _browserError is not null ? _browserError : _lifecycle.Status;
-        _folder.Text = _lifecycle.SelectedFolder ?? "Archive folder unavailable";
         _toggle.Content = _lifecycle.Phase is DesktopPhase.Started or DesktopPhase.Stopping ? "Stop" : "Start";
         _toggle.IsEnabled = _lifecycle.CanStartOrStop && _dialog is null;
         _openBrowser.IsEnabled = _lifecycle.CanOpenBrowser && _browserInteraction is null && _dialog is null;
-        _changeFolder.IsEnabled = _lifecycle.CanChangeFolder && _dialog is null;
     }
 }

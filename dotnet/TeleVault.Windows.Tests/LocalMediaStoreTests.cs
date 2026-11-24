@@ -83,14 +83,14 @@ public sealed class LocalMediaStoreTests
     public async Task ArchivedOriginalRangeRequiresItsWorkspaceAndAccountAndMustBeAvailable()
     {
         using var fixture = new MediaArchive();
-        using var metadata = SqliteArchiveDatabase.Open(fixture.Root, fixture.Identity, create: true);
+        using var metadata = SqliteArchiveDatabase.Open(Path.Combine(fixture.Root, "database"), fixture.Identity, create: true);
         var bytes = "original"u8.ToArray();
         var chunk = MediaChunk.FromBytes(0, bytes);
         var manifest = new MediaManifest(MediaObjectKey.Create(), bytes.Length, [chunk]);
         fixture.Store.Stage(manifest.Key, chunk, bytes);
         fixture.Store.Publish(manifest);
 
-        using var database = new SqliteConnection($"Data Source={Path.Combine(fixture.Root, "archive.sqlite3")};Pooling=False");
+        using var database = new SqliteConnection($"Data Source={Path.Combine(fixture.Root, "database", "archive.sqlite3")};Pooling=False");
         database.Open();
         using var seed = database.CreateCommand();
         seed.CommandText = """
@@ -165,7 +165,8 @@ public sealed class LocalMediaStoreTests
                 Assert.Inconclusive("The local media adapter is exercised on Windows.");
 
             _directory = Directory.CreateTempSubdirectory("TeleVault-media-");
-            File.WriteAllText(Path.Combine(Root, "store.id"), Identity.Value);
+            Directory.CreateDirectory(Path.Combine(Root, "database"));
+            File.WriteAllText(Path.Combine(Root, "database", "store.id"), Identity.Value);
             Store = LocalMediaStore.Open(Root, Identity, create: true, new WindowsArchiveFiles());
         }
 
