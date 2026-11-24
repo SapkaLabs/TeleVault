@@ -9,6 +9,7 @@
     <Project Path="dotnet/TeleVault.Application/TeleVault.Application.csproj" />
     <Project Path="dotnet/TeleVault.Web/TeleVault.Web.csproj" />
     <Project Path="dotnet/TeleVault.Desktop/TeleVault.Desktop.csproj" />
+    <Project Path="dotnet/TeleVault.Export/TeleVault.Export.csproj" />
     <Project Path="dotnet/TeleVault.Worker/TeleVault.Worker.csproj" />
     <Project Path="dotnet/TeleVault.Worker.Tests/TeleVault.Worker.Tests.csproj" />
     <Project Path="dotnet/TeleVault.Windows.Tests/TeleVault.Windows.Tests.csproj" />

@@ -26,6 +26,8 @@ try {
     $publish = Join-Path $output 'publish'
     & $dotnet publish dotnet/TeleVault.Desktop/TeleVault.Desktop.csproj -c Release -r win-x64 --self-contained false -p:ContinuousIntegrationBuild=true -p:DebugType=None -o $publish
     if ($LASTEXITCODE -ne 0) { throw 'Desktop publish failed.' }
+    & $dotnet publish dotnet/TeleVault.Export/TeleVault.Export.csproj -c Release -r win-x64 --self-contained false -p:ContinuousIntegrationBuild=true -p:DebugType=None -o (Join-Path $publish 'tools')
+    if ($LASTEXITCODE -ne 0) { throw 'Native export tool publish failed.' }
 
     Add-Type -AssemblyName System.IO.Compression
     $zipPath = Join-Path $output 'TeleVault-win-x64-development.zip'

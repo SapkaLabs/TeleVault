@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using TeleVault.Application;
 using TeleVault.Contracts;
+using TeleVault.Platform;
 using TeleVault.Worker.Browser;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
@@ -123,6 +124,85 @@ public sealed class ApplicationIsolationTests
         var preview = chats.Single(chat => chat.Chat == fixture.FirstChat);
         Assert.AreEqual("You: newest retained preview", preview.Preview);
         Assert.AreEqual(1_700_000_000, preview.SourceTime);
+    }
+
+    [TestMethod]
+    public async Task NativeExportUsesTheSameFormatsAndRequiresAdministratorAccess()
+    {
+        using var fixture = new ArchiveFixture();
+        var media = fixture.CaptureOfflineExportFixture();
+        fixture.ConfigureExportAdministrator();
+        var files = new FixtureArchiveFiles();
+        string jsonPath = Path.Combine(fixture.Root, "native.json");
+        string zipPath = Path.Combine(fixture.Root, "native.zip");
+        string[] command =
+        [
+            "export-chat", "--data-dir", fixture.Root, "--account", fixture.First.Scope.AccountId.ToString(),
+            "--chat", fixture.FirstChat.ToString(), "--format", "json", "--out", jsonPath,
+        ];
+        var json = NativeChatExport.Parse(command);
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => fixture.RunNativeExport(json, media.Store, files,
+            () => "Synthetic wrong password", CancellationToken.None));
+        Assert.IsFalse(File.Exists(jsonPath));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => fixture.RunNativeExport(json with { Account = 9999 }, media.Store,
+            files, () => ArchiveFixture.ExportPassword, CancellationToken.None));
+        Assert.IsFalse(File.Exists(jsonPath));
+        Assert.AreEqual(jsonPath, await fixture.RunNativeExport(json, media.Store, files, () => ArchiveFixture.ExportPassword, CancellationToken.None));
+        using (var archive = JsonDocument.Parse(await File.ReadAllTextAsync(jsonPath)))
+            Assert.AreEqual(1, archive.RootElement.GetProperty("schema_version").GetInt32());
+        await Assert.ThrowsExactlyAsync<IOException>(() => fixture.RunNativeExport(json, media.Store, files,
+            () => ArchiveFixture.ExportPassword, CancellationToken.None));
+
+        var zip = NativeChatExport.Parse([.. command[..^3], "html-zip", "--out", zipPath, "--media", "files",
+            "--max-file-mib", "1", "--link-playback", "--zone", "UTC"]);
+        Assert.AreEqual(1024L * 1024, zip.Selection.MaxFileBytes);
+        Assert.IsFalse(zip.Selection.EmbedPlayback);
+        Assert.AreEqual(zipPath, await fixture.RunNativeExport(zip, media.Store, files, () => ArchiveFixture.ExportPassword, CancellationToken.None));
+        using (var saved = ZipFile.OpenRead(zipPath))
+        {
+            Assert.IsNull(saved.GetEntry($"media/{media.Recording.Value}.png"));
+            StringAssert.Contains(ReadZipText(saved, "page-0001.html"), "Media category excluded");
+        }
+        Assert.ThrowsExactly<ArgumentException>(() => NativeChatExport.Parse([.. command, "--through", "2023-02-29"]));
+        Assert.ThrowsExactly<ArgumentException>(() => NativeChatExport.Parse([.. command, "--link-playback"]));
+        Assert.ThrowsExactly<ArgumentException>(() => NativeChatExport.Parse([.. command[..^1], zipPath]));
+        using var cancellation = new CancellationTokenSource();
+        files.OpeningOutput = cancellation.Cancel;
+        string canceledPath = Path.Combine(fixture.Root, "canceled.json");
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => fixture.RunNativeExport(json with { Output = canceledPath },
+            media.Store, files, () => ArchiveFixture.ExportPassword, cancellation.Token));
+        Assert.IsFalse(File.Exists(canceledPath));
+        Assert.IsEmpty(Directory.GetFiles(fixture.Root, ".televault-export-*.partial"));
+        Assert.IsEmpty(Directory.GetFiles(Path.Combine(fixture.Root, "viewer-exports"), "*.partial"));
+    }
+
+    private sealed class FixtureArchiveFiles : IArchiveFiles
+    {
+        internal Action? OpeningOutput { get; set; }
+
+        public string LocalPath(string path) => Path.GetFullPath(path);
+        public IDisposable PinFolder(string path, bool create) =>
+            Directory.Exists(path) ? new FixturePin() : throw new DirectoryNotFoundException();
+        public IPinnedDirectory PinDirectory(string path) => throw new NotSupportedException();
+
+        public FileStream OpenFile(string path, FileAccess access, FileShare share, FileMode mode)
+        {
+            OpeningOutput?.Invoke();
+            return new FileStream(path, mode, access, share);
+        }
+
+        public bool TryPublish(string source, string destination, bool replace = false)
+        {
+            File.Move(source, destination, replace);
+            return true;
+        }
+
+        public void Lock(FileStream file) => throw new NotSupportedException();
+
+        private sealed class FixturePin : IDisposable
+        {
+            public void Dispose() { }
+        }
     }
 
     [TestMethod]
@@ -754,6 +834,19 @@ public sealed class ApplicationIsolationTests
         internal ArchiveCursor FirstCursor { get; }
         internal ReaderOperations Reader { get; }
         internal string Root => _root.FullName;
+        internal const string ExportPassword = "Synthetic export password.";
+
+        internal void ConfigureExportAdministrator()
+        {
+            var owner = new OwnerBrowserAccess(WorkspaceA, _captureClock);
+            var local = new LocalAdministrator(_archive, owner, _captureClock);
+            local.Configure(local.LaunchPath["/#setup=".Length..], ExportPassword);
+        }
+
+        internal Task<string> RunNativeExport(NativeChatExport.ExportCommand command, IBinaryStore store, IArchiveFiles files,
+            Func<string> readPassword, CancellationToken cancellation) =>
+            NativeChatExport.ExportAsync(command, _archive, store, files, readPassword, cancellation);
+
         internal ChatExportWriter ExportWriter(int limit = 100_000, IBinaryStore? originals = null,
             long zipLimit = 2L * 1024 * 1024 * 1024, int offlinePageSize = 100) =>
             new(_archive, limit, originals is null ? null : new OriginalOperations(_archive, originals), zipLimit, offlinePageSize);

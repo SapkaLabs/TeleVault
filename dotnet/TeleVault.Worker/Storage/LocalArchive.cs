@@ -127,6 +127,23 @@ public sealed class LocalArchive
         }
     }
 
+    internal MountedArchive OpenExisting()
+    {
+        var held = Acquire();
+        try
+        {
+            var config = _data.Read();
+            if (config.ArchiveId is null || !config.ArchiveReady)
+                throw new FileNotFoundException("This folder does not contain an initialized TeleVault archive.");
+            return new MountedArchive(held, OpenStorage(new(config.ArchiveId), create: false));
+        }
+        catch
+        {
+            held.Dispose();
+            throw;
+        }
+    }
+
     private MountedStorage OpenStorage(ArchiveIdentity identity, bool create)
     {
         var pins = _files.PinFolder(_data.Root, create: false);

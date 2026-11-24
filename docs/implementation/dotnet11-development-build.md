@@ -52,3 +52,14 @@ The Viewer build upgrades earlier TeleVault SQLite archives to record captured f
 The directory holds `config.json`, `database\archive.sqlite3`, managed originals under `media\`, diagnostic files under `logs\` and Windows-user DPAPI-protected Telegram credentials under `secrets\`. Desktop Settings shows the active directory and saves the diagnostic level. One Windows user runs one resident desktop. A second launch reopens the resident instance.
 
 To back up or relocate the data, exit TeleVault from the tray and copy or move the entire directory. Supply a non-default path every time you start the app. Ordinary folder permissions and disk encryption are under the owner's control. DPAPI material needs the same Windows user and protection keys. Earlier split-profile archives stay with the builds that created them.
+
+## Native chat export
+
+Exit the desktop from its tray menu before opening the same archive with the maintenance tool. It needs the archive writer lock and asks for the local administrator password without echoing it. Use the account and chat IDs from the Viewer URL and an output filename that does not exist.
+
+```powershell
+.\tools\TeleVault.Export.exe export-chat --data-dir 'D:\TeleVault' --account 1 --chat 2 --format json --out 'D:\Exports\chat.json'
+.\tools\TeleVault.Export.exe export-chat --data-dir 'D:\TeleVault' --account 1 --chat 2 --format html-zip --out 'D:\Exports\chat.zip' --from 2024-01-01 --through 2024-01-31 --zone UTC --media images,video
+```
+
+The export uses the same archive snapshot and limits as the Viewer. Dates are inclusive and default to no date filter. The native display time zone defaults to UTC. Run `TeleVault.Export.exe --help` for media options. An export becomes visible at the requested destination after generation and verification finish.
