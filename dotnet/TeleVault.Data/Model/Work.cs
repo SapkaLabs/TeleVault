@@ -76,3 +76,13 @@ internal sealed class ReaderSettings : IWorkspaceRow
     public ReaderTheme Theme { get; set; } = ReaderTheme.System;
     public long Revision { get; set; }
 }
+
+internal sealed class ReaderPersonalSettings : IWorkspaceRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public ApplicationUserId UserId { get; init; }
+    public ReaderWallpaperKind Wallpaper { get; set; }
+    public string? WallpaperMime { get; set; }
+    public byte[]? WallpaperImage { get; set; }
+    public bool Notifications { get; set; }
+}

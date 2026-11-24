@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124214931_ViewerChangeFeed";
+    public override string LastMigrationId => "20261124220621_ReaderPersonalSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -996,6 +996,31 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ReaderChangeSettings");
             });
 
+        modelBuilder.Entity("TeleVault.Data.ReaderPersonalSettings", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Notifications")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Wallpaper")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("WallpaperImage")
+                    .HasColumnType("BLOB");
+
+                b.Property<string>("WallpaperMime")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "UserId");
+
+                b.ToTable("ReaderPersonalSettings");
+            });
+
         modelBuilder.Entity("TeleVault.Data.ReaderSettings", b =>
             {
                 b.Property<long>("WorkspaceId")
@@ -1788,6 +1813,21 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.TelegramAccount", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ReaderPersonalSettings", b =>
+            {
+                b.HasOne("TeleVault.Data.Workspace", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 

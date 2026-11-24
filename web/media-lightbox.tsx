@@ -27,13 +27,13 @@ export function lightboxKey(key: string, index: number, length: number) {
   }
 }
 
-export function activateLightbox(dialog: Pick<HTMLDialogElement, "showModal" | "close" | "open">,
-  closer: Pick<HTMLButtonElement, "focus">, trigger: Pick<HTMLButtonElement, "focus" | "isConnected">) {
+export function activateModal(dialog: Pick<HTMLDialogElement, "showModal" | "close" | "open">,
+  closer: Pick<HTMLButtonElement, "focus">, trigger: Pick<HTMLButtonElement, "focus" | "isConnected"> | null) {
   dialog.showModal();
   closer.focus();
   return () => {
     if (dialog.open) dialog.close();
-    if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   };
 }
 
@@ -51,7 +51,7 @@ export function MediaLightbox({ account, selection, close, show, tagLink }: {
   useLayoutEffect(() => {
     const dialog = frame.current;
     const button = closer.current;
-    if (dialog && button) return activateLightbox(dialog, button, selection.trigger);
+    if (dialog && button) return activateModal(dialog, button, selection.trigger);
   }, [selection.trigger]);
 
   if (!item) return null;

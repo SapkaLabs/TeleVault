@@ -101,6 +101,27 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal void MarkChangesSeen(Principal principal, AccountArchive scope, long throughCommit) =>
         AccessAdmission.InAccount(principal, scope, () => { archive.MarkChangesSeen(scope, principal.ApplicationUser, throughCommit); return true; });
 
+    internal ReaderWallpaper ReadWallpaper(Principal principal) =>
+        AccessAdmission.InWorkspace(principal, principal.Workspace, () => archive.ReadWallpaper(principal.Workspace, principal.ApplicationUser));
+
+    internal void SetWallpaper(Principal principal, ReaderWallpaper value) => AccessAdmission.InWorkspace(principal, principal.Workspace, () =>
+    {
+        value.Validate();
+        archive.WriteWallpaper(principal.Workspace, principal.ApplicationUser, value);
+        return true;
+    });
+
+    internal ReaderNotificationPreference ReadNotifications(Principal principal) =>
+        AccessAdmission.InWorkspace(principal, principal.Workspace, () => new ReaderNotificationPreference(
+            archive.ReadNotifications(principal.Workspace, principal.ApplicationUser)));
+
+    internal void SetNotifications(Principal principal, ReaderNotificationPreference value) =>
+        AccessAdmission.InWorkspace(principal, principal.Workspace, () =>
+        {
+            archive.WriteNotifications(principal.Workspace, principal.ApplicationUser, value.Enabled);
+            return true;
+        });
+
     internal ReaderPreferences ReadPreferences(Principal principal, long workspace) =>
         AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderPreferences(workspace));
 

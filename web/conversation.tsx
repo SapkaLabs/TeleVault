@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode 
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import {
   keyOf, loadTimeline,
-  type Anchor, type CalendarJump, type GalleryItem, type Hit, type Message, type Timeline, type TimelinePage,
+  type Anchor, type CalendarJump, type GalleryItem, type Hit, type Message, type Timeline, type TimelinePage, type Wallpaper,
 } from "./reader-api";
 import { contentLabel, MediaList, ObservationHistory } from "./reader-context";
 import { ChatMedia } from "./shared-media";
@@ -16,6 +16,7 @@ import { MessageCard } from "./message-card";
 import { ChatCalendar } from "./chat-calendar";
 import { ReactionCard } from "./reactions";
 import { TranscriptPanel } from "./transcripts";
+import { WallpaperSurface } from "./reader-wallpaper";
 
 type Context =
   | { kind: "details" | "media" }
@@ -45,7 +46,7 @@ function orderedRows(prior: Message[], received: Message[], direction: "before" 
 }
 
 export function Conversation({
-  grant, scope, sequence, lock, mediaReady, active, hit, message, recording, observation, expandTranscripts, restore,
+  grant, scope, sequence, lock, mediaReady, active, hit, message, recording, observation, expandTranscripts, restore, wallpaper,
   openMessage, openRecording, openChat, openExport, openChanges, reportContext, resize, tagLink,
 }: {
   grant: BrowserGrant;
@@ -53,6 +54,7 @@ export function Conversation({
   sequence?: number;
   lock: () => void;
   mediaReady: boolean;
+  wallpaper: Wallpaper;
   hit?: Hit;
   message?: number;
   recording?: number;
@@ -338,6 +340,7 @@ export function Conversation({
   }
   return <div className="conversation-space" data-context={context !== null} data-history={context?.kind === "history"}>
     <section className="conversation" aria-label="Conversation">
+      {active && <WallpaperSurface wallpaper={wallpaper} />}
       <header className="conversation-heading">
         <div><h1 tabIndex={-1} data-page-heading>{state?.summary.name ?? "Conversation"}</h1>
           {state && <p>{peerKind(state.summary.peer_kind)} · {state.summary.account_name}</p>}</div>

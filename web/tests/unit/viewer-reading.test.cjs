@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const { readFileSync } = require("node:fs");
 const { test } = require("node:test");
 const { build } = require("esbuild");
 const { createElement } = require("react");
@@ -24,6 +25,8 @@ const logic = build({
       export * from "./chat-export";
       export * from "./archive-changes";
       export * from "./media-lightbox";
+      export * from "./reader-wallpaper";
+      export * from "./reader-notifications";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -46,8 +49,84 @@ test("Change feed groups by display day while preserving capture order and chat 
     [["2024-03-10", [91, 92]], ["2024-03-09", [91]]]);
 });
 
+test("A local wallpaper uses raster bytes, theme contrast, preview actions and a plain reset", async () => {
+  const { plainWallpaper, wallpaperBlob, wallpaperSize, WallpaperSettings } = await logic;
+  const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4QAAAABJRU5ErkJggg==";
+  const custom = { kind: "custom", mime: "image/png", image };
+  const blob = wallpaperBlob(custom);
+  assert.equal(blob.type, "image/png");
+  assert.deepEqual(Buffer.from(await blob.arrayBuffer()), Buffer.from(image, "base64"));
+  assert.equal(wallpaperBlob(plainWallpaper), null);
+  assert.deepEqual(wallpaperSize(2800, 1400), { width: 1400, height: 700 });
+  assert.deepEqual(wallpaperSize(8, 16), { width: 8, height: 16 });
+  const markup = renderToStaticMarkup(createElement(WallpaperSettings, { saved: custom, saving: false, save() {} }));
+  assert.match(markup, /data-wallpaper="custom"/);
+  assert.match(markup, /accept="image\/jpeg,image\/png,image\/webp"/);
+  assert.match(markup, /Reset wallpaper/);
+  const css = readFileSync(path.join(__dirname, "../../app.css"), "utf8");
+  assert.match(css, /\.wallpaper-surface\s*\{[^}]*background-color: var\(--chat-canvas\)/);
+  assert.match(css, /\.wallpaper-sample > p\s*\{[^}]*background: var\(--bubble\)/);
+  assert.match(css, /\.wallpaper-sample > p:last-child\s*\{[^}]*background: var\(--selection\)/);
+});
+
+test("Notifications require consent, keep committed events scoped and redact the delivered alert", async () => {
+  const { readerNotifications, requestReaderNotifications } = await logic;
+  let permission = "default";
+  let requested = 0;
+  let hidden = true;
+  let clock = 0;
+  let fail = false;
+  let unavailable = 0;
+  let closed = 0;
+  const delivered = [];
+  const service = {
+    permission: () => permission,
+    request: async () => { requested++; return permission = "granted"; },
+    hidden: () => hidden,
+    show: (title, options) => {
+      if (fail) throw new Error("OS delivery unavailable");
+      delivered.push({ title, ...options });
+      return { close: () => { closed++; } };
+    },
+  };
+  const subscriber = readerNotifications(service, () => { unavailable++; }, () => clock);
+  const event = { account: 2, resource: "archive", message: "private words", chat_name: "private room" };
+  subscriber.configure(2, true);
+  subscriber.committed(event);
+  assert.deepEqual(delivered, []);
+  assert.equal(requested, 0);
+  assert.equal(await requestReaderNotifications(service), "granted");
+  assert.equal(requested, 1);
+  subscriber.configure(2, false);
+  subscriber.committed(event);
+  subscriber.configure(2, true);
+  hidden = false;
+  subscriber.committed(event);
+  hidden = true;
+  subscriber.committed({ ...event, resource: "work" });
+  subscriber.committed(event);
+  subscriber.committed(event);
+  assert.deepEqual(delivered, [{ title: "TeleVault", body: "An archive you’re viewing has changed.", tag: "televault-archive-change" }]);
+  subscriber.configure(3, true);
+  subscriber.committed(event);
+  assert.equal(closed, 1);
+  assert.equal(delivered.length, 1);
+  fail = true;
+  subscriber.committed({ ...event, account: 3 });
+  assert.equal(unavailable, 1);
+  assert.doesNotThrow(() => subscriber.committed({ ...event, account: 3 }));
+  permission = "denied";
+  assert.equal(await requestReaderNotifications(service), "denied");
+  permission = "unavailable";
+  assert.equal(await requestReaderNotifications(service), "unavailable");
+  clock += 25_000;
+  subscriber.committed({ ...event, account: 3 });
+  assert.equal(unavailable, 1);
+  assert.equal(requested, 1);
+});
+
 test("Lightbox admits scoped originals, supports arrow and Escape intent, and restores focus", async () => {
-  const { activateLightbox, lightboxKey, lightboxQueue, MediaLightbox, viewerPath } = await logic;
+  const { activateModal, lightboxKey, lightboxQueue, MediaLightbox, viewerPath } = await logic;
   const item = (id, kind, state, preview) => ({
     anchor: { chat: 91, message: id + 10 }, media: { id, kind, state, preview, name: `Proof ${id}` },
     sender: "Archive <sender>", caption: "Caption <retained>", sent_at: 1000, deleted_at: 2000,
@@ -67,10 +146,10 @@ test("Lightbox admits scoped originals, supports arrow and Escape intent, and re
   const calls = [];
   const dialog = { open: false, showModal() { this.open = true; calls.push("modal"); }, close() { this.open = false; calls.push("closed"); } };
   const trigger = { isConnected: true, focus: options => calls.push(options) };
-  activateLightbox(dialog, { focus: () => calls.push("focused close") }, trigger)();
+  activateModal(dialog, { focus: () => calls.push("focused close") }, trigger)();
   assert.deepEqual(calls, ["modal", "focused close", "closed", { preventScroll: true }]);
   trigger.isConnected = false;
-  activateLightbox(dialog, { focus: () => calls.push("focused close") }, trigger)();
+  activateModal(dialog, { focus: () => calls.push("focused close") }, trigger)();
   assert.equal(calls.at(-1), "closed");
 
   const selected = queue.items[queue.index].anchor;

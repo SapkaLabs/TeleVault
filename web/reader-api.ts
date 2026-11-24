@@ -223,6 +223,27 @@ export const loadAccounts = (grant: BrowserGrant, signal?: AbortSignal) =>
 export const loadDashboard = (grant: BrowserGrant, signal?: AbortSignal) =>
   load(dashboard, grant, `${base}/dashboard`, signal);
 
+const wallpaper = z.discriminatedUnion("kind", [
+  z.object({ kind: z.enum(["plain", "grid", "dots"]), mime: z.null(), image: z.null() }),
+  z.object({ kind: z.literal("custom"), mime: z.enum(["image/jpeg", "image/png", "image/webp"]),
+    image: z.base64() }),
+]);
+const notificationPreference = z.object({ enabled: z.boolean() });
+export type Wallpaper = z.infer<typeof wallpaper>;
+export type NotificationPreference = z.infer<typeof notificationPreference>;
+
+export const loadWallpaper = (grant: BrowserGrant, signal?: AbortSignal) =>
+  load(wallpaper, grant, `${base}/wallpaper`, signal);
+export const loadNotifications = (grant: BrowserGrant, signal?: AbortSignal) =>
+  load(notificationPreference, grant, `${base}/notifications`, signal);
+
+export function writeReaderPersonalSetting(grant: BrowserGrant,
+  change: { kind: "wallpaper"; value: Wallpaper } | { kind: "notifications"; value: NotificationPreference }) {
+  return request(`${base}/${change.kind}`, {
+    method: "PUT", headers: { ...auth(grant), "Content-Type": "application/json" }, body: JSON.stringify(change.value),
+  });
+}
+
 export const changeKind = z.enum(["all", "edit", "deletion", "transcript", "reaction_withdrawal"]);
 export const changePeriod = z.enum(["all", "week", "month"]);
 const changeFilters = z.object({ kind: changeKind, period: changePeriod });

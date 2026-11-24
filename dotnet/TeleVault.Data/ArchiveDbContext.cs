@@ -253,6 +253,8 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<BrowserNotification>().HasOne<TelegramAccount>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId });
         model.Entity<BrowserNotification>().HasIndex(row => new { row.WorkspaceId, row.CommittedAt, row.Id });
         WorkspaceRow<ReaderSettings>(model).HasKey(row => new { row.WorkspaceId, row.UserId });
+        WorkspaceRow<ReaderPersonalSettings>(model).HasKey(row => new { row.WorkspaceId, row.UserId });
+        model.Entity<ReaderPersonalSettings>().HasOne<WorkspaceMembership>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.UserId });
         model.Entity<ReaderSettings>().HasOne<WorkspaceMembership>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.UserId });
         model.Entity<ReaderSettings>().HasOne<TelegramAccount>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId });
         model.Entity<ReaderSettings>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });

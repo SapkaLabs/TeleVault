@@ -21,6 +21,26 @@ internal static class ArchiveReaderEndpoints
             .WithName("SnapshotConversation").WithSummary("Read an authorized conversation and replay cursor");
 
         var reader = app.MapGroup("/api/v1/reader");
+        reader.MapGet("/wallpaper", (HttpRequest request) => Read(access, request, operations.ReadWallpaper))
+            .WithName("ReadReaderWallpaper").WithSummary("Read the current reader’s conversation wallpaper");
+        reader.MapPut("/wallpaper", async (HttpRequest request, CancellationToken cancellation) =>
+        {
+            var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+            var value = await BrowserAccessEndpoints.ReadBodyAsync<ReaderWallpaper>(request, cancellation, ReaderWallpaper.MaximumRequestBytes);
+            operations.SetWallpaper(principal, value);
+            return TypedResults.NoContent();
+        }).WithName("SetReaderWallpaper").WithSummary("Set or reset the current reader’s conversation wallpaper");
+
+        reader.MapGet("/notifications", (HttpRequest request) => Read(access, request, operations.ReadNotifications))
+            .WithName("ReadReaderNotifications").WithSummary("Read opt-in for browser archive notifications");
+        reader.MapPut("/notifications", async (HttpRequest request, CancellationToken cancellation) =>
+        {
+            var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+            var value = await BrowserAccessEndpoints.ReadBodyAsync<ReaderNotificationPreference>(request, cancellation);
+            operations.SetNotifications(principal, value);
+            return TypedResults.NoContent();
+        }).WithName("SetReaderNotifications").WithSummary("Change opt-in for browser archive notifications");
+
         reader.MapGet("/dashboard", (HttpRequest request, CancellationToken cancellation) =>
         {
             cancellation.ThrowIfCancellationRequested();

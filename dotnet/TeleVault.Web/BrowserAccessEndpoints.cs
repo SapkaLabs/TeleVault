@@ -11,7 +11,7 @@ internal static class BrowserAccessEndpoints
 {
     internal const int BodyLimit = 16 * 1024;
     private const string Policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self'; " +
-        "img-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+        "img-src 'self' blob:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
     internal static void MapBrowserAccess(this WebApplication app, OwnerBrowserAccess access, LocalAdministrator administrator, OwnerLoopback loopback, string assets)
     {

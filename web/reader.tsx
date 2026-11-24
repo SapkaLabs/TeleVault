@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArchiveSearch } from "./archive-search";
 import { Conversation } from "./conversation";
 import { Discovery } from "./discovery";
 import { useMediaClient } from "./media";
 import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke, type BrowserGrant, type ChatScope, type ReplayCursor } from "./protocol";
-import { loadChatGroups, loadDashboard, loadPreferences, loadRoster, type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor } from "./reader-api";
+import { loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadWallpaper, writeReaderPersonalSetting,
+  type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor, type Wallpaper } from "./reader-api";
 import { AdministratorProfile } from "./administrator-profile";
-import { ArchiveStorage, ThemeControl } from "./reader-settings";
+import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
 import { changeFeedPath, dashboardPath, readerNavigation, readRoute, recordingPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
@@ -20,6 +21,8 @@ import { ActionMenu } from "./action-menu";
 import { ArchiveStatistics } from "./archive-statistics";
 import { ArchiveChanges } from "./archive-changes";
 import { ChatExportDialog } from "./chat-export";
+import { plainWallpaper, WallpaperSettings } from "./reader-wallpaper";
+import { browserNotificationService, readerNotifications, requestReaderNotifications } from "./reader-notifications";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
@@ -119,6 +122,16 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [wallpaper, setWallpaper] = useState<Wallpaper | null>(null);
+  const [notifications, setNotifications] = useState<boolean | null>(null);
+  const [settings, setSettings] = useState<"wallpaper" | "notifications" | null>(null);
+  const [settingsSave, setSettingsSave] = useState(false);
+  const [settingsLoadError, setSettingsLoadError] = useState("");
+  const [settingsError, setSettingsError] = useState("");
+  const [notificationUnavailable, setNotificationUnavailable] = useState(false);
+  const [notificationService] = useState(browserNotificationService);
+  const notificationDelivery = useMemo(() => readerNotifications(notificationService, () => setNotificationUnavailable(true)), [notificationService]);
+  const settingsTrigger = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -152,6 +165,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
             failures = 0;
             setSequence(event.cursor.sequence);
             setTick(value => value + 1);
+            notificationDelivery.committed(event);
             if (event.resource !== "work") {
               const account = event.account;
               setViewerChanges(previous => ({
@@ -179,7 +193,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
 
     void synchronize();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [grant, lock, retry]);
+  }, [grant, lock, retry, notificationDelivery]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -187,6 +201,22 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
       if (!controller.signal.aborted) setPreferences(saved);
     }).catch((failure: unknown) => {
       if (!controller.signal.aborted && isLocked(failure)) lock();
+    });
+    return () => controller.abort();
+  }, [grant, lock, retry]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setSettingsLoadError("");
+    void Promise.all([loadWallpaper(grant, signal), loadNotifications(grant, signal)]).then(([wallpaper, notifications]) => {
+      if (signal.aborted) return;
+      setWallpaper(wallpaper);
+      setNotifications(notifications.enabled);
+    }).catch((failure: unknown) => {
+      if (signal.aborted) return;
+      if (isLocked(failure)) lock();
+      else setSettingsLoadError("Could not load the saved settings.");
     });
     return () => controller.abort();
   }, [grant, lock, retry]);
@@ -218,6 +248,55 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const account = route.kind === "viewer" ? dashboard?.accounts.find(item => item.id === route.account) : undefined;
   const viewerTick = route.kind === "viewer" ? viewerChanges.accounts.get(route.account) ?? viewerChanges.global : 0;
   const viewer = route.kind === "viewer";
+  const notificationAccount = account?.id ?? null;
+  useLayoutEffect(() => {
+    notificationDelivery.configure(notificationAccount, notifications === true && !notificationUnavailable);
+    return () => notificationDelivery.configure(null, false);
+  }, [notificationAccount, notificationDelivery, notifications, notificationUnavailable]);
+  useEffect(() => { if (!viewer) setSettings(null); }, [viewer]);
+
+  function openSettings(section: "wallpaper" | "notifications", item: HTMLButtonElement) {
+    settingsTrigger.current = item.closest(".action-menu")?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']") ?? null;
+    setSettingsError("");
+    setSettings(section);
+  }
+
+  async function saveWallpaper(value: Wallpaper) {
+    setSettingsSave(true);
+    setSettingsError("");
+    try {
+      await writeReaderPersonalSetting(grant, { kind: "wallpaper", value });
+      setWallpaper(value);
+      setSettings(null);
+    } catch (failure: unknown) {
+      if (isLocked(failure)) lock();
+      else setSettingsError("Could not save the conversation wallpaper.");
+    } finally { setSettingsSave(false); }
+  }
+
+  async function chooseNotifications(enabled: boolean) {
+    setSettingsSave(true);
+    setSettingsError("");
+    try {
+      if (enabled) {
+        const permission = await requestReaderNotifications(notificationService);
+        if (permission !== "granted") {
+          setSettingsError(permission === "denied" ? "Notifications are blocked in this browser. In-app updates are still on."
+            : permission === "default" ? "Browser permission was skipped."
+              : "Browser notifications are unavailable. In-app updates are still on.");
+          return;
+        }
+      }
+      await writeReaderPersonalSetting(grant, { kind: "notifications", value: { enabled } });
+      setNotifications(enabled);
+      setNotificationUnavailable(false);
+    } catch (failure: unknown) {
+      if (isLocked(failure)) lock();
+      else setSettingsError("Could not save the notification preference.");
+    } finally { setSettingsSave(false); }
+  }
+
+  const permission = notificationService.permission();
   const workspaceClass = viewer ? "archive viewer-shell" : "archive workspace-shell";
   return <main className={workspaceClass} data-theme={preferences?.theme ?? "system"}
     data-chat-open={viewer && (route.chat !== null || route.statistics || route.changes) && account !== undefined} data-search-open={viewer && route.search !== null}>
@@ -235,6 +314,8 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
         <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
         {viewer && account ? <ActionMenu label="Viewer menu" description="Local administrator · Original downloads allowed">
           <Follow to={changeFeedPath(account.id)} navigate={navigate} menu>What changed</Follow>
+          <button type="button" role="menuitem" onClick={event => openSettings("wallpaper", event.currentTarget)}>Themes and wallpaper</button>
+          <button type="button" role="menuitem" onClick={event => openSettings("notifications", event.currentTarget)}>Notifications</button>
           <Follow to="/" navigate={navigate} menu>Dashboard</Follow>
           <Follow to={viewerPath(account.id) + "?view=statistics"} navigate={navigate} menu>Statistics</Follow>
           <Follow to={dashboardPath(account.id)} navigate={navigate} menu>Archive status</Follow>
@@ -283,12 +364,36 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
     </div>}
     {viewer && (account
       ? <Viewer key={route.account} route={route} position={position} navigate={navigate} grant={grant} tick={viewerTick} lock={lock} zoneControl={zoneControl}
-        mediaReady={mediaReady} mediaUnavailable={mediaClient === "unavailable"} notice={error || notice} />
+        wallpaper={wallpaper ?? plainWallpaper} mediaReady={mediaReady} mediaUnavailable={mediaClient === "unavailable"} notice={error || notice} />
       : <div className="unavailable-viewer">
         {dashboard ? <MissingArchive navigate={navigate} /> : dashboardError
           ? <p role="alert">{dashboardError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>
           : <p role="status">Opening account archive…</p>}
       </div>)}
+    {viewer && settings && <ReaderSettingsDialog title={settings === "wallpaper" ? "Themes and wallpaper" : "Notifications"}
+      trigger={settingsTrigger.current} close={() => setSettings(null)}>
+      {settingsLoadError && <p role="alert" className="error">{settingsLoadError}
+        <button type="button" className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
+      {settings === "wallpaper" && <>
+        <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
+        {wallpaper ? <WallpaperSettings saved={wallpaper} saving={settingsSave} save={value => void saveWallpaper(value)} />
+          : !settingsLoadError && <p className="note" role="status">Loading wallpaper…</p>}
+      </>}
+      {settings === "notifications" && <>
+        <p>While this tab is hidden, receive a notification when the open account archive changes. Alerts omit names and message content.</p>
+        {(notificationUnavailable || permission === "unavailable") && <p className="note" role="status">Browser notifications are unavailable.</p>}
+        {permission === "denied" && <p className="note" role="status">Browser permission is blocked.</p>}
+        {notifications !== null && <div className="wallpaper-actions">
+          <button type="button" className="quiet" disabled={settingsSave || permission === "denied" || permission === "unavailable" ||
+            notifications && permission === "granted" && !notificationUnavailable}
+            onClick={() => void chooseNotifications(true)}>{notifications && permission === "default" ? "Allow in this browser" : "Enable browser notifications"}</button>
+          <button type="button" className="quiet" disabled={!notifications || settingsSave} onClick={() => void chooseNotifications(false)}>Turn off</button>
+        </div>}
+        {notifications === null && !settingsLoadError && <p role="status">Loading notification preference…</p>}
+        <p className="note">In-app updates stay on.</p>
+      </>}
+      {settingsError && <p role="alert" className="error">{settingsError}</p>}
+    </ReaderSettingsDialog>}
   </main>;
 }
 
@@ -299,11 +404,11 @@ function MissingArchive({ navigate }: { navigate: Navigate }) {
   </section>;
 }
 
-function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl }: {
+function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl, wallpaper }: {
   route: Extract<ReturnType<typeof readRoute>, { kind: "viewer" }>;
   position: EntryPosition | undefined;
   navigate: Navigate; grant: BrowserGrant; tick: number; lock: () => void; mediaReady: boolean; mediaUnavailable: boolean;
-  notice: string; zoneControl: ReactNode;
+  notice: string; zoneControl: ReactNode; wallpaper: Wallpaper;
 }) {
   const { dateTime } = useDisplayTime();
   const { account, chat, search, target, folder, filter, statistics, recording, changes, observation } = route;
@@ -473,7 +578,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
         </p>}
         {target?.kind === "topics" && <p className="note replay-notice">Topic details are unavailable. Showing all messages.</p>}
         <Conversation key={`${chat}:${message ?? ""}:${recording ?? ""}:${observation ?? ""}`} grant={grant} scope={scope} sequence={tick} active={!search && !filter && !statistics && !changes}
-          lock={lock} mediaReady={mediaReady} message={message} recording={recording} observation={observation} expandTranscripts={expandTranscripts}
+          lock={lock} mediaReady={mediaReady} wallpaper={wallpaper} message={message} recording={recording} observation={observation} expandTranscripts={expandTranscripts}
           hit={hit} restore={position?.anchor}
           reportContext={setDetailsOpen}
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}

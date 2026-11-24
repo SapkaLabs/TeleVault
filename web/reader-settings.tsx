@@ -1,6 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { activateModal } from "./media-lightbox";
 import { HttpError, type BrowserGrant } from "./protocol";
 import { loadPreferences, loadSqliteRuntime, loadStorage, savePreference, theme, type Preferences, type SqliteRuntime, type Storage } from "./reader-api";
+
+export function ReaderSettingsDialog({ title, close, trigger, children }: {
+  title: string; close: () => void; trigger: HTMLButtonElement | null; children: ReactNode;
+}) {
+  const frame = useRef<HTMLDialogElement>(null);
+  const closer = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const dialog = frame.current;
+    const button = closer.current;
+    if (dialog && button) return activateModal(dialog, button, trigger);
+  }, [trigger]);
+  return <dialog className="chat-export-dialog reader-settings-dialog" ref={frame} aria-labelledby="reader-settings-title"
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <header><h2 id="reader-settings-title">{title}</h2><button ref={closer} className="quiet" type="button" onClick={close}>Close</button></header>
+    {children}
+  </dialog>;
+}
 
 export function ThemeControl({ grant, preferences, onPreference, lock }: {
   grant: BrowserGrant; preferences: Preferences | null; onPreference: (value: Preferences) => void; lock: () => void;

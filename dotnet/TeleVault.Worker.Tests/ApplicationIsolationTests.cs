@@ -474,6 +474,40 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void PersonalSettingsSaveAndResetWallpaperWithoutAffectingOtherReadersOrNotificationConsent()
+    {
+        using var fixture = new ArchiveFixture();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var other = PrincipalFixture.Local(WorkspaceB);
+        Assert.AreEqual(ReaderWallpaper.Plain, fixture.Reader.ReadWallpaper(owner));
+        Assert.IsFalse(fixture.Reader.ReadNotifications(owner).Enabled);
+        byte[] image = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4QAAAABJRU5ErkJggg==");
+        var custom = new ReaderWallpaper(ReaderWallpaperKind.Custom, "image/png", image);
+        fixture.Reader.SetWallpaper(owner, custom);
+        fixture.Reader.SetNotifications(owner, new(true));
+
+        var loaded = fixture.Reader.ReadWallpaper(owner);
+        Assert.AreEqual(ReaderWallpaperKind.Custom, loaded.Kind);
+        Assert.AreEqual("image/png", loaded.Mime);
+        CollectionAssert.AreEqual(image, loaded.Image);
+        Assert.IsTrue(fixture.Reader.ReadNotifications(owner).Enabled);
+        Assert.AreEqual(ReaderWallpaper.Plain, fixture.Reader.ReadWallpaper(other));
+        Assert.IsFalse(fixture.Reader.ReadNotifications(other).Enabled);
+        Assert.ThrowsExactly<ArgumentException>(() => fixture.Reader.SetWallpaper(owner, custom with { Mime = "image/svg+xml" }));
+        Assert.ThrowsExactly<ArgumentException>(() => fixture.Reader.SetWallpaper(owner, custom with { Image = new byte[1024 * 1024 + 1] }));
+        fixture.Reader.SetWallpaper(owner, ReaderWallpaper.Plain);
+        Assert.AreEqual(ReaderWallpaper.Plain, fixture.Reader.ReadWallpaper(owner));
+        Assert.IsTrue(fixture.Reader.ReadNotifications(owner).Enabled);
+
+        var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime));
+        var bearer = PrincipalFixture.Authorize(access);
+        var principal = access.ResolvePrincipal(bearer);
+        access.Revoke(bearer);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => fixture.Reader.ReadWallpaper(principal));
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => fixture.Reader.SetNotifications(principal, new(false)));
+    }
+
+    [TestMethod]
     public void SharedMediaKeepsCategoryPagesAndDeletedAttachmentsWithinTheGrantedArchive()
     {
         using var fixture = new ArchiveFixture();
