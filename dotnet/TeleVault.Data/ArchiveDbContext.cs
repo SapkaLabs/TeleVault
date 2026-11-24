@@ -130,6 +130,14 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<Peer>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Kind, row.SourceId }).IsUnique();
         model.Entity<Peer>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Selected, row.Id });
         model.Entity<Peer>().HasIndex(row => row.SearchId).IsUnique(); // FTS5 rowid
+        Scoped<TelegramPeerAlias>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Name, row.PeerId });
+        model.Entity<TelegramPeerAlias>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        Scoped<TelegramChatFolder>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        Scoped<TelegramChatFolderMember>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.FolderId, row.PeerId });
+        model.Entity<TelegramChatFolderMember>().HasOne<TelegramChatFolder>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.FolderId });
+        model.Entity<TelegramChatFolderMember>().HasOne<Peer>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
         Scoped<ChatMigration>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PredecessorId });
         model.Entity<ChatMigration>().HasOne(row => row.Predecessor).WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PredecessorId });
         model.Entity<ChatMigration>().HasOne(row => row.Successor).WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.SuccessorId });

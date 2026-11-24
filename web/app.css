@@ -288,6 +288,10 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .pane-resize:hover, .pane-resize:focus-visible { background: var(--selection); }
 .pane-resize-chats { inset-inline-end: -.3125rem; }
 .pane-resize-details { inset-inline-start: 0; }
+.chat-folder-tabs { display: flex; align-items: center; gap: .15rem; overflow: auto; padding-bottom: .2rem; }
+.chat-folder-tabs > a { padding: .45rem .55rem; white-space: nowrap; text-decoration: none; color: var(--muted); }
+.chat-folder-tabs > a[aria-current="page"] { color: var(--pine); box-shadow: inset 0 -2px var(--pine); }
+.archived-chats { display: flex; align-items: center; justify-content: space-between; padding: .65rem; text-decoration: none; }
 @media (max-width: 68rem) {
   .viewer-layout .conversation-space[data-context="true"] { grid-template-columns: minmax(0, 1fr); }
   .pane-resize-details { display: none; }
@@ -366,6 +370,18 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
   background: var(--raised); color: var(--muted); font-size: .82rem; }
 .timeline-boundary { text-align: center; padding: .65rem; font-size: .85rem; }
 .message-avatar { display: none; }
+.message-time { color: var(--muted); background: transparent; padding: .1rem 0; border: 0; font-size: .82rem; text-decoration: underline; text-underline-offset: .17em; }
+.copy-message-link { display: grid; align-items: start; gap: .5rem; }
+.copy-message-link input { width: 100%; min-width: 0; padding: .45rem; border: 1px solid var(--line); border-radius: .4rem; }
+.message-body blockquote { margin: .45rem 0; border-inline-start: 3px solid var(--pine); padding: .4rem .65rem; background: var(--raised); }
+.message-body pre { overflow: auto; max-width: 100%; margin: .45rem 0; padding: .5rem; background: var(--raised); white-space: pre-wrap; }
+.archive-entity { color: var(--pine); }
+.message-quote { display: grid; gap: .2rem; width: 100%; text-align: start; border: 0; border-inline-start: 3px solid var(--pine);
+  border-radius: .2rem; padding: .45rem .6rem; background: var(--raised); color: var(--muted); overflow-wrap: anywhere; }
+.message-quote strong { color: var(--pine); font-size: .82rem; }
+.spoiler button { padding: .05rem .2rem; border: 0; border-radius: .2rem; background: var(--selection); color: var(--pine); }
+.spoiler button[aria-expanded="false"] { color: transparent; user-select: none; }
+.spoiler button[aria-expanded="false"]:focus-visible { outline-offset: 2px; }
 @media (min-width: 69rem) {
   .messages { padding-inline-start: 2.8rem; }
   .message-avatar { display: grid; position: absolute; inset-inline-start: -2.8rem; inset-block-end: 0; }

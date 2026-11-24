@@ -72,7 +72,7 @@ public sealed class SqliteArchiveMetadataTests
         command.CommandText = "SELECT LastId FROM ArchiveStore";
         Assert.AreEqual(51L, command.ExecuteScalar());
         command.CommandText = "PRAGMA user_version";
-        Assert.AreEqual(2L, command.ExecuteScalar());
+        Assert.AreEqual((long)SqliteArchiveDatabase.SchemaVersion, command.ExecuteScalar());
     }
 
     [TestMethod]

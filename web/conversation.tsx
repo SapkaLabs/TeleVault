@@ -7,9 +7,12 @@ import {
 import { ChatMedia, MediaList, ObservationHistory } from "./reader-context";
 import { useDisplayTime } from "./display-time";
 import { peerKind, sameSenderRun } from "./timeline-groups";
+import { CopyMessageLink } from "./message-link";
+import { RichText } from "./rich-text";
 
 type Context =
   | { kind: "details" | "media" }
+  | { kind: "message"; key: Anchor }
   | { kind: "history"; key: Anchor; observation?: number };
 
 type Scroll = { kind: "bottom" } | { kind: "focus"; key: string } | { kind: "keep"; key: string; offset: number };
@@ -212,12 +215,18 @@ export function Conversation({
               <li data-message={key} data-outgoing={row.outgoing === true} data-run-start={starts} tabIndex={-1}>
               {boundary && sourceName && <p className="note">{sourceName}</p>}
               <div className="message-meta"><strong className={starts ? undefined : "visually-hidden"}>{sender}</strong>
-                <small title={zone}>{dateTime(row.sent_at)}</small></div>
+                <button className="message-time" title={zone}
+                  aria-label={`Message details, ${dateTime(row.sent_at)}`}
+                  onClick={event => open({ kind: "message", key: row.anchor }, event.currentTarget)}>{dateTime(row.sent_at)}</button>
+              </div>
               {ends && row.outgoing !== true && state.summary.peer_kind === "group" &&
                 <span className="avatar message-avatar" aria-hidden="true">{sender.trim().slice(0, 2).toLocaleUpperCase()}</span>}
-              {row.reply_to !== null && <button className="quiet message-link" onClick={() =>
-                openMessage({ chat: row.anchor.chat, message: row.reply_to ?? 0 })}>Go to replied-to message</button>}
-              {row.deleted ? <strong>Deleted in Telegram</strong> : row.text && <p className="message-body">{row.text}</p>}
+              {row.reply && <button className="message-quote" onClick={() => row.reply && openMessage(row.reply.anchor)}>
+                <strong>{row.reply.sender ?? "Replied-to message"}{row.reply.deleted ? " · Deleted in Telegram" : ""}</strong>
+                {row.reply.excerpt && <span>{row.reply.excerpt}</span>}
+              </button>}
+              {row.reply_to !== null && !row.reply && <p className="note">Replied-to message unavailable</p>}
+              {row.deleted ? <strong>Deleted in Telegram</strong> : row.text && <RichText text={row.text} entities={row.entities} />}
               {row.deleted && row.observed_at !== null && <p className="note">Observed deleted {dateTime(row.observed_at)}</p>}
               {!row.deleted && <MediaList items={row.media} account={scope.account} ready={mediaReady} />}
               {row.deleted && <button className="quiet" aria-expanded={expanded.has(key)} onClick={() => expand(row)}>
@@ -241,7 +250,10 @@ export function Conversation({
     {context && <aside id="viewer-details" className="reader-context" aria-label="Conversation context">
       {resize}
       <button className="quiet" onClick={close}>Back to conversation</button>
-      <h2 tabIndex={-1} ref={contextTitle}>{context.kind === "history" ? "Captured history" : context.kind === "media" ? "Shared media" : "Chat details"}</h2>
+      <h2 tabIndex={-1} ref={contextTitle}>{context.kind === "history" ? "Captured history"
+        : context.kind === "media" ? "Shared media" : context.kind === "message" ? "Message details" : "Chat details"}</h2>
+      {context.kind === "message" && <CopyMessageLink key={keyOf(context.key)}
+        scope={{ account: scope.account, chat: context.key.chat }} message={context.key.message} />}
       {context.kind === "details" && state && <dl>
         <dt>Account</dt><dd>{state.summary.account_name}</dd>
         <dt>Chat</dt><dd>{state.summary.name}</dd>

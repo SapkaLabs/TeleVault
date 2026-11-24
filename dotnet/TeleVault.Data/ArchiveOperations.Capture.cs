@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TeleVault.Worker.Storage;
 
@@ -232,6 +233,7 @@ internal sealed partial class ArchiveOperations
                 MessageId = message.Id, BatchId = batch.Id, Ordinal = ordinal, Disposition = disposition,
                 StreamId = stream, StreamKind = transition?.Kind, Pts = transition?.Pts,
                 SourceIdentity = identityBytes, Deleted = deleted, Body = present?.Body, SentAt = present?.SentAt,
+                TextEntities = present is { } content && !content.Entities.IsDefaultOrEmpty ? JsonSerializer.Serialize(content.Entities) : null,
                 EditedAt = present?.EditedAt, SenderKind = present?.Sender?.Kind,
                 SenderId = present?.Sender is { } sender ? new(sender.Id) : null, SenderDisplay = present?.SenderDisplay,
                 Outgoing = present?.Outgoing, ReplyTo = present?.ReplyTo is { } reply ? new(reply) : null,

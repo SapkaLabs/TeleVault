@@ -25,6 +25,8 @@ internal sealed record ReaderRosterChat(long Account, string AccountName, long C
 
 internal sealed record ReaderRosterCursor(long Time, long Chat);
 internal sealed record ReaderRoster(IReadOnlyList<ReaderRosterChat> Chats, ReaderRosterCursor? Next);
+internal sealed record ReaderFolder(int Id, string Name, string? Emoji, int ChatCount);
+internal sealed record ReaderChatGroups(IReadOnlyList<ReaderFolder> Folders, int ArchivedCount);
 
 internal enum ReaderMigrationState { Verified, Inherited, KeptUnselected, Unverified, NeedsSelection }
 
@@ -48,10 +50,11 @@ internal sealed record ReaderTimelineQuery(ReaderTimelinePage Page, ReaderAnchor
 
 internal enum ReaderMediaAvailability { Pending, Downloading, Waiting, Paused, Repair, Unavailable, Available }
 internal sealed record ReaderMedia(long Id, string? Name, string? Preview, ReaderMediaAvailability State);
+internal sealed record ReaderReply(ReaderAnchor Anchor, string? Sender, string? Excerpt, bool Deleted);
 
 internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, string? Text, long? SentAt, long? EditedAt,
     long? ObservedAt, string? Sender, bool? Outgoing, long? ReplyTo, bool Deleted, long Revisions, IReadOnlyList<ReaderMedia> Media,
-    string? SenderKey = null);
+    string? SenderKey = null, IReadOnlyList<ArchivedTextEntity>? Entities = null, ReaderReply? Reply = null);
 
 internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summary, IReadOnlyList<ReaderMessage> Rows,
     bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration);
@@ -59,7 +62,8 @@ internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summar
 internal enum ReaderProvenance { Legacy = 0, Live = 1, Backfill = 2, Reconciliation = 3 }
 internal enum ReaderResolution { Confirmed, Historical, Unresolved }
 internal sealed record ReaderRevision(long Id, string? Text, long? SentAt, long? EditedAt, long? SeenAt, string? Sender,
-    ReaderProvenance Provenance, ReaderResolution Resolution, bool Deleted, IReadOnlyList<ReaderMedia> Media);
+    ReaderProvenance Provenance, ReaderResolution Resolution, bool Deleted, IReadOnlyList<ReaderMedia> Media,
+    IReadOnlyList<ArchivedTextEntity>? Entities = null);
 internal sealed record ReaderHistory(long Account, ReaderAnchor Anchor, IReadOnlyList<ReaderRevision> Revisions, long? Next);
 
 internal sealed record ReaderMediaGroup(ReaderAnchor Anchor, long Observation, IReadOnlyList<ReaderMedia> Media);

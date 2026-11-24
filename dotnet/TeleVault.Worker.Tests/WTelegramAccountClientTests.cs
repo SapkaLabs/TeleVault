@@ -163,8 +163,8 @@ public sealed class WTelegramAccountClientTests
         var discovered = WTelegramAccountClient.ReadDiscoveredChats(response);
         CollectionAssert.AreEqual(new[]
         {
-            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.User, 123), "Synthetic Discussion"),
-            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.Group, 123), "Synthetic Discussion"),
+            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.User, 123), "Synthetic Discussion", Archived: false),
+            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.Group, 123), "Synthetic Discussion", Archived: false),
         }, discovered.ToArray());
     }
 

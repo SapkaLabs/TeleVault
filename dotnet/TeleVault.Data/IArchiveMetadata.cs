@@ -30,7 +30,9 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace);
     IReadOnlyList<DashboardAccount> ReadDashboardAccounts(long workspace, long applicationUser);
     ReaderSnapshot ReadReaderSnapshot(long workspace, (long Account, long Chat)? conversation = null);
-    ReaderRoster ReadReaderRoster(AccountArchive scope, ReaderRosterCursor? after);
+    ReaderRoster ReadReaderRoster(AccountArchive scope, ReaderRosterCursor? after, int? folder = null, bool archived = false);
+    ReaderChatGroups ReadReaderChatGroups(AccountArchive scope);
+    ReaderAnchor ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link);
     ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query);
     ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after);
     ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation);
@@ -59,7 +61,8 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     TelegramCatalogPage ReadTelegramCatalog(AccountArchive scope, long after, string search);
     TelegramPolicyRevisions? TrySetTelegramSelection(AccountArchive scope, long expected, IReadOnlyList<TelegramSelectionEdit> edits);
     TelegramLivePlan? ReadTelegramLivePlan(AccountArchive scope);
-    bool TryPublishTelegramDiscovery(LiveCaptureAuthority authority, IReadOnlyList<DiscoveredTelegramChat> chats);
+    bool TryPublishTelegramDiscovery(LiveCaptureAuthority authority, IReadOnlyList<DiscoveredTelegramChat> chats,
+        IReadOnlyList<DiscoveredTelegramFolder>? folders = null);
     IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long? account, long after);
     ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long? account, long after);
     RetryArchiveJob RetryJob(long workspace, long job);

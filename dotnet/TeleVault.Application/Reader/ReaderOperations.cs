@@ -20,8 +20,14 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal IReadOnlyList<ReaderAccount> Accounts(Principal principal, long workspace) =>
         AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderAccounts(workspace));
 
-    internal ReaderRoster Roster(Principal principal, AccountArchive scope, ReaderRosterCursor? after) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderRoster(scope, after));
+    internal ReaderRoster Roster(Principal principal, AccountArchive scope, ReaderRosterCursor? after, int? folder = null, bool archived = false) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderRoster(scope, after, folder, archived));
+
+    internal ReaderChatGroups ChatGroups(Principal principal, AccountArchive scope) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderChatGroups(scope));
+
+    internal ReaderAnchor ResolveMessageLink(Principal principal, AccountArchive scope, TelegramMessageLink link) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ResolveTelegramMessageLink(scope, link));
 
     internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderTimeline(scope, chat, query));

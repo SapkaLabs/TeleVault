@@ -69,13 +69,19 @@ internal sealed partial class SqliteArchiveDatabase
         AccountArchive scope, ReaderSearchQuery query, string term)
     {
         const string matches = """
-            FROM PeerNameIndex JOIN Peer AS peer ON peer.SearchId = PeerNameIndex.rowid
-            WHERE PeerNameIndex MATCH $term AND peer.WorkspaceId = $workspace AND peer.AccountId = $account
+            FROM Peer AS peer
+            WHERE peer.WorkspaceId = $workspace AND peer.AccountId = $account
+                AND (peer.SearchId IN (SELECT rowid FROM PeerNameIndex WHERE PeerNameIndex MATCH $term)
+                    OR ($alias IS NOT NULL AND EXISTS (
+                       SELECT 1 FROM TelegramPeerAlias AS alias WHERE alias.WorkspaceId = peer.WorkspaceId
+                         AND alias.AccountId = peer.AccountId AND alias.PeerId = peer.Id AND alias.Name GLOB $alias)))
                 AND ($peer IS NULL OR peer.Id = $peer)
                 AND (peer.Selected OR EXISTS (SELECT 1 FROM SearchDocument AS document
                     WHERE document.WorkspaceId = peer.WorkspaceId AND document.AccountId = peer.AccountId AND document.PeerId = peer.Id))
             """;
         using var command = SearchCommand(db, scope, query.Chat, term);
+        var alias = TelegramAlias.Normalized(query.Text.Trim().TrimStart('@'));
+        command.Parameters.AddWithValue("$alias", alias is null ? DBNull.Value : (object)(alias + "*"));
         command.Parameters.AddWithValue("$count_limit", CountLimit);
         command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 {matches} LIMIT $count_limit)";
         long count = (long)command.ExecuteScalar()!;

@@ -124,6 +124,56 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ChatFoldersArchiveMembershipAndAliasesFollowTheAccount()
+    {
+        using var fixture = new ArchiveFixture();
+        var a = PrincipalFixture.Local(WorkspaceA);
+        var b = PrincipalFixture.Local(WorkspaceB);
+        fixture.CaptureChatGroups();
+
+        var summary = fixture.Reader.ChatGroups(a, fixture.First.Scope);
+        Assert.AreEqual(1, summary.ArchivedCount);
+        Assert.AreEqual(new ReaderFolder(8, "Proofs", "🖨", 1), summary.Folders.Single());
+        Assert.AreEqual(0, fixture.Reader.Roster(a, fixture.First.Scope, null).Chats.Count);
+        Assert.AreEqual(fixture.FirstChat, fixture.Reader.Roster(a, fixture.First.Scope, null, archived: true).Chats.Single().Chat);
+        Assert.AreEqual(fixture.FirstChat, fixture.Reader.Roster(a, fixture.First.Scope, null, folder: 8).Chats.Single().Chat);
+        Assert.AreEqual(0, fixture.Reader.ChatGroups(b, fixture.Second.Scope).Folders.Count);
+        Assert.AreEqual(0, fixture.Reader.Roster(b, fixture.Second.Scope, null, archived: true).Chats.Count);
+        Assert.AreEqual(1L, fixture.Reader.Search(a, fixture.First.Scope, new ReaderSearchQuery("@stud")).ChatCount);
+
+        var link = TelegramMessageLink.Parse("https://t.me/Studio_Proofs/17")!;
+        Assert.AreEqual(new ReaderAnchor(fixture.FirstChat, Message), fixture.Reader.ResolveMessageLink(a, fixture.First.Scope, link));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ResolveMessageLink(b, fixture.Second.Scope, link));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ResolveMessageLink(a, fixture.First.Scope,
+            TelegramMessageLink.Parse("https://t.me/Studio_Proofs/999")!));
+        Assert.IsNull(TelegramMessageLink.Parse("https://t.me.invalid/Studio_Proofs/17"));
+        Assert.AreEqual(new TelegramMessageLink.Channel(900L, 17), TelegramMessageLink.Parse("t.me/c/900/17?single"));
+
+        fixture.CaptureChatGroups(removeFolder: true);
+        Assert.AreEqual(0, fixture.Reader.ChatGroups(a, fixture.First.Scope).Folders.Count);
+        Assert.AreEqual(0, fixture.Reader.Roster(a, fixture.First.Scope, null, archived: true).Chats.Count);
+        Assert.AreEqual(fixture.FirstChat, fixture.Reader.Roster(a, fixture.First.Scope, null).Chats.Single().Chat);
+        Assert.AreEqual(new ReaderAnchor(fixture.FirstChat, Message), fixture.Reader.ResolveMessageLink(a, fixture.First.Scope, link));
+    }
+
+    [TestMethod]
+    public void ConversationKeepsTextEntitiesAndLinksToAGivenAccountsRetainedReply()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.CaptureRichReplies();
+        var query = new ReaderTimelineQuery(ReaderTimelinePage.Latest);
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var rows = fixture.Reader.Timeline(principal, fixture.First.Scope, fixture.FirstChat, query).Rows;
+        var retained = rows.Single(row => row.Anchor.Message == 19);
+        Assert.AreEqual(new ArchivedTextEntity(ArchivedTextKind.Bold, 0, 5), retained.Entities!.Single());
+        Assert.AreEqual(new ReaderReply(new(fixture.FirstChat, 18), "Synthetic sender", "Retained original", true), retained.Reply);
+        Assert.IsNull(rows.Single(row => row.Anchor.Message == 20).Reply);
+        var original = fixture.Reader.History(principal, fixture.First.Scope, new(fixture.FirstChat, 18), null);
+        Assert.AreEqual(new ArchivedTextEntity(ArchivedTextKind.Spoiler, 0, 8), original.Revisions[0].Entities!.Single());
+        Assert.IsTrue(original.Revisions[1].Deleted);
+    }
+
+    [TestMethod]
     [DataRow("Capture.Receive")]
     [DataRow("Capture.ReceiveChannel")]
     [DataRow("Media.Download")]
@@ -247,6 +297,30 @@ public sealed class ApplicationIsolationTests
                 new PresentMessage("preview disappears", [], SentAt: 1_700_000_001));
             var deletion = new MessageObservation(peer, 19, new SourceTransition(0, 5), [4], new DeletedMessage());
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 1, Guid.NewGuid(), null, [preview, removed, deletion])));
+        }
+
+        internal void CaptureChatGroups(bool removeFolder = false)
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var chat = new DiscoveredTelegramChat(peer, "Synthetic chat A", removeFolder ? "Current_Proofs" : "Studio_Proofs",
+                Archived: !removeFolder, Folders: removeFolder ? [] : [8]);
+            IReadOnlyList<DiscoveredTelegramFolder> folders = removeFolder ? [] : [new(8, "Proofs", "🖨")];
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [chat], folders));
+        }
+
+        internal void CaptureRichReplies()
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var original = new MessageObservation(peer, 18, new SourceTransition(0, 3), [2],
+                new PresentMessage("Retained original", [], SenderDisplay: "Synthetic sender",
+                    Entities: [new(ArchivedTextKind.Spoiler, 0, 8)]));
+            var removal = new MessageObservation(peer, 18, new SourceTransition(0, 4), [3], new DeletedMessage());
+            var reply = new MessageObservation(peer, 19, new SourceTransition(0, 5), [4],
+                new PresentMessage("Reply from A", [], ReplyTo: 18, Entities: [new(ArchivedTextKind.Bold, 0, 5)]));
+            var missingReply = new MessageObservation(peer, 20, new SourceTransition(0, 6), [5],
+                new PresentMessage("Missing original", [], ReplyTo: 88));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null,
+                [original, removal, reply, missingReply])));
         }
 
         private (LiveCaptureAuthority, long) Seed(long workspace, long user, string label)

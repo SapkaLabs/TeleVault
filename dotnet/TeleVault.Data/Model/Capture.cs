@@ -59,6 +59,7 @@ internal sealed class MessageObservationRow : IAccountRow
     public byte[] SourceIdentity { get; init; } = [];
     public bool Deleted { get; init; }
     public string? Body { get; init; }
+    public string? TextEntities { get; init; }
     public long? SentAt { get; init; }
     public long? EditedAt { get; init; }
     public TelegramPeerKind? SenderKind { get; init; }

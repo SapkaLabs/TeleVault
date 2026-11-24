@@ -1,5 +1,6 @@
 import { z } from "zod/mini";
 import { accountId, auth, chatId, chatView, migrationView, request, type BrowserGrant, type ChatScope } from "./protocol";
+import { type ChatFolder } from "./reader-route";
 
 const accounts = z.array(z.object({ id: accountId, name: z.string() }));
 const dashboardAccount = z.object({
@@ -13,9 +14,19 @@ const dashboard = z.object({ accounts: z.array(dashboardAccount), sampled_at: z.
 const rosterChat = z.extend(chatView, { preview: z.nullable(z.string()), source_time: z.nullable(z.int()) });
 const rosterCursor = z.object({ time: z.int(), chat: chatId });
 const roster = z.object({ chats: z.array(rosterChat), next: z.nullable(rosterCursor) });
+const chatGroups = z.object({
+  folders: z.array(z.object({ id: z.int(), name: z.string(), emoji: z.nullable(z.string()), chat_count: z.int() })),
+  archived_count: z.int(),
+});
 const anchor = z.object({ chat: chatId, message: z.int() });
 const text = z.nullable(z.string());
 const timestamp = z.nullable(z.int());
+const textEntity = z.object({
+  kind: z.enum(["bold", "italic", "underline", "strike", "code", "pre", "quote", "mention", "email",
+    "url", "text_url", "spoiler", "hashtag", "cashtag"]),
+  offset: z.int(), length: z.int(), value: text,
+});
+const archivedEntities = z.optional(z.nullable(z.array(textEntity)));
 const media = z.object({
   id: z.int(), name: text,
   preview: z.nullable(z.enum(["image/jpeg", "image/png", "audio/wav", "audio/ogg", "video/mp4"])),
@@ -26,6 +37,8 @@ const row = z.object({
   sender: text, outgoing: z.nullable(z.boolean()), reply_to: z.nullable(z.int()),
   deleted: z.boolean(), revisions: z.int(), media: z.array(media),
   sender_key: z.optional(text),
+  entities: archivedEntities,
+  reply: z.optional(z.nullable(z.object({ anchor, sender: text, excerpt: text, deleted: z.boolean() }))),
 });
 const timeline = z.object({
   account: accountId, chat: chatId, summary: chatView, rows: z.array(row), older: z.boolean(),
@@ -39,6 +52,7 @@ const revision = z.object({
   id: z.int(), text, sent_at: timestamp, edited_at: timestamp, seen_at: timestamp, sender: text,
   provenance: z.enum(["live", "backfill", "reconciliation", "legacy"]),
   resolution: z.enum(["confirmed", "historical", "unresolved"]), deleted: z.boolean(), media: z.array(media),
+  entities: archivedEntities,
 });
 const history = z.object({
   account: accountId, anchor, revisions: z.array(revision), next: z.nullable(z.int()),
@@ -74,11 +88,13 @@ export type DashboardSample = z.infer<typeof dashboard>;
 export type ReaderChat = z.infer<typeof rosterChat>;
 export type Roster = z.infer<typeof roster>;
 export type RosterCursor = z.infer<typeof rosterCursor>;
+export type ChatGroups = z.infer<typeof chatGroups>;
 export type Anchor = z.infer<typeof anchor>;
 export type Timeline = z.infer<typeof timeline>;
 export type TimelinePage = { page: "latest" } | { page: "before" | "after" | "around"; anchor: Anchor };
 export type Message = z.infer<typeof row>;
 export type Media = z.infer<typeof media>;
+export type TextEntity = z.infer<typeof textEntity>;
 export type SharedMedia = z.infer<typeof sharedMedia>;
 export type History = z.infer<typeof history>;
 export type Hit = z.infer<typeof hit>;
@@ -112,10 +128,22 @@ export const loadAccounts = (grant: BrowserGrant, signal?: AbortSignal) =>
 export const loadDashboard = (grant: BrowserGrant, signal?: AbortSignal) =>
   load(dashboard, grant, `${base}/dashboard`, signal);
 
-export function loadRoster(grant: BrowserGrant, account: ChatScope["account"], after: RosterCursor | null, signal: AbortSignal) {
-  const query = after ? `?time=${after.time}&chat=${after.chat}` : "";
-  return load(roster, grant, `${accountPath(account)}/chats${query}`, signal);
+export function loadRoster(grant: BrowserGrant, account: ChatScope["account"], after: RosterCursor | null, signal: AbortSignal, folder: ChatFolder = null) {
+  const params = new URLSearchParams();
+  if (after) {
+    params.set("time", String(after.time));
+    params.set("chat", String(after.chat));
+  }
+  if (folder === "archived") params.set("archived", "true");
+  else if (folder !== null) params.set("folder", String(folder));
+  return load(roster, grant, `${accountPath(account)}/chats?${params}`, signal);
 }
+
+export const loadChatGroups = (grant: BrowserGrant, account: ChatScope["account"], signal: AbortSignal) =>
+  load(chatGroups, grant, `${accountPath(account)}/chat-groups`, signal);
+
+export const resolveTelegramLink = (grant: BrowserGrant, account: ChatScope["account"], link: string, signal: AbortSignal) =>
+  load(anchor, grant, `${accountPath(account)}/telegram-message-link`, signal, { method: "POST", data: { link } });
 
 export const loadTimeline = (grant: BrowserGrant, scope: ChatScope, page: TimelinePage, signal: AbortSignal) =>
   load(timeline, grant, chatPath(scope), signal, { method: "POST", data: page });

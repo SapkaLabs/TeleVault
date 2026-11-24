@@ -114,6 +114,33 @@ internal sealed class Peer : IAccountRow
     public string Name { get; set; } = "";
     public string SortName { get; set; } = "";
     public bool Selected { get; set; }
+    public bool? TelegramArchived { get; set; }
+}
+
+internal sealed class TelegramPeerAlias : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public PeerId PeerId { get; init; }
+    public string Name { get; init; } = "";
+}
+
+internal sealed class TelegramChatFolder : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public int Id { get; init; }
+    public string Name { get; set; } = "";
+    public string? Emoji { get; set; }
+    public int Position { get; set; }
+}
+
+internal sealed class TelegramChatFolderMember : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public int FolderId { get; init; }
+    public PeerId PeerId { get; init; }
 }
 
 internal sealed class ChatMigration : IAccountRow

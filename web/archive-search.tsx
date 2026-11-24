@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { searchArchive, type Hit, type SearchResult } from "./reader-api";
+import { resolveTelegramLink, searchArchive, type Anchor, type Hit, type SearchResult } from "./reader-api";
 import { useDisplayTime } from "./display-time";
 
 const matchCount = (count: number) => count > 1000 ? "1,000+" : count.toLocaleString();
+const looksLikeLink = (value: string) => /^(?:https?:\/\/)?(?:t\.me|telegram\.me)\//i.test(value);
 
-export function ArchiveSearch({ grant, account, chat, initialScope, tick, active, lock, open, openChat, back }: {
+export function ArchiveSearch({ grant, account, chat, initialScope, tick, active, lock, open, openChat, openAnchor, back }: {
   grant: BrowserGrant; account: ChatScope["account"]; chat: ChatScope["chat"] | null; initialScope: boolean;
   tick: number; active: boolean; lock: () => void; open: (hit: Hit, source: HTMLButtonElement) => void;
   openChat: (chat: ChatScope["chat"]) => void; back: () => void;
+  openAnchor: (anchor: Anchor) => void;
 }) {
   const { dateTime } = useDisplayTime();
   const [text, setText] = useState("");
   const [query, setQuery] = useState<{ text: string; chat: ChatScope["chat"] | null; after: number | null; chatAfter: ChatScope["chat"] | null } | null>(null);
   const [results, setResults] = useState<SearchResult | null>(null);
+  const [linked, setLinked] = useState<Anchor | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -44,6 +47,21 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     const controller = new AbortController();
     setBusy(true);
     setError("");
+    setLinked(null);
+    if (looksLikeLink(query.text)) {
+      void resolveTelegramLink(grant, account, query.text, controller.signal).then(anchor => {
+        if (controller.signal.aborted) return;
+        if (query.chat !== null && anchor.chat !== query.chat) setError("This message is unavailable in the current archive.");
+        else setLinked(anchor);
+      }).catch((failure: unknown) => {
+        if (controller.signal.aborted) return;
+        if (failure instanceof HttpError && failure.status === 401) lock();
+        else if (failure instanceof HttpError && failure.status === 400) setError("Enter a valid Telegram message link.");
+        else if (failure instanceof HttpError && failure.status === 404) setError("This message is unavailable in the current archive.");
+        else setError("Could not look up this Telegram link.");
+      }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
+      return () => controller.abort();
+    }
     void searchArchive(grant, account, query.text, query.chat, query.after, query.chatAfter, controller.signal).then(result => {
       if (controller.signal.aborted || result.account !== account) return;
       setResults(current => {
@@ -92,10 +110,11 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
       setResults(null);
       setQuery({ text: term, chat: initialScope ? chat : null, after: null, chatAfter: null });
     }}>
-      <label>Search words<input ref={input} value={text} maxLength={64} onChange={event => {
+      <label>Search words or paste a Telegram link<input ref={input} value={text} maxLength={512} onChange={event => {
         setText(event.currentTarget.value);
         setQuery(null);
         setResults(null);
+        setLinked(null);
         setError("");
         setBusy(false);
       }} required /></label>
@@ -103,6 +122,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     </form>
     {busy && <p role="status">Searching…</p>}
     {error && <p role="alert" className="error">{error}</p>}
+    {linked && <button className="quiet" data-search-result onClick={() => openAnchor(linked)}>Open archived message</button>}
     {results && <>
       {!initialScope && <>
         <h2>Chat names <small>{matchCount(results.chat_count)}</small></h2>

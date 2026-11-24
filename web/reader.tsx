@@ -4,12 +4,12 @@ import { Conversation } from "./conversation";
 import { Discovery } from "./discovery";
 import { useMediaClient } from "./media";
 import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke, type BrowserGrant, type ChatScope, type ReplayCursor } from "./protocol";
-import { loadDashboard, loadPreferences, loadRoster, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor } from "./reader-api";
+import { loadChatGroups, loadDashboard, loadPreferences, loadRoster, type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor } from "./reader-api";
 import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
-import { dashboardPath, readerNavigation, readRoute, viewerPath } from "./reader-route";
+import { dashboardPath, readerNavigation, readRoute, viewerPath, type ChatFolder } from "./reader-route";
 import { PaneResize } from "./pane-resize";
 import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidths, type ViewerPane } from "./pane-widths";
 import { DisplayTimeProvider, useDisplayTime } from "./display-time";
@@ -286,9 +286,12 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
   navigate: Navigate; grant: BrowserGrant; tick: number; lock: () => void; mediaReady: boolean; notice: string; zoneControl: ReactNode;
 }) {
   const { dateTime } = useDisplayTime();
-  const { account, chat, search, target } = route;
-  const [roster, setRoster] = useState<Roster | null>(null);
-  const [after, setAfter] = useState<RosterCursor | null>(null);
+  const { account, chat, search, target, folder } = route;
+  const [page, setPage] = useState<{ folder: ChatFolder; cursor: RosterCursor | null }>({ folder, cursor: null });
+  const [loaded, setLoaded] = useState<{ folder: ChatFolder; value: Roster } | null>(null);
+  const [groups, setGroups] = useState<ChatGroups | null>(null);
+  const roster = loaded?.folder === folder ? loaded.value : null;
+  const after = page.folder === folder ? page.cursor : null;
   const [rosterError, setRosterError] = useState("");
   const [retry, setRetry] = useState(0);
   const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; inChat: boolean } | null>(null);
@@ -333,11 +336,11 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
     const cursor = roster?.next;
     if (!button || !cursor || rosterError || (after?.time === cursor.time && after.chat === cursor.chat)) return;
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) setAfter(cursor);
+      if (entries.some(entry => entry.isIntersecting)) setPage({ folder, cursor });
     }, { root: button.closest(".chat-roster"), rootMargin: "0px 0px 120px" });
     observer.observe(button);
     return () => observer.disconnect();
-  }, [roster?.next, rosterError, after]);
+  }, [roster?.next, rosterError, after, folder]);
 
   useEffect(() => {
     if (search) setSearchOpened(current => current?.chat === chat && current.inChat === (search === "chat")
@@ -346,13 +349,23 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadRoster(grant, account, after, controller.signal).then(page => {
+    void loadChatGroups(grant, account, controller.signal).then(result => {
+      if (!controller.signal.aborted) setGroups(result);
+    }).catch((failure: unknown) => {
+      if (!controller.signal.aborted && isLocked(failure)) lock();
+    });
+    return () => controller.abort();
+  }, [account, grant, lock, tick]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setRosterError("");
+    void loadRoster(grant, account, after, controller.signal, folder).then(result => {
       if (controller.signal.aborted) return;
-      setRosterError("");
-      setRoster(current => {
-        if (!current || !after) return page;
-        const newIds = new Set(page.chats.map(item => item.chat));
-        return { ...page, chats: [...current.chats.filter(item => !newIds.has(item.chat)), ...page.chats] };
+      setLoaded(current => {
+        if (!current || current.folder !== folder || !after) return { folder, value: result };
+        const newIds = new Set(result.chats.map(item => item.chat));
+        return { folder, value: { ...result, chats: [...current.value.chats.filter(item => !newIds.has(item.chat)), ...result.chats] } };
       });
     }).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
@@ -360,9 +373,10 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
       else setRosterError("Could not load this account’s chats.");
     });
     return () => controller.abort();
-  }, [account, grant, lock, after, tick, retry]);
+  }, [account, grant, lock, after, tick, retry, folder]);
 
-  const path = viewerPath(account, chat, target ?? undefined);
+  const path = viewerPath(account, chat, target ?? undefined, folder);
+  const searchPath = (kind: "account" | "chat") => path + (folder === null ? "?" : "&") + "search=" + kind;
   const scope = chat === null ? null : { account, chat };
   const message = target?.kind === "messages" ? target.id : undefined;
   const hit = selectedHit && selectedHit.anchor.chat === chat && selectedHit.anchor.message === message ? selectedHit : undefined;
@@ -372,14 +386,28 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
         limits={paneLimits("chats", available, detailsOpen && available > overlayDetailsWidth ? sizes.details : 0)}
         resize={width => resize("chats", width)} />
       <div className="account-picker">
-        <h2>Chats</h2>
-        <Follow to={path + "?search=account"} navigate={navigate} className="quiet rail-search" focusKey="archive-search">Search archive</Follow>
+        <h2>{folder === "archived" ? "Archived chats" : "Chats"}</h2>
+        <Follow to={searchPath("account")} navigate={navigate} className="quiet rail-search" focusKey="archive-search">Search archive</Follow>
+        {folder === "archived" ? <div className="chat-folder-tabs">
+          <Follow to={viewerPath(account)} navigate={navigate}>‹ All chats</Follow>
+          <span className="note">{groups?.archived_count ?? 0} chats</span>
+        </div> : groups && groups.folders.length > 0 && <div className="chat-folder-tabs" aria-label="Telegram folders">
+          <Follow to={viewerPath(account)} navigate={navigate} current={folder === null}>All chats</Follow>
+          {groups.folders.map(group => <Follow key={group.id} to={viewerPath(account, null, undefined, group.id)}
+            navigate={navigate} current={folder === group.id} focusKey={`folder-${group.id}`}>
+            {group.emoji && <span aria-hidden="true">{group.emoji} </span>}{group.name}<span className="note"> {group.chat_count}</span>
+          </Follow>)}
+        </div>}
       </div>
       <div className="chat-roster">
+        {folder === null && Boolean(groups?.archived_count) && <Follow className="archived-chats"
+          to={viewerPath(account, null, undefined, "archived")} navigate={navigate} focusKey="archived-chats">
+          Archived chats <span className="note">{groups?.archived_count}</span>
+        </Follow>}
         {rosterError && <p role="alert" className="error">{rosterError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
         {!roster && !rosterError && <p className="note" role="status">Loading chats…</p>}
         <ul>{roster?.chats.map(item => <li key={item.chat}>
-          <Follow to={viewerPath(account, item.chat)} navigate={navigate} className="chat" current={item.chat === chat} focusKey={`chat-${item.chat}`}>
+          <Follow to={viewerPath(account, item.chat, undefined, folder)} navigate={navigate} className="chat" current={item.chat === chat} focusKey={`chat-${item.chat}`}>
             <span className="avatar" aria-hidden="true">{item.name.trim().slice(0, 2).toLocaleUpperCase()}</span>
             <span className="chat-label"><strong>{item.name}</strong>
               <span className="chat-preview" title={item.preview ?? undefined}>{item.preview ?? peerKind(item.peer_kind)}</span>
@@ -388,7 +416,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
           </Follow>
         </li>)}</ul>
         {roster?.chats.length === 0 && <p className="note">No archived or selected chats are available yet.</p>}
-        {roster?.next && <button className="quiet" ref={nextPage} onClick={() => setAfter(roster.next)}>More chats</button>}
+        {roster?.next && <button className="quiet" ref={nextPage} onClick={() => setPage({ folder, cursor: roster.next })}>More chats</button>}
       </div>
       <div className="rail-actions">{zoneControl}<Follow to={dashboardPath(account)} navigate={navigate} className="quiet">Capture status</Follow></div>
     </nav>
@@ -396,8 +424,8 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
       {notice && <p className="note replay-notice" role="status">{notice}</p>}
       {scope && <div className="reader-conversation" hidden={search !== null}>
         <div className="conversation-toolbar">
-          <Follow to={viewerPath(account)} navigate={navigate} className="quiet compact-back">Back to chats</Follow>
-          <Follow to={path + "?search=chat"} navigate={navigate} className="quiet" focusKey="chat-search">Search this chat</Follow>
+          <Follow to={viewerPath(account, null, undefined, folder)} navigate={navigate} className="quiet compact-back">Back to chats</Follow>
+          <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">Search this chat</Follow>
         </div>
         {target?.kind === "topics" && <p className="note replay-notice">Topic details are unavailable. Showing all messages.</p>}
         <Conversation key={`${chat}:${message ?? ""}`} grant={grant} scope={scope} sequence={tick} active={!search}
@@ -405,7 +433,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
           reportContext={setDetailsOpen}
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
             resize={width => resize("details", width)} />}
-          openMessage={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }))} />
+          openMessage={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} />
       </div>}
       {!search && !scope && <section className="reader-welcome">
         <div><h1 tabIndex={-1} data-page-heading>Select a chat</h1><p className="note">Open a conversation from this account’s archive.</p>
@@ -414,9 +442,10 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, noti
       {searchOpened && <div className="search-space" hidden={!search}>
         <ArchiveSearch key={searchOpened.inChat ? searchOpened.chat ?? "chat" : "account"} grant={grant} account={account}
           chat={searchOpened.chat} initialScope={searchOpened.inChat} tick={tick} lock={lock} active={Boolean(search)}
-          openChat={id => navigate(viewerPath(account, id))} back={() => navigate(path)} open={result => {
+          openChat={id => navigate(viewerPath(account, id, undefined, folder))} back={() => navigate(path)}
+          openAnchor={anchor => navigate(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder))} open={result => {
             setSelectedHit(result);
-            navigate(viewerPath(account, result.anchor.chat, { kind: "messages", id: result.anchor.message }));
+            navigate(viewerPath(account, result.anchor.chat, { kind: "messages", id: result.anchor.message }, folder));
           }} />
       </div>}
     </div>

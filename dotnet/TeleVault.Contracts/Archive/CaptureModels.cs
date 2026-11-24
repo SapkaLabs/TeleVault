@@ -109,8 +109,12 @@ internal abstract record CapturedMessageState;
 
 internal sealed record PresentMessage(
     string Body, ImmutableArray<CapturedMedia> Media, long? SentAt = null, long? EditedAt = null,
-    bool? Outgoing = null, int? ReplyTo = null, TelegramPeer? Sender = null, string? SenderDisplay = null)
+    bool? Outgoing = null, int? ReplyTo = null, TelegramPeer? Sender = null, string? SenderDisplay = null,
+    ImmutableArray<ArchivedTextEntity> Entities = default)
     : CapturedMessageState;
+
+internal enum ArchivedTextKind { Bold, Italic, Underline, Strike, Code, Pre, Quote, Mention, Email, Url, TextUrl, Spoiler, Hashtag, Cashtag }
+internal sealed record ArchivedTextEntity(ArchivedTextKind Kind, int Offset, int Length, string? Value = null);
 
 internal sealed record DeletedMessage : CapturedMessageState;
 

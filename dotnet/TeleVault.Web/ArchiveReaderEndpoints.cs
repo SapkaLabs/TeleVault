@@ -33,14 +33,29 @@ internal static class ArchiveReaderEndpoints
             .WithName("ListReaderAccounts").WithSummary("List accounts in the authorized archive");
 
         var accountReader = reader.MapGroup("/accounts/{account:long}");
-        accountReader.MapGet("/chats", (HttpRequest request, long account, long? time, long? chat) =>
+        accountReader.MapGet("/chats", (HttpRequest request, long account, long? time, long? chat, int? folder, bool? archived) =>
             Read(access, request, principal =>
             {
                 if (time.HasValue != chat.HasValue)
                     throw new ArgumentException("Supply both roster cursor fields.");
                 var cursor = time is { } until && chat is { } last ? new ReaderRosterCursor(until, last) : null;
-                return operations.Roster(principal, Scope(principal, account), cursor);
+                return operations.Roster(principal, Scope(principal, account), cursor, folder, archived == true);
             })).WithName("ReadReaderRoster").WithSummary("List visible chats for one account");
+
+        accountReader.MapGet("/chat-groups", (HttpRequest request, long account, CancellationToken cancellation) =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return Read(access, request, principal => operations.ChatGroups(principal, Scope(principal, account)));
+        }).WithName("ReadArchiveChatGroups").WithSummary("List captured chat folders and archived-chat count");
+
+        accountReader.MapPost("/telegram-message-link", async (HttpRequest request, long account, CancellationToken cancellation) =>
+        {
+            var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+            var query = await BrowserAccessEndpoints.ReadBodyAsync<TelegramLinkRequest>(request, cancellation, 1024);
+            var link = TelegramMessageLink.Parse(query.Link) ?? throw new ArgumentException("This is not a supported Telegram message link.");
+            var anchor = operations.ResolveMessageLink(principal, Scope(principal, account), link);
+            return principal.Admit(() => TypedResults.Ok(anchor));
+        }).WithName("ResolveArchiveTelegramMessageLink").WithSummary("Resolve a Telegram message link against the granted archive");
 
         var chatReader = accountReader.MapGroup("/chats/{chat:long}");
         chatReader.MapPost("", async (HttpRequest request, long account, long chat, CancellationToken cancellation) =>
@@ -99,4 +114,7 @@ internal static class ArchiveReaderEndpoints
     }
 
     private static AccountArchive Scope(Principal principal, long account) => new(principal.Workspace, account);
+
+    /// <summary>A Telegram message URL to look up in the local archive.</summary>
+    private sealed record TelegramLinkRequest(string Link);
 }

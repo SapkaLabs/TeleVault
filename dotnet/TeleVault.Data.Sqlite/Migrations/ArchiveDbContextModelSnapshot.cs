@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124153656_LocalAdministrator";
+    public override string LastMigrationId => "20261124200344_ViewerArchiveMetadata";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -728,6 +728,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("StreamKind")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("TextEntities")
+                    .HasColumnType("TEXT");
+
                 b.HasKey("WorkspaceId", "AccountId", "Id");
 
                 b.HasIndex("WorkspaceId", "AccountId", "BatchId", "Ordinal")
@@ -798,6 +801,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<long>("SourceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool?>("TelegramArchived")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("WorkspaceId", "AccountId", "Id");
@@ -996,6 +1002,74 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "UserId");
 
                 b.ToTable("TelegramAccountGrant");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramChatFolder", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Emoji")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Position")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.ToTable("TelegramChatFolder");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramChatFolderMember", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("FolderId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "FolderId", "PeerId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId");
+
+                b.ToTable("TelegramChatFolderMember");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramPeerAlias", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "Name", "PeerId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId");
+
+                b.ToTable("TelegramPeerAlias");
             });
 
         modelBuilder.Entity("TeleVault.Data.TelegramRegistration", b =>
@@ -1575,6 +1649,51 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.WorkspaceMembership", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramChatFolder", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramChatFolderMember", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.TelegramChatFolder", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "FolderId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramPeerAlias", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

@@ -48,8 +48,9 @@ internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte
         bool outgoing = message.flags.HasFlag(Message.Flags.out_);
         var media = new List<Attachment>();
         MapMedia(message.media, media, depth: 0);
-        var state = new PresentMessage(message.message ?? string.Empty, [.. media.Select(item => item.Media)], sent, edited,
-            outgoing, replyTo, sender, message.From is { } from ? display(from) : null);
+        string body = message.message ?? string.Empty;
+        var state = new PresentMessage(body, [.. media.Select(item => item.Media)], sent, edited,
+            outgoing, replyTo, sender, message.From is { } from ? display(from) : null, TextEntities(message.entities, body.Length));
 
         byte[] identity = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -62,6 +63,46 @@ internal sealed class TelegramObservationMapper(Func<TelegramCaptureSecret, byte
             }).ToArray(),
         });
         return new MessageObservation(peer, message.id, position, ImmutableArray.Create(SHA256.HashData(identity)), state);
+    }
+
+    private static ImmutableArray<ArchivedTextEntity> TextEntities(MessageEntity[]? entities, int textLength)
+    {
+        if (entities is null)
+            return [];
+        var result = ImmutableArray.CreateBuilder<ArchivedTextEntity>();
+        foreach (var entity in entities.Take(256))
+        {
+            if (entity.Offset < 0 || entity.Length <= 0 || entity.Offset > textLength - entity.Length)
+                continue;
+            ArchivedTextKind? kind = entity switch
+            {
+                MessageEntityBold => ArchivedTextKind.Bold,
+                MessageEntityItalic => ArchivedTextKind.Italic,
+                MessageEntityUnderline => ArchivedTextKind.Underline,
+                MessageEntityStrike => ArchivedTextKind.Strike,
+                MessageEntityCode => ArchivedTextKind.Code,
+                MessageEntityPre => ArchivedTextKind.Pre,
+                MessageEntityBlockquote => ArchivedTextKind.Quote,
+                MessageEntityMention or MessageEntityMentionName => ArchivedTextKind.Mention,
+                MessageEntityEmail => ArchivedTextKind.Email,
+                MessageEntityUrl => ArchivedTextKind.Url,
+                MessageEntityTextUrl => ArchivedTextKind.TextUrl,
+                MessageEntitySpoiler => ArchivedTextKind.Spoiler,
+                MessageEntityHashtag => ArchivedTextKind.Hashtag,
+                MessageEntityCashtag => ArchivedTextKind.Cashtag,
+                _ => null,
+            };
+            if (kind is null)
+                continue;
+            string? value = entity switch
+            {
+                MessageEntityTextUrl { url.Length: <= 2048 } link => link.url,
+                MessageEntityPre { language.Length: <= 64 } pre => pre.language,
+                _ => null,
+            };
+            result.Add(new(kind.Value, entity.Offset, entity.Length, value));
+        }
+        return result.ToImmutable();
     }
 
     private static IEnumerable<CaptureInput> ChannelDeletions(UpdateDeleteChannelMessages deleted)

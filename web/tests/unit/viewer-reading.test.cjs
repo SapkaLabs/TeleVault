@@ -9,6 +9,9 @@ const logic = build({
       export * from "./pane-widths";
       export * from "./display-time";
       export * from "./timeline-groups";
+      export * from "./message-link";
+      export * from "./reader-route";
+      export * from "./rich-text";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -17,6 +20,20 @@ const logic = build({
   const module = { exports: {} };
   new Function("require", "module", result.outputFiles[0].text)(require, module);
   return module.exports;
+});
+
+test("A message link points to its account even when message numbers overlap, and clipboard denial returns selectable text", async () => {
+  const { archivedMessageLink, readRoute, copyArchiveLink } = await logic;
+  const origin = "http://synthetic.localhost:41327";
+  const link = archivedMessageLink(origin, { account: 2, chat: 91 }, 17);
+  assert.equal(link, origin + "/2/91/messages/17");
+  assert.equal(readRoute(new URL(link).pathname).account, 2);
+  assert.notEqual(link, archivedMessageLink(origin, { account: 5, chat: 91 }, 17));
+  const blocked = await copyArchiveLink(link, { async writeText() { throw new Error("denied"); } });
+  assert.deepEqual(blocked, { kind: "select", link });
+  let copied;
+  assert.deepEqual(await copyArchiveLink(link, { async writeText(text) { copied = text; } }), { kind: "copied" });
+  assert.equal(copied, link);
 });
 
 test("Pane resize preserves reading space, clips the requested size, and remembers widths", async () => {
@@ -55,4 +72,21 @@ test("The display zone and sender runs respect midnight, DST, identity and the 1
   assert.equal(sameSenderRun(first, { ...first, sent_at: midnight + 901 }, ny.day), false);
   assert.equal(sameSenderRun(first, { ...first, sender_key: "1:43" }, ny.day), false);
   assert.equal(sameSenderRun(first, { ...first, deleted: true }, ny.day), false);
+});
+
+test("Rich text keeps nested ranges, omits malformed ranges, and only makes permitted URLs clickable", async () => {
+  const { textSpans, safeTextLink } = await logic;
+  const text = "🎨 archive";
+  const spans = textSpans(text, [
+    { kind: "bold", offset: 0, length: 7, value: null },
+    { kind: "italic", offset: 3, length: 2, value: null },
+    { kind: "spoiler", offset: 5, length: 4, value: null },
+    { kind: "code", offset: 1, length: 4, value: null },
+    { kind: "underline", offset: -2, length: 3, value: null },
+  ]);
+  assert.deepEqual(spans.map(node => [node.entity.kind, node.children.map(child => child.entity.kind)]), [["bold", ["italic"]]]);
+  assert.equal(safeTextLink({ kind: "url" }, "example.test/media"), "https://example.test/media");
+  assert.equal(safeTextLink({ kind: "email" }, "studio@example.test"), "mailto:studio@example.test");
+  assert.equal(safeTextLink({ kind: "text_url", value: "javascript:alert(1)" }, "click"), null);
+  assert.equal(safeTextLink({ kind: "text_url", value: "https://example.test@invalid.test/" }, "click"), null);
 });

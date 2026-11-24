@@ -13,8 +13,12 @@ internal sealed partial class WTelegramAccountClient
     private const int DialogPageSize = 64;
     private DialogPosition? _discoveryPosition;
     private bool _discoveryComplete;
+    private IReadOnlyList<DialogFilterBase>? _discoveryFolders;
     private readonly ConcurrentDictionary<long, long> _channelAccess = new();
     private readonly ConcurrentDictionary<long, long> _userAccess = new();
+
+    public IReadOnlyList<DiscoveredTelegramFolder>? DiscoveredFolders => _discoveryFolders?
+        .Select(folder => new DiscoveredTelegramFolder(folder.ID, folder.Title.text, folder.Emoticon)).ToArray();
 
     public async Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish)
     {
@@ -22,6 +26,8 @@ internal sealed partial class WTelegramAccountClient
             return false;
 
         var previous = restart ? null : _discoveryPosition;
+        if (restart)
+            _discoveryFolders = null;
         CheckDiscoverySession();
         Messages_DialogsBase response;
         try
@@ -49,7 +55,10 @@ internal sealed partial class WTelegramAccountClient
         if (response is not Messages_Dialogs)
             throw new TelegramDiscoveryUnavailableException(TelegramDiscoveryProblem.UnexpectedReply);
 
-        var chats = ReadDiscoveredChats(response);
+        if (previous is null)
+            _discoveryFolders = await ReadFoldersAsync();
+        CheckDiscoverySession();
+        var chats = ReadDiscoveredChats(response, _discoveryFolders, DateTime.UtcNow);
         if (!publish(chats))
             throw new TelegramAccountConflictException();
         CachePeerAccess(response);
@@ -58,6 +67,21 @@ internal sealed partial class WTelegramAccountClient
         _discoveryPosition = next;
         _discoveryComplete = next is null;
         return !_discoveryComplete;
+    }
+
+    private async Task<IReadOnlyList<DialogFilterBase>?> ReadFoldersAsync()
+    {
+        try
+        {
+            var reply = await _client.Messages_GetDialogFilters();
+            return reply.filters.OfType<DialogFilterBase>().Where(folder => folder.ID > 0 &&
+                !string.IsNullOrWhiteSpace(folder.Title?.text)).ToArray();
+        }
+        catch (Exception error) when (error is RpcException or IOException or SocketException or TimeoutException or WTException)
+        {
+            // Folder metadata is optional. Keep the previous capture and publish the dialog page.
+            return null;
+        }
     }
 
     private void CheckDiscoverySession()
@@ -111,23 +135,66 @@ internal sealed partial class WTelegramAccountClient
         }
     }
 
-    internal static IReadOnlyList<DiscoveredTelegramChat> ReadDiscoveredChats(Messages_DialogsBase response)
+    internal static IReadOnlyList<DiscoveredTelegramChat> ReadDiscoveredChats(Messages_DialogsBase response,
+        IReadOnlyList<DialogFilterBase>? folders = null, DateTime now = default)
     {
         var chats = new List<DiscoveredTelegramChat>();
         foreach (var dialog in response.Dialogs.OfType<Dialog>())
         {
             if (ReadPeer(dialog.Peer) is not { } peer)
                 continue;
-            string? name = response.UserOrChat(dialog.Peer) switch
+            var entity = response.UserOrChat(dialog.Peer);
+            string? name = entity switch
             {
                 User { IsActive: true } user => UserName(user),
                 ChatBase { IsActive: true } chat => chat.Title,
                 _ => null,
             };
-            if (!string.IsNullOrWhiteSpace(name))
-                chats.Add(new DiscoveredTelegramChat(peer, name));
+            if (string.IsNullOrWhiteSpace(name))
+                continue;
+            var username = entity switch
+            {
+                User user => user.MainUsername,
+                Channel channel => channel.MainUsername,
+                _ => null,
+            };
+            bool archived = dialog.folder_id == 1;
+            var membership = folders?.Where(folder => InFolder(folder, peer, dialog, entity, archived, now))
+                .Select(folder => folder.ID).ToArray();
+            chats.Add(new DiscoveredTelegramChat(peer, name, username, archived, membership));
         }
         return chats;
+    }
+
+    private static bool InFolder(DialogFilterBase folder, TelegramPeer peer, Dialog dialog, IPeerInfo? entity, bool archived, DateTime now)
+    {
+        bool HasPeer(IEnumerable<InputPeer>? peers) => peers?.Any(item => item switch
+        {
+            InputPeerUser user => peer.Kind == TelegramPeerKind.User && peer.Id == user.user_id,
+            InputPeerChat chat => peer.Kind == TelegramPeerKind.Group && peer.Id == chat.chat_id,
+            InputPeerChannel channel => peer.Kind == TelegramPeerKind.Channel && peer.Id == channel.channel_id,
+            _ => false,
+        }) == true;
+        if (folder is DialogFilter filter && HasPeer(filter.exclude_peers))
+            return false;
+        if (HasPeer(folder.PinnedPeers) || HasPeer(folder.IncludePeers))
+            return true;
+        if (folder is not DialogFilter dynamic)
+            return false;
+        var flags = dynamic.flags;
+        if (flags.HasFlag(DialogFilter.Flags.exclude_archived) && archived ||
+            flags.HasFlag(DialogFilter.Flags.exclude_read) && dialog.unread_count == 0 && !dialog.flags.HasFlag(Dialog.Flags.unread_mark) ||
+            flags.HasFlag(DialogFilter.Flags.exclude_muted) && dialog.notify_settings is PeerNotifySettings settings && settings.mute_until > now)
+            return false;
+        return entity switch
+        {
+            User user when user.flags.HasFlag(User.Flags.bot) => flags.HasFlag(DialogFilter.Flags.bots),
+            User user when user.flags.HasFlag(User.Flags.contact) => flags.HasFlag(DialogFilter.Flags.contacts),
+            User => flags.HasFlag(DialogFilter.Flags.non_contacts),
+            Channel channel when channel.flags.HasFlag(Channel.Flags.broadcast) => flags.HasFlag(DialogFilter.Flags.broadcasts),
+            ChatBase => flags.HasFlag(DialogFilter.Flags.groups),
+            _ => false,
+        };
     }
 
     private static string? UserName(User user)

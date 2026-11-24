@@ -185,7 +185,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
                 try
                 {
                     bool saved = AccessAdmission.InAccount(principal, account.Scope,
-                        () => archive.TryPublishTelegramDiscovery(authority, chats), WorkspaceRole.Operator);
+                        () => archive.TryPublishTelegramDiscovery(authority, chats, client.DiscoveredFolders), WorkspaceRole.Operator);
                     if (saved)
                         published = chats.Count;
                     return saved;

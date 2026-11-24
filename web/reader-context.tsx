@@ -3,6 +3,7 @@ import { mediaUrl } from "./media";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadHistory, loadRetained, loadSharedMedia, type Anchor, type History, type Media, type SharedMedia } from "./reader-api";
 import { useDisplayTime } from "./display-time";
+import { RichText } from "./rich-text";
 
 const mediaLabels: Record<Media["state"], string> = {
   pending: "Waiting to download",
@@ -90,7 +91,7 @@ export function ObservationHistory({ grant, account, anchor, highlighted, latest
         <p className="note">{item.sender ?? "Unknown sender"} · Source {dateTime(item.sent_at)}</p>
         {item.edited_at !== null && <p className="note">Edited {dateTime(item.edited_at)}</p>}
         <p className="note">Observed {dateTime(item.seen_at)}</p>
-        {item.text && <p className="message-body">{item.text}</p>}
+        {item.text && <RichText text={item.text} entities={item.entities} />}
         <MediaList items={item.media} account={account} ready={mediaReady} />
       </li>)}
     </ol>
