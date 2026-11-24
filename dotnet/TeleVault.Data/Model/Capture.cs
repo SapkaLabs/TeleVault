@@ -194,6 +194,8 @@ internal sealed class MediaAcquisition : IAccountRow
     public bool Damaged { get; set; }
     public byte[]? RefreshedLocator { get; set; }
     public OriginalPreviewType? Preview { get; set; }
+    public int? VerifiedWidth { get; set; }
+    public int? VerifiedHeight { get; set; }
     public Blob Blob { get; init; } = null!;
 }
 

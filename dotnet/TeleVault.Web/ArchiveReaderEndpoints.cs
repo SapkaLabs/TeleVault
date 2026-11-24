@@ -10,7 +10,7 @@ namespace TeleVault.Worker.Browser;
 internal static class ArchiveReaderEndpoints
 {
     internal static void MapArchiveReader(this WebApplication app, OwnerBrowserAccess access, ReaderOperations operations,
-        DesktopOriginals? localFiles = null)
+        DesktopOriginals? localFiles = null, OriginalRepairOperations? repair = null)
     {
         app.MapGet("/api/v1/archive", (HttpRequest request) =>
             Read(access, request, principal => operations.Snapshot(principal, principal.Workspace)))
@@ -163,6 +163,7 @@ internal static class ArchiveReaderEndpoints
                 return operations.MessageInformation(principal, scope, new(chat, message)) with
                 {
                     LocalFileActions = localFiles?.Available(principal, scope) == true,
+                    CanVerifyOriginal = repair?.Available(principal, scope) == true,
                 };
             }))
             .WithName("ReadArchiveMessageInformation").WithSummary("Read retained message provenance and authorized attachment metadata");
@@ -176,6 +177,15 @@ internal static class ArchiveReaderEndpoints
                 var result = await localFiles.RunAsync(principal, Scope(principal, account), new(chat, message), new(media), command.Action, cancellation);
                 return principal.Admit(() => TypedResults.Ok(result));
             }).WithName("UseLocalDesktopOriginal").WithSummary("Copy the archive path, open it, or reveal it on the owner’s desktop");
+
+        if (repair is not null)
+            chatReader.MapPost("/messages/{message:long}/media/{media:long}/verify", async (
+                HttpRequest request, long account, long chat, long message, long media, CancellationToken cancellation) =>
+            {
+                var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+                var result = await repair.CheckAsync(principal, Scope(principal, account), new(chat, message), new(media), cancellation);
+                return principal.Admit(() => TypedResults.Ok(result));
+            }).WithName("VerifyRetainedOriginal").WithSummary("Verify an archived original and recover missing display metadata");
 
         chatReader.MapGet("/messages/{message:long}/recordings/{recording:long}/transcript",
             (HttpRequest request, long account, long chat, long message, long recording, long? after) =>

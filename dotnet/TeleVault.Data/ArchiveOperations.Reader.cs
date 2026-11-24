@@ -654,7 +654,12 @@ internal sealed partial class ArchiveOperations
                    {
                        media.Id, media.ObservationId, media.Position, media.FileName, media.Kind, media.DisplayKind,
                        Source = compare ? media.SourceId : null, media.Mime,
-                       media.Length, media.Width, media.Height, media.DurationSeconds,
+                       Length = media.Length ?? (media.Acquisition != null && media.Acquisition.Phase == MediaRecoveryPhase.Available &&
+                           !media.Acquisition.Damaged ? (long?)media.Acquisition.Received : null),
+                       Width = media.Width ?? (media.Acquisition == null ? null : media.Acquisition.VerifiedWidth),
+                       Height = media.Height ?? (media.Acquisition == null ? null : media.Acquisition.VerifiedHeight),
+                       CapturedLength = media.Length, CapturedWidth = media.Width, CapturedHeight = media.Height,
+                       media.DurationSeconds,
                        HasLocator = media.ProtectedLocator != null,
                        Damaged = media.Acquisition != null && media.Acquisition!.Damaged,
                        Phase = media.Acquisition == null ? null : (MediaRecoveryPhase?)media.Acquisition!.Phase,
@@ -672,8 +677,8 @@ internal sealed partial class ArchiveOperations
                     row.Selected, row.Paused, row.SourceEnabled), row.DisplayKind ?? (row.Kind == CapturedMediaKind.Photo
                     ? ArchivedMediaKind.Photo : row.Kind == CapturedMediaKind.Document ? ArchivedMediaKind.File : ArchivedMediaKind.Other),
                 row.Length, row.Width, row.Height, row.DurationSeconds, row.Condition, compare
-                    ? JsonSerializer.Serialize(new { row.Position, row.Kind, row.Source, row.Mime, row.Length, row.Width,
-                        row.Height, row.DurationSeconds, row.FileName })
+                    ? JsonSerializer.Serialize(new { row.Position, row.Kind, row.Source, row.Mime, Length = row.CapturedLength,
+                        Width = row.CapturedWidth, Height = row.CapturedHeight, row.DurationSeconds, row.FileName })
                     : null, transcripts.GetValueOrDefault(row.Id), row.Mime)).ToArray());
     }
 

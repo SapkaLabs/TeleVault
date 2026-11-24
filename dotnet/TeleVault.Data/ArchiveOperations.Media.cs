@@ -279,9 +279,10 @@ internal sealed partial class ArchiveOperations
     private static MediaAcquisition? Acquisition(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision) =>
         db.InAccount<MediaAcquisition>(scope).Include(row => row.Blob).SingleOrDefault(row => row.MediaId == revision);
 
-    private static IQueryable<MediaAcquisition> Available(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision) =>
+    private static IQueryable<MediaAcquisition> Available(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision,
+        bool includeDamaged = false) =>
         db.InAccount<MediaAcquisition>(scope).Where(row => row.MediaId == revision &&
-            row.Phase == MediaRecoveryPhase.Available && !row.Damaged);
+            row.Phase == MediaRecoveryPhase.Available && (includeDamaged || !row.Damaged));
 
     public MediaManifest? FindAvailableOriginal(AccountArchive scope, MediaRevisionId revision) => _database.Read(db =>
     {
@@ -314,20 +315,61 @@ internal sealed partial class ArchiveOperations
     public ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) => _database.Read(db =>
     {
         var originals = Available(db, scope, revision);
-        var revisions = db.InAccount<MediaRevision>(scope);
-        if (attachment is { } anchor)
-        {
-            var chat = new PeerId(anchor.Chat);
-            var message = new SourceMessageId(anchor.Message);
-            revisions = revisions.Where(row => row.Observation.Message.PeerId == chat && row.Observation.Message.SourceId == message);
-        }
         var row = (from original in originals
-                   join media in revisions on original.MediaId equals media.Id
+                   join media in InAttachment(db, scope, attachment) on original.MediaId equals media.Id
                    select new { original.Blob.StorageKey, original.Received, original.Digest, original.Preview, media.FileName })
             .SingleOrDefault();
         return row is null ? null : new ReaderOriginal(row.StorageKey, row.Received,
             ImmutableArray.Create(row.Digest), row.Preview, row.FileName);
     });
+
+    private static IQueryable<MediaRevision> InAttachment(ArchiveDbContext db, AccountArchive scope, ReaderAnchor? attachment)
+    {
+        var revisions = db.InAccount<MediaRevision>(scope);
+        if (attachment is not { } anchor)
+            return revisions;
+        var chat = new PeerId(anchor.Chat);
+        var message = new SourceMessageId(anchor.Message);
+        return revisions.Where(row => row.Observation.Message.PeerId == chat && row.Observation.Message.SourceId == message);
+    }
+
+    public MediaManifest? FindOriginalForRepair(AccountArchive scope, ReaderAnchor attachment, MediaRevisionId revision) =>
+        _database.Read(db =>
+        {
+            var revisions = InAttachment(db, scope, attachment);
+            var original = Available(db, scope, revision, includeDamaged: true)
+                .Include(row => row.Blob).SingleOrDefault(row => revisions.Any(media => media.Id == row.MediaId));
+            return original is null ? null : ReadManifest(db, original);
+        });
+
+    public bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest, VerifiedDisplayMetadata? verified) =>
+        _database.Write(db =>
+        {
+            byte[] digest = manifest.Digest.ToArray();
+            var original = Available(db, scope, revision, includeDamaged: true).SingleOrDefault(row =>
+                row.Blob.StorageKey == manifest.Key && row.Digest == digest && row.Received == manifest.Length);
+            if (original is null)
+                return false;
+            var job = db.InAccount<ArchiveJob>(scope).Single(row => row.Id == original.JobId);
+            if (job.Status == ArchiveJobStatus.Running)
+                return false;
+            if (verified is null)
+                (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
+                    (ArchiveJobStatus.NeedsAttention, ArchiveJobCondition.IntegrityRepair, 0, null);
+            else
+            {
+                original.Preview ??= verified.Preview;
+                original.VerifiedWidth ??= verified.Width;
+                original.VerifiedHeight ??= verified.Height;
+                if (job.Condition == ArchiveJobCondition.IntegrityRepair)
+                    (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
+                        (ArchiveJobStatus.Complete, null, 0, null);
+            }
+            original.Damaged = verified is null;
+            Notify(db, scope, ArchiveResource.Archive);
+            Notify(db, scope, ArchiveResource.Work);
+            return true;
+        });
 
     public MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset) =>
         _database.Read(db =>

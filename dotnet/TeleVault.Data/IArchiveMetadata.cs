@@ -64,6 +64,8 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     bool ReadNotifications(long workspace, long user);
     void WriteNotifications(long workspace, long user, bool enabled);
     ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null);
+    MediaManifest? FindOriginalForRepair(AccountArchive scope, ReaderAnchor attachment, MediaRevisionId revision);
+    bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest, VerifiedDisplayMetadata? verified);
     MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
     ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query);
     void RebuildProjections(AccountArchive scope);

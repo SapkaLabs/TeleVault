@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124223823_CapturedPeerProfiles";
+    public override string LastMigrationId => "20261124230530_VerifiedMediaDisplay";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -840,6 +840,12 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("BLOB");
 
                 b.Property<long>("Reserved")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("VerifiedHeight")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("VerifiedWidth")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("WorkspaceId", "AccountId", "MediaId");

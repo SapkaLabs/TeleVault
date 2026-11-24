@@ -301,17 +301,83 @@ public sealed class ApplicationIsolationTests
         return reader.ReadToEnd();
     }
 
+    [TestMethod]
+    public async Task OriginalVerificationRepairsUnknownDisplayMetadataAndPreservesCapturedHistory()
+    {
+        using var fixture = new ArchiveFixture();
+        var (store, revision, bytes) = fixture.CaptureOfflineExportFixture(unknownDisplay: true);
+        store.FixturePath = Path.Combine(fixture.Root, "synthetic-photo.png");
+        await File.WriteAllBytesAsync(store.FixturePath, bytes);
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var anchor = new ReaderAnchor(fixture.FirstChat, 19);
+        var repairs = fixture.RepairOperations(store);
+        var before = fixture.Reader.History(principal, scope, anchor, null);
+        Assert.IsNull(fixture.Reader.MessageInformation(principal, scope, anchor).Media.Single().Width);
+        Assert.AreEqual((long)bytes.Length, fixture.Reader.MessageInformation(principal, scope, anchor).Media.Single().Length);
+        Assert.IsNull(fixture.Reader.MessageInformation(principal, scope, anchor).Media.Single().Preview);
+
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            repairs.CheckAsync(principal, scope, new(fixture.FirstChat, 20), revision, CancellationToken.None));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            repairs.CheckAsync(PrincipalFixture.Local(WorkspaceB), scope, anchor, revision, CancellationToken.None));
+        var result = await repairs.CheckAsync(principal, scope, anchor, revision, CancellationToken.None);
+        Assert.AreEqual(new OriginalCheckResult(OriginalCheckState.Verified, bytes.Length, 1, 1, "image/png"), result);
+        var updated = fixture.Reader.MessageInformation(principal, scope, anchor).Media.Single();
+        Assert.AreEqual((long)bytes.Length, updated.Length);
+        Assert.AreEqual(1, updated.Width);
+        Assert.AreEqual(1, updated.Height);
+        Assert.IsNotNull(updated.Preview);
+        var after = fixture.Reader.History(principal, scope, anchor, null);
+        Assert.AreEqual(JsonSerializer.Serialize(before.Revisions.Select(row => row with { Media = [] })),
+            JsonSerializer.Serialize(after.Revisions.Select(row => row with { Media = [] })));
+        CollectionAssert.AreEqual(before.Revisions.SelectMany(row => row.Media).Select(media => media.ComparisonKey).ToArray(),
+            after.Revisions.SelectMany(row => row.Media).Select(media => media.ComparisonKey).ToArray());
+    }
+
+    [TestMethod]
+    public async Task OriginalVerificationDistinguishesUnavailableVolumeMissingAndDamagedBytes()
+    {
+        using var fixture = new ArchiveFixture();
+        var (store, revision, bytes) = fixture.CaptureOfflineExportFixture(unknownDisplay: true);
+        store.FixturePath = Path.Combine(fixture.Root, "synthetic-missing-photo.png");
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var anchor = new ReaderAnchor(fixture.FirstChat, 19);
+        var repairs = fixture.RepairOperations(store);
+        Task<OriginalCheckResult> Verify() => repairs.CheckAsync(principal, scope, anchor, revision, CancellationToken.None);
+        ReaderMedia ReadMedia() => fixture.Reader.MessageInformation(principal, scope, anchor).Media.Single();
+
+        store.VolumeUnavailable = true;
+        Assert.AreEqual(OriginalCheckState.VolumeUnavailable, (await Verify()).State);
+        Assert.AreEqual(ReaderMediaAvailability.Available, ReadMedia().State);
+        store.VolumeUnavailable = false;
+        Assert.AreEqual(OriginalCheckState.MissingObject, (await Verify()).State);
+        Assert.AreEqual(ReaderMediaAvailability.Repair, ReadMedia().State);
+        await File.WriteAllBytesAsync(store.FixturePath, new byte[bytes.Length]);
+        Assert.AreEqual(OriginalCheckState.IntegrityFailed, (await Verify()).State);
+        Assert.IsNull(ReadMedia().Width);
+        await File.WriteAllBytesAsync(store.FixturePath, bytes);
+        Assert.AreEqual(OriginalCheckState.Verified, (await Verify()).State);
+        Assert.AreEqual(ReaderMediaAvailability.Available, ReadMedia().State);
+    }
+
     private sealed class FixtureOriginalStore(MediaObjectKey key, byte[] bytes) : IBinaryStore
     {
         public bool Missing { get; set; }
         public string? ManagedPath { get; set; }
-        public long AvailableBytes => long.MaxValue;
+        public string? FixturePath { get; set; }
+        public bool VolumeUnavailable { get; set; }
+        public long AvailableBytes => VolumeUnavailable ? throw new DriveNotFoundException() : long.MaxValue;
 
         public IPublishedOriginal OpenPublishedOriginal(MediaObjectKey selected, long length)
         {
             if (Missing || selected != key || length != bytes.Length)
                 throw new FileNotFoundException("Synthetic original is missing.");
-            return ManagedPath is { } path ? new FixtureLocalOriginal(bytes, path) : new FixturePublishedOriginal(bytes);
+            var content = FixturePath is { } file ? File.ReadAllBytes(file) : bytes;
+            if (content.LongLength != length)
+                throw new InvalidDataException("Synthetic original length mismatch.");
+            return ManagedPath is { } path ? new FixtureLocalOriginal(content, path) : new FixturePublishedOriginal(content);
         }
 
         public void Stage(MediaObjectKey key, MediaChunk chunk, ReadOnlySpan<byte> bytes) => throw new NotSupportedException();
@@ -1245,12 +1311,14 @@ public sealed class ApplicationIsolationTests
             long zipLimit = 2L * 1024 * 1024 * 1024, int offlinePageSize = 100) =>
             new(_archive, limit, originals is null ? null : new OriginalOperations(_archive, originals), zipLimit, offlinePageSize);
 
-        internal (FixtureOriginalStore Store, MediaRevisionId Recording, byte[] Bytes) CaptureOfflineExportFixture()
+        internal OriginalRepairOperations RepairOperations(IBinaryStore store) => new(_archive, store);
+
+        internal (FixtureOriginalStore Store, MediaRevisionId Recording, byte[] Bytes) CaptureOfflineExportFixture(bool unknownDisplay = false)
         {
             CaptureTranscriptRevisions();
             var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
             var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
-            var photo = new CapturedMedia(CapturedMediaKind.Photo, 98, "image/png", "../<img>.png", bytes.Length,
+            var photo = new CapturedMedia(CapturedMediaKind.Photo, 98, "image/png", "../<img>.png", unknownDisplay ? null : bytes.Length,
                 ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Photo);
             var location = new ArchivedMessageDetail.Location(false, 48.5, 30.3, null, null, "Synthetic venue", null);
             var contact = new ArchivedMessageDetail.Contact("Synthetic", "Contact", "+000", null);
@@ -1269,7 +1337,8 @@ public sealed class ApplicationIsolationTests
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(additions));
             var receipt = _archive.TryClaimMediaTransfer(First, long.MaxValue);
             Assert.IsNotNull(receipt);
-            Assert.IsTrue(_archive.TryCommitMediaChunk(receipt, MediaChunk.FromBytes(0, bytes), true, [7], OriginalPreviewType.Png));
+            Assert.IsTrue(_archive.TryCommitMediaChunk(receipt, MediaChunk.FromBytes(0, bytes), true, [7],
+                unknownDisplay ? null : OriginalPreviewType.Png));
             foreach (var phase in new[] { MediaRecoveryPhase.VerifyStage, MediaRecoveryPhase.Publish, MediaRecoveryPhase.VerifyPublished })
             {
                 var attempt = _archive.TryClaimMediaTransfer(First, long.MaxValue);

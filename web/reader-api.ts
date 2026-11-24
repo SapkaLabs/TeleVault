@@ -180,6 +180,7 @@ const messageInformation = z.object({
   reply: z.nullable(z.object({ anchor, sender: text, excerpt: text, deleted: z.boolean() })),
   forward: z.nullable(z.object({ source_name: text, anchor: z.nullable(anchor) })), media: z.array(media),
   local_file_actions: z.optional(z.boolean()),
+  can_verify_original: z.optional(z.boolean()),
 });
 export type DesktopFileAction = "copy_path" | "open" | "reveal";
 const desktopFileResult = z.object({ path: text });
@@ -369,6 +370,15 @@ export const requestDesktopFileAction = (grant: BrowserGrant, scope: ChatScope, 
   action: DesktopFileAction, signal: AbortSignal) =>
   load(desktopFileResult, grant, `${chatPath(scope)}/messages/${message}/media/${media}/desktop`, signal,
     { method: "POST", data: { action } });
+
+const originalCheck = z.object({
+  state: z.enum(["verified", "missing_object", "volume_unavailable", "integrity_failed", "changed"]),
+  length: z.nullable(z.number()), width: z.nullable(z.number()), height: z.nullable(z.number()),
+  preview: z.nullable(z.string()),
+});
+export type OriginalCheck = z.infer<typeof originalCheck>;
+export const verifyOriginal = (grant: BrowserGrant, scope: ChatScope, message: number, media: number, signal: AbortSignal) =>
+  load(originalCheck, grant, `${chatPath(scope)}/messages/${message}/media/${media}/verify`, signal, { method: "POST", data: {} });
 
 export type ReactionCount = z.infer<typeof reactionCount>;
 export type ReactionSnapshot = z.infer<typeof reactionSnapshot>;
