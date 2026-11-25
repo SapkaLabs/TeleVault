@@ -1105,7 +1105,7 @@ test("Pasted Telegram app links go to the scoped archive endpoint and keep the r
 });
 
 test("Message details keep deleted provenance and select adjacent scoped messages", async t => {
-  const { adjacentMessage, loadMessageInformation, MessageFacts } = await logic;
+  const { adjacentMessage, loadMessageInformation, MessageFacts, MessageInfoPanel } = await logic;
   const a = { chat: 90, message: 1 };
   const b = { chat: 91, message: 1 };
   const c = { chat: 91, message: 2 };
@@ -1151,6 +1151,16 @@ test("Message details keep deleted provenance and select adjacent scoped message
   const metadataOnly = renderToStaticMarkup(createElement(MessageFacts, { ...props, local: { grant: "synthetic", lock() {} },
     info: { ...info, local_file_actions: true, media: [{ ...info.media[0], state: "unavailable" }] } }));
   assert.doesNotMatch(metadataOnly, /Show in folder|Copy archive path|Open on desktop/);
+  for (const anchor of [a, b, { chat: 90, message: c.message }]) {
+    response = { ...info, media: [], anchor };
+    await assert.rejects(loadMessageInformation("synthetic", props.scope, c.message, new AbortController().signal),
+      /Unexpected message details scope/);
+  }
+  const last = renderToStaticMarkup(createElement(MessageInfoPanel, { ...props, grant: "synthetic", lock() {},
+    message: c.message, previous() {} }));
+  assert.match(last, /aria-disabled="false">Previous message/);
+  assert.match(last, /aria-disabled="true">Next message/);
+  assert.doesNotMatch(last, /<button[^>]*\sdisabled=""/);
 });
 
 test("Animation visibility excludes hidden tabs and barely visible previews", async () => {

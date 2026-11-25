@@ -224,7 +224,8 @@ internal static class ArchiveReaderEndpoints
                     return TypedResults.NotFound();
                 }
                 catch (OriginalIntegrityException) { return TypedResults.Conflict(); }
-            }).WithName("UseLocalDesktopOriginal").WithSummary("Copy the archive path, open it, or reveal it on the owner’s desktop");
+            }).WithName("UseLocalDesktopOriginal").WithSummary("Copy the archive path, open it, or reveal it on the owner’s desktop")
+                .Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized);
 
         if (repair is not null)
             chatReader.MapPost("/messages/{message:long}/media/{media:long}/verify", async (

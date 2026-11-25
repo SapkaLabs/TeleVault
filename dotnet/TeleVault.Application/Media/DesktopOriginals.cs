@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Text.Json.Serialization;
 using TeleVault.Contracts;
 using TeleVault.Platform;
 using TeleVault.Worker.Browser;
@@ -7,7 +8,7 @@ using TeleVault.Worker.Storage;
 namespace TeleVault.Application;
 
 internal enum DesktopOriginalAction { CopyPath, Open, Reveal }
-internal sealed record DesktopOriginalCommand(DesktopOriginalAction Action);
+internal sealed record DesktopOriginalCommand([property: JsonRequired] DesktopOriginalAction Action);
 internal sealed record DesktopOriginalResult(string? Path);
 
 internal sealed class DesktopOriginals(OriginalOperations originals, IArchiveDesktopShell shell)

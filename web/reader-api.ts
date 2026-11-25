@@ -438,8 +438,11 @@ export async function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, s
   return page;
 }
 
-export const loadMessageInformation = (grant: BrowserGrant, scope: ChatScope, message: number, signal: AbortSignal) =>
-  load(messageInformation, grant, `${chatPath(scope)}/messages/${message}/information`, signal);
+export async function loadMessageInformation(grant: BrowserGrant, scope: ChatScope, message: number, signal: AbortSignal) {
+  const details = await load(messageInformation, grant, `${chatPath(scope)}/messages/${message}/information`, signal);
+  if (details.anchor.chat !== scope.chat || details.anchor.message !== message) throw new Error("Unexpected message details scope.");
+  return details;
+}
 
 export const issueArchivedMessageLink = (grant: BrowserGrant, scope: ChatScope, message: number, signal: AbortSignal) =>
   load(issuedMessageLink, grant, `${chatPath(scope)}/messages/${message}/link`, signal, { method: "POST", data: {} });

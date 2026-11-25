@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDisplayTime } from "./display-time";
 import { CopyMessageLink } from "./message-link";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
@@ -6,6 +6,7 @@ import { keyOf, loadMessageInformation, type Anchor, type Message, type MessageI
 import { contentLabel, MediaList } from "./reader-context";
 import { AccountIdentity } from "./dashboard";
 import { DesktopFileControls } from "./desktop-file-controls";
+import { coalescedReaderRead } from "./reader-requests";
 
 const origins: Record<MessageInformation["provenance"], string> = {
   legacy: "Imported archive", live: "Live capture", backfill: "History capture", reconciliation: "Reconciliation",
@@ -21,34 +22,49 @@ type Actions = {
   show: (anchor: Anchor, sourceTopic?: number) => void; sender: () => void; history: (id: number) => void;
 };
 
-export function MessageInfoPanel({ grant, scope, message, revision, ready, lock, show, sender, history, previous, next }: {
+type DetailsRequest = {
   grant: BrowserGrant; scope: ChatScope; message: number; revision?: number; ready: boolean; lock: () => void;
+} & Actions;
+
+export function MessageInfoPanel({ previous, next, ...request }: DetailsRequest & {
   previous?: () => void; next?: () => void;
-} & Actions) {
+}) {
+  const { scope, message } = request;
+  return <>
+    <div className="peer-info-actions message-info-navigation">
+      <button type="button" className="quiet" aria-disabled={!previous} onClick={previous}>Previous message</button>
+      <button type="button" className="quiet" aria-disabled={!next} onClick={next}>Next message</button>
+    </div>
+    <p className="visually-hidden" role="status">Selected message {message}</p>
+    <MessageDetails key={`${scope.account}:${scope.chat}:${message}`} {...request} />
+  </>;
+}
+
+function MessageDetails({ grant, scope, message, revision, ready, lock, show, sender, history }: DetailsRequest) {
   const [info, setInfo] = useState<MessageInformation | null>(null);
   const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
+  const refreshDetails = useRef<(() => void) | null>(null);
   useEffect(() => {
-    const operation = new AbortController();
+    setInfo(null);
     setError("");
-    void loadMessageInformation(grant, scope, message, operation.signal).then(result => {
-      if (!operation.signal.aborted) setInfo(result);
-    }).catch((failure: unknown) => {
-      if (operation.signal.aborted) return;
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setError("Could not read this message’s details.");
+    const read = coalescedReaderRead(signal => loadMessageInformation(grant, scope, message, signal), result => {
+      setInfo(result);
+      setError("");
+    }, failure => {
+      if (failure instanceof HttpError && failure.status === 401) { lock(); return; }
+      if (failure instanceof HttpError && failure.status === 404) setInfo(null);
+      setError("Could not read this message’s details.");
     });
-    return () => operation.abort();
-  }, [grant, scope.account, scope.chat, message, revision, retry, lock]);
+    refreshDetails.current = read.refresh;
+    return () => { refreshDetails.current = null; read.close(); };
+  }, [grant, scope.account, scope.chat, message, lock]);
+  useEffect(() => { refreshDetails.current?.(); }, [grant, scope.account, scope.chat, message, lock, revision]);
+
   return <>
-    <div className="peer-info-actions">
-      <button type="button" className="quiet" disabled={!previous} onClick={previous}>Previous message</button>
-      <button type="button" className="quiet" disabled={!next} onClick={next}>Next message</button>
-    </div>
     {!info && !error && <p role="status">Loading message details…</p>}
-    {error && <p role="alert" className="error">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
+    {error && <p role="alert" className="error">{error} <button className="quiet" onClick={() => refreshDetails.current?.()}>Retry</button></p>}
     {info && <MessageFacts info={info} scope={scope} ready={ready} show={show} sender={sender} history={history}
-      local={{ grant, lock, onChecked: () => setRetry(value => value + 1) }} />}
+      local={{ grant, lock, onChecked: () => refreshDetails.current?.() }} />}
   </>;
 }
 

@@ -1417,7 +1417,17 @@ public sealed class ApplicationIsolationTests
             Assert.AreEqual(StatusCodes.Status200OK, history.Status);
             var gallery = await Request(HttpMethods.Get, $"{chatPath}/media");
             Assert.AreEqual(StatusCodes.Status200OK, gallery.Status);
-            var action = await Request(HttpMethods.Post, $"{messagePath}/media/{revision.Value}/desktop", "{\"action\":\"reveal\"}");
+            string desktopPath = $"{messagePath}/media/{revision.Value}/desktop";
+            if (localFiles is not null)
+            {
+                foreach (string invalid in new[] { "{}", "{\"action\":null}", "{\"action\":0}", "{\"action\":\"launch\"}" })
+                {
+                    var rejected = await Request(HttpMethods.Post, desktopPath, invalid);
+                    Assert.AreEqual(StatusCodes.Status400BadRequest, rejected.Status);
+                    Assert.IsFalse(rejected.Body.Contains(managed, StringComparison.Ordinal));
+                }
+            }
+            var action = await Request(HttpMethods.Post, desktopPath, "{\"action\":\"reveal\"}");
             var response = await Request(HttpMethods.Post, $"{messagePath}/media/{revision.Value}/verify");
             using var historyJson = JsonDocument.Parse(history.Body);
             using var galleryJson = JsonDocument.Parse(gallery.Body);

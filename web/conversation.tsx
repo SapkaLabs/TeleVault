@@ -98,6 +98,8 @@ export function Conversation({
         : hit?.deleted ? { kind: "history", key: hit.anchor, observation: hit.observation } : null,
   );
   const context = gallery ? galleryContext : localContext;
+  const contextKind = context?.kind;
+  const contextOpen = contextKind !== undefined;
   const [failure, setFailure] = useState<TimelineFailure | null>(null);
   const [loading, setLoading] = useState(true);
   const [requests] = useState(readerRequests);
@@ -255,15 +257,16 @@ export function Conversation({
     }
   }
 
-  useLayoutEffect(() => { if (context) contextTitle.current?.focus(); }, [context]);
+  useLayoutEffect(() => { if (contextKind) contextTitle.current?.focus(); }, [contextKind]);
   useEffect(() => {
-    reportContext(context !== null);
+    reportContext(contextOpen);
     return () => reportContext(false);
-  }, [context, reportContext]);
+  }, [contextOpen, reportContext]);
 
   function open(section: Context, trigger: HTMLElement) {
     returnFocus.current = trigger;
     setContext(section);
+    if (contextKind === section.kind) contextTitle.current?.focus();
   }
 
   function selectMessageWithKey(event: KeyboardEvent<HTMLDivElement>) {
@@ -525,7 +528,11 @@ export function Conversation({
       if (context.kind !== "message" || (event.key !== "ArrowUp" && event.key !== "ArrowDown") ||
           (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input, textarea, select, video, audio")))) return;
       event.preventDefault();
-      selectInfo(event.key === "ArrowUp" ? previousInfo : nextInfo);
+      const target = event.key === "ArrowUp" ? previousInfo : nextInfo;
+      if (!target) return;
+      if (!(event.target instanceof HTMLElement && event.target.closest(".message-info-navigation")))
+        contextTitle.current?.focus();
+      selectInfo(target);
     }}>
       {context.kind !== "history" && resize}
       <button className="quiet context-back" onClick={close}>Back to conversation</button>
@@ -535,7 +542,7 @@ export function Conversation({
             : state?.topic ? "Topic details" : "Chat details"}</h2>
       {active && context.kind === "actor" && <PeerInfoPanel key={keyOf(context.key)} grant={grant}
         scope={{ account: scope.account, chat: context.key.chat }} message={context.key.message} revision={sequence} lock={lock} />}
-      {active && context.kind === "message" && <MessageInfoPanel key={keyOf(context.key)} grant={grant} revision={sequence}
+      {active && context.kind === "message" && <MessageInfoPanel grant={grant} revision={sequence}
         scope={{ account: scope.account, chat: context.key.chat }} message={context.key.message} ready={mediaReady} lock={lock}
         show={showInChat} sender={() => setContext({ kind: "actor", key: context.key })}
         history={id => setContext({ kind: "history", key: context.key, observation: id })}
