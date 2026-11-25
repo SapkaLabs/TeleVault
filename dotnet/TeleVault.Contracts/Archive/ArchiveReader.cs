@@ -12,7 +12,8 @@ internal enum DashboardCaptureState { Off, Paused, Waiting, Receiving, Backfilli
 internal sealed record DashboardAccount(long Id, string Name, DashboardConnection Connection, DashboardCaptureState Capture,
     int SelectedChats, bool NeedsAttention, long? BackfillBatches, DateTimeOffset? LastCaptureAt,
     ReaderProvenance? LastCaptureKind = null, DashboardMediaWork? Media = null, DateTimeOffset? LastStatisticsAt = null,
-    DateTimeOffset? LastCaptureCheckAt = null, [property: JsonIgnore] LiveCaptureAuthority? CaptureAuthority = null);
+    DateTimeOffset? LastCaptureCheckAt = null, CaptureCoverage? LastCaptureCoverage = null,
+    [property: JsonIgnore] LiveCaptureAuthority? CaptureAuthority = null);
 internal sealed record DashboardMediaWork(int Queued, int Running, int Verified, int SourceUnavailable, int Attention);
 
 /// <summary>A sample of the authorized accounts in the current workspace.</summary>

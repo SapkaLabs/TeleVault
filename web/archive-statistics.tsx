@@ -5,6 +5,7 @@ import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadStatistics, type Statistics, type StatisticsRefreshMinutes } from "./reader-api";
 import { viewerKey } from "./viewer-keys";
 import { formattedBytes } from "./format-bytes";
+import { coalescedReaderRead } from "./reader-requests";
 
 export function scheduleStatisticsRefresh(minutes: StatisticsRefreshMinutes, refresh: () => void,
   scheduler: Pick<Window, "setInterval" | "clearInterval">, visible: () => boolean) {
@@ -13,34 +14,50 @@ export function scheduleStatisticsRefresh(minutes: StatisticsRefreshMinutes, ref
   return () => scheduler.clearInterval(timer);
 }
 
+export function observeStatistics<T>(load: (force: boolean, signal: AbortSignal) => Promise<T>, publish: (value: T) => void,
+  failed: (failure: unknown) => void, busy: (loading: boolean) => void, deadline?: () => AbortSignal) {
+  let forceNext = false;
+  const read = coalescedReaderRead(signal => {
+    const force = forceNext;
+    forceNext = false;
+    busy(true);
+    return load(force, signal);
+  }, value => {
+    busy(false);
+    publish(value);
+  }, failure => {
+    busy(false);
+    failed(failure);
+  }, deadline);
+  return { refresh(force = false) { forceNext ||= force; read.refresh(); }, close: read.close };
+}
+
 export function ArchiveStatistics({ grant, account, chat, lock, navigate, back, revision, refreshMinutes }: {
   grant: BrowserGrant; account: ChatScope["account"]; chat: ChatScope["chat"] | null; lock: () => void;
   navigate: Navigate; back: string; revision: number; refreshMinutes: StatisticsRefreshMinutes;
 }) {
-  const { dateTime, zone } = useDisplayTime();
   const [sample, setSample] = useState<Statistics | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [refresh, setRefresh] = useState(0);
-  const usedRefresh = useRef(0);
-  useEffect(() => scheduleStatisticsRefresh(refreshMinutes, () => setRefresh(value => value + 1), window, () => !document.hidden), [refreshMinutes]);
+  const refreshStatistics = useRef<((force?: boolean) => void) | null>(null);
+  useEffect(() => scheduleStatisticsRefresh(refreshMinutes, () => refreshStatistics.current?.(true), window, () => !document.hidden), [refreshMinutes]);
   useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
+    setSample(null);
     setError(false);
-    const manual = refresh !== usedRefresh.current;
-    void loadStatistics(grant, account, chat, manual, controller.signal).then(result => {
-      if (!controller.signal.aborted) {
-        usedRefresh.current = refresh;
-        setSample(result);
-      }
-    }).catch((failure: unknown) => {
-      if (controller.signal.aborted) return;
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setError(true);
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [grant, account, chat, lock, refresh, revision]);
+    const reader = observeStatistics(
+      (force, signal) => loadStatistics(grant, account, chat, force, signal),
+      result => { setSample(result); setError(false); },
+      failure => {
+        if (failure instanceof HttpError && failure.status === 401) { lock(); return; }
+        if (failure instanceof HttpError && failure.status === 404) setSample(null);
+        setError(true);
+      },
+      setLoading,
+    );
+    refreshStatistics.current = reader.refresh;
+    return () => { refreshStatistics.current = null; reader.close(); };
+  }, [grant, account, chat, lock]);
+  useEffect(() => { refreshStatistics.current?.(); }, [grant, account, chat, lock, revision]);
 
   return <section className="search-panel statistics-panel" aria-label="Archive statistics" onKeyDown={event => {
     if (event.key === "Escape" && viewerKey(event)) { event.preventDefault(); navigate(back); }
@@ -48,11 +65,18 @@ export function ArchiveStatistics({ grant, account, chat, lock, navigate, back, 
     <Follow to={back} className="quiet" navigate={navigate}>Back to archive</Follow>
     <h1 tabIndex={-1} data-page-heading>{chat === null ? "Account statistics" : "Chat statistics"}</h1>
     <div className="statistics-controls">
-      <button className="quiet" disabled={loading} onClick={() => setRefresh(value => value + 1)}>Refresh statistics</button>
+      <button className="quiet" disabled={loading} onClick={() => refreshStatistics.current?.(true)}>Refresh statistics</button>
       {sample?.can_view_storage && <Follow to="/configuration/storage" className="quiet" navigate={navigate}>Storage details</Follow>}
     </div>
+    <StatisticsSample sample={sample} loading={loading} error={error} />
+  </section>;
+}
+
+export function StatisticsSample({ sample, loading, error }: { sample: Statistics | null; loading: boolean; error: boolean }) {
+  const { dateTime, zone } = useDisplayTime();
+  return <>
     {loading && <p role="status">{sample ? "Refreshing statistics…" : "Calculating statistics…"}</p>}
-    {error && <p role="alert" className="error">Current archive statistics are unavailable.</p>}
+    {error && <p role="alert" className="error">Current archive statistics are unavailable.{sample && " Showing the last sample."}</p>}
     {sample && <>
       <p className="note">As of {dateTime(Date.parse(sample.sampled_at) / 1000)} · {zone}</p>
       <dl className="dashboard-counts">
@@ -64,5 +88,5 @@ export function ArchiveStatistics({ grant, account, chat, lock, navigate, back, 
       <p>Verified original bytes {formattedBytes(sample.counts.original_bytes)}</p>
       <p>Oldest captured send time {sample.counts.oldest_sent_at === null ? "Unavailable" : dateTime(sample.counts.oldest_sent_at)}</p>
     </>}
-  </section>;
+  </>;
 }

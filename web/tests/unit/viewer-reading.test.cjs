@@ -34,7 +34,7 @@ const logic = build({
       export * from "./transcripts";
       export * from "./chat-export";
       export * from "./archive-changes";
-      export { scheduleStatisticsRefresh } from "./archive-statistics";
+      export { observeStatistics, scheduleStatisticsRefresh, StatisticsSample } from "./archive-statistics";
       export { ArchiveSearch, handleSearchKeys, looksLikeTelegramMessageLink } from "./archive-search";
       export * from "./changed-messages";
       export * from "./media-lightbox";
@@ -301,6 +301,47 @@ test("Statistics refresh scheduling respects the chosen interval, hidden tabs, a
   assert.equal(refreshes, 1);
   close();
   assert.equal(timers.size, 0);
+});
+
+test("Statistics finish the current read and retain one queued recalculation", async () => {
+  const { observeStatistics } = await logic;
+  const pending = [];
+  const data = [];
+  const states = [];
+  const statistics = observeStatistics((force, signal) => new Promise(resolve => pending.push({ force, signal, resolve })),
+    reply => data.push(reply), error => assert.fail(error), busy => states.push(busy), () => new AbortController().signal);
+  statistics.refresh();
+  statistics.refresh(true);
+  for (let revision = 0; revision < 10; revision++) statistics.refresh();
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].force, false);
+  assert.equal(pending[0].signal.aborted, false);
+  pending[0].resolve("snapshot");
+  await new Promise(setImmediate);
+  assert.deepEqual(data, ["snapshot"]);
+  assert.equal(pending.length, 2);
+  assert.equal(pending[1].force, true);
+  statistics.close();
+  assert.equal(pending[1].signal.aborted, true);
+  pending[1].resolve("closed scope");
+  await new Promise(setImmediate);
+  statistics.refresh(true);
+  assert.deepEqual(data, ["snapshot"]);
+  assert.equal(pending.length, 2);
+  assert.deepEqual(states, [true, false, true]);
+});
+
+test("A failed statistics refresh labels retained numbers as the last sample", async () => {
+  const { StatisticsSample } = await logic;
+  const sample = { sampled_at: "2030-03-04T05:06:07Z", counts: {
+    chats: 1, messages: 0, media: 0, originals: 0, original_bytes: 0, oldest_sent_at: null,
+  } };
+  assert.match(renderToStaticMarkup(createElement(StatisticsSample, { sample: null, loading: true, error: false })),
+    /Calculating statistics/);
+  const cached = renderToStaticMarkup(createElement(StatisticsSample, { sample, loading: false, error: true }));
+  assert.match(cached, /Showing the last sample/);
+  assert.match(cached, /<dt>Messages<\/dt><dd>0<\/dd>/);
+  assert.match(cached, /Oldest captured send time Unavailable/);
 });
 
 test("Change feed continuations pin the requested filters and reject an echo from another account or chat", async t => {

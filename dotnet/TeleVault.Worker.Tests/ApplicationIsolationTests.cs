@@ -543,6 +543,31 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void DashboardKeepsTheLatestCaptureCoverageWithItsArchiveAccount()
+    {
+        using var fixture = new ArchiveFixture();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var other = PrincipalFixture.Local(WorkspaceB);
+        DashboardAccount Local() => fixture.Reader.Dashboard(owner, WorkspaceA).Accounts.Single();
+
+        Assert.IsNull(Local().LastCaptureCoverage);
+        Assert.AreEqual(CaptureCommit.Committed, fixture.Metadata.CommitLive(new(fixture.First, 1, Guid.NewGuid(), null, [],
+            CaptureCoverage.Unverified)));
+        Assert.AreEqual(CaptureCommit.Committed, fixture.Metadata.CommitLive(new(fixture.Second, 1, Guid.NewGuid(), null, [],
+            CaptureCoverage.Interrupted)));
+
+        var unverified = Local();
+        Assert.AreEqual(CaptureCoverage.Unverified, unverified.LastCaptureCoverage);
+        Assert.AreEqual(ReaderProvenance.Live, unverified.LastCaptureKind);
+        Assert.AreEqual(fixture.DashboardTime, unverified.LastCaptureAt);
+        Assert.AreEqual(CaptureCoverage.Interrupted,
+            fixture.Reader.Dashboard(other, WorkspaceB).Accounts.Single().LastCaptureCoverage);
+
+        Assert.AreEqual(CaptureCommit.Committed, fixture.Metadata.CommitLive(new(fixture.First, 2, Guid.NewGuid(), null, [])));
+        Assert.IsNull(Local().LastCaptureCoverage);
+    }
+
+    [TestMethod]
     public void DashboardRequiresRecentCaptureEvidenceFromTheCurrentAccountAndPolicy()
     {
         using var fixture = new ArchiveFixture();

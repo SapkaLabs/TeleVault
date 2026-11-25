@@ -13,6 +13,7 @@ const dashboardAccount = z.object({
   last_capture_at: z.nullable(z.string()),
   last_capture_check_at: z.optional(z.nullable(z.string())),
   last_capture_kind: z.optional(z.nullable(z.enum(["legacy", "live", "backfill", "reconciliation"]))),
+  last_capture_coverage: z.optional(z.nullable(z.enum(["unverified", "interrupted", "ambiguous"]))),
   last_statistics_at: z.optional(z.nullable(z.string())),
   media: z.optional(z.nullable(z.object({ queued: z.int(), running: z.int(), verified: z.int(),
     source_unavailable: z.int(), attention: z.int() }))),

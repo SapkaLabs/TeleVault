@@ -84,6 +84,27 @@ test("A stale Telegram capture check is separate from Paused and Off", async () 
   assert.match(dashboard({ sample, selected: 1 }), /Last successful Telegram check/);
 });
 
+test("The dashboard distinguishes a coverage result from the live indicator and missing worker metrics", async () => {
+  const { dashboard } = await render;
+  const sampled_at = "2030-03-04T05:06:07Z";
+  const base = { name: "Studio", connection: "connected", capture: "receiving", selected_chats: 1, needs_attention: false,
+    backfill_batches: null, last_capture_at: sampled_at, last_capture_kind: "live" };
+  const sample = { sampled_at, accounts: [
+    { ...base, id: 1, last_capture_coverage: "unverified" },
+    { ...base, id: 2, last_capture_coverage: "ambiguous" },
+  ] };
+  const all = dashboard({ sample });
+  assert.match(all, />Live capture</);
+  assert.match(all, /Coverage could not be verified/);
+  assert.match(all, /Ambiguous source changes/);
+  const selected = dashboard({ sample, selected: 1 });
+  assert.match(selected, /Coverage could not be verified/);
+  assert.doesNotMatch(selected, /Ambiguous source changes/);
+  assert.match(selected, /Processing counts unavailable/);
+  assert.match(selected, /Transcript connector status unavailable/);
+  assert.match(dashboard({ selected: 1, sample: { ...sample, transcript_connector_ready: false } }), /No transcript connector configured/);
+});
+
 test("Account work requests current jobs and renders known media totals and unknown backfill totals", async t => {
   const { dashboard, progress, loadArchiveWork, workStatusLabel } = await render;
   const sample = { sampled_at: "2030-03-04T05:06:07Z", accounts: [{ id: 2, name: "Workshop", connection: "connected",

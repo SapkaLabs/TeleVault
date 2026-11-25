@@ -31,6 +31,7 @@ internal sealed partial class ArchiveOperations
         var jobs = db.InWorkspace<ArchiveJob>(key);
         var checkpoints = db.InWorkspace<SourceCheckpoint>(key);
         var captures = db.InWorkspace<CaptureBatch>(key);
+        var coverage = db.InWorkspace<CoverageInterval>(key);
         var mediaWork = jobs.Where(job => job.Kind == ArchiveJobKind.Media &&
                 grants.Any(grant => grant.AccountId == job.AccountId))
             .GroupBy(job => job.AccountId).Select(items => new
@@ -60,7 +61,13 @@ internal sealed partial class ArchiveOperations
                     job.Status == ArchiveJobStatus.Running && job.Peer.Selected)
                     .OrderByDescending(job => job.Id).Select(job => (long?)job.Progress).FirstOrDefault(),
                 LastCapture = captures.Where(batch => batch.AccountId == account.AccountId)
-                    .OrderByDescending(batch => batch.Id).Select(batch => new { batch.ObservedAt, batch.Origin }).FirstOrDefault(),
+                    .OrderByDescending(batch => batch.Id).Select(batch => new
+                    {
+                        batch.ObservedAt,
+                        batch.Origin,
+                        Coverage = coverage.Where(row => row.AccountId == batch.AccountId && row.BatchId == batch.Id)
+                            .OrderByDescending(row => row.Id).Select(row => (CaptureCoverage?)row.Reason).FirstOrDefault(),
+                    }).FirstOrDefault(),
             }).AsEnumerable().Select(account =>
             {
                 var (connection, capture) = DashboardStatus(TelegramAuthorizationJson.ReadPhase(account.Phase),
@@ -71,6 +78,7 @@ internal sealed partial class ArchiveOperations
                     capture == DashboardCaptureState.Backfilling ? account.Backfill : null,
                     account.LastCapture is { } last ? DateTimeOffset.FromUnixTimeSeconds(last.ObservedAt) : null,
                     account.LastCapture?.Origin, mediaWork.GetValueOrDefault(account.AccountId) ?? new(0, 0, 0, 0, 0),
+                    LastCaptureCoverage: account.LastCapture?.Coverage,
                     CaptureAuthority: new(new AccountArchive(workspace, account.AccountId.Value), account.Generation.Value,
                         account.PolicyRevision.Value, account.ControlRevision.Value));
             }).ToArray();

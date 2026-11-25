@@ -20,6 +20,9 @@ const connectionLabels: Record<DashboardAccount["connection"], string> = {
 const captureKinds: Record<NonNullable<DashboardAccount["last_capture_kind"]>, string> = {
   legacy: "Imported archive", live: "Live capture", backfill: "History capture", reconciliation: "Reconciliation",
 };
+const coverageLabels: Record<NonNullable<DashboardAccount["last_capture_coverage"]>, string> = {
+  unverified: "Coverage could not be verified", interrupted: "Capture coverage interrupted", ambiguous: "Ambiguous source changes",
+};
 const active = (account: DashboardAccount) => account.capture === "receiving" || account.capture === "backfilling";
 
 export function Follow({ to, navigate, children, className, current, focusKey, menu }: {
@@ -145,19 +148,21 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
         <CaptureStatus account={account} />
         {account.needs_attention && <span className="error">Needs attention</span>}
         <p className="note">{account.last_capture_at ? `Last capture ${displayTime(account.last_capture_at)}` : "No capture recorded"}
-          {account.last_capture_kind && ` · ${captureKinds[account.last_capture_kind]}`}</p>
+          {account.last_capture_kind && ` · ${captureKinds[account.last_capture_kind]}`}
+          {account.last_capture_coverage && ` · ${coverageLabels[account.last_capture_coverage]}`}</p>
         {account.last_capture_check_at && <p className="note">Last successful Telegram check {displayTime(account.last_capture_check_at)}</p>}
       </section>
       <section className="dashboard-panel account-summary" aria-label="Processing summary">
         <h2>Processing</h2>
-        {account.media && <dl className="worker-metrics">
+        {account.media ? <dl className="worker-metrics">
           <div><dt>Queued or waiting</dt><dd>{account.media.queued.toLocaleString()}</dd></div>
           <div><dt>Running</dt><dd>{account.media.running.toLocaleString()}</dd></div>
           <div><dt>Verified</dt><dd>{account.media.verified.toLocaleString()}</dd></div>
           <div><dt>Source unavailable</dt><dd>{account.media.source_unavailable.toLocaleString()}</dd></div>
           <div><dt>Needs attention</dt><dd>{account.media.attention.toLocaleString()}</dd></div>
-        </dl>}
-        <p className="note">{sample?.transcript_connector_ready ? "Transcript connector ready" : "No transcript connector configured"}</p>
+        </dl> : <p className="note">Processing counts unavailable.</p>}
+        <p className="note">{sample?.transcript_connector_ready === undefined ? "Transcript connector status unavailable"
+          : sample.transcript_connector_ready ? "Transcript connector ready" : "No transcript connector configured"}</p>
         <p className="note">{account.last_statistics_at ? `Statistics calculated ${displayTime(account.last_statistics_at)}` : "Statistics have not been calculated yet."}</p>
       </section>
       <WorkPanel key={account.id} grant={grant} sequence={sequence} lock={lock} mediaReady={mediaReady}
@@ -192,7 +197,8 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
               <td><CaptureStatus account={item} />{item.needs_attention && <small className="error">Needs attention</small>}
                 {item.backfill_batches !== null && <small>{item.backfill_batches.toLocaleString()} batches in current job</small>}</td>
               <td>{item.last_capture_at ? <time dateTime={item.last_capture_at}>{displayTime(item.last_capture_at)}</time>
-                : <span className="note">No capture recorded</span>}</td>
+                : <span className="note">No capture recorded</span>}
+                {item.last_capture_coverage && <small>{coverageLabels[item.last_capture_coverage]}</small>}</td>
               <td><Follow to={viewerPath(item.id)} className="quiet" navigate={navigate} focusKey={`viewer-${item.id}`}>Open viewer</Follow></td>
             </tr>)}</tbody>
           </table></div>}
