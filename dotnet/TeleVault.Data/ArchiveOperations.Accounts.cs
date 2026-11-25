@@ -49,8 +49,14 @@ internal sealed partial class ArchiveOperations
     public IReadOnlyList<long> ReadTelegramWorkspaces() => _database.Read(db => db.Set<TelegramAccount>()
         .Select(row => row.WorkspaceId).Distinct().OrderBy(id => id).ToList().Select(id => id.Value).ToArray());
 
-    public TelegramAccountSnapshot? ReadTelegramAccount(AccountArchive scope) =>
-        _database.Read(db => Account(db, scope) is { } row ? Snapshot(row) : null);
+    public TelegramAccountSnapshot? ReadTelegramAccount(AccountArchive scope) => _database.Read(db =>
+    {
+        if (Account(db, scope) is not { } row)
+            return null;
+        var snapshot = Snapshot(row);
+        return snapshot.Authorization.Phase is TelegramAccountPhase.Disconnected
+            ? snapshot with { ErasurePending = db.InAccount<ArchiveErasureFile>(scope).Any() } : snapshot;
+    });
 
     public (Guid? Registration, IReadOnlyList<TelegramAccountSnapshot> Accounts) ReadTelegramSetup(long workspace, long? applicationUser = null) =>
         _database.Read(db =>
@@ -64,7 +70,10 @@ internal sealed partial class ArchiveOperations
                 var grants = db.InWorkspace<TelegramAccountGrant>(key).Where(row => row.UserId == user);
                 accounts = accounts.Where(row => grants.Any(grant => grant.AccountId == row.AccountId));
             }
-            var snapshots = accounts.Include(row => row.Session).OrderBy(row => row.AccountId).ToList().Select(Snapshot).ToArray();
+            var erasures = db.InWorkspace<ArchiveErasureFile>(key);
+            var snapshots = accounts.Include(row => row.Session).OrderBy(row => row.AccountId)
+                .Select(row => new { Account = row, Pending = erasures.Any(file => file.AccountId == row.AccountId) })
+                .AsEnumerable().Select(row => Snapshot(row.Account) with { ErasurePending = row.Pending }).ToArray();
             return (registration?.Revision.Value, (IReadOnlyList<TelegramAccountSnapshot>)snapshots);
         });
 
@@ -129,7 +138,8 @@ internal sealed partial class ArchiveOperations
             if (row is null)
                 return null;
             var current = Authorization(row);
-            if (current.Revision != expected.Authorization.Revision || current.Generation != expected.Authorization.Generation ||
+            if (current.Phase is TelegramAccountPhase.Disconnected && db.InAccount<ArchiveErasureFile>(expected.Scope).Any() ||
+                current.Revision != expected.Authorization.Revision || current.Generation != expected.Authorization.Generation ||
                 current.Attempt != expected.Authorization.Attempt || proposed.Generation < current.Generation ||
                 current.TelegramUser is { } retained && proposed.TelegramUser != retained ||
                 proposed.Registration is { } registration && Registration(db, row.WorkspaceId)?.Revision.Value != registration ||

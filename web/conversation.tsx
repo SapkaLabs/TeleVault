@@ -190,6 +190,13 @@ export function Conversation({
       } catch (error) {
         if (signal.aborted) return;
         if (error instanceof HttpError && error.status === 401) { lock(); return; }
+        if (error instanceof HttpError && error.status === 404 && mode === "refresh") {
+          stateRef.current = null;
+          setState(null);
+          setContext(null);
+          setLightbox(null);
+          setUnseen(0);
+        }
         setFailure({ page, mode, message: error instanceof HttpError && error.status === 404
           ? "This archive location is unavailable." : "Could not load the conversation. Try again." });
       } finally {

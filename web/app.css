@@ -195,6 +195,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .archive :is(input, select) { color: var(--ink); background: var(--paper); }
 .archive :is(button, a, select, input, [tabindex]):focus-visible { outline: 2px solid var(--pine); outline-offset: 3px; }
 .archive .error { color: var(--danger); }
+.archive button.danger { color: var(--danger); }
 .archive .primary { color: var(--on-accent); }
 .archive a { color: var(--pine); text-underline-offset: .15em; }
 .archive .masthead { padding: .65rem 1.1rem; }

@@ -105,6 +105,7 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             b.HasIndex(row => new { row.WorkspaceId, row.SortName, row.AccountId });
         });
         Scoped<TelegramAccountGrant>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.UserId });
+        Scoped<ArchiveErasureFile>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.StorageKey });
         model.Entity<TelegramAccountGrant>().HasOne<WorkspaceMembership>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.UserId });
         model.Entity<TelegramChatGrant>(grant =>
         {

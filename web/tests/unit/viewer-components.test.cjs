@@ -16,6 +16,7 @@ const components = build({
       export { MediaList } from "./reader-context";
       export { MessageCard } from "./message-card";
       export { PinStrip } from "./pinned-messages";
+      export { TelegramSettings } from "./telegram-settings";
       export { RichText } from "./rich-text";
       export { ViewerAccess, ViewerThumbnailAccess } from "./viewer-access";
       export { readRoute, viewerMessagePath } from "./reader-route";
@@ -98,6 +99,59 @@ function dialogLayout(window) {
     value() { return [new window.DOMRect(0, 0, 20, 20)]; }, configurable: true,
   });
 }
+
+test("Telegram settings confirm erasure of one disconnected account and offer a scoped cleanup retry", async t => {
+  const { TelegramSettings } = await components;
+  const { document, window, render } = mount(t);
+  dialogLayout(window);
+  const disconnected = { id: 7, name: "Workshop archive", attempt: null, phase: { kind: "disconnected" },
+    archive_erasure: { revision: 4, cleanup_pending: false } };
+  const connected = { id: 8, name: "Other archive", attempt: null, phase: { kind: "connected", paused: false } };
+  const commands = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.headers.Authorization, `Bearer ${grant}`);
+    if (url === "/api/v1/telegram/setup")
+      return Response.json({ registered: true, registration_unavailable: false, accounts: [disconnected, connected] });
+    assert.equal(url, "/api/v1/telegram/accounts/7/archive-erasure");
+    assert.equal(options.method, "POST");
+    commands.push(JSON.parse(options.body));
+    disconnected.archive_erasure = commands.length === 1
+      ? { revision: 5, cleanup_pending: true } : { revision: 5, cleanup_pending: false };
+    return commands.length === 1 ? Response.json({ state: "cleanup_pending" }, { status: 202 }) : Response.json({ state: "complete" });
+  });
+  await render(createElement(TelegramSettings, { grant, lock: () => assert.fail("Unexpected lock"), navigate() {} }));
+  const button = (label, root = document) => [...root.querySelectorAll("button")].find(item => item.textContent === label);
+  const dialog = () => document.querySelector("dialog");
+  const click = item => act(async () => item.click());
+  const type = value => act(async () => {
+    const input = dialog().querySelector("input");
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(input, value);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  assert.equal(button("Delete archive…", document.querySelector('[aria-label="Other archive"]')), undefined);
+  await click(button("Delete archive…"));
+  assert.match(dialog().textContent, /Delete archive for Workshop archive/);
+  assert.equal(button("Permanently delete archive").disabled, true);
+  await type("Other archive");
+  assert.equal(button("Permanently delete archive").disabled, true);
+  assert.deepEqual(commands, []);
+  await click(button("Close", dialog()));
+  assert.equal(dialog(), null);
+  assert.deepEqual(commands, []);
+
+  await click(button("Delete archive…"));
+  await type("Workshop archive");
+  await click(button("Permanently delete archive"));
+  assert.deepEqual(commands, [{ revision: 4, confirmation: "Workshop archive" }]);
+  assert.match(document.body.textContent, /File cleanup is pending for Workshop archive/);
+  assert.equal(button("Request login code", document.querySelector('[aria-label="Workshop archive"]')), undefined);
+  await click(button("Retry file cleanup"));
+  await type("Workshop archive");
+  await click(button("Finish deleting archive"));
+  assert.deepEqual(commands, [{ revision: 4, confirmation: "Workshop archive" }, { revision: 5, confirmation: "Workshop archive" }]);
+  assert.match(document.body.textContent, /Archive deleted for Workshop archive/);
+  assert.ok(button("Request login code", document.querySelector('[aria-label="Workshop archive"]')));
+});
 
 test("The conversation renders chronological sender runs and keeps the restored row in place when earlier history loads", async t => {
   const { Conversation, DisplayTimeProvider, readRoute } = await components;

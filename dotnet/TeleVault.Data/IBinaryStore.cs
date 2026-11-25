@@ -10,6 +10,7 @@ internal interface IBinaryStore
     void MoveVerifiedStage(MediaObjectKey key, long length);
     void VerifyTransferChunk(MediaObjectKey key, long length, MediaChunk? chunk, bool published);
     IPublishedOriginal OpenPublishedOriginal(MediaObjectKey key, long length);
+    void DeleteErasedObject(MediaObjectKey key);
     Task CopyPublishedRangeAsync(MediaManifest manifest, long start, long length, Stream destination, CancellationToken cancellationToken);
 }
 

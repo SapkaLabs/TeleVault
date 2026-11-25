@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Follow, type Navigate } from "./dashboard";
 import { HttpError, type BrowserGrant } from "./protocol";
 import { configurationPath } from "./reader-route";
+import { ReaderSettingsDialog } from "./reader-settings";
 import {
-  addAccount, advanceLogin, beginLogin, controlAccount, loadSetup, saveRegistration,
+  addAccount, advanceLogin, beginLogin, controlAccount, eraseArchive, loadSetup, saveRegistration,
   type Control, type Delivery, type LoginAction, type Setup, type TelegramAccount, type TelegramProblem,
 } from "./telegram";
 
@@ -64,6 +65,7 @@ export function TelegramSettings({
   const [loadError, setLoadError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
   const [now, setNow] = useState(Math.floor(Date.now() / 1_000));
 
   useEffect(() => {
@@ -88,6 +90,7 @@ export function TelegramSettings({
   async function send(action: () => Promise<void>, conflict?: string) {
     setSaving(true);
     setError("");
+    setNotice("");
     try {
       await action();
       setRefresh(value => value + 1);
@@ -119,6 +122,7 @@ export function TelegramSettings({
       <h1>{selected === undefined ? "Telegram accounts" : "Telegram account settings"}</h1>
       {selected !== undefined && <Follow to={configurationPath("telegram-accounts")} navigate={navigate}>All Telegram accounts</Follow>}
       {error && <p role="alert" className="error">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
       {loadError && <p role="alert" className="error">{loadError}{" "}
         <button type="button" className="quiet" onClick={() => setRefresh(value => value + 1)}>Retry</button></p>}
       {!view && !loadError && <p role="status">Loading accounts…</p>}
@@ -154,6 +158,11 @@ export function TelegramSettings({
               return Promise.resolve();
             }}
             control={action => send(() => controlAccount(grant, account, action))}
+            erase={(revision, confirmation) => send(async () => {
+              const state = await eraseArchive(grant, account.id, revision, confirmation);
+              setNotice(state === "complete" ? `Archive deleted for ${account.name}.`
+                : `File cleanup is pending for ${account.name}. Close open files or reconnect the archive drive, then retry.`);
+            }, "This archive changed or an export is still running. Check the account status and try again.")}
           />)}
           {selected === undefined && view.registered && <form className="settings-form" onSubmit={event => {
             event.preventDefault();
@@ -183,7 +192,7 @@ function RegistrationForm({
 }
 
 export function AccountCard({
-  account, configured, now, disabled, login, advance, control, navigate,
+  account, configured, now, disabled, login, advance, control, erase, navigate,
 }: {
   account: TelegramAccount;
   configured: boolean;
@@ -192,12 +201,17 @@ export function AccountCard({
   login: (phone: string) => Promise<void>;
   advance: (action: LoginAction) => Promise<void>;
   control: (action: Control) => Promise<void>;
+  erase: (revision: number, confirmation: string) => Promise<void>;
   navigate: Navigate;
 }) {
   const phase = account.phase;
   const problem = "problem" in phase ? phase.problem : null;
   const waiting = problem?.kind === "wait" && problem.retry_at > now;
-  const showLogin = configured && (phase.kind === "disconnected" ||
+  const deletion = phase.kind === "disconnected" ? account.archive_erasure : undefined;
+  const [confirmedView, setConfirmedView] = useState<TelegramAccount["archive_erasure"]>();
+  const [confirmation, setConfirmation] = useState("");
+  const eraseButton = useRef<HTMLButtonElement>(null);
+  const showLogin = configured && !deletion?.cleanup_pending && (phase.kind === "disconnected" ||
     (phase.kind === "interrupted" && phase.problem.kind === "fresh_login_required"));
   const cancel = account.attempt && (
     phase.kind === "code" || phase.kind === "password" || phase.kind === "requesting" ||
@@ -272,5 +286,29 @@ export function AccountCard({
     {cancel && <button className="quiet" disabled={disabled} onClick={() => void advance({ kind: "cancel" })}>
       Cancel login
     </button>}
+    {deletion && <div className="account-actions">
+      {deletion.cleanup_pending && <p role="status">Archive file cleanup is pending. Finish cleanup to reconnect.</p>}
+      <button type="button" className="quiet danger" ref={eraseButton} disabled={disabled} onClick={() => {
+        setConfirmation("");
+        setConfirmedView(deletion);
+      }}>{deletion.cleanup_pending ? "Retry file cleanup" : "Delete archive…"}</button>
+    </div>}
+    {deletion && confirmedView?.revision === deletion.revision && <ReaderSettingsDialog
+      title={deletion.cleanup_pending ? `Finish deleting archive for ${account.name}` : `Delete archive for ${account.name}`}
+      trigger={eraseButton.current} close={() => setConfirmedView(undefined)}>
+      <p>This permanently removes the captured history and files used only by this archive. The account remains available to reconnect.</p>
+      <form className="settings-form" onSubmit={event => {
+        event.preventDefault();
+        if (disabled || confirmation !== account.name) return;
+        setConfirmedView(undefined);
+        void erase(confirmedView.revision, confirmation);
+      }}>
+        <label>Type the account name to confirm<input value={confirmation} onChange={event => setConfirmation(event.currentTarget.value)}
+          autoComplete="off" required /></label>
+        <button className="quiet danger" type="submit" disabled={disabled || confirmation !== account.name}>
+          {deletion.cleanup_pending ? "Finish deleting archive" : "Permanently delete archive"}
+        </button>
+      </form>
+    </ReaderSettingsDialog>}
   </article>;
 }

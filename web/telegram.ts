@@ -27,6 +27,7 @@ const phase = z.union([
 ]);
 const account = z.object({
   id: accountId, name: z.string(), attempt: z.nullable(z.string()), phase,
+  archive_erasure: z.optional(z.object({ revision: z.int(), cleanup_pending: z.boolean() })),
   capture: z.optional(z.object({
     connection: z.enum(["connecting", "receiving", "interrupted"]),
     known_gap: z.boolean(),
@@ -83,4 +84,12 @@ export function advanceLogin(grant: BrowserGrant, account: TelegramAccount, atte
 
 export function controlAccount(grant: BrowserGrant, account: TelegramAccount, action: Control) {
   return command(grant, `/accounts/${account.id}/control`, action);
+}
+
+export async function eraseArchive(grant: BrowserGrant, account: TelegramAccount["id"], revision: number, confirmation: string) {
+  const response = await request(`${path}/accounts/${account}/archive-erasure`, {
+    method: "POST", headers: { ...auth(grant), "Content-Type": "application/json" },
+    body: JSON.stringify({ revision, confirmation }),
+  });
+  return z.object({ state: z.enum(["complete", "cleanup_pending"]) }).parse(await response.json()).state;
 }

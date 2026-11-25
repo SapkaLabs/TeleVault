@@ -95,6 +95,9 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     bool TrySaveTelegramRegistration(long workspace, Guid? expected, Guid revision);
     IReadOnlyList<long> ReadTelegramWorkspaces();
     TelegramAccountSnapshot? ReadTelegramAccount(AccountArchive scope);
+    void BeginArchiveErasure(AccountArchive scope, long actor, long revision, string confirmation);
+    IReadOnlyList<MediaObjectKey> ReadArchiveErasureFiles(AccountArchive scope, int limit);
+    void CompleteArchiveErasureFiles(AccountArchive scope, IReadOnlyList<MediaObjectKey> removed);
     (Guid? Registration, IReadOnlyList<TelegramAccountSnapshot> Accounts) ReadTelegramSetup(long workspace, long? applicationUser = null);
     TelegramAccountSnapshot CreateTelegramAccount(long workspace, string name);
     bool IsTelegramSessionCurrent(TelegramSessionOwner owner);

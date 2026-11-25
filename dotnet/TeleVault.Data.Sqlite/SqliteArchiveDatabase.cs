@@ -10,7 +10,7 @@ namespace TeleVault.Worker.Storage;
 internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
 {
     internal const int ApplicationId = 0x54564145;
-    internal const int SchemaVersion = 24;
+    internal const int SchemaVersion = 25;
     private readonly object _writes = new();
     private readonly object _reads = new();
     private readonly SqliteConnection _writer;

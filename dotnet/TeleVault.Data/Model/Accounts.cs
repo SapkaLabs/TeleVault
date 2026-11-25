@@ -85,6 +85,13 @@ internal sealed class TelegramRegistration : IWorkspaceRow
     public RegistrationRevision Revision { get; set; }
 }
 
+internal sealed class ArchiveErasureFile : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public MediaObjectKey StorageKey { get; init; } = null!;
+}
+
 internal sealed class TelegramAccount : IAccountRow
 {
     public WorkspaceId WorkspaceId { get; init; }

@@ -91,7 +91,8 @@ public sealed class LocalArchive
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
                 app.MapLocalReaders(access, new LocalReaders(archive.Metadata, access, TimeProvider.System));
-                app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata));
+                app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata),
+                    new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports));
                 app.MapArchiveWork(access, work);
                 app.MapArchiveReader(access, reader, localFiles, repair, recovery);
                 app.MapArchiveChatExports(access, exports);

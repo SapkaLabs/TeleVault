@@ -2,6 +2,7 @@ using System.Buffers;
 using TeleVault.Contracts;
 using TeleVault.Worker.Browser;
 using TeleVault.Worker.Storage;
+using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Application;
 
@@ -13,6 +14,8 @@ internal sealed class PreparedChatExports : IDisposable
     private readonly TimeProvider _clock;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, OpenChatExport> _ready = [];
+    private readonly Dictionary<AccountArchive, int> _inUse = [];
+    private readonly HashSet<AccountArchive> _erasing = [];
     private readonly SemaphoreSlim _slots = new(2, 2);
     private readonly CancellationTokenSource _stopped = new();
     private readonly CancellationToken _stopping;
@@ -38,8 +41,13 @@ internal sealed class PreparedChatExports : IDisposable
     {
         ChatExportWriter.Authorize(grant, scope);
         _stopping.ThrowIfCancellationRequested();
-        if (!_slots.Wait(0))
-            throw new BrowserAccessCapacityException();
+        lock (_gate)
+        {
+            EnsureAvailable(scope);
+            if (!_slots.Wait(0))
+                throw new BrowserAccessCapacityException();
+            AddUse(scope);
+        }
         var id = Guid.NewGuid();
         PrincipalStreamLease? lease = null;
         FileStream? staged = null;
@@ -72,15 +80,19 @@ internal sealed class PreparedChatExports : IDisposable
         }
         finally
         {
-            if (!transferred)
+            try
             {
-                try { staged?.Dispose(); }
-                finally
+                if (!transferred)
                 {
-                    lease?.Dispose();
-                    _slots.Release();
+                    try { staged?.Dispose(); }
+                    finally
+                    {
+                        lease?.Dispose();
+                        _slots.Release();
+                    }
                 }
             }
+            finally { EndUse(scope); }
         }
     }
 
@@ -90,8 +102,11 @@ internal sealed class PreparedChatExports : IDisposable
         OpenChatExport entry;
         lock (_gate)
         {
+            EnsureAvailable(scope);
             entry = Find(grant, scope, chat, id);
             _ready.Remove(id);
+            AddUse(scope);
+            entry.Released = () => EndUse(scope);
         }
         try
         {
@@ -117,6 +132,49 @@ internal sealed class PreparedChatExports : IDisposable
     internal void Discard(Principal grant, AccountArchive scope, long chat, Guid id)
     {
         using var export = Take(grant, scope, chat, id);
+    }
+
+    internal T DuringArchiveErasure<T>(AccountArchive scope, Func<T> erase)
+    {
+        lock (_gate)
+        {
+            if (_inUse.ContainsKey(scope) || !_erasing.Add(scope))
+                throw new TelegramAccountConflictException();
+        }
+        try { return erase(); }
+        finally { lock (_gate) _erasing.Remove(scope); }
+    }
+
+    internal void DiscardForErasedArchive(AccountArchive scope)
+    {
+        OpenChatExport[] matches;
+        lock (_gate)
+        {
+            matches = _ready.Values.Where(entry => entry.Scope == scope).ToArray();
+            foreach (var entry in matches)
+                _ready.Remove(entry.Receipt.Id);
+        }
+        foreach (var entry in matches)
+            entry.Dispose();
+    }
+
+    private void EnsureAvailable(AccountArchive scope)
+    {
+        if (_erasing.Contains(scope))
+            throw new TelegramAccountConflictException();
+    }
+
+    private void AddUse(AccountArchive scope) => _inUse[scope] = _inUse.GetValueOrDefault(scope) + 1;
+
+    private void EndUse(AccountArchive scope)
+    {
+        lock (_gate)
+        {
+            if (_inUse[scope] == 1)
+                _inUse.Remove(scope);
+            else
+                _inUse[scope]--;
+        }
     }
 
     private OpenChatExport Find(Principal grant, AccountArchive scope, long chat, Guid id)
@@ -192,6 +250,7 @@ internal sealed class PreparedChatExports : IDisposable
         internal CancellationToken Revoked => _lease.Revoked;
         internal CancellationToken Closed { get; }
         internal bool IsClosed => Volatile.Read(ref _disposed) != 0;
+        internal Action? Released { private get; set; }
 
         internal async Task DeliverAsync(Principal grant, Stream output, CancellationToken cancellation)
         {
@@ -231,9 +290,13 @@ internal sealed class PreparedChatExports : IDisposable
             }
             finally
             {
-                _closed.Dispose();
-                _lease.Dispose();
-                _slots.Release();
+                try
+                {
+                    _closed.Dispose();
+                    _lease.Dispose();
+                    _slots.Release();
+                }
+                finally { Released?.Invoke(); }
             }
         }
     }

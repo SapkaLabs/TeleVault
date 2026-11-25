@@ -1146,6 +1146,7 @@ public sealed class ApplicationIsolationTests
     private sealed class FixtureArchiveFiles : IArchiveFiles
     {
         internal Action<string>? OpeningOutput { get; set; }
+        internal IOException? PinFailure { get; set; }
 
         public string LocalPath(string path) => Path.GetFullPath(path);
         public IDisposable PinFolder(string path, bool create)
@@ -1154,8 +1155,12 @@ public sealed class ApplicationIsolationTests
                 Directory.CreateDirectory(path);
             return Directory.Exists(path) ? new FixturePin() : throw new DirectoryNotFoundException();
         }
-        public IPinnedDirectory PinDirectory(string path) =>
-            Directory.Exists(path) ? new FixturePin() : throw new DirectoryNotFoundException();
+        public IPinnedDirectory PinDirectory(string path)
+        {
+            if (PinFailure is { } error)
+                throw error;
+            return Directory.Exists(path) ? new FixturePin() : throw new DirectoryNotFoundException();
+        }
 
         public FileStream OpenFile(string path, FileAccess access, FileShare share, FileMode mode)
         {
@@ -1177,6 +1182,92 @@ public sealed class ApplicationIsolationTests
             public uint Volume => 1;
             public void Dispose() { }
         }
+    }
+
+    [TestMethod]
+    public void ConfirmedArchiveErasureIsScopedAndRetriesFileCleanup()
+    {
+        using var fixture = new ArchiveFixture();
+        var archive = fixture.Metadata;
+        var first = fixture.First.Scope;
+        var (secondAuthority, secondChat) = fixture.Seed(WorkspaceA, 103, "Other archive");
+        var second = secondAuthority.Scope;
+        var sample = fixture.CaptureOfflineExportFixture();
+        var anchor = new ReaderAnchor(fixture.FirstChat, 19);
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var located = new OriginalOperations(archive, sample.Store).Locate(owner, first, sample.Recording, anchor);
+        Assert.IsNotNull(located);
+        var original = located.Original;
+        var platform = new FixtureArchiveFiles();
+        string databaseDirectory = Path.Combine(fixture.Root, "database");
+        Directory.CreateDirectory(databaseDirectory);
+        File.Copy(Path.Combine(fixture.Root, "store.id"), Path.Combine(databaseDirectory, "store.id"));
+        var media = LocalMediaStore.Open(fixture.Root, archive.Identity, create: true, platform);
+        var chunk = MediaChunk.FromBytes(0, sample.Bytes);
+        media.Stage(original.Key, chunk, sample.Bytes);
+        media.Publish(new(original.Key, sample.Bytes.Length, [chunk]));
+        // A partially resumed download can also leave a staged copy of a recorded object.
+        media.Stage(original.Key, chunk, sample.Bytes);
+        var unrelated = MediaObjectKey.Create();
+        media.Stage(unrelated, chunk, sample.Bytes);
+        media.Publish(new(unrelated, sample.Bytes.Length, [chunk]));
+
+        using var exports = new PreparedChatExports(fixture.ExportWriter(), fixture.Root, new ArchiveFixture.FixedClock(fixture.DashboardTime));
+        var erasure = new ArchiveErasure(archive, media, exports);
+        var account = archive.ReadTelegramAccount(first)!;
+        ArchiveErasureResult Delete(TelegramAccountSnapshot state, string label, Principal caller) =>
+            erasure.Delete(caller, first, state.Authorization.Revision, label, CancellationToken.None);
+        Assert.ThrowsExactly<TelegramAccountConflictException>(() => Delete(account, account.Name, owner));
+        var disconnected = archive.TrySaveTelegramAuthorization(account, account.Authorization with
+        {
+            Registration = null, Phase = new TelegramAccountPhase.Disconnected(),
+        })!;
+        Assert.IsNotNull(disconnected);
+        var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime),
+            (_, _) => new WorkspaceAccess(WorkspaceRole.Reader, 1, [first.AccountId]));
+        var reader = access.ResolvePrincipal(PrincipalFixture.Authorize(access));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => Delete(disconnected, disconnected.Name, reader));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => Delete(disconnected, disconnected.Name, PrincipalFixture.Local(WorkspaceB)));
+        Assert.ThrowsExactly<ArgumentException>(() => Delete(disconnected, "Wrong account name", owner));
+        Assert.ThrowsExactly<TelegramAccountConflictException>(() => Delete(account, account.Name, owner));
+        Assert.IsNotEmpty(fixture.Reader.History(owner, first, anchor, null).Revisions);
+
+        var selection = new ChatExportSelection(ChatExportFormat.Json, null, null, "UTC");
+        var openReceipt = exports.Stage(owner, first, anchor.Chat, selection, CancellationToken.None);
+        using (exports.Take(owner, first, anchor.Chat, openReceipt.Id))
+            Assert.ThrowsExactly<TelegramAccountConflictException>(() => Delete(disconnected, disconnected.Name, owner));
+        var oldReceipt = exports.Stage(owner, first, anchor.Chat, selection, CancellationToken.None);
+        var otherReceipt = exports.Stage(owner, second, secondChat, selection, CancellationToken.None);
+
+        platform.PinFailure = new IOException("Synthetic media volume is temporarily unavailable.");
+        Assert.AreEqual(ArchiveErasureResult.CleanupPending, Delete(disconnected, disconnected.Name, owner));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.History(owner, first, anchor, null));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => exports.Check(owner, first, anchor.Chat, oldReceipt.Id));
+        exports.Check(owner, second, secondChat, otherReceipt.Id);
+        Assert.IsEmpty(archive.ReadTelegramCatalog(first, 0, "").Chats);
+        Assert.AreEqual("pebble from Other archive", fixture.Reader.Timeline(owner, second, secondChat,
+            new(ReaderTimelinePage.Latest)).Rows.Single().Text);
+        Assert.IsTrue(File.Exists(Path.Combine(fixture.Root, "media", "originals", original.Key.Value)));
+
+        var pending = archive.ReadTelegramSetup(WorkspaceA).Accounts.Single(item => item.Scope == first);
+        Assert.IsTrue(pending.ErasurePending);
+        Assert.ThrowsExactly<TelegramAccountConflictException>(() => Delete(disconnected, disconnected.Name, owner));
+        Assert.IsNull(archive.TrySaveTelegramAuthorization(pending, pending.Authorization with
+        {
+            Registration = archive.ReadTelegramRegistration(WorkspaceA), Phase = new TelegramAccountPhase.Requesting(),
+        }));
+        platform.PinFailure = null;
+        var reopenedStore = LocalMediaStore.Open(fixture.Root, archive.Identity, create: false, platform);
+        var retry = new ArchiveErasure(archive, reopenedStore, exports);
+        Assert.AreEqual(ArchiveErasureResult.Complete,
+            retry.Delete(owner, first, pending.Authorization.Revision, pending.Name, CancellationToken.None));
+        Assert.IsFalse(archive.ReadTelegramAccount(first)!.ErasurePending);
+        Assert.IsFalse(File.Exists(Path.Combine(fixture.Root, "media", "staging", original.Key.Value)));
+        Assert.IsFalse(File.Exists(Path.Combine(fixture.Root, "media", "originals", original.Key.Value)));
+        using var otherFile = reopenedStore.OpenPublishedOriginal(unrelated, sample.Bytes.Length);
+        var stillThere = new byte[sample.Bytes.Length];
+        otherFile.ReadVerified(chunk, stillThere);
+        CollectionAssert.AreEqual(sample.Bytes, stillThere);
     }
 
     [TestMethod]
@@ -2351,6 +2442,7 @@ public sealed class ApplicationIsolationTests
         public void VerifyPublished(MediaManifest manifest) => throw new NotSupportedException();
         public void VerifyRecovery(MediaManifest manifest, MediaRecoveryPhase phase) => throw new NotSupportedException();
         public void MoveVerifiedStage(MediaObjectKey key, long length) => throw new NotSupportedException();
+        public void DeleteErasedObject(MediaObjectKey key) => throw new NotSupportedException();
         public void VerifyTransferChunk(MediaObjectKey key, long length, MediaChunk? chunk, bool published) => throw new NotSupportedException();
         public Task CopyPublishedRangeAsync(MediaManifest manifest, long start, long length, Stream destination, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

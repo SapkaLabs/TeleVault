@@ -13,7 +13,10 @@ internal sealed record TelegramSetupResponse(bool Registered, bool RegistrationU
 
 /// <summary>Account status and the minimum information needed to continue its login attempt.</summary>
 internal sealed record TelegramAccountResponse(long Id, string Name, string? Attempt, JsonElement Phase,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TelegramCaptureResponse? Capture);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TelegramCaptureResponse? Capture,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TelegramArchiveErasureResponse? ArchiveErasure = null);
+
+internal sealed record TelegramArchiveErasureResponse(long Revision, bool CleanupPending);
 
 /// <summary>Connection and coverage indicators for a selected account archive.</summary>
 internal sealed record TelegramCaptureResponse(string Connection, bool KnownGap);
@@ -105,7 +108,8 @@ internal sealed class TelegramOperations(IArchiveMetadata archive, ProtectedTele
         return new TelegramAccountResponse(account.Scope.AccountId, account.Name, record.Attempt?.ToString("N"),
             TelegramAuthorizationJson.WritePhase(record.Phase),
             includeCapture && record.Phase is TelegramAccountPhase.Connected { Paused: false } &&
-            archive.ReadTelegramCaptureHealth(account.Scope) is { } health ? new(health.Connection, health.KnownGap) : null);
+            archive.ReadTelegramCaptureHealth(account.Scope) is { } health ? new(health.Connection, health.KnownGap) : null,
+            record.Phase is TelegramAccountPhase.Disconnected ? new(record.Revision, account.ErasurePending) : null);
     }
 
     private TelegramAccountSnapshot ReadAccount(AccountArchive scope) => archive.ReadTelegramAccount(scope)

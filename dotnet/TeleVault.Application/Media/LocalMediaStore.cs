@@ -108,6 +108,13 @@ internal sealed class LocalMediaStore : IBinaryStore
         }
     }
 
+    public void DeleteErasedObject(MediaObjectKey key)
+    {
+        using var pins = Pin();
+        File.Delete(Path.Combine(_staging, key.Value));
+        File.Delete(Path.Combine(_originals, key.Value));
+    }
+
     public void MoveVerifiedStage(MediaObjectKey key, long length)
     {
         using var pins = Pin();

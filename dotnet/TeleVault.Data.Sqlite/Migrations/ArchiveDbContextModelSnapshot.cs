@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261125140741_ChatScopedBrowserReplay";
+    public override string LastMigrationId => "20261125154608_ConfirmedArchiveErasure";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -76,6 +76,22 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     {
                         Id = 1L
                     });
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchiveErasureFile", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("StorageKey")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "AccountId", "StorageKey");
+
+                b.ToTable("ArchiveErasureFile");
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchiveJob", b =>
@@ -1712,6 +1728,15 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.TelegramAccount", null)
                     .WithOne("Control")
                     .HasForeignKey("TeleVault.Data.AccountControl", "WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchiveErasureFile", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
