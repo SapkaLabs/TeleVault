@@ -10,6 +10,8 @@ The administrator signs into the local workspace. The existing Access module res
 
 The worker reserves IPv4 and IPv6 loopback listeners and checks the Host and request Origin. On first launch the desktop opens the setup page carrying a random setup token in the URL fragment. The page sends it in a same-origin setup request. A successful setup creates the password verifier, displays eight recovery codes and clears the fragment. Subsequent launches open the sign-in page. Anyone with the password can sign in from that local browser.
 
+To install the Viewer, select **Set up browser installation** in Desktop Settings and approve its local certificate for the current Windows user. The worker restarts on a stable HTTPS address and opens it for browser installation. Each archive keeps its own hostname and port. The certificate is valid only for that hostname, and Windows user-scoped protection covers its private key. A port conflict prevents startup on the saved address. Run the same setup action to renew the certificate while keeping the installed address.
+
 A successful sign-in issues an in-memory bearer grant for that tab for up to 12 hours. Refreshing the page requires signing in again. Lock tab revokes its grant. Stopping the worker closes all grants and streams. Closing the browser leaves capture running. The application validates membership and account scope for archive operations, media and events.
 
 A recovery code sets a new administrator password, revokes prior grants and replaces every old recovery code. Profile also permits an authenticated owner to replace the set. Each new set appears once. The database retains only the password hash and code hashes.

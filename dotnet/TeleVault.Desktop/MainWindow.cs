@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Net.Sockets;
+using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -19,12 +21,14 @@ internal sealed class MainWindow : Window
     private readonly TextBlock _status = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly Button _toggle = new();
     private readonly Button _openBrowser = new() { Content = "Open browser" };
+    private readonly Button _installViewer = new() { Content = "Set up browser installation" };
     private readonly ComboBox _logLevel = new();
     private readonly TextBlock _diagnosticHealth = new();
     private readonly DispatcherTimer _diagnosticRefresh = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly ITrayIcon _tray;
     private Window? _dialog;
     private bool _updatingLevel;
+    private bool _settingUpInstallation;
     private Task? _browserInteraction;
     private string? _browserError;
 
@@ -71,6 +75,7 @@ internal sealed class MainWindow : Window
                 {
                     _status, actions,
                     new TextBlock { Text = "Settings", FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 0) },
+                    _installViewer,
                     new TextBlock { Text = "Data folder (database, media, logs)" }, folder,
                     new TextBlock
                     {
@@ -85,6 +90,7 @@ internal sealed class MainWindow : Window
         _lifecycle.Changed += RefreshControls;
         _toggle.Click += async (_, _) => await ToggleAsync();
         _openBrowser.Click += async (_, _) => await OpenBrowserAsync();
+        _installViewer.Click += async (_, _) => await SetUpBrowserInstallationAsync();
         _logLevel.SelectionChanged += async (_, _) => await ChangeDiagnosticLevelAsync();
         _diagnosticRefresh.Tick += (_, _) => RefreshDiagnostics();
         Opened += OnFirstOpened;
@@ -166,13 +172,47 @@ internal sealed class MainWindow : Window
 
     private async Task ExitAsync()
     {
-        if (_dialog is null && await _lifecycle.ExitAsync())
+        if (_dialog is null && !_settingUpInstallation && await _lifecycle.ExitAsync())
             Close();
+    }
+
+    private async Task SetUpBrowserInstallationAsync()
+    {
+        if (!await ConfirmAsync("Enable browser installation?",
+            "TeleVault will use a stable local HTTPS address. Approve the TeleVault Viewer certificate for your Windows account. " +
+            "The service will restart. You can then install the Viewer from your browser.", "Enable"))
+            return;
+        _settingUpInstallation = true;
+        RefreshControls();
+        bool started = false;
+        try
+        {
+            await Task.Run(_service.EnableViewerInstallation, _lifecycle.Ending);
+            if (_lifecycle.Phase == DesktopPhase.Started && !await _lifecycle.StopAsync())
+                return;
+            started = await _lifecycle.StartAsync();
+        }
+        catch (OperationCanceledException) when (_lifecycle.Ending.IsCancellationRequested) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or
+            InvalidOperationException or SocketException)
+        {
+            if (!_lifecycle.Ending.IsCancellationRequested)
+                await InformAsync("Browser installation is unavailable", _lifecycle.Phase == DesktopPhase.Stopped
+                    ? "Start TeleVault once and confirm the certificate when setting up browser installation."
+                    : "The installation address could not be saved or the certificate was declined. You can retry setup.");
+        }
+        finally
+        {
+            _settingUpInstallation = false;
+            RefreshControls();
+        }
+        if (started)
+            await OpenBrowserAsync();
     }
 
     private async Task OpenBrowserAsync(Guid request = default)
     {
-        if (!_lifecycle.CanOpenBrowser || _browserInteraction is not null || _dialog is not null)
+        if (!_lifecycle.CanOpenBrowser || _browserInteraction is not null || _dialog is not null || _settingUpInstallation)
             return;
         _browserError = null;
         _openBrowser.IsEnabled = false;
@@ -248,7 +288,8 @@ internal sealed class MainWindow : Window
     {
         _status.Text = _lifecycle.CanOpenBrowser && _browserError is not null ? _browserError : _lifecycle.Status;
         _toggle.Content = _lifecycle.Phase is DesktopPhase.Started or DesktopPhase.Stopping ? "Stop" : "Start";
-        _toggle.IsEnabled = _lifecycle.CanStartOrStop && _dialog is null;
-        _openBrowser.IsEnabled = _lifecycle.CanOpenBrowser && _browserInteraction is null && _dialog is null;
+        _toggle.IsEnabled = _lifecycle.CanStartOrStop && _dialog is null && !_settingUpInstallation;
+        _openBrowser.IsEnabled = _lifecycle.CanOpenBrowser && _browserInteraction is null && _dialog is null && !_settingUpInstallation;
+        _installViewer.IsEnabled = _lifecycle.CanStartOrStop && _browserInteraction is null && _dialog is null && !_settingUpInstallation;
     }
 }

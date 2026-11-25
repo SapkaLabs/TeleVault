@@ -1,5 +1,6 @@
 using TeleVault.Platform;
 using System.Diagnostics;
+using System.Security.Cryptography.X509Certificates;
 using TeleVault.Diagnostics;
 using TeleVault.Worker;
 using TeleVault.Worker.Storage;
@@ -10,17 +11,24 @@ namespace TeleVault.Desktop;
 internal sealed class DesktopService : IDesktopService
 {
     private readonly ArchiveWorkerHost _worker;
+    private readonly LocalArchive _archive;
     private readonly DiagnosticLog _diagnostics;
     private readonly IBrowserLauncher _browser;
+    private readonly Action<X509Certificate2> _trustViewerCertificate;
     private Guid _run;
 
-    internal DesktopService(LocalArchive archive, DiagnosticLog diagnostics, IBrowserLauncher browser, IArchiveDesktopShell? shell = null)
+    internal DesktopService(LocalArchive archive, DiagnosticLog diagnostics, IBrowserLauncher browser,
+        Action<X509Certificate2> trustViewerCertificate, IArchiveDesktopShell? shell = null)
     {
+        _archive = archive;
         _diagnostics = diagnostics;
         _browser = browser;
+        _trustViewerCertificate = trustViewerCertificate;
         _worker = ArchiveWorkerHost.ForArchive(archive, Path.Combine(AppContext.BaseDirectory, "reader"),
             () => new WorkerDiagnostics(_run, _diagnostics), shell);
     }
+
+    internal void EnableViewerInstallation() => _archive.EnableViewerInstallation(_trustViewerCertificate);
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {

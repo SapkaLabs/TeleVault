@@ -29,13 +29,15 @@ internal static class BrowserAccessEndpoints
             var request = context.Request;
             var target = context.Features.Get<IHttpRequestFeature>()?.RawTarget;
             bool readOnly = HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method);
-            if (!ExactHeader(request, "Host", loopback.Host) || target is null || !target.StartsWith('/') ||
+            if ((loopback.Secure && !request.IsHttps) || !ExactHeader(request, "Host", loopback.Host) || target is null || !target.StartsWith('/') ||
                 target.StartsWith("//", StringComparison.Ordinal) || EndpointIsRemote(context) ||
                 !readOnly && !ExactHeader(request, "Origin", loopback.Origin))
             {
                 response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
+            if (loopback.Secure)
+                response.Headers.StrictTransportSecurity = "max-age=31536000";
             if (!budget.Admit())
             {
                 response.StatusCode = StatusCodes.Status429TooManyRequests;
@@ -63,7 +65,7 @@ internal static class BrowserAccessEndpoints
             }
         });
 
-        app.MapBrowserShell(assets);
+        app.MapBrowserShell(assets, loopback.Secure);
 
         app.MapGet("/api/v1/access/status", () => new { configured = administrator.Configured });
         app.MapPost("/api/v1/access/setup", async (HttpRequest request, CancellationToken cancellation) =>
@@ -116,7 +118,7 @@ internal static class BrowserAccessEndpoints
         }
     }
 
-    internal static void MapBrowserShell(this WebApplication app, string assets)
+    internal static void MapBrowserShell(this WebApplication app, string assets, bool installable)
     {
         foreach (var path in new[]
         {
@@ -132,7 +134,8 @@ internal static class BrowserAccessEndpoints
         app.MapGet("/app.js", (CancellationToken _) => Asset(assets, "app.js", "text/javascript; charset=utf-8"));
         app.MapGet("/app.css", (CancellationToken _) => Asset(assets, "app.css", "text/css; charset=utf-8"));
         app.MapGet("/media-worker.js", (CancellationToken _) => Asset(assets, "media-worker.js", "text/javascript; charset=utf-8"));
-        app.MapGet("/manifest.webmanifest", (CancellationToken _) => Asset(assets, "manifest.webmanifest", "application/manifest+json"));
+        if (installable)
+            app.MapGet("/manifest.webmanifest", (CancellationToken _) => Asset(assets, "manifest.webmanifest", "application/manifest+json"));
         app.MapGet("/viewer-192.png", (CancellationToken _) => Asset(assets, "viewer-192.png", "image/png"));
         app.MapGet("/viewer-512.png", (CancellationToken _) => Asset(assets, "viewer-512.png", "image/png"));
         var revision = new Lazy<string>(() =>

@@ -1,6 +1,7 @@
 using TeleVault.Application;
 using TeleVault.Platform;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using TeleVault.Worker.Browser;
@@ -95,10 +96,20 @@ public sealed class LocalArchive
                 app.MapArchiveChatExports(access, exports);
                 new ArchiveMediaEndpoint(originals, access).Map(app);
                 new BrowserEventStream(reader, access).Map(app);
-            }, archive.Metadata.ReadWorkspaceAccess, access => new LocalAdministrator(archive.Metadata, access, TimeProvider.System));
+            }, archive.Metadata.ReadWorkspaceAccess, access => new LocalAdministrator(archive.Metadata, access, TimeProvider.System),
+                () => ViewerOriginFor(archive.Metadata.Identity).Read());
         });
         services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());
     }
+
+    internal void EnableViewerInstallation(Action<X509Certificate2> trust)
+    {
+        if (_data.Read() is not { ArchiveReady: true, ArchiveId: { } id })
+            throw new InvalidOperationException("Start TeleVault once before setting up browser installation.");
+        ViewerOriginFor(new ArchiveIdentity(id)).Enroll(trust);
+    }
+
+    private ViewerOriginStore ViewerOriginFor(ArchiveIdentity identity) => new(_data.Secrets, identity, _protector, _files, TimeProvider.System);
 
     internal MountedArchive Open()
     {

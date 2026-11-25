@@ -21,7 +21,7 @@ public sealed class BrowserShellTests
                 await File.WriteAllTextAsync(Path.Combine(assets.FullName, asset), "synthetic " + asset);
             await using var app = WebApplication.CreateSlimBuilder().Build();
             app.UseRouting();
-            app.MapBrowserShell(assets.FullName);
+            app.MapBrowserShell(assets.FullName, installable: true);
             app.UseEndpoints(_ => { });
             var request = ((IApplicationBuilder)app).Build();
 

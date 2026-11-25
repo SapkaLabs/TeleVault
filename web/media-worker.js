@@ -27,7 +27,7 @@ async function navigate(request) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark"><title>TeleVault · Worker unavailable</title>
     <main><h1>TeleVault worker is unavailable</h1>
-    <p>Start TeleVault, then choose Open browser in the desktop app.</p>
+    <p>Start the TeleVault desktop app, then try again here.</p>
     <p><a href="">Try again</a></p></main></html>`, {
     status: 503,
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",

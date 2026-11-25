@@ -8,6 +8,10 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.IO.Compression;
+using System.IO.Pipelines;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -29,18 +33,143 @@ public sealed class ApplicationIsolationTests
     private const long Message = 17;
 
     [TestMethod]
-    public async Task DirectViewerLinkSurvivesSignInAndRequiresTheRightAccountGrant()
+    public async Task InstalledViewerReusesItsAuthenticatedOriginAcrossWorkerRuns()
+    {
+        using var fixture = new ArchiveFixture();
+        var protector = new FixtureViewerProtector();
+        var files = new FixtureArchiveFiles();
+        var identity = fixture.Metadata.Identity;
+        var clock = new ArchiveFixture.FixedClock(fixture.DashboardTime);
+        var store = new ViewerOriginStore(fixture.Root, identity, protector, files, clock);
+        Assert.IsNull(store.Read());
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => store.Enroll(_ => throw new InvalidOperationException("Trust declined")));
+        Assert.IsNull(store.Read());
+        string? trusted = null;
+        store.Enroll(publicCertificate =>
+        {
+            Assert.IsFalse(publicCertificate.HasPrivateKey);
+            Assert.IsFalse(publicCertificate.Extensions.OfType<X509BasicConstraintsExtension>().Single().CertificateAuthority);
+            trusted = publicCertificate.Thumbprint;
+        });
+        using var first = store.Read()!;
+        using var second = new ViewerOriginStore(fixture.Root, identity, protector, files, clock).Read()!;
+        Assert.AreEqual(first.HostName, second.HostName);
+        Assert.AreEqual(first.Port, second.Port);
+        Assert.AreEqual(trusted, first.Certificate.Thumbprint);
+        Assert.AreEqual(trusted, second.Certificate.Thumbprint);
+        Assert.IsTrue(second.Certificate.HasPrivateKey);
+        Assert.IsTrue(second.Certificate.MatchesHostname(second.HostName, allowWildcards: false, allowCommonName: false));
+        Assert.IsFalse(second.Certificate.MatchesHostname("another.localhost", allowWildcards: false, allowCommonName: false));
+
+        string address;
+        using (var initial = new OwnerLoopback(first))
+        {
+            address = initial.Origin;
+            Assert.StartsWith("https://", address);
+            Assert.ThrowsExactly<IOException>(() => new OwnerLoopback(second));
+        }
+        using (var resumed = new OwnerLoopback(second))
+            Assert.AreEqual(address, resumed.Origin);
+
+        using var publicCertificate = X509CertificateLoader.LoadCertificate(first.Certificate.RawData);
+        var trust = new X509ChainPolicy
+        {
+            TrustMode = X509ChainTrustMode.CustomRootTrust,
+            RevocationMode = X509RevocationMode.NoCheck,
+            VerificationTime = clock.GetUtcNow().UtcDateTime,
+        };
+        trust.CustomTrustStore.Add(publicCertificate);
+        var clientBytes = new Pipe();
+        var serverBytes = new Pipe();
+        await using var server = new SslStream(new HandshakeStream(clientBytes.Reader, serverBytes.Writer));
+        await using var client = new SslStream(new HandshakeStream(serverBytes.Reader, clientBytes.Writer));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(server.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = second.Certificate }, deadline.Token),
+            client.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = second.HostName, CertificateChainPolicy = trust }, deadline.Token));
+        Assert.IsTrue(client.IsAuthenticated && server.IsEncrypted);
+
+        var afterExpiry = new ArchiveFixture.FixedClock(fixture.DashboardTime.AddYears(1).AddDays(1));
+        var renewal = new ViewerOriginStore(fixture.Root, identity, protector, files, afterExpiry);
+        Assert.IsNull(renewal.Read());
+        renewal.Enroll(_ => { });
+        using var renewed = renewal.Read()!;
+        Assert.AreEqual(first.Port, renewed.Port);
+        Assert.AreEqual(first.HostName, renewed.HostName);
+        Assert.AreNotEqual(first.Certificate.Thumbprint, renewed.Certificate.Thumbprint);
+    }
+
+    // Connect both TLS endpoints in memory without starting a host or changing Windows trust.
+    private sealed class HandshakeStream(PipeReader reader, PipeWriter writer) : Stream
+    {
+        private readonly Stream _read = reader.AsStream();
+        private readonly Stream _write = writer.AsStream();
+
+        public override bool CanRead => true;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => _read.Read(buffer, offset, count);
+        public override void Write(byte[] buffer, int offset, int count) => _write.Write(buffer, offset, count);
+        public override void Flush() => _write.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) => _write.FlushAsync(cancellationToken);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => _read.ReadAsync(buffer, cancellationToken);
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => _write.WriteAsync(buffer, cancellationToken);
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _read.Dispose();
+                _write.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+
+    private sealed class FixtureViewerProtector : ISecretProtector
+    {
+        private readonly Dictionary<Guid, (byte[] Payload, byte[] Binding)> _records = [];
+
+        public byte[] Protect(byte[] payload, byte[] binding)
+        {
+            var key = Guid.NewGuid();
+            _records.Add(key, (payload.ToArray(), binding.ToArray()));
+            return key.ToByteArray();
+        }
+
+        public byte[] Unprotect(byte[] payload, byte[] binding)
+        {
+            var record = _records[new Guid(payload)];
+            if (!record.Binding.AsSpan().SequenceEqual(binding))
+                throw new CryptographicException("Wrong synthetic owner");
+            return record.Payload.ToArray();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task DirectViewerLinkSurvivesSignInAndRequiresTheRightAccountGrant(bool stable)
     {
         using var fixture = new ArchiveFixture();
         fixture.CaptureRichReplies();
         fixture.CaptureChatGroups();
-        using var binding = new OwnerLoopback();
+        var originStore = new ViewerOriginStore(fixture.Root, fixture.Metadata.Identity, new FixtureViewerProtector(),
+            new FixtureArchiveFiles(), new ArchiveFixture.FixedClock(fixture.DashboardTime));
+        if (stable)
+            originStore.Enroll(_ => { });
+        using var origin = originStore.Read();
+        using var binding = new OwnerLoopback(origin);
         var account = fixture.First.Scope.AccountId;
         long chat = fixture.FirstChat;
         var (unshared, unsharedChat) = fixture.Seed(WorkspaceA, 103, "Unshared Viewer");
         string link = $"/{account}/{chat}/messages/{Message}";
         const string shell = "<!doctype html><title>Synthetic Viewer</title>";
         await File.WriteAllTextAsync(Path.Combine(fixture.Root, "index.html"), shell);
+        await File.WriteAllTextAsync(Path.Combine(fixture.Root, "manifest.webmanifest"), "{}");
         var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime),
             (_, _) => new WorkspaceAccess(WorkspaceRole.Owner, 1, [account]));
         var administrator = fixture.ConfigureAdministrator(access);
@@ -63,10 +192,18 @@ public sealed class ApplicationIsolationTests
         string Anchor(long chatId) => JsonSerializer.Serialize(new { page = "around", anchor = new { chat = chatId, message = Message } });
         string own = Timeline(account, chat);
         Assert.AreEqual((StatusCodes.Status200OK, shell), await RequestAsync(HttpMethods.Get, link));
+        var manifest = await RequestAsync(HttpMethods.Get, "/manifest.webmanifest");
+        Assert.AreEqual(stable ? StatusCodes.Status200OK : StatusCodes.Status404NotFound, manifest.Status);
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Post, own, Anchor(chat)));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, $"{own}/history-counts"));
 
-        var login = await RequestAsync(HttpMethods.Post, "/api/v1/access/login", JsonSerializer.Serialize(new { password = ArchiveFixture.ExportPassword }));
+        const string signIn = "/api/v1/access/login";
+        string credential = JsonSerializer.Serialize(new { password = ArchiveFixture.ExportPassword });
+        if (stable)
+            Assert.AreEqual(StatusCodes.Status403Forbidden, (await RequestAsync(HttpMethods.Post, signIn, credential, https: false)).Status);
+        Assert.AreEqual(StatusCodes.Status403Forbidden, (await RequestAsync(HttpMethods.Post, signIn, credential,
+            originHeader: "https://another.localhost")).Status);
+        var login = await RequestAsync(HttpMethods.Post, signIn, credential);
         Assert.AreEqual(StatusCodes.Status200OK, login.Status);
         using var authorized = JsonDocument.Parse(login.Body);
         string grant = authorized.RootElement.GetProperty("bearer").GetString()!;
@@ -151,7 +288,8 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Post, own, Anchor(chat), grant));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, $"{own}/history-counts", grant: grant));
 
-        async Task<(int Status, string Body)> RequestAsync(string method, string path, string? json = null, string? grant = null)
+        async Task<(int Status, string Body)> RequestAsync(string method, string path, string? json = null, string? grant = null,
+            bool? https = null, string? originHeader = null)
         {
             using var scope = app.Services.CreateScope();
             using var response = new MemoryStream();
@@ -164,7 +302,8 @@ public sealed class ApplicationIsolationTests
             context.Request.Path = querySeparator < 0 ? path : path[..querySeparator];
             context.Request.QueryString = querySeparator < 0 ? QueryString.Empty : new(path[querySeparator..]);
             context.Request.Host = new(binding.Host);
-            context.Request.Headers.Origin = binding.Origin;
+            context.Request.Scheme = (https ?? stable) ? "https" : "http";
+            context.Request.Headers.Origin = originHeader ?? binding.Origin;
             if (grant is not null)
                 context.Request.Headers.Authorization = $"Bearer {grant}";
             if (json is not null)
