@@ -125,6 +125,13 @@ function LocationSnapshot({ account, media, coordinates, positionAt, observed, w
   </figure>;
 }
 
+function LinkPreviewImage({ account, image }: { account: ChatScope["account"]; image: Media }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <p className="note" role="status">Preview image unavailable</p>;
+  return <img src={mediaUrl(account, image.id, true)} loading="lazy" decoding="async" alt="Captured link preview"
+    width={image.width ?? undefined} height={image.height ?? undefined} onError={() => setFailed(true)} />;
+}
+
 export function MessageCard({ detail, observed, changed, media, account, ready, poll, latestLocation = false, earlierMap, now = Date.now }: {
   detail: ArchivedDetail; observed?: number | null; changed?: boolean; media: Media[];
   account: ChatScope["account"]; ready: boolean; poll?: PollHistoryAccess; now?: () => number;
@@ -191,15 +198,14 @@ export function MessageCard({ detail, observed, changed, media, account, ready, 
       </div>;
     }
     case "web_preview": {
-      const image = detail.image_position === null ? null : media[detail.image_position];
+      const image = detail.image_position === null ? undefined : media.find(item => item.position === detail.image_position);
       const href = capturedPageLink(detail.url);
       return <div className="message-card link-preview" aria-label="Captured link preview">
         <span className="message-card-label">{detail.site ?? "Link preview"}</span>
         {detail.title && <p className="message-card-title">{detail.title}</p>}
         {detail.description && <p>{detail.description}</p>}
         {image?.state === "available" && ready && image.preview?.startsWith("image/") ?
-          <img src={mediaUrl(account, image.id, true)} loading="lazy" alt="Captured link preview"
-            width={image.width ?? undefined} height={image.height ?? undefined} /> :
+          <LinkPreviewImage key={`${account}/${image.id}`} account={account} image={image} /> :
           detail.image_position !== null && <p className="note">Preview image unavailable</p>}
         {!detail.title && !detail.description && !href && <p className="note">Preview details unavailable</p>}
         {changed && observed != null && <p className="note">Preview change observed {dateTime(observed)}</p>}

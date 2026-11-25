@@ -2173,14 +2173,20 @@ test("Polls and special attachment cards show captured values with no remote con
 test("Link preview HTML uses only an authorized archive image and escapes stored text", async () => {
   const { MessageCard } = await logic;
   const detail = { kind: "web_preview", site: "Example", title: "<img src=https://remote.test/unsafe>", description: "Proof",
-    url: "https://example.test/story", image_position: 0 };
-  const draw = ready => renderToStaticMarkup(createElement(MessageCard, { account: 5, ready, detail, changed: true,
-    observed: 1_700_000_000, media: [{ id: 42, preview: "image/jpeg", state: "available" }] }));
+    url: "https://example.test/story", image_position: 1 };
+  const draw = (ready, state = "available") => renderToStaticMarkup(createElement(MessageCard, { account: 5, ready, detail, changed: true,
+    observed: 1_700_000_000, media: [
+      { id: 42, position: 1, preview: "image/jpeg", state },
+      { id: 43, position: 2, preview: "image/png", state: "available" },
+    ] }));
   assert.match(draw(true), /src="\/api\/v1\/accounts\/5\/media\/42\?preview=1"/);
+  assert.doesNotMatch(draw(true), /accounts\/5\/media\/43/);
   assert.match(draw(true), /Preview change observed/);
   assert.doesNotMatch(draw(true), /<img src="?https:\/\/remote.test/);
   assert.match(draw(false), /Preview image unavailable/);
   assert.doesNotMatch(draw(false), /<img/);
+  assert.match(draw(true, "repair"), /Preview image unavailable/);
+  assert.doesNotMatch(draw(true, "repair"), /<img/);
 });
 
 test("A copied message link uses the signed-in issue and resolve endpoints and has a selectable clipboard fallback", async t => {
