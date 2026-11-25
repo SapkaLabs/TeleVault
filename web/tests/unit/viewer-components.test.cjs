@@ -12,6 +12,7 @@ const components = build({
       export { DisplayTimeProvider } from "./display-time";
       export { EditMarker } from "./edit-marker";
       export { ChatActionsMenu, ViewerMenu } from "./viewer-menu";
+      export { lightboxQueue, MediaLightbox } from "./media-lightbox";
       export { MediaList } from "./reader-context";
       export { MessageCard } from "./message-card";
       export { PinStrip } from "./pinned-messages";
@@ -36,7 +37,7 @@ const chatEndpoint = "/api/v1/reader/accounts/7/chats/92";
 function mount(t) {
   const { window } = new JSDOM('<div id="fixture"></div>', { url: "https://synthetic.localhost/7/92" });
   const { document } = window;
-  const globals = { window, document, HTMLElement: window.HTMLElement, Element: window.Element,
+  const globals = { window, document, HTMLElement: window.HTMLElement, HTMLMediaElement: window.HTMLMediaElement, Element: window.Element,
     Node: window.Node, IS_REACT_ACT_ENVIRONMENT: true };
   const original = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   Object.assign(globalThis, globals);
@@ -85,6 +86,16 @@ function timelineLayout(window) {
       const top = index === -1 ? 0 : index * 40 - frame.scrollTop;
       return new window.DOMRect(0, top, 320, index === -1 ? 80 : 40);
     } },
+  });
+}
+
+function dialogLayout(window) {
+  Object.defineProperties(window.HTMLDialogElement.prototype, {
+    showModal: { value() { this.open = true; }, configurable: true },
+    close: { value() { this.open = false; }, configurable: true },
+  });
+  Object.defineProperty(window.HTMLElement.prototype, "getClientRects", {
+    value() { return [new window.DOMRect(0, 0, 20, 20)]; }, configurable: true,
   });
 }
 
@@ -147,6 +158,88 @@ test("The conversation renders chronological sender runs and keeps the restored 
   assert.equal(restoredRow.getBoundingClientRect().top, 5);
   assert.equal(frame.querySelector(".page-messages"), null);
   assert.match(frame.querySelector(".timeline-boundary").textContent, /Earlier Telegram messages may be unavailable/);
+});
+
+test("Captured history opens at the edited message, pages from the first capture, and restores the edit control", async t => {
+  const { Conversation, DisplayTimeProvider, readRoute } = await components;
+  const { document, window, render } = mount(t);
+  timelineLayout(window);
+  const scrolled = [];
+  const frames = [];
+  window.HTMLElement.prototype.scrollIntoView = function () { scrolled.push(this); };
+  window.requestAnimationFrame = callback => frames.push(callback);
+  const note = message(17, "2025-11-25T05:03:00Z", "Robin", "person:101");
+  const oldMedia = { id: 21, name: "draft.jpg", state: "unavailable", kind: "photo", preview: null };
+  const newMedia = { id: 22, name: "final.jpg", state: "available", kind: "photo", preview: "image/jpeg" };
+  const first = { id: 41, text: "Draft schedule", sent_at: note.sent_at, edited_at: note.sent_at,
+    seen_at: note.sent_at + 10, sender: note.sender, provenance: "live", resolution: "confirmed", deleted: false,
+    media_signature: "draft", media: [oldMedia] };
+  const rewritten = { ...first, id: 42, text: "Final schedule", seen_at: first.seen_at + 10 };
+  const formatted = { ...rewritten, id: 43, seen_at: rewritten.seen_at + 10,
+    entities: [{ kind: "bold", offset: 0, length: 5, value: null }] };
+  const replaced = { ...formatted, id: 44, seen_at: formatted.seen_at + 10, media_signature: "final", media: [newMedia] };
+  const row = { ...note, text: replaced.text, observation: replaced.id, edited_at: replaced.seen_at, revisions: 4 };
+  const endpoint = `${chatEndpoint}/messages/17`;
+  const requested = [];
+  const historyPages = new Map([
+    [`${endpoint}/history?around=44`, { revisions: [formatted, replaced], next: null, has_earlier: true }],
+    [`${endpoint}/history`, { revisions: [first, rewritten, formatted], next: 43 }],
+    [`${endpoint}/history?after=43`, { revisions: [replaced], next: null }],
+  ]);
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.headers.Authorization, `Bearer ${grant}`);
+    if (url === `${chatEndpoint}/topics`) return Response.json({ forum: false, topics: [] });
+    if (url === `${chatEndpoint}/pins?current=true`) return Response.json({ total: 0, current: 0, pins: [], next: null });
+    if (url === `${endpoint}/previous-edit?current=44`)
+      return Response.json({ previous: { text: formatted.text, observed_at: formatted.seen_at } });
+    const page = historyPages.get(url);
+    if (page) {
+      requested.push(url);
+      return Response.json({ account: scope.account, anchor: row.anchor, current_observation: replaced.id,
+        first_seen_edited: true, ...page });
+    }
+    assert.equal(url, chatEndpoint);
+    return Response.json({ ...scope, rows: [row], older: false, newer: false, newest: row.anchor, migration: null,
+      summary: { ...scope, account_name: "Workshop archive", name: "Planning group", peer_kind: "group",
+        selected: true, desired_revision: 1, applied_revision: 1 } });
+  });
+  const route = readRoute("/7/92");
+  await render(createElement(DisplayTimeProvider, { children: () => createElement(Conversation, conversationProps(route)) }));
+  const edited = document.querySelector(".edit-marker button");
+  const click = element => act(async () => element.click());
+  const panel = () => document.querySelector(".reader-context");
+  const rows = () => [...panel().querySelectorAll(".revision-list > li")];
+  const button = label => [...panel().querySelectorAll("button")].find(element => element.textContent === label);
+  await click(edited);
+  assert.equal(panel().querySelector("h2").textContent, "Captured history");
+  assert.equal(document.activeElement.closest(".revision-list") !== null, true, "The history receives focus");
+  assert.equal(document.activeElement.dataset.highlight, "true");
+  assert.deepEqual(scrolled.map(element => element.dataset.highlight), ["true"]);
+  assert.match(panel().querySelector(".history-coverage").textContent,
+    /already edited when first captured.*Earlier or intermediate changes may be missing/);
+  assert.match(rows()[1].textContent, /Current archived state.*Selected observation/);
+
+  await click(button("Show history from the beginning"));
+  assert.equal(rows().length, 3);
+  await click(button("More observations"));
+  const [initial, textEdit, formattingEdit, mediaEdit] = rows();
+  assert.match(initial.textContent, /Draft schedule/);
+  assert.match(textEdit.textContent, /Text changed/);
+  assert.match(formattingEdit.textContent, /Formatting changed/);
+  assert.equal(formattingEdit.querySelector(".message-body strong").textContent, "Final");
+  assert.match(mediaEdit.textContent, /Attachments changed/);
+  assert.match(mediaEdit.textContent, /final\.jpg/);
+  assert.equal(button("More observations"), undefined);
+  assert.deepEqual(requested, [...historyPages.keys()]);
+
+  await click(textEdit.querySelector("button[aria-expanded]"));
+  assert.equal(textEdit.querySelector("del").textContent, "Draft");
+  assert.equal(textEdit.querySelector("ins").textContent, "Final");
+  assert.match(textEdit.querySelector('[aria-label="Earlier captured version"]').textContent, /Original was not captured/);
+  await click(button("Back to conversation"));
+  await act(async () => { for (const callback of frames.splice(0)) callback(0); });
+  assert.equal(panel(), null);
+  assert.equal(document.activeElement === edited, true, "Focus returns to the edit control");
 });
 
 test("Service events keep their source identity and only verified migrations provide navigation", async t => {
@@ -217,10 +310,7 @@ test("Service events keep their source identity and only verified migrations pro
 test("The pin strip pages captured history and opens an older forum message in its source topic", async t => {
   const { DisplayTimeProvider, PinStrip } = await components;
   const { document, window, render } = mount(t);
-  Object.defineProperties(window.HTMLDialogElement.prototype, {
-    showModal: { value() { this.open = true; }, configurable: true },
-    close: { value() { this.open = false; }, configurable: true },
-  });
+  dialogLayout(window);
   const observed_at = Date.parse("2025-11-25T05:03:00Z") / 1000;
   const pin = (id, message, fields) => ({ id, anchor: { chat: scope.chat, message }, observed_at,
     active: true, available: true, deleted: false, preview: null, media_kind: null, topic: 71, ...fields });
@@ -269,6 +359,131 @@ test("The pin strip pages captured history and opens an older forum message in i
   assert.equal(document.querySelector("dialog"), null);
   assert.equal(document.activeElement, allPins);
   assert.equal(fetch.mock.callCount(), 3);
+});
+
+test("The media lightbox traps focus, navigates authorized previews, and returns to the source message", async t => {
+  const { DisplayTimeProvider, lightboxQueue, MediaLightbox } = await components;
+  const { document, window, render } = mount(t);
+  dialogLayout(window);
+  const renderErrors = t.mock.method(console, "error");
+  const sent_at = Date.parse("2025-11-25T05:03:00Z") / 1000;
+  const item = (id, name, kind, preview, fields = {}) => ({ anchor: { chat: scope.chat, message: id + 10 },
+    sender: "Robin", sent_at, deleted_at: null, caption: null,
+    media: { id, name, kind, preview, state: "available" }, ...fields });
+  const photo = item(21, "plan.jpg", "photo", "image/jpeg");
+  const round = item(22, "round.mp4", "round_video", "video/mp4");
+  const gif = item(23, "motion.gif", "animation", "image/gif");
+  const video = item(24, "walkthrough.mp4", "video", "video/mp4", {
+    topic: 71, caption: "Prototype walkthrough", deleted_at: sent_at + 60,
+  });
+  const targets = [];
+  function Gallery() {
+    const [selection, select] = useState(null);
+    return createElement("div", null, createElement("button", { "data-route-focus": "gallery-preview-21",
+      onClick: event => select({ ...lightboxQueue([photo, round, gif, video], 21), trigger: event.currentTarget }),
+    }, "Open photo"), selection && createElement(MediaLightbox, { account: scope.account, selection,
+      close: () => select(null), show: (anchor, topic) => targets.push({ anchor, topic }),
+    }));
+  }
+  await render(createElement(DisplayTimeProvider, { children: () => createElement(Gallery) }));
+  const trigger = document.querySelector("[data-route-focus]");
+  const dialog = () => document.querySelector("dialog");
+  const title = () => dialog().querySelector("h2").textContent;
+  const control = label => [...dialog().querySelectorAll("button")].find(button => button.textContent === label);
+  const click = button => act(async () => button.click());
+  const press = (key, shiftKey = false) => act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent(
+    "keydown", { key, shiftKey, bubbles: true, cancelable: true })));
+  await click(trigger);
+  assert.equal(title(), "plan.jpg");
+  assert.equal(document.activeElement.textContent, "Close preview");
+  await press("Tab", true);
+  assert.equal(document.activeElement.textContent, "Show in chat");
+  await press("Tab");
+  assert.equal(document.activeElement.textContent, "Close preview");
+  await press("ArrowRight");
+  assert.equal(title(), "motion.gif");
+  assert.ok(control("Play GIF"));
+  await press("ArrowRight");
+  assert.equal(title(), "walkthrough.mp4");
+  assert.match(dialog().textContent, /Robin.*Observed deleted.*Prototype walkthrough/);
+  assert.equal(dialog().querySelector("video").getAttribute("src"), "/api/v1/accounts/7/media/24?preview=1");
+  await press("ArrowLeft");
+  assert.equal(title(), "motion.gif");
+  await press("Escape");
+  // A native dialog emits cancel after Escape. The synthetic DOM does not perform that default action.
+  await act(async () => dialog().dispatchEvent(new window.Event("cancel", { cancelable: true })));
+  assert.equal(dialog(), null);
+  assert.equal(document.activeElement === trigger, true);
+
+  await click(trigger);
+  await press("ArrowRight");
+  await press("ArrowRight");
+  await click(control("Show in chat"));
+  assert.deepEqual(targets, [{ anchor: video.anchor, topic: 71 }]);
+  assert.equal(dialog(), null);
+  assert.equal(document.activeElement === trigger, true);
+  assert.deepEqual(renderErrors.mock.calls.map(call => call.arguments), []);
+});
+
+test("Chat information toggles from either control and opens scoped archive shortcuts", async t => {
+  const { Conversation, DisplayTimeProvider, readRoute } = await components;
+  const { document, window, render } = mount(t);
+  timelineLayout(window);
+  window.HTMLElement.prototype.scrollIntoView = () => {};
+  const frames = [];
+  window.requestAnimationFrame = callback => frames.push(callback);
+  const earliest = message(11, "2025-11-25T04:58:00Z", "Robin", "person:101");
+  const latest = message(17, "2025-11-25T05:03:00Z", "Robin", "person:101");
+  const reads = [];
+  const shortcuts = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.headers.Authorization, `Bearer ${grant}`);
+    if (url === `${chatEndpoint}/topics`) return Response.json({ forum: false, topics: [] });
+    if (url === `${chatEndpoint}/pins?current=true`) return Response.json({ total: 0, current: 0, pins: [], next: null });
+    if (url === `${chatEndpoint}/information?`) return Response.json({ account: "Workshop archive", oldest: earliest.anchor,
+      topic: null, topic_title: null, history_counts: { edited: 2, deleted: 1 },
+      counts: { chats: 1, messages: 8, media: 3, originals: 2, original_bytes: 1024, oldest_sent_at: earliest.sent_at },
+      peer: { name: "Planning group", kind: "group", telegram_id: "901", username: "studio_plans",
+        bio: "Plans and sketches", participants: 12, avatar: null, has_photos: false } });
+    assert.equal(url, chatEndpoint);
+    const request = JSON.parse(options.body);
+    reads.push(request);
+    return Response.json({ ...scope, rows: request.page === "around" ? [earliest, latest] : [latest],
+      older: false, newer: false, newest: latest.anchor, migration: null,
+      summary: { ...scope, account_name: "Workshop archive", name: "Planning group", peer_kind: "group",
+        selected: true, desired_revision: 1, applied_revision: 1 } });
+  });
+  const route = readRoute("/7/92");
+  await render(createElement(DisplayTimeProvider, { children: () => createElement(Conversation, conversationProps(route, {
+    openGallery: () => shortcuts.push("media"), openHistoryFilter: filter => shortcuts.push(filter),
+  })) }));
+  const header = document.querySelector(".conversation-name");
+  const details = document.querySelector(".conversation-actions button");
+  const panel = () => document.querySelector(".reader-context");
+  const button = label => [...panel().querySelectorAll("button")].find(element => element.textContent === label);
+  const click = element => act(async () => element.click());
+  const flushFrames = () => act(async () => { for (const callback of frames.splice(0)) callback(0); });
+  await click(header);
+  assert.equal(header.getAttribute("aria-expanded"), "true");
+  assert.equal(details.getAttribute("aria-expanded"), "true");
+  assert.equal(document.activeElement.textContent, "Chat details");
+  for (const text of ["Planning group", "Group · 12 members", "Workshop archive", "@studio_plans", "Plans and sketches",
+    "901", "8 messages · 3 attachments", "Verified originals"]) assert.ok(panel().textContent.includes(text), text);
+  await click(header);
+  await flushFrames();
+  assert.equal(panel(), null);
+  assert.equal(document.activeElement === header, true);
+
+  await click(details);
+  await click(button("Edited messages in chat (2)"));
+  await click(button("Deleted messages in chat (1)"));
+  await click(button("Shared media"));
+  assert.deepEqual(shortcuts, ["edited", "deleted", "media"]);
+  await click(button("Oldest captured message"));
+  await flushFrames();
+  assert.equal(panel(), null);
+  assert.deepEqual(reads.at(-1), { page: "around", anchor: earliest.anchor, seen_through: latest.anchor });
+  assert.equal(document.querySelector('[data-message="92:11"] .message-body').textContent, earliest.text);
 });
 
 test("Viewer and chat menus show actual grants and contextual routes and return focus when dismissed", async t => {

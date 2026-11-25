@@ -101,6 +101,6 @@ export function MediaLightbox({ account, selection, close, show, tagLink }: {
     </div>
     <p className="note">{item.sender ?? "Unknown sender"} · {dateTime(item.sent_at)}</p>
     {item.deleted_at !== null && <p className="note">Observed deleted {dateTime(item.deleted_at)}</p>}
-    {item.caption && <RichText key={media.id} text={item.caption} entities={item.entities} tagLink={tagLink} />}
+    {item.caption && <RichText key={`caption-${media.id}`} text={item.caption} entities={item.entities} tagLink={tagLink} />}
   </dialog>;
 }
