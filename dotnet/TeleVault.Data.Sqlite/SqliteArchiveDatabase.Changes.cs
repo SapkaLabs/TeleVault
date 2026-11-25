@@ -7,7 +7,7 @@ internal sealed partial class SqliteArchiveDatabase
 {
     private const int ChangePageSize = 24;
     private const int UnseenLimit = 101;
-    private const string ChangeQuery = """
+    private const string ChangeQuery = $"""
         WITH changes AS (
             SELECT batch.ObservedAt AS At, observation.Id AS CommitId, 0 AS Ordinal,
                 CASE WHEN observation.Deleted THEN 2 ELSE 1 END AS Kind,
@@ -28,6 +28,7 @@ internal sealed partial class SqliteArchiveDatabase
                 AND message.Id = observation.MessageId
             JOIN Peer AS peer ON peer.WorkspaceId = message.WorkspaceId AND peer.AccountId = message.AccountId AND peer.Id = message.PeerId
             WHERE batch.WorkspaceId = $workspace AND batch.AccountId = $account AND ($peer IS NULL OR peer.Id = $peer)
+                AND ($chatGrantUser IS NULL OR peer.Id IN ({GrantedChatIds}))
                 AND ($seen IS NULL OR observation.Id > $seen) AND (observation.Deleted = 1 OR observation.EditedAt IS NOT NULL)
                 AND ($since IS NULL OR batch.ObservedAt >= $since) AND ($before IS NULL OR batch.ObservedAt <= $before)
                 AND (($kind IN (0,2) AND observation.Deleted = 1) OR
@@ -54,6 +55,7 @@ internal sealed partial class SqliteArchiveDatabase
             WHERE transcript.WorkspaceId = $workspace AND transcript.AccountId = $account AND transcript.State = 1
                 AND ($seen IS NULL OR transcript.Id > $seen)
                 AND ($peer IS NULL OR peer.Id = $peer) AND $kind IN (0,3)
+                AND ($chatGrantUser IS NULL OR peer.Id IN ({GrantedChatIds}))
                 AND ($since IS NULL OR transcript.ObservedAt >= $since) AND ($before IS NULL OR transcript.ObservedAt <= $before)
             UNION ALL
             SELECT batch.ObservedAt, reaction.BatchId, reaction.Ordinal, 4, peer.Id, reaction.SourceId, peer.Name,
@@ -77,6 +79,7 @@ internal sealed partial class SqliteArchiveDatabase
             WHERE batch.WorkspaceId = $workspace AND batch.AccountId = $account AND reaction.Earlier = 1
                 AND ($seen IS NULL OR reaction.BatchId > $seen)
                 AND ($peer IS NULL OR peer.Id = $peer) AND $kind IN (0,4)
+                AND ($chatGrantUser IS NULL OR peer.Id IN ({GrantedChatIds}))
                 AND ($since IS NULL OR batch.ObservedAt >= $since) AND ($before IS NULL OR batch.ObservedAt <= $before)
                 AND EXISTS (
                     SELECT 1 FROM json_each(previous.Counts) AS oldCount
@@ -89,9 +92,9 @@ internal sealed partial class SqliteArchiveDatabase
         """;
 
     public ReaderChangeResults ReadChangeRows(ArchiveDbContext db, AccountArchive scope, long? chat, ReaderChangeKind kind,
-        long? since, ReaderChangeCursor? before, long? seen)
+        long? since, ReaderChangeCursor? before, long? seen, long? selectedChatsUser)
     {
-        using var command = ScopedReadCommand(db, scope, chat);
+        using var command = ScopedReadCommand(db, scope, chat, selectedChatsUser);
         command.Parameters.AddWithValue("$kind", (int)kind);
         command.Parameters.AddWithValue("$since", (object?)since ?? DBNull.Value);
         command.Parameters.AddWithValue("$before", (object?)before?.ObservedAt ?? DBNull.Value);

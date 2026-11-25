@@ -5,11 +5,13 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
-    public ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic) => _database.Read(db =>
+    public ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic,
+        long? applicationUser = null) => _database.Read(db =>
     {
         var summary = RequireChat(db, scope, chat);
         var chatPeer = new PeerId(chat);
-        var (peer, name, kind, source) = ResolveProfileSubject(db, scope, chatPeer, message);
+        var permitted = PermittedPeers(db, scope, applicationUser);
+        var (peer, name, kind, source) = ResolveProfileSubject(db, scope, chatPeer, message, permitted);
         var profile = peer is null ? null : db.InAccount<ArchivedPeerProfile>(scope).Where(row => row.PeerId == peer.Id)
             .OrderByDescending(row => row.Id).FirstOrDefault();
         var pictures = db.InAccount<ArchivedPeerPhoto>(scope).Where(row => peer != null && row.PeerId == peer.Id);
@@ -20,7 +22,7 @@ internal sealed partial class ArchiveOperations
             source?.Value.ToString(CultureInfo.InvariantCulture), peer?.TelegramUsername, profile?.Bio,
             profile?.Participants ?? peer?.TelegramParticipants, picture?.SourcePhoto > 0 ? picture.Thumbnail : null,
             peer is not null && (picture?.SourcePhoto > 0 || pictures.Any(row => row.SourcePhoto > 0)));
-        var route = message is null ? ReadRoute(db, scope, chat) : null;
+        var route = message is null ? ReadRoute(db, scope, chat, permitted) : null;
         var oldest = route is null ? null : ConversationEdge(InTopic(Conversation(db, route), chat, selected), route, oldest: true)?.Anchor;
         var topicTitle = selected is { } topicId
             ? db.InAccount<ArchivedForumTopic>(scope).Where(row => row.PeerId == chatPeer && row.Topic == topicId)
@@ -31,7 +33,8 @@ internal sealed partial class ArchiveOperations
             HistoryCounts: route is null ? null : HistoryCounts(ChangedConversation(db, route)));
     });
 
-    public ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot)
+    public ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot,
+        long? applicationUser = null)
     {
         const int size = 24;
         if (before is <= 0 || snapshot is <= 0 || snapshot is { } bound && (before is not { } cursor || cursor >= bound))
@@ -39,7 +42,7 @@ internal sealed partial class ArchiveOperations
         return _database.Read(db =>
         {
             RequireChat(db, scope, chat);
-            var (peer, _, _, _) = ResolveProfileSubject(db, scope, new(chat), message);
+            var (peer, _, _, _) = ResolveProfileSubject(db, scope, new(chat), message, PermittedPeers(db, scope, applicationUser));
             if (peer is null)
                 return snapshot is null ? new ReaderProfilePhotos(0, [], null) : throw MissingTarget();
             var rows = db.InAccount<ArchivedPeerPhoto>(scope).Where(row => row.PeerId == peer.Id);
@@ -68,12 +71,12 @@ internal sealed partial class ArchiveOperations
     }
 
     private static (Peer? Peer, string Name, ReaderPeerKind? Kind, SourcePeerId? Source) ResolveProfileSubject(
-        ArchiveDbContext db, AccountArchive scope, PeerId chat, long? message)
+        ArchiveDbContext db, AccountArchive scope, PeerId chat, long? message, IQueryable<Peer>? permitted)
     {
-        var peers = db.InAccount<Peer>(scope);
+        var peers = permitted ?? db.InAccount<Peer>(scope);
         if (message is null)
         {
-            var peer = peers.Single(row => row.Id == chat);
+            var peer = peers.SingleOrDefault(row => row.Id == chat) ?? throw MissingTarget();
             return (peer, peer.Name, (ReaderPeerKind)peer.Kind, peer.SourceId);
         }
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(message.Value);

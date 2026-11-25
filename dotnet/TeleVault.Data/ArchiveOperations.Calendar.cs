@@ -6,7 +6,8 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
-    public ReaderCalendar ReadReaderCalendar(AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic)
+    public ReaderCalendar ReadReaderCalendar(AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic,
+        long? applicationUser = null)
     {
         var first = new DateOnly(month.Year, month.Month, 1);
         int count = DateTime.DaysInMonth(first.Year, first.Month);
@@ -18,7 +19,7 @@ internal sealed partial class ArchiveOperations
         return _database.Read(db =>
         {
             RequireChat(db, scope, chat);
-            var route = ReadRoute(db, scope, chat);
+            var route = ReadRoute(db, scope, chat, PermittedPeers(db, scope, applicationUser));
             int? selected = ResolveTopic(db, scope, chat, topic);
             long nearby = selected is null ? route.Other?.Value ?? chat : chat;
             // Probe the scoped timestamp index once per day in a single read transaction.
@@ -39,11 +40,12 @@ internal sealed partial class ArchiveOperations
         });
     }
 
-    public ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone, int? topic) =>
+    public ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone, int? topic,
+        long? applicationUser = null) =>
         _database.Read(db =>
         {
             RequireChat(db, scope, chat);
-            var route = ReadRoute(db, scope, chat);
+            var route = ReadRoute(db, scope, chat, PermittedPeers(db, scope, applicationUser));
             var conversation = InTopic(Conversation(db, route), chat, ResolveTopic(db, scope, chat, topic));
             if (day is not { } date)
             {

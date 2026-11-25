@@ -4,7 +4,8 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
-    public ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter, int? topic)
+    public ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter, int? topic,
+        long? applicationUser = null)
     {
         const int pageSize = 50;
         string search = filter?.Trim().ToLowerInvariant() ?? "";
@@ -15,7 +16,7 @@ internal sealed partial class ArchiveOperations
         return _database.Read(db =>
         {
             RequireChat(db, scope, chat);
-            var route = ReadRoute(db, scope, chat);
+            var route = ReadRoute(db, scope, chat, PermittedPeers(db, scope, applicationUser));
             var conversation = InTopic(Conversation(db, route), chat, ResolveTopic(db, scope, chat, topic));
             var forums = ReaderForums(db, scope);
             var documents = db.InAccount<SearchDocument>(scope);

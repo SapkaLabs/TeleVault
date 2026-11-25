@@ -70,8 +70,13 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderTranscriptPage Transcript(Principal principal, AccountArchive scope, ReaderAnchor anchor, MediaRevisionId revision, long? after) =>
         AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadTranscript(scope, anchor, revision, after));
 
-    internal ReaderArchiveStatistics Statistics(Principal principal, AccountArchive scope, long? chat, bool refresh) =>
-        AccessAdmission.InAccount(principal, scope, () =>
+    internal ReaderArchiveStatistics Statistics(Principal principal, AccountArchive scope, long? chat, bool refresh)
+    {
+        return chat is { } selected
+            ? AccessAdmission.InChat(principal, scope, selected, Sample)
+            : AccessAdmission.InVisibleAccount(principal, scope, Sample);
+
+        ReaderArchiveStatistics Sample()
         {
             bool canViewStorage = CanSeeStorage(principal, scope.WorkspaceId);
             var key = (scope, chat);
@@ -81,7 +86,7 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
                 var saved = _statistics.GetValueOrDefault(key);
                 var cached = !refresh && saved is not null && now >= saved.Sample.SampledAt && now - saved.Sample.SampledAt <= StatisticsLifetime
                     ? saved.Cursor : null;
-                var (current, counts) = archive.ReadReaderStatistics(scope, chat, cached);
+                var (current, counts, cacheable) = archive.ReadReaderStatistics(scope, chat, cached, principal.ApplicationUser);
                 if (counts is null)
                 {
                     var renewed = saved ?? throw new InvalidOperationException("The archive reused an absent statistics sample.");
@@ -90,19 +95,29 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
                 }
                 var sample = new ReaderArchiveStatistics(counts, Now);
                 var ownerSample = sample with { CanViewStorage = true };
-                if (_statistics.Count >= 128 && !_statistics.ContainsKey(key))
-                    _statistics.Remove(_statistics.MinBy(item => item.Value.Sample.SampledAt).Key);
-                _statistics[key] = new(current, sample, ownerSample);
+                if (cacheable)
+                {
+                    if (_statistics.Count >= 128 && !_statistics.ContainsKey(key))
+                        _statistics.Remove(_statistics.MinBy(item => item.Value.Sample.SampledAt).Key);
+                    _statistics[key] = new(current, sample, ownerSample);
+                }
                 return canViewStorage ? ownerSample : sample;
             }
-        });
+        }
+    }
 
     private sealed record StatisticsCacheEntry(ArchiveCursor Cursor, ReaderArchiveStatistics Sample, ReaderArchiveStatistics OwnerSample);
 
     private DateTimeOffset Now => (clock ?? TimeProvider.System).GetUtcNow();
 
     internal ReaderTelegramLinkTarget ResolveMessageLink(Principal principal, AccountArchive scope, TelegramMessageLink link, long? chat = null,
-        int? topic = null) => AccessAdmission.InAccount(principal, scope, () => archive.ResolveTelegramMessageLink(scope, link, chat, topic));
+        int? topic = null)
+    {
+        ReaderTelegramLinkTarget Read() => archive.ResolveTelegramMessageLink(scope, link, chat, topic, principal.ApplicationUser);
+        return chat is { } selected
+            ? AccessAdmission.InChat(principal, scope, selected, Read)
+            : AccessAdmission.InVisibleAccount(principal, scope, Read);
+    }
 
     internal Guid CreateArchivedMessageLink(Principal principal, AccountArchive scope, ReaderAnchor anchor) =>
         AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.GetOrCreateReaderMessageLink(scope, anchor));
@@ -118,26 +133,26 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadPreviousEdit(scope, anchor, current));
 
     internal ReaderEditedPage EditedMessages(Principal principal, AccountArchive scope, long chat, string? text, ReaderEditedCursor? after) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadEditedMessages(scope, chat, text, after));
+        AccessAdmission.InChat(principal, scope, chat, () => archive.ReadEditedMessages(scope, chat, text, after, principal.ApplicationUser));
 
     internal ReaderDeletedPage DeletedMessages(Principal principal, AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadDeletedMessages(scope, chat, text, after));
+        AccessAdmission.InChat(principal, scope, chat, () => archive.ReadDeletedMessages(scope, chat, text, after, principal.ApplicationUser));
 
     internal ReaderHistoryCounts HistoryCounts(Principal principal, AccountArchive scope, long chat) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadHistoryCounts(scope, chat));
+        AccessAdmission.InChat(principal, scope, chat, () => archive.ReadHistoryCounts(scope, chat, principal.ApplicationUser));
 
     internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query) =>
         AccessAdmission.InChat(principal, scope, chat, () => archive.ReadReaderTimeline(scope, chat, query, principal.ApplicationUser));
 
     internal ReaderCalendar Calendar(Principal principal, AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic = null) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderCalendar(scope, chat, month, zone, topic));
+        AccessAdmission.InChat(principal, scope, chat, () => archive.ReadReaderCalendar(scope, chat, month, zone, topic, principal.ApplicationUser));
 
     internal ReaderCalendarJump CalendarAnchor(Principal principal, AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone, int? topic = null) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.FindReaderCalendarAnchor(scope, chat, day, zone, topic));
+        AccessAdmission.InChat(principal, scope, chat, () => archive.FindReaderCalendarAnchor(scope, chat, day, zone, topic, principal.ApplicationUser));
 
     internal ReaderSharedMedia Media(Principal principal, AccountArchive scope, long chat, long? after,
         ReaderMediaCategory? category = null, string? filter = null, int? topic = null) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadSharedMedia(scope, chat, after, category, filter, topic));
+        AccessAdmission.InChat(principal, scope, chat, () => archive.ReadSharedMedia(scope, chat, after, category, filter, topic, principal.ApplicationUser));
 
     internal ReaderPinPage Pins(Principal principal, AccountArchive scope, long chat, bool current, long? before, int? topic = null) =>
         AccessAdmission.InChat(principal, scope, chat, () => archive.ReadPins(scope, chat, current, before, topic));
@@ -146,10 +161,11 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         AccessAdmission.InChat(principal, scope, chat, () => archive.ReadForum(scope, chat));
 
     internal ReaderPeerInfo PeerInformation(Principal principal, AccountArchive scope, long chat, long? message, int? topic) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadPeerInformation(scope, chat, message, topic));
+        AccessAdmission.InChat(principal, scope, chat, () => archive.ReadPeerInformation(scope, chat, message, topic, principal.ApplicationUser));
 
     internal ReaderProfilePhotos ProfilePhotos(Principal principal, AccountArchive scope, long chat, long? message, long? before,
-        long? snapshot = null) => AccessAdmission.InAccount(principal, scope, () => archive.ReadPeerPhotos(scope, chat, message, before, snapshot));
+        long? snapshot = null) => AccessAdmission.InChat(principal, scope, chat,
+            () => archive.ReadPeerPhotos(scope, chat, message, before, snapshot, principal.ApplicationUser));
 
     internal ReaderMessageInformation MessageInformation(Principal principal, AccountArchive scope, ReaderAnchor anchor) =>
         AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadMessageInformation(scope, anchor, principal.ApplicationUser));
@@ -160,17 +176,27 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderHistory Retained(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? observation) =>
         AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadRetainedObservation(scope, anchor, observation));
 
-    internal ReaderSearchResult Search(Principal principal, AccountArchive scope, ReaderSearchQuery query) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.SearchReader(scope, query));
+    internal ReaderSearchResult Search(Principal principal, AccountArchive scope, ReaderSearchQuery query)
+    {
+        ReaderSearchResult Read() => archive.SearchReader(scope, query, principal.ApplicationUser);
+        return query.Chat is { } chat
+            ? AccessAdmission.InChat(principal, scope, chat, Read)
+            : AccessAdmission.InVisibleAccount(principal, scope, Read);
+    }
 
-    internal ReaderChangePage Changes(Principal principal, AccountArchive scope, ReaderChangeQuery query) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadChanges(scope, principal.ApplicationUser, query, Now));
+    internal ReaderChangePage Changes(Principal principal, AccountArchive scope, ReaderChangeQuery query)
+    {
+        ReaderChangePage Read() => archive.ReadChanges(scope, principal.ApplicationUser, query, Now);
+        return query.Chat is { } chat
+            ? AccessAdmission.InChat(principal, scope, chat, Read)
+            : AccessAdmission.InVisibleAccount(principal, scope, Read);
+    }
 
     internal void SaveChangeFilters(Principal principal, AccountArchive scope, ReaderChangeFilters filters) =>
-        AccessAdmission.InAccount(principal, scope, () => { archive.SaveChangeFilters(scope, principal.ApplicationUser, filters); return true; });
+        AccessAdmission.InVisibleAccount(principal, scope, () => { archive.SaveChangeFilters(scope, principal.ApplicationUser, filters); return true; });
 
     internal void MarkChangesSeen(Principal principal, AccountArchive scope, long throughCommit) =>
-        AccessAdmission.InAccount(principal, scope, () => { archive.MarkChangesSeen(scope, principal.ApplicationUser, throughCommit); return true; });
+        AccessAdmission.InVisibleAccount(principal, scope, () => { archive.MarkChangesSeen(scope, principal.ApplicationUser, throughCommit); return true; });
 
     internal ReaderWallpaper ReadWallpaper(Principal principal) =>
         AccessAdmission.InWorkspace(principal, principal.Workspace, () => archive.ReadWallpaper(principal.Workspace, principal.ApplicationUser));

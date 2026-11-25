@@ -722,6 +722,51 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void AccountQueriesCountOnlyTheGrantedChatAndNeverReuseTheOwnersStatistics()
+    {
+        using var fixture = new ArchiveFixture();
+        long granted = fixture.CaptureChangeFeed();
+        var scope = fixture.First.Scope;
+        var operations = fixture.Reader;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var reader = fixture.CreateSelectedChatReader(granted);
+
+        var ownerStatistics = operations.Statistics(owner, scope, null, true);
+        var scoped = operations.Statistics(reader, scope, null, false);
+        Assert.AreEqual(2, ownerStatistics.Counts.Chats);
+        Assert.AreEqual(1, scoped.Counts.Chats);
+        Assert.AreEqual(1, scoped.Counts.Messages);
+        Assert.IsFalse(scoped.CanViewStorage);
+        Assert.AreEqual(ownerStatistics, operations.Statistics(owner, scope, null, false));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => operations.Statistics(reader, scope, fixture.FirstChat, false));
+
+        var results = operations.Search(reader, scope, new("edit"));
+        Assert.AreEqual(1, results.MessageCount);
+        Assert.AreEqual(granted, results.Messages.Single().Anchor.Chat);
+        Assert.AreEqual(0, operations.Search(reader, scope, new("acoustic")).TranscriptCount);
+        Assert.IsGreaterThan(0, operations.Search(owner, scope, new("acoustic")).TranscriptCount);
+        Assert.AreEqual(granted, operations.Search(reader, scope, new("synthetic")).Chats.Single().Id);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => operations.Search(reader, scope, new("edit", fixture.FirstChat)));
+
+        var filters = new ReaderChangeFilters(ReaderChangeKind.All, ReaderChangePeriod.All);
+        operations.SaveChangeFilters(reader, scope, filters);
+        var feed = operations.Changes(reader, scope, new());
+        var change = feed.Items.Single();
+        Assert.AreEqual(granted, change.Anchor.Chat);
+        Assert.AreEqual("Old second chat edit", change.Preview);
+        Assert.AreEqual(1, feed.Unseen);
+        Assert.AreEqual(change.Cursor.Commit, feed.ThroughCommit);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => operations.Changes(reader, scope, new(fixture.FirstChat)));
+        Assert.ThrowsExactly<ArgumentException>(() => operations.MarkChangesSeen(reader, scope, feed.ThroughCommit + 1));
+        operations.MarkChangesSeen(reader, scope, feed.ThroughCommit);
+        fixture.CaptureAdditionalChange();
+        var afterHiddenChange = operations.Changes(reader, scope, new());
+        Assert.AreEqual(feed.ThroughCommit, afterHiddenChange.ThroughCommit);
+        Assert.AreEqual(0, afterHiddenChange.Unseen);
+        Assert.AreEqual(filters, afterHiddenChange.Filters);
+    }
+
+    [TestMethod]
     public void CurrentWorkKeepsActionableJobsAndCompletedMediaStaysInAuthorizedHistory()
     {
         using var fixture = new ArchiveFixture();

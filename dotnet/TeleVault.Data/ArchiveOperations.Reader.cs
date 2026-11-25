@@ -118,6 +118,13 @@ internal sealed partial class ArchiveOperations
     private static IQueryable<TelegramChatGrant> ChatGrants(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user) =>
         db.InWorkspace<TelegramChatGrant>(workspace).Where(row => row.UserId == user);
 
+    private static long? SelectedChatsUser(ArchiveDbContext db, AccountArchive scope, long? applicationUser)
+    {
+        var account = new TelegramAccountId(scope.AccountId);
+        return applicationUser is { } user && !AccountGrants(db, new(scope.WorkspaceId), new(user))
+            .Any(row => row.AccountId == account) ? user : null;
+    }
+
     private static IQueryable<Peer> VisiblePeers(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user, IQueryable<Peer> peers)
     {
         var accounts = AccountGrants(db, workspace, user);
@@ -248,30 +255,38 @@ internal sealed partial class ArchiveOperations
     public ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat, int? topic = null) =>
         _database.Read(db => ReadArchiveCounts(db, scope, chat, topic));
 
-    public (ArchiveCursor Cursor, ReaderArchiveCounts? Counts) ReadReaderStatistics(AccountArchive scope, long? chat, ArchiveCursor? cached) =>
-        _database.Read<(ArchiveCursor, ReaderArchiveCounts?)>(db =>
+    public (ArchiveCursor Cursor, ReaderArchiveCounts? Counts, bool Cacheable) ReadReaderStatistics(
+        AccountArchive scope, long? chat, ArchiveCursor? cached, long applicationUser) =>
+        _database.Read<(ArchiveCursor, ReaderArchiveCounts?, bool)>(db =>
         {
             var workspace = WorkspaceKey(scope.WorkspaceId);
             var stream = Stream(db, workspace);
             var current = Cursor(stream);
-            if (cached is { } previous && previous.Archive == current.Archive && previous.Workspace == current.Workspace &&
+            long? selectedChatsUser = SelectedChatsUser(db, scope, applicationUser);
+            if (selectedChatsUser is null && cached is { } previous && previous.Archive == current.Archive && previous.Workspace == current.Workspace &&
                 previous.Epoch == current.Epoch && previous.Sequence >= stream.Floor.Value && previous.Sequence <= current.Sequence)
             {
                 var after = new BrowserSequence(previous.Sequence);
                 var account = new TelegramAccountId(scope.AccountId);
                 if (previous.Sequence == current.Sequence || !db.InWorkspace<BrowserNotification>(workspace).Any(row =>
                     row.Id > after && row.Resource != ArchiveResource.Work && (row.AccountId == null || row.AccountId == account)))
-                    return (current, null);
+                    return (current, null, true);
             }
-            return (current, ReadArchiveCounts(db, scope, chat, null));
+            return (current, ReadArchiveCounts(db, scope, chat, null, permitted: PermittedPeers(db, scope, selectedChatsUser)),
+                selectedChatsUser is null);
         });
 
     private static ReaderArchiveCounts ReadArchiveCounts(ArchiveDbContext db, AccountArchive scope, long? chat, int? topic,
-        PeerId? related = null)
+        PeerId? related = null, IQueryable<Peer>? permitted = null)
     {
         RequireReaderAccount(db, scope);
         var peers = ReaderPeers(db, scope);
         var messages = db.InAccount<CurrentConversation>(scope);
+        if (permitted is not null)
+        {
+            peers = peers.Where(row => permitted.Any(peer => peer.Id == row.Id));
+            messages = messages.Where(row => permitted.Any(peer => peer.Id == row.PeerId));
+        }
         var media = ReaderAttachments(db, scope).Where(row => peers.Any(peer => peer.Id == row.Observation.Message.PeerId));
         if (chat is { } key)
         {
@@ -304,7 +319,8 @@ internal sealed partial class ArchiveOperations
             mediaTotals?.Verified ?? 0, mediaTotals?.Bytes ?? 0, messageTotals?.Oldest);
     }
 
-    public ReaderTelegramLinkTarget ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null) => _database.Read(db =>
+    public ReaderTelegramLinkTarget ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null,
+        long? applicationUser = null) => _database.Read(db =>
     {
         if (chat is <= 0 || topic.HasValue && chat is null)
             throw new ArgumentException("Invalid Telegram link scope.");
@@ -317,6 +333,9 @@ internal sealed partial class ArchiveOperations
                 .Select(row => row.Id),
             _ => throw new ArgumentException("Unsupported Telegram link."),
         };
+        var permitted = PermittedPeers(db, scope, applicationUser);
+        if (permitted is not null)
+            peers = peers.Where(id => permitted.Any(peer => peer.Id == id));
         var matches = peers.Distinct().Take(2).ToArray();
         if (matches.Length != 1 || chat.HasValue && matches[0].Value != chat)
             throw MissingTarget();
@@ -754,10 +773,10 @@ internal sealed partial class ArchiveOperations
             .Select(row => new ReaderEditPreview(ArchivedTextPreview.Conceal(row.Body, row.TextEntities), row.ObservedAt)).FirstOrDefault();
     });
 
-    public ReaderHistoryCounts ReadHistoryCounts(AccountArchive scope, long chat) => _database.Read(db =>
+    public ReaderHistoryCounts ReadHistoryCounts(AccountArchive scope, long chat, long? applicationUser = null) => _database.Read(db =>
     {
         RequireChat(db, scope, chat);
-        return HistoryCounts(ChangedConversation(db, ReadRoute(db, scope, chat)));
+        return HistoryCounts(ChangedConversation(db, ReadRoute(db, scope, chat, PermittedPeers(db, scope, applicationUser))));
     });
 
     private static ReaderHistoryCounts HistoryCounts(IQueryable<CurrentConversation> changed)
@@ -771,7 +790,7 @@ internal sealed partial class ArchiveOperations
     private static IQueryable<CurrentConversation> ChangedConversation(ArchiveDbContext db, ConversationRoute route) =>
         Conversation(db, route).Where(row => row.Observation.Deleted || row.Observation.EditedAt != null);
 
-    public ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after)
+    public ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after, long? applicationUser = null)
     {
         const int pageSize = 20;
         string? filter = text?.Trim().ToLowerInvariant();
@@ -780,7 +799,8 @@ internal sealed partial class ArchiveOperations
         return _database.Read(db =>
         {
             RequireChat(db, scope, chat);
-            var edited = ChangedConversation(db, ReadRoute(db, scope, chat)).Where(row => !row.Observation.Deleted);
+            var route = ReadRoute(db, scope, chat, PermittedPeers(db, scope, applicationUser));
+            var edited = ChangedConversation(db, route).Where(row => !row.Observation.Deleted);
             var forums = ReaderForums(db, scope);
             if (!string.IsNullOrEmpty(filter))
                 edited = edited.Where(row => row.Observation.Body != null && row.Observation.Body.ToLower().Contains(filter));
@@ -803,7 +823,7 @@ internal sealed partial class ArchiveOperations
         });
     }
 
-    public ReaderDeletedPage ReadDeletedMessages(AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after)
+    public ReaderDeletedPage ReadDeletedMessages(AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after, long? applicationUser = null)
     {
         const int pageSize = 20;
         string? filter = text?.Trim().ToLowerInvariant();
@@ -815,7 +835,8 @@ internal sealed partial class ArchiveOperations
             var retained = db.InAccount<SearchDocument>(scope);
             var observations = db.InAccount<MessageObservationRow>(scope);
             var forums = ReaderForums(db, scope);
-            var deleted = from row in ChangedConversation(db, ReadRoute(db, scope, chat))
+            var route = ReadRoute(db, scope, chat, PermittedPeers(db, scope, applicationUser));
+            var deleted = from row in ChangedConversation(db, route)
                           where row.Observation.Deleted
                           join document in retained on row.MessageId equals document.MessageId into documents
                           from document in documents.DefaultIfEmpty()
@@ -1003,7 +1024,7 @@ internal sealed partial class ArchiveOperations
         };
     }
 
-    public ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query)
+    public ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query, long? applicationUser = null)
     {
         if (query.Text is null)
             throw new ArgumentException("Enter an archive search term.");
@@ -1033,7 +1054,7 @@ internal sealed partial class ArchiveOperations
                 RequireReaderAccount(db, scope);
             if (terms.Length == 0)
                 return new ReaderSearchResult(scope.AccountId, [], [], 0, 0, null, null);
-            var results = _database.Search(db, scope, effective, terms);
+            var results = _database.Search(db, scope, effective, terms, SelectedChatsUser(db, scope, applicationUser));
             var topics = ReadSourceTopics(db, scope,
                 results.Messages.Select(item => item.Anchor).Concat(results.Transcripts?.Select(item => item.Anchor) ?? []));
             return results with

@@ -46,22 +46,25 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
         Action<ChatExportHeader> header, Action<ChatExportMessage> message, CancellationToken cancellation,
         Action<IReadOnlyList<ReaderAnchor>>? anchors = null);
     ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat, int? topic = null);
-    (ArchiveCursor Cursor, ReaderArchiveCounts? Counts) ReadReaderStatistics(AccountArchive scope, long? chat, ArchiveCursor? cached);
-    ReaderTelegramLinkTarget ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null);
+    (ArchiveCursor Cursor, ReaderArchiveCounts? Counts, bool Cacheable) ReadReaderStatistics(AccountArchive scope, long? chat,
+        ArchiveCursor? cached, long applicationUser);
+    ReaderTelegramLinkTarget ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null,
+        long? applicationUser = null);
     ReaderEditPreview? ReadPreviousEdit(AccountArchive scope, ReaderAnchor anchor, long current);
-    ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after);
-    ReaderDeletedPage ReadDeletedMessages(AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after);
-    ReaderHistoryCounts ReadHistoryCounts(AccountArchive scope, long chat);
+    ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after, long? applicationUser = null);
+    ReaderDeletedPage ReadDeletedMessages(AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after, long? applicationUser = null);
+    ReaderHistoryCounts ReadHistoryCounts(AccountArchive scope, long chat, long? applicationUser = null);
     ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query, long? applicationUser = null);
-    ReaderCalendar ReadReaderCalendar(AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic);
-    ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone, int? topic);
+    ReaderCalendar ReadReaderCalendar(AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic, long? applicationUser = null);
+    ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone, int? topic, long? applicationUser = null);
     ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null);
     ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation);
-    ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter, int? topic);
+    ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter, int? topic,
+        long? applicationUser = null);
     ReaderPinPage ReadPins(AccountArchive scope, long chat, bool current, long? before, int? topic);
     ReaderForum ReadForum(AccountArchive scope, long chat);
-    ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic);
-    ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot);
+    ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic, long? applicationUser = null);
+    ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot, long? applicationUser = null);
     ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor, long? applicationUser = null);
     ReaderWallpaper ReadWallpaper(long workspace, long user);
     void WriteWallpaper(long workspace, long user, ReaderWallpaper value);
@@ -75,7 +78,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest,
         VerifiedDisplayMetadata? verified, bool originalMissing);
     MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
-    ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query);
+    ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query, long? applicationUser = null);
     void RebuildProjections(AccountArchive scope);
     ReaderPreferences ReadReaderPreferences(long workspace, long applicationUser);
     ReaderPreferences SaveReaderPreferences(long workspace, long applicationUser, ReaderPreferenceChange change);
