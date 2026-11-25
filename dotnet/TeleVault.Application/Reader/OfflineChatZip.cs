@@ -90,10 +90,9 @@ internal sealed class OfflineChatZip : IDisposable
         {
             _cancellation.ThrowIfCancellationRequested();
             html.BeginObservation(revision.Observation, revision.Observation.Id == item.Message.CurrentObservation);
-            if (revision.Observation.ReplyTo is { } reply)
+            if (revision.Observation.ReplyTo is not null)
             {
-                var original = new ReaderAnchor(anchor.Chat, reply);
-                html.Reply(revision.Observation.ReplyPeer is null && _pages.TryGetValue(original, out int page)
+                html.Reply(revision.ReplyTarget is { } original && _pages.TryGetValue(original, out int page)
                     ? PagePath(page) + "#" + OfflineChatMarkup.MessageId(original) : null);
                 if (revision.Observation.ReplyQuote is { } quote)
                 {

@@ -26,7 +26,7 @@ internal sealed record ChatExportMessage(ExportMessageFacts Message, IEnumerable
     IEnumerable<ReaderReactionSnapshot> Reactions, IEnumerable<ReaderPollObservation> Polls);
 internal sealed record ExportMessageFacts(ReaderAnchor Anchor, long CurrentObservation, long? SentAt, long CreatedAt, long ModifiedAt, bool Deleted);
 internal sealed record ChatExportRevision(ExportObservationFacts Observation, IEnumerable<ChatExportRecording> Media,
-    ExportRecoveredDetail? RecoveredDetail = null);
+    ExportRecoveredDetail? RecoveredDetail = null, ReaderAnchor? ReplyTarget = null);
 internal sealed record ExportRecoveredDetail(long ObservedAt, ArchivedMessageDetail Detail);
 internal sealed record ExportObservationFacts(long Id, long ObservedAt, ReaderProvenance Provenance, ReaderResolution Resolution,
     string? Text, long? SentAt, long? EditedAt, bool Deleted, string? Sender, bool? Outgoing, long? ReplyTo,

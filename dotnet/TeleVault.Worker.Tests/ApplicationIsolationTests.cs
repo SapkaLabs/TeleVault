@@ -786,6 +786,39 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void OfflineExportLinksExplicitRepliesWithinAVerifiedMigrationAndSelectedDates()
+    {
+        using var fixture = new ArchiveFixture();
+        long successor = fixture.CaptureCardChangesAndMigration();
+        fixture.CaptureMigrationExportReplies();
+        var writer = fixture.ExportWriter(originals: fixture.CreateBinaryStore(), offlinePageSize: 2);
+        var grant = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+
+        string Page(ChatExportSelection selection, string path)
+        {
+            using var output = new MemoryStream();
+            writer.Write(grant, scope, successor, selection, output, CancellationToken.None, fixture.Root);
+            using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+            return ReadZipText(zip, path);
+        }
+
+        var all = new ChatExportSelection(ChatExportFormat.HtmlZip, null, null, "UTC");
+        string migrationReply = Page(all, "page-0003.html");
+        StringAssert.Contains(migrationReply, $"href=\"page-0001.html#chat-{fixture.FirstChat}-message-17\"");
+        StringAssert.Contains(migrationReply, "Captured before the move");
+        string otherReplies = Page(all, "page-0004.html");
+        StringAssert.Contains(otherReplies, $"href=\"page-0003.html#chat-{successor}-message-17\"");
+        StringAssert.Contains(otherReplies, "Reply target is outside this export or was not captured.");
+
+        var today = DateOnly.FromDateTime(fixture.DashboardTime.UtcDateTime);
+        string filtered = Page(all with { From = today, Through = today }, "page-0001.html");
+        StringAssert.Contains(filtered, "Captured before the move");
+        StringAssert.Contains(filtered, "Reply target is outside this export or was not captured.");
+        Assert.IsFalse(filtered.Contains("Go to replied message", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
     public void OfflineExportKeepsCrossingSpoilerTextInsideItsDisclosure()
     {
         using var fixture = new ArchiveFixture();
@@ -3836,6 +3869,21 @@ public sealed class ApplicationIsolationTests
                 [new MessageObservation(group, 20, new SourceTransition(0, 6), [5], move),
                  new MessageObservation(channel, 17, new SourceTransition(411, 7), [6], new PresentMessage("Successor proof", []))])));
             return next.Id;
+        }
+
+        internal void CaptureMigrationExportReplies()
+        {
+            var predecessor = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var successor = new TelegramPeer(TelegramPeerKind.Channel, 411);
+            var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+            long receipt = _archive.ReadLiveResume(First.Scope).Receipt;
+            long sent = DashboardTime.ToUnixTimeSeconds();
+            MessageObservation Reply(int id, TelegramPeer target, CapturedReplyQuote? quote = null) =>
+                new(successor, id, new(411, id - 10), [(byte)id],
+                    new PresentMessage("Synthetic reply", [], SentAt: sent, ReplyTo: 17, ReplyPeer: target, ReplyQuote: quote));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, receipt, Guid.NewGuid(), null,
+                [Reply(18, predecessor, new("Captured before the move", [])), Reply(19, successor),
+                 Reply(20, new(TelegramPeerKind.Group, 411))])));
         }
 
         internal (LiveCaptureAuthority, long) Seed(long workspace, long user, string label)

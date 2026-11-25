@@ -44,6 +44,11 @@ internal sealed partial class ArchiveOperations
                     .Select(row => new { row.PeerId, row.SourceId }).AsEnumerable()
                     .Select(row => new ReaderAnchor(row.PeerId.Value, row.SourceId.Value)).ToArray());
 
+            var exportPeers = selection.Format == ChatExportFormat.HtmlZip
+                ? db.InAccount<Peer>(scope).Where(peer => peer.Id == route.Chat || peer.Id == route.Other)
+                    .Select(peer => new { peer.Kind, peer.SourceId, peer.Id }).AsEnumerable()
+                    .ToDictionary(peer => (peer.Kind, peer.SourceId), peer => peer.Id)
+                : null;
             var versions = db.InAccount<MessageObservationRow>(scope);
             TimelineKey? cursor = null;
             while (true)
@@ -66,7 +71,7 @@ internal sealed partial class ArchiveOperations
                     cancellation.ThrowIfCancellationRequested();
                     var anchor = new ReaderAnchor(row.PeerId.Value, row.SourceId.Value);
                     message(new(new(anchor, row.ObservationId.Value, row.SentAt, row.Created, row.Modified, row.Deleted),
-                        ExportRevisions(db, scope, row.MessageId, selection.Format == ChatExportFormat.HtmlZip, cancellation),
+                        ExportRevisions(db, scope, row.MessageId, anchor, exportPeers, cancellation),
                         ExportReactions(db, scope, row.PeerId, row.SourceId, cancellation),
                         row.HasPoll ? ExportPolls(db, scope, row.MessageId, cancellation) : []));
                 }
@@ -79,7 +84,7 @@ internal sealed partial class ArchiveOperations
     }
 
     private static IEnumerable<ChatExportRevision> ExportRevisions(ArchiveDbContext db, AccountArchive scope, MessageId message,
-        bool includeOriginals, CancellationToken cancellation)
+        ReaderAnchor anchor, IReadOnlyDictionary<(TelegramPeerKind Kind, SourcePeerId Source), PeerId>? exportPeers, CancellationToken cancellation)
     {
         var history = db.InAccount<MessageObservationRow>(scope).Where(row => row.MessageId == message);
         var resolutions = db.InAccount<ObservationResolution>(scope);
@@ -114,6 +119,14 @@ internal sealed partial class ArchiveOperations
                     ObservationDisposition.Unresolved => ReaderResolution.Unresolved,
                     _ => ReaderResolution.Confirmed,
                 };
+                ReaderAnchor? reply = null;
+                if (exportPeers is not null && row.ReplyTo is { } replied)
+                {
+                    if (row.ReplyPeer is not { } source)
+                        reply = new(anchor.Chat, replied.Value);
+                    else if (row.ReplyPeerKind is { } kind && exportPeers.TryGetValue((kind, source), out var peer))
+                        reply = new(peer.Value, replied.Value);
+                }
                 yield return new(new(row.Id.Value, row.ObservedAt, row.Origin, resolution, row.Body, row.SentAt, row.EditedAt,
                     row.Deleted, row.SenderDisplay, row.Outgoing, row.ReplyTo?.Value, row.Album?.ToString(CultureInfo.InvariantCulture),
                     row.Forwarded ? new(row.ForwardKind, row.ForwardPeer?.Value, row.ForwardPost?.Value) : null,
@@ -121,9 +134,9 @@ internal sealed partial class ArchiveOperations
                     row.ReplyPeerKind, row.ReplyPeer?.Value, ReadReplyQuote(row.ReplyQuote)),
                     media.GetValueOrDefault(row.Id, []).Select(item => new ChatExportRecording(item,
                         ExportTranscripts(db, scope, item, cancellation),
-                        includeOriginals ? () => ReadExportOriginal(db, scope, new(item.Id)) : null)),
+                        exportPeers is not null ? () => ReadExportOriginal(db, scope, new(item.Id)) : null)),
                     row.SupplementAt is { } recoveredAt && ArchivedDetailJson.Read(row.Supplement) is { } detail
-                        ? new(recoveredAt, detail) : null);
+                        ? new(recoveredAt, detail) : null, reply);
             }
             if (rows.Length < 16)
                 yield break;
