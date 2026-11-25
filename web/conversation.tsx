@@ -5,7 +5,7 @@ import {
   type Anchor, type CalendarJump, type GalleryItem, type Hit, type Message, type Timeline, type TimelinePage, type Wallpaper,
 } from "./reader-api";
 import { contentLabel, MediaList, ObservationHistory } from "./reader-context";
-import { ChatMedia } from "./shared-media";
+import { ChatMedia, type GalleryPosition } from "./shared-media";
 import { lightboxQueue, MediaLightbox, type LightboxSelection } from "./media-lightbox";
 import { useDisplayTime } from "./display-time";
 import { albumReactionRows, groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
@@ -28,11 +28,12 @@ import { AccountIdentity } from "./dashboard";
 import { deletedJumpTarget, deletedMessageKey, type DeletedMessageExpansions } from "./deleted-message-expansion";
 
 type Context =
-  | { kind: "details" | "media" }
+  | { kind: "details" }
   | { kind: "message"; key: Anchor }
   | { kind: "actor"; key: Anchor }
   | { kind: "transcript"; key: Anchor; recording: number }
   | { kind: "history"; key: Anchor; observation?: number };
+const galleryContext = { kind: "media" } as const;
 
 type Scroll = { kind: "bottom" } | { kind: "focus"; key: string } | { kind: "keep"; key: string; offset: number; sent?: number };
 type TimelineFailure = { page: TimelinePage; mode: TimelineLoadMode; message: string };
@@ -50,6 +51,7 @@ function readingPosition(list: HTMLElement): Extract<Scroll, { kind: "keep" }> |
 export function Conversation({
   grant, scope, sequence, lock, mediaReady, active, hit, message, recording, observation, expandTranscripts, restore, restoringEntry, wallpaper, topic,
   deletedExpansions: { opened, remember },
+  gallery, restoreGallery, openGallery, closeGallery,
   openMessage, openRecording, openChat, openExport, openChanges, openTopic, openAllMessages, openHistoryFilter, reportContext, resize, tagLink,
 }: {
   grant: BrowserGrant;
@@ -67,6 +69,10 @@ export function Conversation({
   restore?: Anchor & { offset: number };
   restoringEntry: boolean;
   deletedExpansions: DeletedMessageExpansions;
+  gallery: boolean;
+  restoreGallery?: GalleryPosition;
+  openGallery: () => void;
+  closeGallery: () => void;
   openMessage: (anchor: Anchor, keepTopic?: boolean) => void;
   openRecording: (anchor: Anchor, recording: number, keepTopic?: boolean) => void;
   openChat: (chat: ChatScope["chat"]) => void;
@@ -83,13 +89,14 @@ export function Conversation({
   const { dateTime, day, label, zone } = useDisplayTime();
   const [state, setState] = useState<Timeline | null>(null);
   const playbackQueue = useMemo(() => state?.rows.filter(row => !row.deleted).flatMap(row => row.media) ?? [], [state]);
-  const [context, setContext] = useState<Context | null>(
+  const [localContext, setContext] = useState<Context | null>(
     recording !== undefined && message !== undefined
       ? { kind: "transcript", key: { chat: scope.chat, message }, recording }
       : observation !== undefined && message !== undefined
         ? { kind: "history", key: { chat: scope.chat, message }, observation }
         : hit?.deleted ? { kind: "history", key: hit.anchor, observation: hit.observation } : null,
   );
+  const context = gallery ? galleryContext : localContext;
   const [failure, setFailure] = useState<TimelineFailure | null>(null);
   const [loading, setLoading] = useState(true);
   const [requests] = useState(readerRequests);
@@ -99,6 +106,7 @@ export function Conversation({
   const list = useRef<HTMLDivElement>(null);
   const restoration = useRef<Scroll | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const galleryButton = useRef<HTMLButtonElement>(null);
   const contextTitle = useRef<HTMLHeadingElement>(null);
   const [unseen, setUnseen] = useState(0);
   const [away, setAway] = useState(false);
@@ -240,9 +248,11 @@ export function Conversation({
       openMessage(context.key, true);
       return;
     }
-    setContext(null);
+    if (gallery) closeGallery();
+    else setContext(null);
     const trigger = returnFocus.current;
-    window.requestAnimationFrame(() => (trigger?.isConnected ? trigger : list.current)?.focus({ preventScroll: true }));
+    window.requestAnimationFrame(() => (trigger?.isConnected ? trigger : gallery ? galleryButton.current : list.current)
+      ?.focus({ preventScroll: true }));
   }
 
   function go(page: TimelinePage, mode: "replace" | "before" | "after" = "replace") {
@@ -251,14 +261,22 @@ export function Conversation({
 
   function showInChat(anchor: Anchor) {
     setContext(null);
-    if (anchor.chat === scope.chat && anchor.message === message && recording === undefined && observation === undefined)
+    if (anchor.chat === scope.chat && anchor.message === message && recording === undefined && observation === undefined) {
+      if (gallery) closeGallery();
       go({ page: "around", anchor });
-    else openMessage(anchor);
+    } else openMessage(anchor);
   }
 
   function showDetails(trigger: HTMLButtonElement) {
-    if (context?.kind === "details") close();
-    else open({ kind: "details" }, trigger);
+    if (context?.kind === "details") { close(); return; }
+    if (gallery) closeGallery();
+    open({ kind: "details" }, trigger);
+  }
+
+  function showGallery(trigger: HTMLButtonElement) {
+    if (gallery) { close(); return; }
+    returnFocus.current = trigger;
+    openGallery();
   }
 
   const selection = context?.kind === "message" ? context.key : null;
@@ -387,7 +405,8 @@ export function Conversation({
           {state && <p>{peerKind(state.summary.peer_kind)} · {state.summary.account_name}</p>}</div>
         {state && <div className="conversation-actions">
           <button className="quiet" aria-expanded={context?.kind === "details"} onClick={event => showDetails(event.currentTarget)}>Details</button>
-          <button className="quiet" onClick={event => open({ kind: "media" }, event.currentTarget)}>Media</button>
+          <button type="button" className="quiet" ref={galleryButton} aria-expanded={gallery} data-route-focus="chat-media"
+            onClick={event => showGallery(event.currentTarget)}>Media</button>
         </div>}
       </header>
       {active && <ForumTopics grant={grant} scope={scope} selected={topic} resolved={state ? state.topic ?? null : undefined}
@@ -459,7 +478,7 @@ export function Conversation({
     }}>
       {context.kind !== "history" && resize}
       <button className="quiet" onClick={close}>Back to conversation</button>
-      <h2 tabIndex={-1} ref={contextTitle}>{context.kind === "history" ? "Captured history"
+      <h2 tabIndex={-1} ref={contextTitle} data-page-heading={gallery || undefined}>{context.kind === "history" ? "Captured history"
         : context.kind === "media" ? "Shared media" : context.kind === "message" ? "Message details"
           : context.kind === "actor" ? "Sender details" : context.kind === "transcript" ? "Recording transcript"
             : state?.topic ? "Topic details" : "Chat details"}</h2>
@@ -474,7 +493,7 @@ export function Conversation({
         .map(renderReactions)}
       {context.kind === "details" && state && <>
         {active && <PeerInfoPanel grant={grant} scope={scope} topic={topic} revision={sequence} lock={lock}
-          first={anchor => { close(); go({ page: "around", anchor }); }} media={() => setContext({ kind: "media" })}
+          first={anchor => { close(); go({ page: "around", anchor }); }} media={showGallery}
           edited={() => openHistoryFilter("edited")} deleted={() => openHistoryFilter("deleted")} />}
         <dl>
           <dt>Capture</dt><dd>{state.summary.selected ? "Selected" : "Unselected"}</dd>
@@ -485,7 +504,8 @@ export function Conversation({
         <button className="quiet" type="button" onClick={openChanges}>What changed in this chat</button>
       </>}
       {active && context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence}
-        lock={lock} openRecording={(anchor, recording) => openRecording(anchor, recording, false)} zoom={zoom} open={showInChat} />}
+        restore={restoreGallery} lock={lock} openRecording={(anchor, recording) => openRecording(anchor, recording, false)}
+        zoom={zoom} open={showInChat} />}
       {active && context.kind === "transcript" && <TranscriptPanel access={{ grant, lock, anchor: context.key }}
         account={scope.account} recording={context.recording} summary={sequence}
         renderRecording={item => <MediaList items={[item]} account={scope.account} ready={mediaReady} />} />}

@@ -4,13 +4,13 @@ import { Conversation } from "./conversation";
 import { Discovery } from "./discovery";
 import { useMediaClient } from "./media";
 import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke, type BrowserGrant, type ChatScope, type ReplayCursor } from "./protocol";
-import { loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadStatisticsPreference, loadWallpaper, writeReaderPersonalSetting,
+import { loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadStatisticsPreference, loadWallpaper, mediaCategory, writeReaderPersonalSetting,
   type Anchor, type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor, type Wallpaper } from "./reader-api";
 import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
-import { changeFeedPath, changedMessagesPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
+import { changeFeedPath, changedMessagesPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath, sharedMediaPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
 import { readerEntries, restoreReaderFocus } from "./reader-history";
 import { type TagSearch } from "./search-tag";
 import { PaneResize } from "./pane-resize";
@@ -28,12 +28,13 @@ import { browserNotificationService, readerNotifications, requestReaderNotificat
 import { appendChatRoster, refreshChatRoster } from "./chat-roster";
 import { readerRequests } from "./reader-requests";
 import { rememberDeletedExpansion, type DeletedMessageExpansions } from "./deleted-message-expansion";
+import { type GalleryPosition } from "./shared-media";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
 function isLocked(error: unknown) { return error instanceof HttpError && error.status === 401; }
 
-type EntryPosition = { focus: string | undefined; scroll: number; chats: number; rosterDepth: number;
+type EntryPosition = { focus: string | undefined; scroll: number; chats: number; rosterDepth: number; gallery?: GalleryPosition;
   anchor?: { chat: ChatScope["chat"]; message: number; offset: number } };
 type ChangeFeedView = { chat: ChatScope["chat"] | null; folder: ChatFolder };
 
@@ -51,6 +52,12 @@ function useNavigation() {
       ?? trigger?.closest(".action-menu")?.querySelector<HTMLElement>("button[data-route-focus]")?.dataset.routeFocus;
     const position: EntryPosition = { focus, scroll: body?.scrollTop ?? 0, chats: chats?.scrollTop ?? 0,
       rosterDepth: chats?.querySelectorAll("[data-roster-chat]").length ?? 0 };
+    const gallery = document.querySelector<HTMLElement>("[data-gallery]");
+    if (gallery?.clientHeight) {
+      const category = mediaCategory.safeParse(gallery.dataset.galleryCategory);
+      position.gallery = { category: category.success ? category.data : null, filter: gallery.dataset.galleryFilter ?? "",
+        depth: Number(gallery.dataset.galleryDepth ?? 0), scroll: gallery.closest(".reader-context")?.scrollTop ?? 0 };
+    }
     const frame = document.querySelector<HTMLElement>(".timeline");
     if (frame?.clientHeight) {
       const top = frame.getBoundingClientRect().top;
@@ -581,15 +588,15 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
 
   const path = messageInTopic(viewerPath(account, chat, target ?? undefined, folder), route.topic);
   const viewerQuery = (entry: string) => path + (path.includes("?") ? "&" : "?") + entry;
-  const filterBack = observation !== undefined ? viewerQuery("history=" + observation)
+  const conversationPath = observation !== undefined ? viewerQuery("history=" + observation)
     : recording !== undefined ? viewerQuery("recording=" + recording) : path;
   const searchPath = (kind: "account" | "chat") => viewerQuery("search=" + kind);
   const scope = chat === null ? null : { account, chat };
   const filterActive = filter !== null && chat !== null && !search && !statistics && !changes;
   useEffect(() => {
-    if (filterActive && chat !== null && filter !== null) setLastFilter({ chat, kind: filter, back: filterBack, folder });
-  }, [filterActive, chat, filter, filterBack, folder]);
-  const filterView = filterActive && chat !== null && filter !== null ? { chat, kind: filter, back: filterBack, folder } : lastFilter;
+    if (filterActive && chat !== null && filter !== null) setLastFilter({ chat, kind: filter, back: conversationPath, folder });
+  }, [filterActive, chat, filter, conversationPath, folder]);
+  const filterView = filterActive && chat !== null && filter !== null ? { chat, kind: filter, back: conversationPath, folder } : lastFilter;
   const changesActive = !search && changes === true;
   useEffect(() => {
     if (changesActive) setVisitedFeeds(previous => ({ ...previous, [chat === null ? "account" : "chat"]: { chat, folder } }));
@@ -650,8 +657,8 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">{topic ? "Search this topic" : "Search this chat"}</Follow>
           <ActionMenu label="More actions">
             <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>
-            <Follow to={changedMessagesPath(filterBack, "edited")} navigate={navigate} menu>Edited messages</Follow>
-            <Follow to={changedMessagesPath(filterBack, "deleted")} navigate={navigate} menu>Deleted messages</Follow>
+            <Follow to={changedMessagesPath(conversationPath, "edited")} navigate={navigate} menu>Edited messages</Follow>
+            <Follow to={changedMessagesPath(conversationPath, "deleted")} navigate={navigate} menu>Deleted messages</Follow>
             {!hideStatistics && <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>}
             <button type="button" role="menuitem" onClick={() => setExportChat(scope.chat)}>Export chat</button>
             <button type="button" role="menuitem" onClick={() => setExpandedTranscripts(current => {
@@ -671,15 +678,17 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           lock={lock} mediaReady={mediaReady} wallpaper={wallpaper} message={message} recording={recording} observation={observation}
           topic={topic} expandTranscripts={expandTranscripts}
           hit={hit} restore={position?.anchor} restoringEntry={position !== undefined} deletedExpansions={deletedExpansions}
+          gallery={route.gallery === true} restoreGallery={position?.gallery}
           reportContext={setDetailsOpen}
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
             resize={width => resize("details", width)} />}
           openChat={chatId => navigate(viewerPath(account, chatId, undefined, folder))}
           openExport={() => setExportChat(scope.chat)}
           openChanges={() => navigate(changeFeedPath(account, scope.chat, folder))}
+          openGallery={() => navigate(sharedMediaPath(conversationPath))} closeGallery={() => navigate(conversationPath)}
           openTopic={id => navigate(viewerPath(account, scope.chat, { kind: "topics", id }, folder))}
           openAllMessages={() => navigate(viewerPath(account, scope.chat, undefined, folder))}
-          openHistoryFilter={kind => navigate(changedMessagesPath(filterBack, kind))}
+          openHistoryFilter={kind => navigate(changedMessagesPath(conversationPath, kind))}
           openRecording={(anchor, id, keepTopic = true) => navigate(messageInTopic(recordingPath(account, anchor.chat, anchor.message, id, folder),
             keepTopic && anchor.chat === chat ? topic : undefined))}
           tagLink={{ path: token => tagSearchPath(path, { token, scope: "chat" }), navigate }}

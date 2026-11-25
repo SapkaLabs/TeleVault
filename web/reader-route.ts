@@ -12,7 +12,7 @@ export type ReaderRoute =
   | { kind: "profile" }
   | { kind: "viewer"; account: Account; chat: Chat | null; target: Target | null; search: "account" | "chat" | TagSearch | null;
       folder: ChatFolder; filter: "edited" | "deleted" | null; statistics: boolean; recording?: number;
-      changes?: true; observation?: number; topic?: number }
+      changes?: true; gallery?: true; observation?: number; topic?: number }
   | { kind: "missing" };
 
 function positiveInteger(segment: string | undefined): number | null {
@@ -47,6 +47,7 @@ export function readRoute(path: string, query = ""): ReaderRoute {
   const folder = params.get("folder");
   const filter = params.get("show");
   const changes = third === undefined && params.get("view") === "changes";
+  const gallery = chat !== null && params.get("view") === "media";
   const recording = third === "messages" ? positiveInteger(params.get("recording") ?? undefined) : null;
   const observation = third === "messages" && recording === null
     ? positiveInteger(params.get("history") ?? undefined) : null;
@@ -54,13 +55,14 @@ export function readRoute(path: string, query = ""): ReaderRoute {
   return {
     kind: "viewer", account: accountId.parse(account), chat: chat === null ? null : chatId.parse(chat),
     target: target !== null && (third === "messages" || third === "topics") ? { kind: third, id: target } : null,
-    search: changes ? null : tags ?? (search === "account" || (search === "chat" && chat !== null) ? search : null),
+    search: changes || gallery ? null : tags ?? (search === "account" || (search === "chat" && chat !== null) ? search : null),
     folder: folder === "archived" ? "archived" : positiveInteger(folder ?? undefined),
-    filter: chat !== null && (filter === "edited" || filter === "deleted") ? filter : null,
+    filter: !gallery && chat !== null && (filter === "edited" || filter === "deleted") ? filter : null,
     statistics: params.get("view") === "statistics",
     ...(recording === null ? {} : { recording }),
     ...(observation === null ? {} : { observation }),
     ...(changes ? { changes: true } : {}),
+    ...(gallery ? { gallery: true } : {}),
     ...(topic === null ? {} : { topic }),
   };
 }
@@ -91,6 +93,10 @@ export function changeFeedPath(account: Account, chat: Chat | null = null, folde
 
 export function changedMessagesPath(path: string, filter: "edited" | "deleted") {
   return path + (path.includes("?") ? "&" : "?") + "show=" + filter;
+}
+
+export function sharedMediaPath(path: string) {
+  return path + (path.includes("?") ? "&" : "?") + "view=media";
 }
 
 export function observationPath(account: Account, chat: Chat, message: number, observation: number, folder: ChatFolder = null) {

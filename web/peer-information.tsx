@@ -11,7 +11,7 @@ type ProfileScope = { grant: BrowserGrant; scope: ChatScope; message?: number; l
 
 export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, first, media, edited, deleted }: ProfileScope & {
   topic?: number; revision?: number; first?: (anchor: Anchor) => void;
-  media?: () => void; edited?: () => void; deleted?: () => void;
+  media?: (trigger: HTMLButtonElement) => void; edited?: () => void; deleted?: () => void;
 }) {
   const [info, setInfo] = useState<PeerInformation | null>(null);
   const [failed, setFailed] = useState(false);
@@ -44,7 +44,7 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
 
 export function PeerSummary({ info, open, trigger, first, media, edited, deleted }: {
   info: PeerInformation; open?: () => void; trigger?: React.Ref<HTMLButtonElement>;
-  first?: (anchor: Anchor) => void; media?: () => void; edited?: () => void; deleted?: () => void;
+  first?: (anchor: Anchor) => void; media?: (trigger: HTMLButtonElement) => void; edited?: () => void; deleted?: () => void;
 }) {
   const { peer, counts, oldest } = info;
   return <div className="peer-information">
@@ -68,7 +68,7 @@ export function PeerSummary({ info, open, trigger, first, media, edited, deleted
     </dl>
     {(first || media || edited || deleted) && <div className="peer-info-actions">
       {first && oldest && <button type="button" className="quiet" onClick={() => first(oldest)}>Oldest captured message</button>}
-      {media && <button type="button" className="quiet" onClick={media}>Shared media</button>}
+      {media && <button type="button" className="quiet" onClick={event => media(event.currentTarget)}>Shared media</button>}
       {edited && <button type="button" className="quiet" onClick={edited}>Edited messages in chat</button>}
       {deleted && <button type="button" className="quiet" onClick={deleted}>Deleted messages in chat</button>}
     </div>}

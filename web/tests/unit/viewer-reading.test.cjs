@@ -33,6 +33,7 @@ const logic = build({
       export * from "./archive-changes";
       export * from "./changed-messages";
       export * from "./media-lightbox";
+      export * from "./shared-media";
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
       export * from "./archive-audio";
@@ -233,6 +234,34 @@ test("Change feed continuations pin the requested filters and reject an echo fro
   });
   await assert.rejects(read, /Unexpected change feed scope/);
   await assert.rejects(read, /Unexpected change feed scope/);
+});
+
+test("Shared media replay refreshes availability through the loaded depth and keeps filtered audio selected", async () => {
+  const { refreshSharedMedia, ChatMedia } = await logic;
+  const item = (id, state) => ({ media: { id, state } });
+  const sample = (category, categories, items, next) => ({ category, categories, items, next });
+  const requests = [];
+  const refreshed = await refreshSharedMedia(async (category, after) => {
+    requests.push([category, after]);
+    return after === null ? sample("visual", ["visual", "audio"], [item(9, "missing"), item(7, "available")], 7)
+      : sample("visual", ["visual", "audio"], [item(7, "missing"), item(4, "available")], null);
+  }, "visual", 3, true);
+  assert.deepEqual(requests, [["visual", null], ["visual", 7]]);
+  assert.deepEqual(refreshed.items, [item(9, "missing"), item(7, "available"), item(4, "available")]);
+
+  const emptyAudio = sample("audio", ["visual"], [], null);
+  assert.equal(await refreshSharedMedia(async category => {
+    assert.equal(category, "audio");
+    return emptyAudio;
+  }, "audio", 100, false), emptyAudio);
+  const fallback = await refreshSharedMedia(async category => category === "audio" ? emptyAudio
+    : sample("visual", ["visual"], [item(9, "available")], null), "audio", 100, true);
+  assert.equal(fallback.category, "visual");
+
+  const restored = renderToStaticMarkup(createElement(ChatMedia, { grant: "synthetic", scope: { account: 2, chat: 91 }, ready: false,
+    lock() {}, open() {}, openRecording() {}, zoom() {}, restore: { category: "audio", filter: "packing list", depth: 81, scroll: 550 } }));
+  assert.match(restored, /data-gallery-category="audio"/);
+  assert.match(restored, /File name or transcript <input[^>]*value="packing list"/);
 });
 
 test("Change feed groups by display day while preserving capture order and chat identity", async () => {

@@ -56,6 +56,25 @@ test("Account and chat change feeds and historical observations round-trip throu
   assert.deepEqual(routes.current(), selected);
 });
 
+test("A shared-media deep link reopens the scoped gallery when Back returns from its source message", async () => {
+  const { sharedMediaPath, messageInTopic, viewerPath, readerNavigation, readRoute } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  const original = messageInTopic(viewerPath(2, 91, { kind: "messages", id: 17 }, "archived"), 71);
+  const galleryUrl = sharedMediaPath(original);
+  const gallery = routes.open(galleryUrl);
+  assert.equal(gallery.gallery, true);
+  assert.equal(gallery.account, 2);
+  assert.equal(gallery.topic, 71);
+  assert.equal(readRoute("/2", "?view=media").gallery, undefined);
+  const source = routes.open(viewerPath(2, 92, { kind: "messages", id: 16 }, "archived"));
+  assert.equal(source.gallery, undefined);
+  browser.move(-1);
+  assert.deepEqual(routes.current(), gallery);
+  browser.move(1);
+  assert.deepEqual(routes.current(), source);
+});
+
 test("A changed-message filter preserves its message, folder, topic and observation on Back and Forward", async () => {
   const { changedMessagesPath, messageInTopic, observationPath, readerNavigation } = await contract;
   const browser = memoryHistory();
