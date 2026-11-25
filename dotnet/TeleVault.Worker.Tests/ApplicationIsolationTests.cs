@@ -1292,6 +1292,51 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public async Task RecoveryChecksProtectedLegacyCardEvidenceWithoutReplacingTheOriginalObservations()
+    {
+        using var fixture = new ArchiveFixture();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var chat = fixture.FirstChat;
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var evidence = new CapturedMedia(CapturedMediaKind.Other, null, null, null, null, ProtectedMetadata: [0x70, 0x11]);
+        var legacy = new PresentMessage("Synthetic legacy card", [evidence], SentAt: 110);
+        MessageObservation Capture(int message, ArchivedMessageDetail? detail = null) =>
+            new(peer, message, new SourceTransition(0, message - 16), [(byte)message], legacy with { Detail = detail });
+        fixture.CommitFixtures([Capture(19), Capture(20), Capture(21), Capture(22)]);
+        var historical = Enumerable.Range(19, 4).ToDictionary(message => message,
+            message => JsonSerializer.Serialize(fixture.Reader.History(owner, scope, new(chat, message), null)));
+        var source = new FixtureDetailSource(peer, [
+            Capture(19, new ArchivedMessageDetail.Poll("Synthetic question", false, false, [new("a", "Answer")], null)),
+            Capture(20, new ArchivedMessageDetail.Location(false, 12, -24, 15, null, "Synthetic place", "Synthetic address")),
+            Capture(21, new ArchivedMessageDetail.Contact("Synthetic", "Contact", "+15550100200", null)),
+        ]);
+
+        var recovery = fixture.DetailRecovery();
+        Assert.AreEqual(4, recovery.Queue(owner, scope, chat, new()).Requested);
+        Assert.IsTrue(await recovery.ReceiveAsync(AccessAdmission.ResolveRuntime(fixture.First), fixture.First, source));
+        CollectionAssert.AreEqual(new[] { 22, 21, 20, 19 }, source.Requested.ToArray());
+        var report = recovery.Status(owner, scope, chat).Report!;
+        CollectionAssert.AreEqual(new[]
+        {
+            new DetailRecoveryItem(22, DetailRecoveryOutcome.Unavailable),
+            new DetailRecoveryItem(21, DetailRecoveryOutcome.Recovered),
+            new DetailRecoveryItem(20, DetailRecoveryOutcome.Recovered),
+            new DetailRecoveryItem(19, DetailRecoveryOutcome.Recovered),
+        }, report.Items.ToArray());
+
+        var timeline = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest)).Rows
+            .ToDictionary(message => message.Anchor.Message);
+        Assert.IsInstanceOfType<ArchivedMessageDetail.Poll>(timeline[19].Detail);
+        Assert.IsInstanceOfType<ArchivedMessageDetail.Location>(timeline[20].Detail);
+        Assert.IsInstanceOfType<ArchivedMessageDetail.Contact>(timeline[21].Detail);
+        Assert.IsNull(timeline[22].Detail);
+        foreach (var (message, before) in historical)
+            Assert.AreEqual(before, JsonSerializer.Serialize(fixture.Reader.History(owner, scope, new(chat, message), null)));
+        Assert.AreEqual(1, recovery.Queue(owner, scope, chat, new()).Requested);
+    }
+
+    [TestMethod]
     public async Task RecoveryCompletesPartialPollVenueAndContactWithoutChangingCapturedFacts()
     {
         using var fixture = new ArchiveFixture();

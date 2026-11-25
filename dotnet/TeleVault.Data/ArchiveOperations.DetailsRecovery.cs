@@ -32,15 +32,20 @@ internal sealed partial class ArchiveOperations
                 ArchiveJobStatus.Waiting or ArchiveJobStatus.RetryScheduled)
                 return RecoveryReport(db, scope, prior);
 
-            var placeholders = LegacyPlaceholderAttachments(db.InAccount<MediaRevision>(scope));
+            var attachments = db.InAccount<MediaRevision>(scope);
+            var placeholders = LegacyPlaceholderAttachments(attachments);
+            // Earlier capture stored these cards as protected Telegram evidence without a typed detail or original.
+            var legacyEvidence = attachments.Where(item => item.Kind == CapturedMediaKind.Other && item.SourceId == null &&
+                item.ProtectedLocator == null && item.ProtectedMetadata != null);
             var recovered = RecoveredDetails(db, scope);
             var photos = LocatedPhotos(db, scope);
             // Use the archive serializer's field names to narrow candidates in SQLite.
             // The source response is compared with typed captured details before anything is saved.
             var messages = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer.Id && !row.Observation.Deleted)
                 .Where(row => row.Observation.EditedAt != null ||
-                    row.Observation.Detail == null && placeholders.Any(item => item.ObservationId == row.ObservationId) &&
-                        !recovered.Any(item => item.ObservationId == row.ObservationId) ||
+                    row.Observation.Detail == null && !recovered.Any(item => item.ObservationId == row.ObservationId) &&
+                        (placeholders.Any(item => item.ObservationId == row.ObservationId) ||
+                         legacyEvidence.Any(item => item.ObservationId == row.ObservationId)) ||
                     row.Observation.Detail != null && (
                         row.Observation.Detail.StartsWith("{\"kind\":\"poll\"") &&
                             (row.Observation.Detail.Contains("\"question\":null") || row.Observation.Detail.Contains("\"choices\":[]")) ||
