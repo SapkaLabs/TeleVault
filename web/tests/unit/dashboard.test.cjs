@@ -9,10 +9,10 @@ const render = build({
       import { createElement } from "react";
       import { renderToStaticMarkup } from "react-dom/server";
       import { Dashboard, WorkerResourceSample } from "./dashboard";
-      import { loadArchiveWork, WorkJobProgress } from "./work";
+      import { loadArchiveWork, WorkJobProgress, workStatusLabel } from "./work";
       import { AccountCard } from "./telegram-settings";
       export { loadCatalog } from "./discovery";
-      export { loadArchiveWork };
+      export { loadArchiveWork, workStatusLabel };
       export function settingsAccount(account) {
         return renderToStaticMarkup(createElement(AccountCard, {
           account, configured: true, now: 1_900_000_000, disabled: false, navigate() {},
@@ -85,7 +85,7 @@ test("A stale Telegram capture check is separate from Paused and Off", async () 
 });
 
 test("Account work requests current jobs and renders known media totals and unknown backfill totals", async t => {
-  const { dashboard, progress, loadArchiveWork } = await render;
+  const { dashboard, progress, loadArchiveWork, workStatusLabel } = await render;
   const sample = { sampled_at: "2030-03-04T05:06:07Z", accounts: [{ id: 2, name: "Workshop", connection: "connected",
     capture: "paused", selected_chats: 1, needs_attention: false, backfill_batches: null, last_capture_at: null }] };
   const view = dashboard({ sample, selected: 2 });
@@ -112,6 +112,12 @@ test("Account work requests current jobs and renders known media totals and unkn
   assert.match(progress({ ...media, total: null }), /64 bytes saved · Total unknown/);
   assert.match(progress(history), /3 batches captured · Total unknown/);
   assert.match(progress(history), /Last success not recorded/);
+  assert.equal(workStatusLabel({ status: "needs_attention", failures: 4, condition: null }), "Automatic retries exhausted");
+  assert.equal(workStatusLabel({ status: "needs_attention", failures: 1, condition: "original_missing" }), "Needs attention");
+  assert.equal(workStatusLabel({ status: "retry_scheduled", failures: 2, condition: null }), "Retry scheduled");
+  assert.equal(workStatusLabel(history), "Paused");
+  fetch.mock.mockImplementation(async () => Response.json([{ ...media, account: 3 }]));
+  await assert.rejects(loadArchiveWork("synthetic", 2, 0, "current", signal), /Unexpected account in the work page/);
 });
 
 test("Shared worker metrics show separate owner storage totals and sample times", async () => {

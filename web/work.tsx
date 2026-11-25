@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod/mini";
 
 import { HttpError, accountId, auth, request, type BrowserGrant } from "./protocol";
 import { mediaUrl } from "./media";
 import { useDisplayTime } from "./display-time";
+import { coalescedReaderRead } from "./reader-requests";
 
 const kinds = z.enum(["projection", "reconciliation", "media", "backfill", "recover_details"]);
 const states = z.enum([
@@ -41,7 +42,9 @@ export async function loadArchiveWork(grant: BrowserGrant, account: Job["account
   if (account !== null) filters.set("account", String(account));
   filters.set("includeFinished", String(view === "all"));
   const response = await request(`/api/v1/work?${filters}`, { headers: auth(grant), signal });
-  return page.parse(await response.json());
+  const jobs = page.parse(await response.json());
+  if (account !== null && jobs.some(item => item.account !== account)) throw new Error("Unexpected account in the work page.");
+  return jobs;
 }
 
 export function WorkJobProgress({ job }: { job: Pick<Job, "kind" | "progress" | "total" | "last_success_at" | "status"> }) {
@@ -87,6 +90,11 @@ const conditionLabels: Record<NonNullable<Job["condition"]>, string> = {
   original_missing: "Original missing from the archive volume",
 };
 
+export function workStatusLabel({ status, condition, failures }: Pick<Job, "status" | "condition" | "failures">) {
+  return status === "needs_attention" && condition === null && failures > 0
+    ? "Automatic retries exhausted" : statusLabels[status];
+}
+
 export function WorkPanel({
   grant, sequence, lock, mediaReady, account, backendKnown,
 }: {
@@ -104,26 +112,31 @@ export function WorkPanel({
   const [refresh, setRefresh] = useState(0);
   const [retrying, setRetrying] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [preview, setPreview] = useState<number | null>(null);
+  const refreshWork = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    loadArchiveWork(grant, account, after, view, controller.signal)
-      .then(results => {
-        if (!controller.signal.aborted) { setJobs(results); setError(""); }
-      })
-      .catch((failure: unknown) => {
-        if (controller.signal.aborted) return;
-        if (failure instanceof HttpError && failure.status === 401) lock();
-        else setError("Could not load archive work. Try opening this view again.");
-      });
-    return () => controller.abort();
+    const read = coalescedReaderRead(signal => loadArchiveWork(grant, account, after, view, signal), results => {
+      setJobs(results);
+      setLoadError("");
+    }, failure => {
+      if (failure instanceof HttpError && failure.status === 401) lock();
+      else setLoadError("Could not load archive work.");
+    });
+    refreshWork.current = read.refresh;
+    return () => { refreshWork.current = null; read.close(); };
+  }, [grant, after, lock, account, view]);
+
+  useEffect(() => {
+    refreshWork.current?.();
   }, [grant, sequence, after, refresh, lock, account, view]);
 
   function openPage(cursor: number, nextView = view) {
     if (after === cursor && view === nextView) return;
     setJobs(null);
     setError("");
+    setLoadError("");
     setPreview(null);
     setAfter(cursor);
     setView(nextView);
@@ -155,15 +168,17 @@ export function WorkPanel({
         <button type="button" aria-pressed={view === "all"} onClick={() => openPage(0, "all")}>All work</button>
       </div>
     </div>
-    {!backendKnown && <p className="note" role="status">Current capture status is unknown. Showing the last loaded work.</p>}
+    {!backendKnown && <p className="note" role="status">Current capture status is unknown.{jobs && " Showing the last loaded work."}</p>}
     {error && <p className="error" role="alert">{error}</p>}
-    {!jobs ? !error && <p role="status">Loading archive work…</p> :
+    {loadError && <p className="error" role="alert">{loadError}{" "}
+      <button type="button" className="quiet" onClick={() => setRefresh(value => value + 1)}>Retry</button></p>}
+    {!jobs ? !loadError && <p role="status">Loading archive work…</p> :
       jobs.length === 0 ? <p>{view === "current" && after === 0 ? "No current work." : "No work on this page."}</p> :
         <ul className="work-list">
           {jobs.map(item => <li key={item.id}>
             <strong>{jobLabels[item.kind]}</strong>
             <p>{item.account_name}</p>
-            <p role="status">{statusLabels[item.status]}</p>
+            <p role="status">{workStatusLabel(item)}</p>
             <WorkJobProgress job={item} />
             {item.failures > 0 && <p>{item.failures} {item.failures === 1 ? "failed attempt" : "failed attempts"} in this retry episode</p>}
             {item.status === "retry_scheduled" && item.eligible_at > 0 && <p>Eligible to retry {dateTime(item.eligible_at)}</p>}

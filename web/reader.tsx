@@ -30,7 +30,7 @@ import { plainWallpaper, WallpaperSettings } from "./reader-wallpaper";
 import { browserNotificationService, readerNotifications, requestReaderNotifications } from "./reader-notifications";
 import { appendChatRoster, refreshChatRoster } from "./chat-roster";
 import { ArchivedChatsEntry, ChatFolderTabs } from "./chat-folder-navigation";
-import { readerRequests } from "./reader-requests";
+import { coalescedReaderRead, readerRequests } from "./reader-requests";
 import { rememberDeletedExpansion, type DeletedMessageExpansions } from "./deleted-message-expansion";
 import { type GalleryPosition } from "./shared-media";
 import { OpenMessageLink } from "./message-link";
@@ -136,6 +136,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const mediaReady = mediaClient === "ready";
   const { route, position, navigate, returnTo, openMessageLink } = useNavigation();
   const [dashboard, setDashboard] = useState<DashboardSample | null>(null);
+  const dashboardRead = useRef<(() => void) | null>(null);
   const [dashboardError, setDashboardError] = useState("");
   const [dashboardHeartbeat, setDashboardHeartbeat] = useState(0);
   const [preferences, setPreferences] = useState<Preferences | null>(null);
@@ -268,17 +269,19 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   }, [grant, lock, retry]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadDashboard(grant, controller.signal).then(sample => {
-      if (controller.signal.aborted) return;
+    const read = coalescedReaderRead(signal => loadDashboard(grant, signal), sample => {
       setDashboard(sample);
       setDashboardError("");
-    }).catch((failure: unknown) => {
-      if (controller.signal.aborted) return;
+    }, failure => {
       if (isLocked(failure)) lock();
       else setDashboardError("Could not refresh account status.");
     });
-    return () => controller.abort();
+    dashboardRead.current = read.refresh;
+    return () => { dashboardRead.current = null; read.close(); };
+  }, [grant, lock]);
+
+  useEffect(() => {
+    dashboardRead.current?.();
   }, [grant, lock, retry, tick, dashboardHeartbeat]);
 
   async function lockTab() {

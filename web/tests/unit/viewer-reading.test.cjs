@@ -497,6 +497,65 @@ test("A newer intentional request supersedes an old one and closing clears queue
   assert.equal(requests.finish(reopened), true);
 });
 
+test("A burst of account status refreshes keeps the active sample and reads one follow-up", async () => {
+  const { coalescedReaderRead } = await logic;
+  const pending = [];
+  const values = [];
+  const errors = [];
+  const read = coalescedReaderRead(signal => new Promise((resolve, reject) => pending.push({ signal, resolve, reject })),
+    value => values.push(value), error => errors.push(error), () => new AbortController().signal);
+  read.refresh();
+  for (let event = 0; event < 12; event++) read.refresh();
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].signal.aborted, false);
+  pending[0].resolve("first");
+  await new Promise(setImmediate);
+  assert.deepEqual(values, ["first"]);
+  assert.equal(pending.length, 2);
+
+  read.refresh();
+  const failure = new Error("Synthetic read failure");
+  pending[1].reject(failure);
+  await new Promise(setImmediate);
+  assert.deepEqual(errors, [failure]);
+  assert.equal(pending.length, 3);
+  read.refresh();
+  read.close();
+  assert.equal(pending[2].signal.aborted, true);
+  pending[2].resolve("old scope");
+  await new Promise(setImmediate);
+  read.refresh();
+  assert.equal(pending.length, 3);
+  assert.deepEqual(values, ["first"]);
+});
+
+test("A status read that reaches its deadline allows a queued refresh to finish", async () => {
+  const { coalescedReaderRead } = await logic;
+  const deadlines = [];
+  const values = [];
+  const failures = [];
+  let calls = 0;
+  const read = coalescedReaderRead(signal => {
+    if (++calls > 1) return Promise.resolve("fresh sample");
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  }, value => values.push(value), failure => failures.push(failure), () => {
+    const timer = new AbortController();
+    deadlines.push(timer);
+    return timer.signal;
+  });
+  read.refresh();
+  read.refresh();
+  const timeout = new DOMException("Synthetic deadline", "TimeoutError");
+  deadlines[0].abort(timeout);
+  await new Promise(setImmediate);
+  assert.deepEqual(failures, [timeout]);
+  assert.deepEqual(values, ["fresh sample"]);
+  assert.equal(calls, 2);
+  read.close();
+});
+
 test("Refreshing a paged search rebuilds the loaded sections from the first results and their new cursors", async () => {
   const { refreshSearchResults } = await logic;
   const message = (key, text) => ({ key, text });
