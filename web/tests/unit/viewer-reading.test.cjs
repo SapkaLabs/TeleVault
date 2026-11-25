@@ -989,6 +989,42 @@ test("Animation visibility excludes hidden tabs and barely visible previews", as
   assert.equal(notify, undefined);
 });
 
+test("Custom emoji visibility releases its animation slot when the tab is hidden", async () => {
+  const { animationBudget, observeMediaVisibility, wantsEmojiAnimation } = await logic;
+  const emoji = animationBudget(1);
+  const sticker = animationBudget(1);
+  const moving = Symbol(), waiting = Symbol(), separate = Symbol();
+  const intersections = new Map();
+  const tabListeners = new Set();
+  const page = { hidden: false,
+    addEventListener(_event, callback) { tabListeners.add(callback); },
+    removeEventListener(_event, callback) { tabListeners.delete(callback); } };
+  class Observer {
+    constructor(callback) { this.callback = callback; }
+    observe(frame) { intersections.set(frame, this.callback); }
+    disconnect() {}
+  }
+  const frames = [{ ownerDocument: page }, { ownerDocument: page }];
+  const disconnect = frames.map((frame, index) => observeMediaVisibility(frame,
+    visible => emoji.update([moving, waiting][index], wantsEmojiAnimation(visible, false, false)), Observer));
+  for (const frame of frames) intersections.get(frame)([{ isIntersecting: true, intersectionRatio: 1 }]);
+  sticker.update(separate, true);
+  assert.equal(emoji.active(moving), true);
+  assert.equal(emoji.active(waiting), false);
+  page.hidden = true;
+  for (const notify of tabListeners) notify();
+  assert.equal(emoji.active(moving), false);
+  assert.equal(emoji.active(waiting), false);
+  intersections.get(frames[0])([{ isIntersecting: false, intersectionRatio: 0 }]);
+  page.hidden = false;
+  for (const notify of tabListeners) notify();
+  assert.equal(emoji.active(moving), false);
+  assert.equal(emoji.active(waiting), true);
+  assert.equal(sticker.active(separate), true);
+  disconnect.forEach(stop => stop());
+  assert.equal(tabListeners.size, 0);
+});
+
 test("Denied autoplay can be retried, while unsupported and stale video requests are handled separately", async () => {
   const { videoPlayback } = await logic;
   const reports = [];
@@ -1123,6 +1159,12 @@ test("Reaction counts distinguish partial withdrawal, full withdrawal and a late
   assert.match(history, /Partially withdrawn · 4 → 1/);
   assert.match(history, /Fully withdrawn · 1 → 0/);
   assert.match(history, /Reappeared · 0 → 2/);
+  const recent = observations.slice(0, 2);
+  const partial = renderToStaticMarkup(createElement(ReactionHistoryList, { observations: recent, fallbacks: new Map() }));
+  assert.match(partial, /Observed after absence · 0 → 2/);
+  assert.doesNotMatch(partial, /Newly observed|Reappeared/);
+  const firstSeen = reactionChanges([recent[0], { ...recent[1], earlier: false }]);
+  assert.equal(firstSeen.get("17:4")[0].kind, "appeared");
   assert.match(renderToStaticMarkup(createElement(RichText, { text: "🙂 proof",
     entities: [{ kind: "custom_emoji", offset: 0, length: 2, value: "9223372036854775807" }] })), />🙂<\/span> proof/);
 });
@@ -1361,6 +1403,8 @@ test("Archived custom emoji read from the account and retain ordinary text for c
   assert.equal(wantsEmojiAnimation(false, false, false), false);
   assert.equal(wantsEmojiAnimation(true, true, false), false);
   assert.equal(wantsEmojiAnimation(true, false, true), false);
+  assert.equal(wantsEmojiAnimation(true, false, false, "blocked"), false);
+  assert.equal(wantsEmojiAnimation(true, false, false, "unavailable"), false);
   const recorded = new Map();
   let prevented = false;
   const selection = { toString: () => "🧪 proof", containsNode: () => true };

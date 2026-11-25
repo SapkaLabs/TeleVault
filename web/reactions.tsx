@@ -4,18 +4,19 @@ import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadReactionHistory, type Anchor, type ReactionCount, type ReactionHistory, type ReactionSnapshot } from "./reader-api";
 import { copyEmojiAsText, CustomEmoji, type EmojiDisplay } from "./custom-emoji";
 
-type Change = { count: ReactionCount; prior: number; kind: "dropped" | "decreased" | "returned" | "increased" | "appeared" };
+type Change = { count: ReactionCount; prior: number; kind: "dropped" | "decreased" | "returned" | "increased" | "appeared" | "after-absence" };
 const signature = (count: ReactionCount) => `${count.kind}:${count.value}`;
 const cursorKey = ({ cursor }: ReactionSnapshot) => `${cursor.batch}:${cursor.ordinal}`;
 const changeLabels: Record<Change["kind"], string> = {
   dropped: "Fully withdrawn", decreased: "Partially withdrawn", returned: "Reappeared",
-  increased: "Increased", appeared: "Newly observed",
+  increased: "Increased", appeared: "Newly observed", "after-absence": "Observed after absence",
 };
 
 export function reactionChanges(observations: ReactionSnapshot[]) {
   const seen = new Set<string>();
   let prior: ReactionSnapshot | undefined;
   const changes = new Map<string, Change[]>();
+  const startsWithFirstCapture = observations.at(-1)?.earlier === false;
   for (const next of [...observations].reverse()) {
     if (prior) {
       const before = new Map(prior.counts.map(count => [signature(count), count]));
@@ -28,8 +29,11 @@ export function reactionChanges(observations: ReactionSnapshot[]) {
       }
       for (const [key, count] of after) {
         const previous = before.get(key)?.count ?? 0;
-        if (count.count > previous)
-          transition.push({ count, prior: previous, kind: previous ? "increased" : seen.has(key) ? "returned" : "appeared" });
+        if (count.count <= previous) continue;
+        let kind: Change["kind"] = startsWithFirstCapture ? "appeared" : "after-absence";
+        if (previous > 0) kind = "increased";
+        else if (seen.has(key)) kind = "returned";
+        transition.push({ count, prior: previous, kind });
       }
       changes.set(cursorKey(next), transition);
     }
