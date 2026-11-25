@@ -403,7 +403,7 @@ export function loadPeerInformation(grant: BrowserGrant, scope: ChatScope, signa
   return load(peerInformation, grant, `${chatPath(scope)}/information?${query}`, signal);
 }
 
-export function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal, message: number | undefined,
+export async function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal, message: number | undefined,
   continuation: ProfilePhotoContinuation | null) {
   const query = new URLSearchParams();
   if (message !== undefined) query.set("message", String(message));
@@ -411,7 +411,10 @@ export function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, signal:
     query.set("before", String(continuation.before));
     query.set("snapshot", String(continuation.snapshot));
   }
-  return load(profilePhotos, grant, `${chatPath(scope)}/profile-photos?${query}`, signal);
+  const page = await load(profilePhotos, grant, `${chatPath(scope)}/profile-photos?${query}`, signal);
+  if (continuation && (page.snapshot !== continuation.snapshot || page.photos.some(photo => photo.id >= continuation.before) ||
+      (page.next !== null && page.next >= continuation.before))) throw new Error("Unexpected profile photo page.");
+  return page;
 }
 
 export const loadMessageInformation = (grant: BrowserGrant, scope: ChatScope, message: number, signal: AbortSignal) =>

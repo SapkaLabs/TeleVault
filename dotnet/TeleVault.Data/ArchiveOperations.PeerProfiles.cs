@@ -40,11 +40,18 @@ internal sealed partial class ArchiveOperations
             RequireChat(db, scope, chat);
             var (peer, _, _, _) = ResolveProfileSubject(db, scope, new(chat), message);
             if (peer is null)
-                return new ReaderProfilePhotos(0, [], null);
+                return snapshot is null ? new ReaderProfilePhotos(0, [], null) : throw MissingTarget();
             var rows = db.InAccount<ArchivedPeerPhoto>(scope).Where(row => row.PeerId == peer.Id);
+            long head;
             if (snapshot is { } through)
+            {
+                if (!rows.Any(row => row.Id == through))
+                    throw MissingTarget();
+                head = through;
                 rows = rows.Where(row => row.Id <= through);
-            long head = rows.OrderByDescending(row => row.Id).Select(row => row.Id).FirstOrDefault();
+            }
+            else
+                head = rows.OrderByDescending(row => row.Id).Select(row => row.Id).FirstOrDefault();
             if (head == 0)
                 return new ReaderProfilePhotos(0, [], null);
             var current = rows.Where(row => row.SourcePhoto > 0 &&

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEventHandler, type ReactNode } from "react";
 import { activateModal, cancelModal, handleModalKeys } from "./viewer-keys";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant } from "./protocol";
@@ -6,8 +6,9 @@ import { loadPreferences, loadSqliteRuntime, loadStorage, savePreference, statis
   type Preferences, type SqliteRuntime, type StatisticsPreference, type Storage } from "./reader-api";
 import { formattedBytes } from "./format-bytes";
 
-export function ReaderSettingsDialog({ title, close, trigger, children }: {
+export function ReaderSettingsDialog({ title, close, trigger, children, onKeyDown }: {
   title: string; close: () => void; trigger: HTMLButtonElement | null; children: ReactNode;
+  onKeyDown?: KeyboardEventHandler<HTMLDialogElement>;
 }) {
   const frame = useRef<HTMLDialogElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
@@ -17,7 +18,10 @@ export function ReaderSettingsDialog({ title, close, trigger, children }: {
     const button = closer.current;
     if (dialog && button) return activateModal(dialog, button, trigger);
   }, [trigger]);
-  return <dialog className="chat-export-dialog reader-settings-dialog" ref={frame} aria-labelledby={headingId} onKeyDown={handleModalKeys}
+  return <dialog className="chat-export-dialog reader-settings-dialog" ref={frame} aria-labelledby={headingId} onKeyDown={event => {
+    onKeyDown?.(event);
+    handleModalKeys(event);
+  }}
     onCancel={event => cancelModal(event, close)}>
     <header><h2 id={headingId}>{title}</h2><button ref={closer} className="quiet" type="button" onClick={close}>Close</button></header>
     {children}

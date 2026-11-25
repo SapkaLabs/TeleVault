@@ -1756,6 +1756,10 @@ public sealed class ApplicationIsolationTests
         Assert.IsTrue(reopened.Photos[0].Current);
         CollectionAssert.AreEqual(thumbnail, reopened.Photos[0].Thumbnail);
         Assert.AreEqual(fixture.DashboardTime.AddSeconds(28).ToUnixTimeSeconds(), reopened.Photos[0].ObservedAt);
+
+        fixture.CapturePeerInformation();
+        Assert.AreEqual(1, fixture.Reader.ProfilePhotos(owner, scope, chat, 18, null).Total);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ProfilePhotos(owner, scope, chat, 18, first.Next, first.Snapshot));
     }
 
     [TestMethod]

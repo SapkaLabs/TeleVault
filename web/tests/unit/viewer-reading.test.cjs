@@ -818,22 +818,24 @@ test("Profile photo pagination sends the original snapshot within the same chat 
     { id: 40, observed_at: 1695000000, thumbnail: null, current: false },
   ], next: 40, snapshot: 42 };
   const older = { total: 3, photos: [{ id: 39, observed_at: 1690000000, thumbnail: null, current: false }], next: null, snapshot: 42 };
-  const pages = [first, older];
+  const pages = [first, older, { ...older, snapshot: 43 }, { ...older, photos: [{ ...older.photos[0], id: 40 }] }];
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(pages.shift()));
 
   const page = await loadProfilePhotos(grant, scope, signal, 12, null);
   assert.deepEqual(page, first);
   const next = await loadProfilePhotos(grant, scope, signal, 12, { before: page.next, snapshot: page.snapshot });
   assert.deepEqual(next, older);
+  await assert.rejects(loadProfilePhotos(grant, scope, signal, 12, { before: 40, snapshot: 42 }), /Unexpected profile photo page/);
+  await assert.rejects(loadProfilePhotos(grant, scope, signal, 12, { before: 40, snapshot: 42 }), /Unexpected profile photo page/);
   const path = "/api/v1/reader/accounts/7/chats/18/profile-photos";
   assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [
-    `${path}?message=12`, `${path}?message=12&before=40&snapshot=42`,
+    `${path}?message=12`, ...Array(3).fill(`${path}?message=12&before=40&snapshot=42`),
   ]);
   assert.ok(fetch.mock.calls.every(call => call.arguments[1].headers.Authorization === `Bearer ${grant}`));
 });
 
 test("Peer information shows retained scope and photo history labels missing bytes", async () => {
-  const { chooseProfilePhoto, PeerSummary, ProfilePhotoCaption } = await logic;
+  const { chooseProfilePhoto, handleProfilePhotoKey, PeerSummary, ProfilePhotoCaption, ProfilePhotoHistory } = await logic;
   const info = { account: "Synthetic Account A", topic: 71, oldest: { chat: 91, message: 17 },
     peer: { name: "Proof studio", kind: "group", participants: 21, avatar: null, has_photos: true,
       username: "proofs", bio: "Private <proofing>", telegram_id: "9007199254740994" },
@@ -856,6 +858,23 @@ test("Peer information shows retained scope and photo history labels missing byt
   assert.match(missing, /Image bytes were unavailable/);
   assert.match(missing, /2 of 3/);
   assert.match(missing, /Earlier photo/);
+  assert.match(missing, /figcaption aria-live="polite"/);
+  const profile = renderToStaticMarkup(createElement(ProfilePhotoHistory,
+    { grant: "synthetic", scope: { account: 2, chat: 91 }, lock() {}, name: "Proof studio", close() {}, trigger: null }));
+  assert.match(profile, /<dialog[^>]*aria-labelledby/);
+  assert.match(profile, /<h2[^>]*>Profile photo history<\/h2>/);
+  const directions = [];
+  const key = (value, options = {}) => {
+    const event = { key: value, defaultPrevented: false, nativeEvent: { isComposing: false },
+      preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }, ...options };
+    handleProfilePhotoKey(event, direction => directions.push(direction));
+    return event;
+  };
+  assert.equal(key("ArrowRight").defaultPrevented, true);
+  assert.equal(key("ArrowLeft").stopped, true);
+  assert.equal(key("ArrowLeft", { altKey: true }).defaultPrevented, false);
+  assert.equal(key("Escape").defaultPrevented, false);
+  assert.deepEqual(directions, [1, -1]);
 });
 
 test("Pasted Telegram app links go to the scoped archive endpoint and keep the resolved forum topic", async t => {

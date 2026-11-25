@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { formattedBytes } from "./format-bytes";
 import { historyFilterLabel } from "./changed-messages";
 import { useDisplayTime } from "./display-time";
@@ -39,9 +39,8 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
       <button className="quiet" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
     {info && <PeerSummary info={info} open={info.peer.has_photos ? () => setPhotos(true) : undefined} trigger={photoTrigger}
       first={first} media={media} edited={edited} deleted={deleted} sourceMessage={message === undefined ? undefined : { scope, message }} />}
-    {info && photos && <ReaderSettingsDialog title="Profile photo history" close={() => setPhotos(false)} trigger={photoTrigger.current}>
-      <ProfilePhotoHistory grant={grant} scope={scope} message={message} lock={lock} name={info.peer.name} />
-    </ReaderSettingsDialog>}
+    {info && photos && <ProfilePhotoHistory key={`${scope.account}:${scope.chat}:${message ?? ""}`} close={() => setPhotos(false)}
+      trigger={photoTrigger.current} grant={grant} scope={scope} message={message} lock={lock} name={info.peer.name} />}
   </>;
 }
 
@@ -103,7 +102,16 @@ export function chooseProfilePhoto(index: number, by: -1 | 1, loaded: number, mo
   return next >= loaded ? { index: more ? loaded : loaded - 1, load: more } : { index: next, load: false };
 }
 
-function ProfilePhotoHistory({ grant, scope, message, lock, name }: ProfileScope & { name: string }) {
+export function handleProfilePhotoKey(event: KeyboardEvent<HTMLDialogElement>, move: (by: -1 | 1) => void) {
+  if (!viewerKey(event) || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  move(event.key === "ArrowLeft" ? -1 : 1);
+}
+
+export function ProfilePhotoHistory({ grant, scope, message, lock, name, close, trigger }: ProfileScope & {
+  name: string; close: () => void; trigger: HTMLButtonElement | null;
+}) {
   const [page, setPage] = useState<ProfilePhotos | null>(null);
   const [continuation, setContinuation] = useState<ProfilePhotoContinuation | null>(null);
   const [index, setIndex] = useState(0);
@@ -134,29 +142,25 @@ function ProfilePhotoHistory({ grant, scope, message, lock, name }: ProfileScope
     setIndex(destination.index);
     if (destination.load) setContinuation(next);
   }
-  return <div className="photo-history" onKeyDown={event => {
-    if (!viewerKey(event) || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
-    event.preventDefault();
-    move(event.key === "ArrowLeft" ? -1 : 1);
-  }}>
+  return <ReaderSettingsDialog title="Profile photo history" close={close} trigger={trigger} onKeyDown={event => handleProfilePhotoKey(event, move)}>
     {failed && <p role="alert" className="error">Could not load profile photos.
       <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
     {loading && <p role="status">Loading profile photos…</p>}
-    {photo && page && <ProfilePhotoCaption key={photo.id} photo={photo} name={name} index={shown} total={page.total} />}
+    {photo && page && <ProfilePhotoCaption photo={photo} name={name} index={shown} total={page.total} />}
     {page?.total === 0 && <p className="note">No profile photos were retained.</p>}
     {photo && <div className="peer-info-actions">
       <button type="button" className="quiet" aria-disabled={shown === 0 || loading} onClick={() => move(-1)}>Previous photo</button>
       <button type="button" className="quiet" aria-disabled={shown + 1 === page?.total || loading} onClick={() => move(1)}>Next photo</button>
     </div>}
-  </div>;
+  </ReaderSettingsDialog>;
 }
 
 export function ProfilePhotoCaption({ photo, name, index, total }: { photo: ProfilePhoto; name: string; index: number; total: number }) {
   const { dateTime } = useDisplayTime();
   return <figure className="photo-history-figure">
-    {photo.thumbnail ? <Avatar bytes={photo.thumbnail} name={name} large />
+    {photo.thumbnail ? <Avatar key={photo.id} bytes={photo.thumbnail} name={name} large />
       : <p className="note">Image bytes were unavailable.</p>}
-    <figcaption>
+    <figcaption aria-live="polite" aria-atomic="true">
       <strong>{index + 1} of {total}</strong> · {photo.current ? "Current photo" : "Earlier photo"}
       <p className="note">Captured {dateTime(photo.observed_at)}{photo.thumbnail && " · Telegram thumbnail"}</p>
     </figcaption>
