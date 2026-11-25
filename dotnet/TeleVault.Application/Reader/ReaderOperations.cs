@@ -98,6 +98,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderDeletedPage DeletedMessages(Principal principal, AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadDeletedMessages(scope, chat, text, after));
 
+    internal ReaderHistoryCounts HistoryCounts(Principal principal, AccountArchive scope, long chat) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadHistoryCounts(scope, chat));
+
     internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderTimeline(scope, chat, query, principal.ApplicationUser));
 

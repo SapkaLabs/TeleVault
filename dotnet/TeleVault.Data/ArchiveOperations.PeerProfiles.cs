@@ -29,7 +29,7 @@ internal sealed partial class ArchiveOperations
                 .OrderByDescending(row => row.Id).Select(row => row.Title).FirstOrDefault() ?? (topicId == 1 ? "General" : $"Topic {topicId}")
             : null;
         return new ReaderPeerInfo(summary.AccountName, identity, oldest is { } first ? new ReaderAnchor(chat, first.Value) : null, selected,
-            TopicTitle: topicTitle);
+            TopicTitle: topicTitle, HistoryCounts: message is null ? HistoryCounts(ChangedConversation(db, scope, chat)) : null);
     });
 
     public ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot)

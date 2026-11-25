@@ -618,10 +618,12 @@ test("Peer information shows retained scope and photo history labels missing byt
     peer: { name: "Proof studio", kind: "group", participants: 21, avatar: null, has_photos: true,
       username: "proofs", bio: "Private <proofing>", telegram_id: "9007199254740994" },
     counts: { messages: 2, media: 4, originals: 3, original_bytes: 27 },
+    history_counts: { edited: 2, deleted: 0 },
   };
   const html = renderToStaticMarkup(createElement(PeerSummary, { info, open() {}, first() {}, media() {}, edited() {}, deleted() {} }));
   for (const pattern of [/Synthetic Account A/, /21 members/, /Private &lt;proofing&gt;/, /9007199254740994/, /Archived topic/,
-    /Oldest captured message/, /Shared media/, /Profile photo history/, /Edited messages in chat/]) assert.match(html, pattern);
+    /Oldest captured message/, /Shared media/, /Profile photo history/, /Edited messages in chat \(2\)/,
+    /Deleted messages in chat \(0\)/]) assert.match(html, pattern);
   assert.deepEqual(chooseProfilePhoto(0, -1, 3, true), { index: 0, load: false });
   assert.deepEqual(chooseProfilePhoto(2, 1, 3, true), { index: 3, load: true });
   assert.deepEqual(chooseProfilePhoto(2, 1, 3, false), { index: 2, load: false });

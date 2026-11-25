@@ -101,6 +101,7 @@ internal sealed record ReaderEditPreview(string? Text, long? ObservedAt);
 internal sealed record ReaderEditedCursor(long EditedAt, long Observation);
 internal sealed record ReaderEditedMessage(ReaderAnchor Anchor, long Observation, string? Text, long EditedAt);
 internal sealed record ReaderEditedPage(int Count, IReadOnlyList<ReaderEditedMessage> Messages, ReaderEditedCursor? Next);
+internal sealed record ReaderHistoryCounts(int Edited, int Deleted);
 internal sealed record ReaderDeletedCursor(long ObservedAt, long Observation);
 internal sealed record ReaderDeletedMessage(ReaderAnchor Anchor, long Observation, string? Text, long ObservedAt);
 internal sealed record ReaderDeletedPage(int Count, IReadOnlyList<ReaderDeletedMessage> Messages, ReaderDeletedCursor? Next);

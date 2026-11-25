@@ -141,6 +141,7 @@ const history = z.object({
   emoji: emojiAssets,
 });
 const editPreview = z.object({ previous: z.nullable(z.object({ text, observed_at: timestamp })) });
+const historyCounts = z.object({ edited: z.int().check(z.gte(0)), deleted: z.int().check(z.gte(0)) });
 const editedCursor = z.object({ edited_at: z.int(), observation: z.int() });
 const editedPage = z.object({
   count: z.int(),
@@ -184,6 +185,7 @@ const statistics = z.object({
 const imageBytes = z.nullable(z.base64());
 const peerInformation = z.object({
   account: z.string(), oldest: z.nullable(anchor), topic: timestamp, topic_title: text, counts: z.nullable(archiveCounts),
+  history_counts: z.nullable(historyCounts),
   peer: z.object({ name: z.string(), kind: z.nullable(z.enum(["person", "group", "channel"])),
     telegram_id: text, username: text, bio: text, participants: timestamp, avatar: imageBytes, has_photos: z.boolean() }),
 });
@@ -251,6 +253,7 @@ export type Theme = z.infer<typeof theme>;
 export type Storage = z.infer<typeof storage>;
 export type Statistics = z.infer<typeof statistics>;
 export type PeerInformation = z.infer<typeof peerInformation>;
+export type HistoryCounts = z.infer<typeof historyCounts>;
 export type ProfilePhoto = z.infer<typeof profilePhoto>;
 export type ProfilePhotos = z.infer<typeof profilePhotos>;
 export type ProfilePhotoContinuation = { before: number; snapshot: number };
@@ -377,6 +380,9 @@ export const loadTimeline = (grant: BrowserGrant, scope: ChatScope, page: Timeli
 
 export const loadForum = (grant: BrowserGrant, scope: ChatScope, signal: AbortSignal) =>
   load(forum, grant, `${chatPath(scope)}/topics`, signal);
+
+export const loadHistoryCounts = (grant: BrowserGrant, scope: ChatScope, signal: AbortSignal) =>
+  load(historyCounts, grant, `${chatPath(scope)}/history-counts`, signal);
 
 export function loadPeerInformation(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal, message?: number, topic?: number) {
   const query = new URLSearchParams();

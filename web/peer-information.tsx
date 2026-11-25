@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { formattedBytes } from "./archive-statistics";
+import { historyFilterLabel } from "./changed-messages";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadPeerInformation, loadProfilePhotos, type Anchor, type PeerInformation, type ProfilePhoto,
@@ -46,7 +47,7 @@ export function PeerSummary({ info, open, trigger, first, media, edited, deleted
   info: PeerInformation; open?: () => void; trigger?: React.Ref<HTMLButtonElement>;
   first?: (anchor: Anchor) => void; media?: (trigger: HTMLButtonElement) => void; edited?: () => void; deleted?: () => void;
 }) {
-  const { peer, counts, oldest } = info;
+  const { peer, counts, oldest, history_counts } = info;
   return <div className="peer-information">
     <div className="peer-profile-heading">
       <Avatar bytes={peer.avatar} name={peer.name} />
@@ -69,8 +70,8 @@ export function PeerSummary({ info, open, trigger, first, media, edited, deleted
     {(first || media || edited || deleted) && <div className="peer-info-actions">
       {first && oldest && <button type="button" className="quiet" onClick={() => first(oldest)}>Oldest captured message</button>}
       {media && <button type="button" className="quiet" onClick={event => media(event.currentTarget)}>Shared media</button>}
-      {edited && <button type="button" className="quiet" onClick={edited}>Edited messages in chat</button>}
-      {deleted && <button type="button" className="quiet" onClick={deleted}>Deleted messages in chat</button>}
+      {edited && <button type="button" className="quiet" onClick={edited}>{historyFilterLabel("Edited messages in chat", history_counts?.edited)}</button>}
+      {deleted && <button type="button" className="quiet" onClick={deleted}>{historyFilterLabel("Deleted messages in chat", history_counts?.deleted)}</button>}
     </div>}
   </div>;
 }

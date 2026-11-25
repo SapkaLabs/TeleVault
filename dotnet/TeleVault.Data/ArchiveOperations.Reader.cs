@@ -633,6 +633,23 @@ internal sealed partial class ArchiveOperations
             .Select(row => new ReaderEditPreview(ArchivedTextPreview.Conceal(row.Body, row.TextEntities), row.ObservedAt)).FirstOrDefault();
     });
 
+    public ReaderHistoryCounts ReadHistoryCounts(AccountArchive scope, long chat) => _database.Read(db =>
+    {
+        RequireChat(db, scope, chat);
+        return HistoryCounts(ChangedConversation(db, scope, chat));
+    });
+
+    private static ReaderHistoryCounts HistoryCounts(IQueryable<CurrentConversation> changed)
+    {
+        var totals = changed.GroupBy(row => row.Observation.Deleted)
+            .Select(group => new { Deleted = group.Key, Count = group.Count() }).ToArray();
+        return new ReaderHistoryCounts(totals.SingleOrDefault(row => !row.Deleted)?.Count ?? 0,
+            totals.SingleOrDefault(row => row.Deleted)?.Count ?? 0);
+    }
+
+    private static IQueryable<CurrentConversation> ChangedConversation(ArchiveDbContext db, AccountArchive scope, long chat) =>
+        Conversation(db, ReadRoute(db, scope, chat)).Where(row => row.Observation.Deleted || row.Observation.EditedAt != null);
+
     public ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after)
     {
         const int pageSize = 20;
@@ -642,8 +659,7 @@ internal sealed partial class ArchiveOperations
         return _database.Read(db =>
         {
             RequireChat(db, scope, chat);
-            var route = ReadRoute(db, scope, chat);
-            var edited = Conversation(db, route).Where(row => !row.Observation.Deleted && row.Observation.EditedAt != null);
+            var edited = ChangedConversation(db, scope, chat).Where(row => !row.Observation.Deleted);
             if (!string.IsNullOrEmpty(filter))
                 edited = edited.Where(row => row.Observation.Body != null && row.Observation.Body.ToLower().Contains(filter));
             int count = edited.Count();
@@ -672,10 +688,9 @@ internal sealed partial class ArchiveOperations
         return _database.Read(db =>
         {
             RequireChat(db, scope, chat);
-            var route = ReadRoute(db, scope, chat);
             var retained = db.InAccount<SearchDocument>(scope);
             var observations = db.InAccount<MessageObservationRow>(scope);
-            var deleted = from row in Conversation(db, route)
+            var deleted = from row in ChangedConversation(db, scope, chat)
                           where row.Observation.Deleted
                           join document in retained on row.MessageId equals document.MessageId into documents
                           from document in documents.DefaultIfEmpty()

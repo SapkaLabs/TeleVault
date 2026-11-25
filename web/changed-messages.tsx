@@ -2,8 +2,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { Follow, type Navigate } from "./dashboard";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { keyOf, loadChanged, type ChangedPage } from "./reader-api";
-import { viewerPath, type ChatFolder } from "./reader-route";
+import { keyOf, loadChanged, loadHistoryCounts, type ChangedPage, type HistoryCounts } from "./reader-api";
+import { changedMessagesPath, viewerPath, type ChatFolder } from "./reader-route";
 import { ObservationHistory } from "./reader-context";
 import { readerRequests } from "./reader-requests";
 
@@ -12,6 +12,33 @@ type ResultOptions = {
   kind: "edited" | "deleted";
 };
 type PageAction = "refresh" | "more";
+
+export function historyFilterLabel(label: string, count: number | undefined) {
+  return count === undefined ? label : `${label} (${count.toLocaleString()})`;
+}
+
+export function ChangedMessageMenuLinks({ scope, back, grant, navigate, lock, sequence }: {
+  scope: ChatScope; back: string; grant: BrowserGrant; navigate: Navigate; lock: () => void; sequence: number;
+}) {
+  const [counts, setCounts] = useState<HistoryCounts | null>(null);
+  const { account, chat } = scope;
+  useEffect(() => {
+    const request = new AbortController();
+    void loadHistoryCounts(grant, { account, chat }, request.signal).then(value => {
+      if (!request.signal.aborted) setCounts(value);
+    }).catch((failure: unknown) => {
+      if (request.signal.aborted) return;
+      setCounts(null);
+      if (failure instanceof HttpError && failure.status === 401) lock();
+    });
+    return () => request.abort();
+  }, [grant, account, chat, sequence, lock]);
+
+  return <>
+    <Follow to={changedMessagesPath(back, "edited")} navigate={navigate} menu>{historyFilterLabel("Edited messages", counts?.edited)}</Follow>
+    <Follow to={changedMessagesPath(back, "deleted")} navigate={navigate} menu>{historyFilterLabel("Deleted messages", counts?.deleted)}</Follow>
+  </>;
+}
 
 function appendChangedMessages(current: ChangedPage, received: ChangedPage): ChangedPage {
   const shown = new Set(current.messages.map(row => keyOf(row.anchor)));

@@ -32,6 +32,7 @@ public sealed class ApplicationIsolationTests
     public async Task DirectViewerLinkSurvivesSignInAndRequiresTheRightAccountGrant()
     {
         using var fixture = new ArchiveFixture();
+        fixture.CaptureRichReplies();
         using var binding = new OwnerLoopback();
         var account = fixture.First.Scope.AccountId;
         long chat = fixture.FirstChat;
@@ -61,6 +62,7 @@ public sealed class ApplicationIsolationTests
         string own = Timeline(account, chat);
         Assert.AreEqual((StatusCodes.Status200OK, shell), await RequestAsync(HttpMethods.Get, link));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Post, own, Anchor(chat)));
+        Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, $"{own}/history-counts"));
 
         var login = await RequestAsync(HttpMethods.Post, "/api/v1/access/login", JsonSerializer.Serialize(new { password = ArchiveFixture.ExportPassword }));
         Assert.AreEqual(StatusCodes.Status200OK, login.Status);
@@ -76,11 +78,23 @@ public sealed class ApplicationIsolationTests
         Assert.IsTrue(data.RootElement.GetProperty("rows").EnumerateArray().Any(row =>
             row.GetProperty("anchor").GetProperty("message").GetInt64() == Message));
 
+        var totals = await RequestAsync(HttpMethods.Get, $"{own}/history-counts", grant: grant);
+        Assert.AreEqual(StatusCodes.Status200OK, totals.Status);
+        using var counts = JsonDocument.Parse(totals.Body);
+        Assert.AreEqual(2, counts.RootElement.GetProperty("edited").GetInt32());
+        Assert.AreEqual(1, counts.RootElement.GetProperty("deleted").GetInt32());
+        var info = await RequestAsync(HttpMethods.Get, $"{own}/information", grant: grant);
+        Assert.AreEqual(StatusCodes.Status200OK, info.Status);
+        using var information = JsonDocument.Parse(info.Body);
+        Assert.IsTrue(JsonElement.DeepEquals(counts.RootElement, information.RootElement.GetProperty("history_counts")));
+
         var denied = await RequestAsync(HttpMethods.Post, Timeline(unshared.Scope.AccountId, unsharedChat), Anchor(unsharedChat), grant);
         Assert.AreEqual((StatusCodes.Status404NotFound, ""), denied);
         Assert.AreEqual(denied, await RequestAsync(HttpMethods.Post, Timeline(999, chat), Anchor(chat), grant));
+        Assert.AreEqual(denied, await RequestAsync(HttpMethods.Get, $"{Timeline(unshared.Scope.AccountId, unsharedChat)}/history-counts", grant: grant));
         Assert.AreEqual((StatusCodes.Status204NoContent, ""), await RequestAsync(HttpMethods.Delete, "/api/v1/access", grant: grant));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Post, own, Anchor(chat), grant));
+        Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, $"{own}/history-counts", grant: grant));
 
         async Task<(int Status, string Body)> RequestAsync(string method, string path, string? json = null, string? grant = null)
         {
@@ -2010,6 +2024,19 @@ public sealed class ApplicationIsolationTests
         fixture.CommitFixtures([revised], previousReceipt: 2);
         var latest = fixture.Reader.EditedMessages(principal, scope, fixture.FirstChat, "updated", null).Messages.Single();
         Assert.AreEqual("Contains hidden text", fixture.Reader.PreviousEdit(principal, scope, latest.Anchor, latest.Observation)?.Text);
+
+        var reaction = new ReactionObservation(new TelegramPeer(TelegramPeerKind.Group, 99), (int)Message,
+            new ArchiveReactionSet([new(ArchivedReactionKind.Emoji, "👍", 1)]));
+        fixture.CommitFixtures([reaction], previousReceipt: 3);
+        var message = fixture.Reader.Timeline(principal, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest)).Rows
+            .Single(row => row.Anchor.Message == Message);
+        Assert.IsNull(message.EditedAt);
+        Assert.IsNotNull(message.Reactions);
+        Assert.HasCount(1, message.Reactions.Counts);
+        var deleted = fixture.Reader.DeletedMessages(principal, scope, fixture.FirstChat, null, null);
+        Assert.AreEqual(new ReaderHistoryCounts(edits.Count, deleted.Count), fixture.Reader.HistoryCounts(principal, scope, fixture.FirstChat));
+        var other = PrincipalFixture.Local(WorkspaceB);
+        Assert.AreEqual(new ReaderHistoryCounts(0, 0), fixture.Reader.HistoryCounts(other, fixture.Second.Scope, fixture.SecondChat));
     }
 
     [TestMethod]

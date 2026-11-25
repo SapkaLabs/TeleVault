@@ -17,7 +17,7 @@ import { PaneResize } from "./pane-resize";
 import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidths, type ViewerPane } from "./pane-widths";
 import { DisplayTimeProvider, useDisplayTime } from "./display-time";
 import { peerKind } from "./timeline-groups";
-import { ChangedMessages } from "./changed-messages";
+import { ChangedMessageMenuLinks, ChangedMessages } from "./changed-messages";
 import { ActionMenu } from "./action-menu";
 import { ArchiveStatistics } from "./archive-statistics";
 import { ArchiveAudio } from "./archive-audio";
@@ -655,10 +655,9 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
         <div className="conversation-toolbar">
           <Follow to={viewerPath(account, null, undefined, folder)} navigate={navigate} className="quiet compact-back">Back to chats</Follow>
           <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">{topic ? "Search this topic" : "Search this chat"}</Follow>
-          <ActionMenu label="More actions">
+          <ActionMenu key={scope.chat} label="More actions">
             <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>
-            <Follow to={changedMessagesPath(conversationPath, "edited")} navigate={navigate} menu>Edited messages</Follow>
-            <Follow to={changedMessagesPath(conversationPath, "deleted")} navigate={navigate} menu>Deleted messages</Follow>
+            <ChangedMessageMenuLinks scope={scope} back={conversationPath} grant={grant} navigate={navigate} lock={lock} sequence={tick} />
             {!hideStatistics && <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>}
             <button type="button" role="menuitem" onClick={() => setExportChat(scope.chat)}>Export chat</button>
             <button type="button" role="menuitem" onClick={() => setExpandedTranscripts(current => {

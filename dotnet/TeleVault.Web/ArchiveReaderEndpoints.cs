@@ -262,6 +262,10 @@ internal static class ArchiveReaderEndpoints
             });
         }).WithName("ReadPreviousMessageEdit").WithSummary("Read the captured version preceding an authorized edit");
 
+        chatReader.MapGet("/history-counts", (HttpRequest request, long account, long chat) =>
+            Read(access, request, principal => operations.HistoryCounts(principal, Scope(principal, account), chat)))
+            .WithName("ReadMessageHistoryCounts").WithSummary("Count retained edited and deleted messages in an authorized chat");
+
         chatReader.MapGet("/edited", (HttpRequest request, long account, long chat, string? text, long? time, long? after,
             CancellationToken cancellation) =>
         {
