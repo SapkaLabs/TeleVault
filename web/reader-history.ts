@@ -48,6 +48,12 @@ export function readerEntries<Position>(history: Pick<History, "replaceState">, 
 
 type FocusObserver = (retry: () => void) => () => void;
 
+export function readerFocusKey(trigger: HTMLElement | null) {
+  return trigger?.dataset.routeFocus
+    ?? trigger?.closest<HTMLElement>("[data-route-focus-source]")?.dataset.routeFocusSource
+    ?? trigger?.closest(".action-menu")?.querySelector<HTMLElement>("button[data-route-focus]")?.dataset.routeFocus;
+}
+
 export function restoreReaderFocus(page: Document, preferred: string | undefined,
   observe: FocusObserver = retry => {
     const observer = new MutationObserver(retry);

@@ -218,6 +218,31 @@ test("Route focus reaches a delayed visible trigger while respecting intervening
   assert.equal(pending, undefined);
 });
 
+test("Back from a lightbox source route restores focus to the opener in the gallery", async () => {
+  const { readerEntries, readerFocusKey, readerNavigation, restoreReaderFocus, sharedMediaPath, viewerPath } = await contract;
+  const browser = memoryHistory();
+  const navigation = readerNavigation(browser.location, browser.history);
+  const entries = readerEntries(browser.history, (() => { let id = 0; return () => String(++id); })());
+  const gallery = sharedMediaPath(viewerPath(2, 91));
+  navigation.open(gallery, entries.next("/"));
+  const modal = { dataset: { routeFocusSource: "gallery-preview-32" } };
+  const insideModal = { dataset: {}, closest: selector => selector === "[data-route-focus-source]" ? modal : null };
+  entries.remember({ focus: readerFocusKey(insideModal), through: 31 });
+
+  navigation.open(viewerPath(2, 91, { kind: "messages", id: 17 }), entries.next(gallery));
+  browser.move(-1);
+  assert.equal(navigation.current().gallery, true);
+  const position = entries.attach(browser.history.state);
+  assert.deepEqual(position, { focus: "gallery-preview-32", through: 31 });
+  const body = {};
+  const page = { body, activeElement: body };
+  const button = { dataset: { routeFocus: "gallery-preview-32" }, getClientRects: () => [{}],
+    closest: () => null, focus: () => { page.activeElement = button; } };
+  page.querySelectorAll = selector => selector === "[data-route-focus]" ? [button] : [];
+  restoreReaderFocus(page, position.focus);
+  assert.equal(page.activeElement, button);
+});
+
 test("Dashboard, viewer, chat and message resolve on Back, Forward and reload", async () => {
   const { readRoute, readerNavigation, viewerPath } = await contract;
   const browser = memoryHistory();

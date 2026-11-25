@@ -5,7 +5,7 @@ import { Discovery } from "./discovery";
 import { useMediaClient } from "./media";
 import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke,
   type BrowserGrant, type ChatScope, type MessageLinkHandle, type ReplayCursor } from "./protocol";
-import { loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadStatisticsPreference, loadWallpaper, mediaCategory, writeReaderPersonalSetting,
+import { loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadStatisticsPreference, loadWallpaper, writeReaderPersonalSetting,
   type Anchor, type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor,
   type StatisticsPreference, type StatisticsRefreshMinutes, type Wallpaper } from "./reader-api";
 import { AdministratorProfile } from "./administrator-profile";
@@ -14,7 +14,7 @@ import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
 import { changeFeedPath, changedMessagesPath, configurationPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath,
   sharedMediaPath, tagSearchPath, viewerMessagePath, viewerPath, viewerSearchPath, type ChatFolder } from "./reader-route";
-import { readerEntries, restoreReaderFocus } from "./reader-history";
+import { readerEntries, readerFocusKey, restoreReaderFocus } from "./reader-history";
 import { type TagSearch } from "./search-tag";
 import { PaneResize } from "./pane-resize";
 import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidths, type ViewerPane } from "./pane-widths";
@@ -32,7 +32,7 @@ import { appendChatRoster, refreshChatRoster } from "./chat-roster";
 import { ArchivedChatsEntry, ChatFolderTabs } from "./chat-folder-navigation";
 import { coalescedReaderRead, readerRequests } from "./reader-requests";
 import { rememberDeletedExpansion, type DeletedMessageExpansions } from "./deleted-message-expansion";
-import { type GalleryPosition } from "./shared-media";
+import { captureGalleryPosition, type GalleryPosition } from "./shared-media";
 import { OpenMessageLink } from "./message-link";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
@@ -54,16 +54,11 @@ function useNavigation() {
     const body = document.querySelector(".workspace-body, .reader-body");
     const chats = document.querySelector(".chat-roster");
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const focus = trigger?.dataset.routeFocus
-      ?? trigger?.closest(".action-menu")?.querySelector<HTMLElement>("button[data-route-focus]")?.dataset.routeFocus;
+    const focus = readerFocusKey(trigger);
     const position: EntryPosition = { focus, scroll: body?.scrollTop ?? 0, chats: chats?.scrollTop ?? 0,
       rosterDepth: chats?.querySelectorAll("[data-roster-chat]").length ?? 0 };
     const gallery = document.querySelector<HTMLElement>("[data-gallery]");
-    if (gallery?.clientHeight) {
-      const category = mediaCategory.safeParse(gallery.dataset.galleryCategory);
-      position.gallery = { category: category.success ? category.data : null, filter: gallery.dataset.galleryFilter ?? "",
-        depth: Number(gallery.dataset.galleryDepth ?? 0), scroll: gallery.closest(".reader-context")?.scrollTop ?? 0 };
-    }
+    if (gallery?.clientHeight) position.gallery = captureGalleryPosition(gallery);
     const frame = document.querySelector<HTMLElement>(".timeline");
     if (frame?.clientHeight) {
       const top = frame.getBoundingClientRect().top;

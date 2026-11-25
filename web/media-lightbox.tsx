@@ -60,6 +60,7 @@ export function MediaLightbox({ account, selection, close, show, tagLink }: {
   }
 
   return <dialog ref={frame} className="media-lightbox" aria-labelledby="media-lightbox-title" onKeyDown={keys}
+    data-route-focus-source={selection.trigger.dataset.routeFocus}
     onCancel={event => cancelModal(event, close)}>
     <header>
       <h2 id="media-lightbox-title">{title}</h2>

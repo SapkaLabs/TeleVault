@@ -86,7 +86,8 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
       {audio && <button type="button" className="quiet" aria-label={`Play ${label}`}
         disabled={!available || !audioTrack(item) || player?.account !== account}
         onClick={() => player?.play(playbackQueue ?? items, item.id)}>Play audio</button>}
-      {available && openLightbox && <button className="quiet" onClick={event => openLightbox(item, event.currentTarget)}>Open full preview</button>}
+      {available && openLightbox && <button className="quiet" data-route-focus={gallery ? `gallery-preview-${item.id}` : undefined}
+        onClick={event => openLightbox(item, event.currentTarget)}>Open full preview</button>}
       {!sticker && !audio && !roundSource && !openLightbox && !playable && available && item.preview && <button className="quiet" aria-expanded={Boolean(open)} onClick={() => {
         setPreview(current => {
           const next = new Set(current);

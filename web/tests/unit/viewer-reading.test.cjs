@@ -279,7 +279,7 @@ test("Shared media replay refreshes availability through the loaded depth and ke
     requests.push([category, after]);
     return after === null ? sample("visual", ["visual", "audio"], [item(9, "missing"), item(7, "available")], 7)
       : sample("visual", ["visual", "audio"], [item(7, "missing"), item(4, "available")], null);
-  }, "visual", 3, true);
+  }, "visual", { depth: 3 }, true);
   assert.deepEqual(requests, [["visual", null], ["visual", 7]]);
   assert.deepEqual(refreshed.items, [item(9, "missing"), item(7, "available"), item(4, "available")]);
 
@@ -287,15 +287,48 @@ test("Shared media replay refreshes availability through the loaded depth and ke
   assert.equal(await refreshSharedMedia(async category => {
     assert.equal(category, "audio");
     return emptyAudio;
-  }, "audio", 100, false), emptyAudio);
+  }, "audio", { depth: 100 }, false), emptyAudio);
   const fallback = await refreshSharedMedia(async category => category === "audio" ? emptyAudio
-    : sample("visual", ["visual"], [item(9, "available")], null), "audio", 100, true);
+    : sample("visual", ["visual"], [item(9, "available")], null), "audio", { depth: 100 }, true);
   assert.equal(fallback.category, "visual");
 
   const restored = renderToStaticMarkup(createElement(ChatMedia, { grant: "synthetic", scope: { account: 2, chat: 91 }, ready: false,
     lock() {}, open() {}, openRecording() {}, zoom() {}, restore: { category: "audio", filter: "packing list", depth: 81, scroll: 550 } }));
   assert.match(restored, /data-gallery-category="audio"/);
   assert.match(restored, /File name or transcript <input[^>]*value="packing list"/);
+});
+
+test("Shared media keeps the oldest loaded attachment when new captures fill the first page", async () => {
+  const { refreshSharedMedia } = await logic;
+  const pages = new Map([[null, { ids: [12, 11], next: 11 }], [11, { ids: [10, 9], next: 9 }],
+    [9, { ids: [8, 7], next: 7 }], [7, { ids: [6, 5], next: null }]]);
+  const requests = [];
+  const received = await refreshSharedMedia(async (category, after) => {
+    requests.push(after);
+    const page = pages.get(after);
+    return { category, categories: ["visual"], items: page.ids.map(id => ({ media: { id } })), next: page.next };
+  }, "visual", { depth: 4, through: 7 }, true);
+  assert.deepEqual(requests, [null, 11, 9]);
+  assert.deepEqual(received.items.map(item => item.media.id), [12, 11, 10, 9, 8, 7]);
+  assert.equal(received.next, 7);
+});
+
+test("Gallery scroll restoration follows the same visible tile when new media changes its position", async () => {
+  const { captureGalleryPosition, restoreGalleryViewport } = await logic;
+  const tile = (id, top, bottom) => ({ dataset: { galleryMedia: String(id) }, getBoundingClientRect: () => ({ top, bottom }) });
+  const panel = { scrollTop: 280, getBoundingClientRect: () => ({ top: 60 }) };
+  let tiles = [tile(12, -90, 35), tile(11, 35, 150), tile(10, 150, 260)];
+  const gallery = { dataset: { galleryCategory: "visual" }, closest: () => panel, querySelectorAll: () => tiles };
+  const position = captureGalleryPosition(gallery);
+  assert.deepEqual(position, { category: "visual", filter: "", depth: 3, through: 10, scroll: 280,
+    anchor: { media: "11", offset: -25 } });
+
+  tiles = [tile(13, -90, 35), tile(12, 35, 150), tile(11, 150, 260), tile(10, 260, 370)];
+  restoreGalleryViewport(gallery, position);
+  assert.equal(panel.scrollTop, 395);
+  tiles = tiles.filter(item => item.dataset.galleryMedia !== "11");
+  restoreGalleryViewport(gallery, position);
+  assert.equal(panel.scrollTop, 280);
 });
 
 test("Shared media requests keep the selected topic across filters and pages", async t => {
@@ -716,7 +749,7 @@ test("Lightbox admits scoped originals, supports arrow navigation, and restores 
 
   const calls = [];
   const dialog = { open: false, showModal() { this.open = true; calls.push("modal"); }, close() { this.open = false; calls.push("closed"); } };
-  const trigger = { isConnected: true, focus: options => calls.push(options) };
+  const trigger = { isConnected: true, dataset: { routeFocus: "gallery-preview-4" }, focus: options => calls.push(options) };
   activateModal(dialog, { focus: () => calls.push("focused close") }, trigger)();
   assert.deepEqual(calls, ["modal", "focused close", "closed", { preventScroll: true }]);
   trigger.isConnected = false;
@@ -727,6 +760,7 @@ test("Lightbox admits scoped originals, supports arrow navigation, and restores 
   assert.equal(viewerMessagePath(2, selected.anchor, null, selected.topic), "/2/91/messages/14?topic=71");
   const markup = renderToStaticMarkup(createElement(MediaLightbox, { account: 2, selection: { ...queue, trigger }, close() {}, show() {} }));
   assert.match(markup, /<dialog .*aria-labelledby="media-lightbox-title"/);
+  assert.match(markup, /data-route-focus-source="gallery-preview-4"/);
   assert.match(markup, /Archive &lt;sender&gt;/);
   assert.match(markup, /Observed deleted/);
   assert.match(markup, /Caption &lt;retained&gt;/);
@@ -1445,7 +1479,7 @@ test("Deleted-message and revision previews use the selected retained attachment
   assert.match(desktop, /Show in folder/);
   assert.doesNotMatch(desktop, /Save original/);
   const markup = renderToStaticMarkup(createElement(MediaLightbox, { account: 2,
-    selection: { ...queue, trigger: {} }, close() {}, show() {} }));
+    selection: { ...queue, trigger: { dataset: {} } }, close() {}, show() {} }));
   assert.match(markup, /First &lt;sender&gt;/);
   assert.match(markup, /Earlier &lt;caption&gt;/);
   assert.match(markup, /Observed deleted/);
