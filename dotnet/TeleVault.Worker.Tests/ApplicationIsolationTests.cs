@@ -763,6 +763,7 @@ public sealed class ApplicationIsolationTests
         Assert.IsFalse(File.Exists(canceledPath));
         Assert.IsEmpty(Directory.GetFiles(fixture.Root, ".televault-export-*.partial"));
         Assert.IsEmpty(Directory.GetFiles(Path.Combine(fixture.Root, "viewer-exports"), "*.partial"));
+        Assert.IsEmpty(Directory.GetFiles(Path.Combine(fixture.Root, "secrets"), "native-export-*.pending"));
 
         string? conflictingFile = null;
         files.OpeningOutput = path =>
@@ -774,6 +775,43 @@ public sealed class ApplicationIsolationTests
             media.Store, files, () => ArchiveFixture.ExportPassword, CancellationToken.None));
         Assert.IsFalse(File.Exists(canceledPath));
         Assert.AreEqual("Existing synthetic file", File.ReadAllText(conflictingFile!));
+        Assert.IsEmpty(Directory.GetFiles(Path.Combine(fixture.Root, "secrets"), "native-export-*.pending"));
+    }
+
+    [TestMethod]
+    public void NativeExportRestartDiscardsOnlyTrackedTemporaryCopiesAndRetriesDetachedDestinations()
+    {
+        using var fixture = new ArchiveFixture();
+        var files = new FixtureArchiveFiles();
+        var protector = new FixtureViewerProtector();
+        string secrets = Path.Combine(fixture.Root, "secrets");
+        string destination = Directory.CreateDirectory(Path.Combine(fixture.Root, "exports")).FullName;
+        var recovery = new NativeExportRecovery(secrets, fixture.Metadata.Identity, protector, files);
+        var interrupted = recovery.Track(destination);
+        File.WriteAllText(interrupted.Temporary, "Interrupted synthetic export");
+
+        string unrelated = Path.Combine(destination, $".televault-export-{Guid.NewGuid():N}.partial");
+        File.WriteAllText(unrelated, "Unrelated synthetic file");
+        string completed = Path.Combine(destination, "complete.json");
+        File.WriteAllText(completed, "Completed synthetic export");
+        var afterPublish = recovery.Track(destination);
+
+        new NativeExportRecovery(secrets, new ArchiveIdentity("0123456789abcdef0123456789abcdee"), protector, files).Recover();
+        Assert.IsTrue(File.Exists(interrupted.Temporary));
+        Assert.IsTrue(File.Exists(interrupted.Marker));
+
+        string detached = destination + "-detached";
+        Directory.Move(destination, detached);
+        new NativeExportRecovery(secrets, fixture.Metadata.Identity, protector, files).Recover();
+        Assert.IsTrue(File.Exists(interrupted.Marker));
+        Directory.Move(detached, destination);
+
+        new NativeExportRecovery(secrets, fixture.Metadata.Identity, protector, files).Recover();
+        Assert.IsFalse(File.Exists(interrupted.Temporary));
+        Assert.IsFalse(File.Exists(interrupted.Marker));
+        Assert.IsFalse(File.Exists(afterPublish.Marker));
+        Assert.AreEqual("Unrelated synthetic file", File.ReadAllText(unrelated));
+        Assert.AreEqual("Completed synthetic export", File.ReadAllText(completed));
     }
 
     private sealed class FixtureArchiveFiles : IArchiveFiles
@@ -781,14 +819,19 @@ public sealed class ApplicationIsolationTests
         internal Action<string>? OpeningOutput { get; set; }
 
         public string LocalPath(string path) => Path.GetFullPath(path);
-        public IDisposable PinFolder(string path, bool create) =>
-            Directory.Exists(path) ? new FixturePin() : throw new DirectoryNotFoundException();
+        public IDisposable PinFolder(string path, bool create)
+        {
+            if (create)
+                Directory.CreateDirectory(path);
+            return Directory.Exists(path) ? new FixturePin() : throw new DirectoryNotFoundException();
+        }
         public IPinnedDirectory PinDirectory(string path) =>
             Directory.Exists(path) ? new FixturePin() : throw new DirectoryNotFoundException();
 
         public FileStream OpenFile(string path, FileAccess access, FileShare share, FileMode mode)
         {
-            OpeningOutput?.Invoke(path);
+            if (Path.GetFileName(path).StartsWith(".televault-export-", StringComparison.Ordinal))
+                OpeningOutput?.Invoke(path);
             return new FileStream(path, mode, access, share);
         }
 
@@ -3360,7 +3403,8 @@ public sealed class ApplicationIsolationTests
 
         internal Task<string> RunNativeExport(NativeChatExport.ExportCommand command, IBinaryStore store, IArchiveFiles files,
             Func<string> readPassword, CancellationToken cancellation) =>
-            NativeChatExport.ExportAsync(command, _archive, store, files, readPassword, cancellation);
+            NativeChatExport.ExportAsync(command, _archive, store, files,
+                new(Path.Combine(Root, "secrets"), _archive.Identity, new FixtureViewerProtector(), files), readPassword, cancellation);
 
         internal ChatExportWriter ExportWriter(int limit = 100_000, IBinaryStore? originals = null,
             long zipLimit = 2L * 1024 * 1024 * 1024, int offlinePageSize = 100) =>

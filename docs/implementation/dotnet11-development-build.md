@@ -62,4 +62,4 @@ Exit the desktop from its tray menu before opening the same archive with the mai
 .\tools\TeleVault.Export.exe export-chat --data-dir 'D:\TeleVault' --account 1 --chat 2 --format html-zip --out 'D:\Exports\chat.zip' --from 2024-01-01 --through 2024-01-31 --zone UTC --media images,video
 ```
 
-The export uses the same archive snapshot and limits as the Viewer. Dates are inclusive and default to no date filter. The native display time zone defaults to UTC. Run `TeleVault.Export.exe --help` for media options. An export becomes visible at the requested destination after generation and verification finish.
+The export uses the same archive snapshot and limits as the Viewer. Dates are inclusive and default to no date filter. The native display time zone defaults to UTC. Run `TeleVault.Export.exe --help` for media options. An export becomes visible at the requested destination after generation and verification finish. If the process stops during publication, TeleVault removes the tracked temporary file the next time the archive opens with the destination folder available.

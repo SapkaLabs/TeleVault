@@ -169,6 +169,7 @@ public sealed class LocalArchive
             var metadata = _metadata.Open(_data.Database, identity, create);
             try
             {
+                new NativeExportRecovery(_data.Secrets, identity, _protector, _files).Recover();
                 bool initializeMedia = !metadata.IsMediaStoreInitialized();
                 var media = LocalMediaStore.Open(_data.Root, identity, create: initializeMedia, _files);
                 if (initializeMedia)

@@ -23,7 +23,8 @@ public static class NativeChatExport
         var data = DataDirectory.OpenExisting(command.DataDirectory);
         var archive = new LocalArchive(data, protector, files, writerLease);
         using var mounted = archive.OpenExisting();
-        return await ExportAsync(command, mounted.Metadata, mounted.BinaryStore, files, readPassword, cancellation).ConfigureAwait(false);
+        var recovery = new NativeExportRecovery(data.Secrets, mounted.Metadata.Identity, protector, files);
+        return await ExportAsync(command, mounted.Metadata, mounted.BinaryStore, files, recovery, readPassword, cancellation).ConfigureAwait(false);
     }
 
     internal static ExportCommand Parse(string[] args)
@@ -72,7 +73,7 @@ public static class NativeChatExport
     }
 
     internal static async Task<string> ExportAsync(ExportCommand command, IArchiveMetadata archive, IBinaryStore store, IArchiveFiles files,
-        Func<string> readPassword, CancellationToken cancellation)
+        NativeExportRecovery recovery, Func<string> readPassword, CancellationToken cancellation)
     {
         string directory = Path.GetDirectoryName(command.Output)!;
         using var pin = files.PinFolder(directory, create: false);
@@ -91,8 +92,14 @@ public static class NativeChatExport
             using var exports = new PreparedChatExports(writer, command.DataDirectory);
             var receipt = exports.Stage(grant, scope, command.Chat, command.Selection, cancellation);
             using var download = exports.Take(grant, scope, command.Chat, receipt.Id);
-            string temporary = Path.Combine(directory, $".televault-export-{Guid.NewGuid():N}.partial");
-            var output = files.OpenFile(temporary, FileAccess.Write, FileShare.None, FileMode.CreateNew);
+            var pending = recovery.Track(directory);
+            FileStream output;
+            try { output = files.OpenFile(pending.Temporary, FileAccess.Write, FileShare.None, FileMode.CreateNew); }
+            catch
+            {
+                pending.Forget();
+                throw;
+            }
             try
             {
                 using (output)
@@ -102,13 +109,14 @@ public static class NativeChatExport
                 }
                 cancellation.ThrowIfCancellationRequested();
                 ChatExportWriter.Authorize(grant, scope);
-                if (!files.TryPublish(temporary, command.Output))
+                if (!files.TryPublish(pending.Temporary, command.Output))
                     throw new IOException("The output path already exists or could not be published.");
+                pending.Forget();
                 return command.Output;
             }
             catch
             {
-                File.Delete(temporary);
+                pending.Discard();
                 throw;
             }
         }
