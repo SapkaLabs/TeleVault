@@ -779,6 +779,25 @@ test("Refreshing a paged search rebuilds the loaded sections from the first resu
   assert.equal(result.transcript_next, null);
 });
 
+test("Search distinguishes index outages, timeouts and unsupported or unavailable pasted links", async () => {
+  const { HttpError, searchReadFailure } = await logic;
+  assert.deepEqual(searchReadFailure(new HttpError(503), false), {
+    message: "Archive search is currently unavailable.", retry: true,
+  });
+  assert.deepEqual(searchReadFailure(new DOMException("Synthetic deadline", "TimeoutError"), false), {
+    message: "Search failed.", retry: true,
+  });
+  assert.deepEqual(searchReadFailure(new HttpError(400), true), {
+    message: "Enter a supported Telegram message link.", retry: false,
+  });
+  assert.deepEqual(searchReadFailure(new HttpError(404), true), {
+    message: "This message is unavailable in the current archive.", retry: false,
+  });
+  assert.deepEqual(searchReadFailure(new HttpError(503), true), {
+    message: "Could not look up this Telegram link.", retry: true,
+  });
+});
+
 test("The theme control reflects all saved modes and the shared palette follows system only when selected", async () => {
   const { ThemeControl } = await logic;
   const modes = ["system", "light", "dark"];

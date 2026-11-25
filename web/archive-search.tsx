@@ -4,7 +4,7 @@ import { resolveTelegramLink, searchArchive, type Hit, type SearchResult, type T
 import { useDisplayTime } from "./display-time";
 import { isSearchTag, type TagScope, type TagSearch } from "./search-tag";
 import { readerRequests } from "./reader-requests";
-import { delayedSearch, mergeSearchPage, refreshSearchResults, type SearchPage } from "./search-results";
+import { delayedSearch, mergeSearchPage, refreshSearchResults, searchReadFailure, type SearchPage } from "./search-results";
 import { viewerKey } from "./viewer-keys";
 
 const matchCount = (count: number) => count > 1000 ? "1,000+" : count.toLocaleString();
@@ -50,7 +50,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     ? { text: tag.token, chat: tag.scope === "chat" ? chat : null } : null);
   const [results, setResults] = useState<SearchResult | null>(null);
   const [linked, setLinked] = useState<TelegramLinkTarget | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string; retry?: { page: SearchPage; refresh: boolean } } | null>(null);
   const [busy, setBusy] = useState(false);
   const [requests] = useState(readerRequests);
   const [completed, setCompleted] = useState(0);
@@ -75,6 +75,10 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
 
   function dismiss() {
     clearResults();
+    setText("");
+    setQuery(null);
+    setError(null);
+    setBusy(false);
     back();
   }
 
@@ -85,7 +89,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     if (!term) {
       setQuery(null);
       publish(null);
-      setError("");
+      setError(null);
       setBusy(false);
       return;
     }
@@ -102,29 +106,29 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     const inTopic = filter === null ? undefined : topic;
     const link = looksLikeTelegramMessageLink(term);
     async function read(page: SearchPage, refresh = false) {
-      const signal = requests.begin();
+      const activeRead = requests.begin();
+      const signal = AbortSignal.any([activeRead, AbortSignal.timeout(10_000)]);
       setBusy(true);
-      setError("");
+      setError(null);
       try {
         if (link) {
           const anchor = await resolveTelegramLink(grant, account, term, signal, filter ?? undefined, inTopic);
-          if (!signal.aborted) setLinked(anchor);
+          signal.throwIfAborted();
+          setLinked(anchor);
           return;
         }
         const previous = currentResults.current;
         const result = refresh ? await refreshSearchResults(load, previous) : mergeSearchPage(previous, await load(page), page);
-        if (!signal.aborted) publish(result);
+        signal.throwIfAborted();
+        publish(result);
       } catch (failure) {
-        if (signal.aborted) return;
+        if (activeRead.aborted) return;
         if (failure instanceof HttpError && failure.status === 401) { lock(); return; }
-        if (link) {
-          setLinked(null);
-          setError(failure instanceof HttpError && failure.status === 400 ? "Enter a supported Telegram message link."
-            : failure instanceof HttpError && failure.status === 404 ? "This message is unavailable in the current archive."
-            : "Could not look up this Telegram link.");
-        } else setError(failure instanceof HttpError && failure.status === 503 ? "Archive search is currently unavailable." : "Search failed. Try again.");
+        if (link) setLinked(null);
+        const failed = searchReadFailure(failure, link);
+        setError({ message: failed.message, retry: failed.retry ? { page, refresh } : undefined });
       } finally {
-        if (requests.finish(signal)) {
+        if (requests.finish(activeRead)) {
           setBusy(false);
           setCompleted(value => value + 1);
         }
@@ -151,6 +155,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     if (active && action.current && requests.takeRefresh()) void action.current({ kind: "first" }, true);
   }, [active, query, tick, completed, requests]);
 
+  const retry = error?.retry;
   return <section className="search-panel" aria-label="Search results"
     onKeyDown={event => handleSearchKeys(event, input.current ?? heading.current, dismiss)}>
     <button className="quiet" onClick={dismiss}>Close search</button>
@@ -170,7 +175,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
         setText(event.currentTarget.value);
         setQuery(null);
         clearResults();
-        setError("");
+        setError(null);
         setBusy(false);
       }} required /></label>
       <button className="primary" disabled={busy || !text.trim()}>Search now</button>
@@ -178,7 +183,8 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
         onClick={() => openTag({ token: text.trim(), scope: initialScope && chat !== null ? "chat" : "all" })}>Explore tag</button>}
     </form>}
     {busy && <p role="status">Searching…</p>}
-    {error && <p role="alert" className="error">{error}</p>}
+    {error && <p role="alert" className="error">{error.message}{" "}{retry && <button type="button" className="quiet"
+      onClick={() => void action.current?.(retry.page, retry.refresh)}>Retry search</button>}</p>}
     {linked && <button className="quiet" data-search-result onClick={() => openAnchor(linked)}>Open archived message</button>}
     {results && <>
       {!initialScope && !tag && <>

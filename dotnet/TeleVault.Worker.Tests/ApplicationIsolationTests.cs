@@ -2905,6 +2905,35 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ArchiveSearchPagesPrefixesNewestFirstAndRejectsCursorsFromAnotherAccount()
+    {
+        using var fixture = new ArchiveFixture();
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        fixture.CommitFixtures(Enumerable.Range(18, 23).Select(id =>
+            (CaptureInput)new MessageObservation(peer, id, new SourceTransition(0, id - 15), [(byte)id],
+                new PresentMessage("Synthetic pamphlet", [], SentAt: 1_700_000_000 - id))).ToArray());
+        var scope = fixture.First.Scope;
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var query = new ReaderSearchQuery("pamph");
+        var first = fixture.Reader.Search(principal, scope, query);
+        Assert.AreEqual(23L, first.MessageCount);
+        Assert.HasCount(20, first.Messages);
+        Assert.IsNotNull(first.Next);
+        var second = fixture.Reader.Search(principal, scope, query with { After = first.Next });
+        Assert.HasCount(3, second.Messages);
+        Assert.IsNull(second.Next);
+        CollectionAssert.AreEqual(Enumerable.Range(18, 23).Select(id => (long)id).ToArray(),
+            first.Messages.Concat(second.Messages).Select(row => row.Anchor.Message).ToArray());
+        Assert.AreEqual(23L, fixture.Reader.Search(principal, scope, query with { Chat = fixture.FirstChat }).MessageCount);
+
+        var other = PrincipalFixture.Local(WorkspaceB);
+        var otherScope = fixture.Second.Scope;
+        Assert.AreEqual(0L, fixture.Reader.Search(other, otherScope, query).MessageCount);
+        long foreign = fixture.Reader.Search(other, otherScope, new("peb")).Messages.Single().Key;
+        Assert.IsEmpty(fixture.Reader.Search(principal, scope, query with { After = foreign }).Messages);
+    }
+
+    [TestMethod]
     public void TagSearchKeepsLiteralTokensScopesAndCursorsSeparate()
     {
         using var fixture = new ArchiveFixture();

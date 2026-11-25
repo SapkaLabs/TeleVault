@@ -1,7 +1,21 @@
 import { type SearchResult } from "./reader-api";
+import { HttpError } from "./protocol";
 
 export type SearchPage = { kind: "first" } | { kind: "messages" | "transcripts"; after: number }
   | { kind: "chats"; after: NonNullable<SearchResult["chat_next"]> };
+
+export function searchReadFailure(failure: unknown, telegramLink: boolean) {
+  const status = failure instanceof HttpError ? failure.status : null;
+  if (telegramLink) {
+    if (status === 400) return { message: "Enter a supported Telegram message link.", retry: false };
+    if (status === 404) return { message: "This message is unavailable in the current archive.", retry: false };
+    return { message: "Could not look up this Telegram link.", retry: true };
+  }
+  return {
+    message: status === 503 ? "Archive search is currently unavailable." : "Search failed.",
+    retry: true,
+  };
+}
 
 export function delayedSearch(timer: Pick<typeof globalThis, "setTimeout" | "clearTimeout"> = globalThis) {
   let pending: ReturnType<typeof setTimeout> | undefined;
