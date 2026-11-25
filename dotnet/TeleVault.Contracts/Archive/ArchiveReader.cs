@@ -57,7 +57,7 @@ internal enum ReaderTimelinePage { Latest, Before, After, Around }
 internal sealed record ReaderTimelineQuery(ReaderTimelinePage Page, ReaderAnchor? Anchor = null, ReaderAnchor? SeenThrough = null,
     int? Topic = null);
 
-internal enum ReaderMediaAvailability { Pending, Downloading, Waiting, Paused, Repair, Unavailable, Available }
+internal enum ReaderMediaAvailability { Pending, Downloading, Waiting, Paused, Repair, Unavailable, Available, Filtered, RetryScheduled, Failed }
 internal sealed record ReaderMedia(long Id, string? Name, string? Preview, ReaderMediaAvailability State,
     ArchivedMediaKind? Kind = null, long? Length = null, int? Width = null, int? Height = null, double? DurationSeconds = null,
     ArchiveJobCondition? Condition = null, [property: JsonIgnore] string? ComparisonKey = null,

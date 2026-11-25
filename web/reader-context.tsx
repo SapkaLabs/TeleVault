@@ -19,6 +19,9 @@ const mediaLabels: Record<Media["state"], string> = {
   downloading: "Downloading",
   waiting: "Waiting for a condition",
   paused: "Paused",
+  filtered: "Downloads excluded by chat selection",
+  retry_scheduled: "Download retry scheduled",
+  failed: "Download failed",
   repair: "Storage fault. The original needs repair.",
   unavailable: "Original was not captured",
   available: "Verified original",
@@ -74,6 +77,7 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
         </div>)}
       {!playable && <span className="media-name">{label}</span>}
       <span className="note">{gallery && `${contentLabel(item.kind)} · `}{item.condition ? conditionLabels[item.condition] : mediaLabels[item.state]}
+        {item.state === "available" && !ready && " · Preview and download unavailable in this tab"}
         {item.length != null && ` · ${item.length.toLocaleString()} bytes`}
         {gallery && item.width != null && item.height != null && ` · ${item.width} × ${item.height}`}
         {gallery && item.duration_seconds != null && ` · ${Math.round(item.duration_seconds)} sec`}</span>

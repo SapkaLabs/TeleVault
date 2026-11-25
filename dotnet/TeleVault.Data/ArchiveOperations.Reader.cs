@@ -909,7 +909,7 @@ internal sealed partial class ArchiveOperations
             .Select(row => row.Id).ToArray());
         return found.GroupBy(row => row.ObservationId).ToDictionary(group => group.Key,
             group => (IReadOnlyList<ReaderMedia>)group.Select(row => new ReaderMedia(row.Id.Value, row.FileName,
-                row.Preview?.Mime(), MediaAvailability(row.Status, row.Damaged, row.Phase, row.HasLocator,
+                row.Preview?.Mime(), MediaAvailability(row.Status, row.Condition, row.Damaged, row.Phase, row.HasLocator,
                     row.Selected, row.Paused, row.SourceEnabled), row.DisplayKind ?? (row.Kind == CapturedMediaKind.Photo
                     ? ArchivedMediaKind.Photo : row.Kind == CapturedMediaKind.Document ? ArchivedMediaKind.File : ArchivedMediaKind.Other),
                 row.Length, row.Width, row.Height, row.DurationSeconds, row.Condition, compare
@@ -924,20 +924,31 @@ internal sealed partial class ArchiveOperations
             scope.WorkspaceId, scope.AccountId, Attachments = media.Select(item => item.ComparisonKey),
         })));
 
-    private static ReaderMediaAvailability MediaAvailability(ArchiveJobStatus? status, bool damaged, MediaRecoveryPhase? phase,
-        bool locator, bool selected, bool paused, bool enabled)
+    private static ReaderMediaAvailability MediaAvailability(ArchiveJobStatus? status, ArchiveJobCondition? condition, bool damaged,
+        MediaRecoveryPhase? phase, bool locator, bool selected, bool paused, bool enabled)
     {
-        if (damaged || status == ArchiveJobStatus.NeedsAttention)
+        if (damaged || condition is ArchiveJobCondition.OriginalMissing or ArchiveJobCondition.IntegrityRepair)
             return ReaderMediaAvailability.Repair;
         if (phase == MediaRecoveryPhase.Available)
             return ReaderMediaAvailability.Available;
-        if (!locator || status is ArchiveJobStatus.SourceUnavailable or ArchiveJobStatus.Cancelled)
+        if (status == ArchiveJobStatus.NeedsAttention)
+            return ReaderMediaAvailability.Failed;
+        if (!locator || status == ArchiveJobStatus.SourceUnavailable)
             return ReaderMediaAvailability.Unavailable;
-        if (paused || !selected)
+        if (!selected)
+            return ReaderMediaAvailability.Filtered;
+        if (status == ArchiveJobStatus.Cancelled)
+            return ReaderMediaAvailability.Unavailable;
+        if (paused || status == ArchiveJobStatus.Paused)
             return ReaderMediaAvailability.Paused;
-        if (!enabled || status is ArchiveJobStatus.RetryScheduled or ArchiveJobStatus.Waiting)
+        if (!enabled || status == ArchiveJobStatus.Waiting)
             return ReaderMediaAvailability.Waiting;
-        return status == ArchiveJobStatus.Running ? ReaderMediaAvailability.Downloading : ReaderMediaAvailability.Pending;
+        return status switch
+        {
+            ArchiveJobStatus.Running => ReaderMediaAvailability.Downloading,
+            ArchiveJobStatus.RetryScheduled => ReaderMediaAvailability.RetryScheduled,
+            _ => ReaderMediaAvailability.Pending,
+        };
     }
 
     public ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query)

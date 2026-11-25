@@ -1831,6 +1831,32 @@ test("Round video releases playback out of view and restarts muted, with a fresh
   assert.deepEqual(calls, ["pause", "src", "load"]);
 });
 
+test("Unavailable media explains its reason without offering a download", async () => {
+  const { MediaList } = await logic;
+  const base = { id: 17, name: "Synthetic photograph", kind: "photo", preview: "image/png", length: 128, width: 640, height: 480 };
+  const view = (state, condition = null, ready = true) =>
+    renderToStaticMarkup(createElement(MediaList, { account: 2, ready, inline: true, items: [{ ...base, state, condition }] }));
+  const reasons = [
+    ["filtered", null, "Downloads excluded by chat selection"],
+    ["paused", null, "Paused"],
+    ["retry_scheduled", null, "Download retry scheduled"],
+    ["failed", null, "Download failed"],
+    ["repair", "original_missing", "Original missing from the archive volume"],
+    ["waiting", "storage_missing", "Archive volume unavailable"],
+    ["unavailable", null, "Original was not captured"],
+  ];
+  for (const [state, condition, reason] of reasons) {
+    const html = view(state, condition);
+    assert.ok(html.includes(reason), state);
+    assert.match(html, /aspect-ratio:1\.333/);
+    assert.match(html, /128 bytes/);
+    assert.doesNotMatch(html, /Save original|<img/);
+  }
+  const unavailable = view("available", null, false);
+  assert.match(unavailable, /Preview and download unavailable in this tab/);
+  assert.doesNotMatch(unavailable, /Save original/);
+});
+
 test("A round-video gallery tile opens its source and only offers original bytes when ready", async () => {
   const { MediaList } = await logic;
   const props = { account: 2, inline: true, gallery: true, openRoundVideo() {},

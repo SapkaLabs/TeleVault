@@ -84,7 +84,7 @@ export const mediaPreview = z.enum(["image/jpeg", "image/png", "image/gif", "ima
 const media = z.object({
   id: z.int(), name: text,
   preview: z.nullable(mediaPreview),
-  state: z.enum(["pending", "downloading", "waiting", "paused", "repair", "unavailable", "available"]),
+  state: z.enum(["pending", "downloading", "waiting", "paused", "repair", "unavailable", "available", "filtered", "retry_scheduled", "failed"]),
   kind: z.optional(z.nullable(mediaKind)),
   length: z.optional(timestamp), width: z.optional(timestamp), height: z.optional(timestamp),
   duration_seconds: z.optional(z.nullable(z.number())),

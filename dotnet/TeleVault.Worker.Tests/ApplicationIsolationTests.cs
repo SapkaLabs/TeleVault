@@ -1491,6 +1491,41 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void MediaAvailabilitySeparatesPolicyExclusionAndDownloadFailureFromStorageRepair()
+    {
+        using var fixture = new ArchiveFixture();
+        var revision = fixture.CaptureUnfetchedAttachment();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var anchor = new ReaderAnchor(fixture.FirstChat, 18);
+        ReaderMedia Read() => fixture.Reader.MessageInformation(principal, scope, anchor).Media.Single();
+        Assert.AreEqual(ReaderMediaAvailability.Pending, Read().State);
+
+        fixture.SetFixtureChatSelection(false);
+        Assert.AreEqual(ReaderMediaAvailability.Filtered, Read().State);
+        Assert.AreEqual(revision.Value, Read().Id);
+        Assert.AreEqual(128L, Read().Length);
+        fixture.SetFixtureChatSelection(true);
+        fixture.SetMediaJobAvailability(revision, ArchiveJobStatus.RetryScheduled, null);
+        Assert.AreEqual(ReaderMediaAvailability.RetryScheduled, Read().State);
+        fixture.SetMediaJobAvailability(revision, ArchiveJobStatus.NeedsAttention, null);
+        Assert.AreEqual(ReaderMediaAvailability.Failed, Read().State);
+        using (var output = new MemoryStream())
+        {
+            fixture.ExportWriter(originals: fixture.CreateBinaryStore()).Write(principal, scope, fixture.FirstChat,
+                new(ChatExportFormat.HtmlZip, null, null, "UTC"), output, CancellationToken.None, fixture.Root);
+            using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+            StringAssert.Contains(ReadZipText(zip, "page-0001.html"), "Download failed");
+        }
+
+        fixture.SetMediaJobAvailability(revision, ArchiveJobStatus.NeedsAttention, ArchiveJobCondition.OriginalMissing);
+        Assert.AreEqual(ReaderMediaAvailability.Repair, Read().State);
+        Assert.AreEqual(ArchiveJobCondition.OriginalMissing, Read().Condition);
+        Assert.ThrowsExactly<KeyNotFoundException>(() =>
+            fixture.Reader.MessageInformation(PrincipalFixture.Local(WorkspaceB), scope, anchor));
+    }
+
+    [TestMethod]
     public async Task OriginalVerificationDistinguishesUnavailableVolumeMissingAndDamagedBytes()
     {
         using var fixture = new ArchiveFixture();
@@ -3217,6 +3252,34 @@ public sealed class ApplicationIsolationTests
         internal OriginalRepairOperations RepairOperations(IBinaryStore store) => new(_archive, store);
 
         internal void MarkOriginalDamaged(MediaRevisionId revision) => _archive.MarkOriginalDamaged(First.Scope, revision);
+
+        internal MediaRevisionId CaptureUnfetchedAttachment()
+        {
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var media = new CapturedMedia(CapturedMediaKind.Photo, 98, "image/png", "synthetic.png", 128,
+                ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Photo);
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null,
+                [new MessageObservation(peer, 18, new(0, 3), [2], new PresentMessage("Synthetic attachment", [media]))])));
+            return new(_archive.ReadReaderTimeline(First.Scope, FirstChat, new(ReaderTimelinePage.Latest))
+                .Rows.Single(row => row.Anchor.Message == 18).Media.Single().Id);
+        }
+
+        internal void SetMediaJobAvailability(MediaRevisionId revision, ArchiveJobStatus status, ArchiveJobCondition? condition)
+        {
+            using var connection = new SqliteConnection($"Data Source={Path.Combine(Root, "archive.sqlite3")};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE ArchiveJob SET Status = $status, Condition = $condition, Failures = 5
+                WHERE WorkspaceId = $workspace AND AccountId = $account AND MediaId = $media
+                """;
+            command.Parameters.AddWithValue("$status", (int)status);
+            command.Parameters.AddWithValue("$condition", condition is { } reason ? (object)(int)reason : DBNull.Value);
+            command.Parameters.AddWithValue("$workspace", First.Scope.WorkspaceId);
+            command.Parameters.AddWithValue("$account", First.Scope.AccountId);
+            command.Parameters.AddWithValue("$media", revision.Value);
+            Assert.AreEqual(1, command.ExecuteNonQuery());
+        }
 
         internal void CommitFixtures(IReadOnlyList<CaptureInput> observations, LiveCaptureAuthority? authority = null, long previousReceipt = 1) =>
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority ?? First, previousReceipt, Guid.NewGuid(), null, [.. observations])));
