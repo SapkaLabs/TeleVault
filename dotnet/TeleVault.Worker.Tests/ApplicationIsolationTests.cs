@@ -791,10 +791,15 @@ public sealed class ApplicationIsolationTests
         app.UseRouting();
         app.MapBrowserAccess(access, administrator, binding, fixture.Root);
         app.MapLocalReaders(access, readers);
+        app.MapArchiveReader(access, fixture.Reader);
+        using var exports = new PreparedChatExports(fixture.ExportWriter(), fixture.Root);
+        app.MapArchiveChatExports(access, exports);
         app.UseEndpoints(_ => { });
         var send = ((IApplicationBuilder)app).Build();
 
         const string collection = "/api/v1/access/readers";
+        const string signIn = "/api/v1/access/reader-login";
+        string timeline = $"/api/v1/reader/accounts/{scope.AccountId}/chats/{chat}";
         const string password = "Synthetic named reader password";
         const string replacement = "Synthetic replacement credential";
         var grants = new[] { new LocalReaderGrant(scope.AccountId, chat), new LocalReaderGrant(other.Scope.AccountId, null) };
@@ -813,11 +818,15 @@ public sealed class ApplicationIsolationTests
             new { name = "invalid-target", password, grants = new[] { new LocalReaderGrant(scope.AccountId, long.MaxValue) } })).Status);
         Assert.AreEqual(StatusCodes.Status200OK, (await Request(HttpMethods.Get, detail, owner)).Status);
 
-        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => readers.SignIn("proof-reader", replacement));
-        string bearer = readers.SignIn("PROOF-READER", password);
+        Assert.AreEqual(StatusCodes.Status401Unauthorized, (await Request(HttpMethods.Post, signIn, null,
+            new { name = "proof-reader", password = replacement })).Status);
+        string bearer = await ReaderSignIn("PROOF-READER", password);
         var principal = access.ResolvePrincipal(bearer);
         Assert.AreEqual(id, principal.ApplicationUser);
         Assert.HasCount(2, fixture.Reader.Accounts(principal, WorkspaceA));
+        Assert.AreEqual(StatusCodes.Status200OK, (await Request(HttpMethods.Get, "/api/v1/reader/accounts", bearer)).Status);
+        Assert.AreEqual(StatusCodes.Status200OK, (await Request(HttpMethods.Get, $"{timeline}/history-counts", bearer)).Status);
+        Assert.AreEqual(StatusCodes.Status404NotFound, (await Request(HttpMethods.Get, $"{timeline}/exports", bearer)).Status);
         Assert.AreEqual(StatusCodes.Status404NotFound, (await Request(HttpMethods.Get, collection, bearer)).Status);
         using var delivery = principal.OpenStream();
         var selectedOnly = new[] { grants[0] };
@@ -826,19 +835,31 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(StatusCodes.Status200OK, (await Request(HttpMethods.Put, detail, owner, update)).Status);
         Assert.IsTrue(delivery.Revoked.IsCancellationRequested);
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => principal.Admit(() => true));
-        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => readers.SignIn("proof-reader", password));
+        Assert.AreEqual(StatusCodes.Status401Unauthorized, (await Request(HttpMethods.Get, $"{timeline}/history-counts", bearer)).Status);
+        Assert.AreEqual(StatusCodes.Status401Unauthorized, (await Request(HttpMethods.Post, signIn, null,
+            new { name = "proof-reader", password })).Status);
         Assert.AreEqual(StatusCodes.Status409Conflict, (await Request(HttpMethods.Put, detail, owner, update)).Status);
 
-        var restricted = access.ResolvePrincipal(readers.SignIn("proof-reader", replacement));
+        var restricted = access.ResolvePrincipal(await ReaderSignIn("proof-reader", replacement));
         Assert.AreEqual(scope.AccountId, fixture.Reader.Accounts(restricted, WorkspaceA).Single().Id);
         Assert.AreEqual(Message, fixture.Reader.Timeline(restricted, scope, chat, new(ReaderTimelinePage.Latest)).Rows.Single().Anchor.Message);
         Assert.AreEqual(StatusCodes.Status200OK, (await Request(HttpMethods.Put, detail, owner,
             new { revision = 1, active = false, grants = selectedOnly })).Status);
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => restricted.Admit(() => true));
-        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => readers.SignIn("proof-reader", replacement));
+        Assert.AreEqual(StatusCodes.Status401Unauthorized, (await Request(HttpMethods.Post, signIn, null,
+            new { name = "proof-reader", password = replacement })).Status);
         Assert.HasCount(2, fixture.Reader.Accounts(access.ResolvePrincipal(owner), WorkspaceA));
         Assert.AreEqual("pebble from A",
             fixture.Reader.Timeline(access.ResolvePrincipal(owner), scope, chat, new(ReaderTimelinePage.Latest)).Rows.Single().Text);
+
+        async Task<string> ReaderSignIn(string name, string secret)
+        {
+            var signedIn = await Request(HttpMethods.Post, signIn, null, new { name, password = secret });
+            Assert.AreEqual(StatusCodes.Status200OK, signedIn.Status);
+            using var response = JsonDocument.Parse(signedIn.Body);
+            Assert.AreEqual("proof-reader", response.RootElement.GetProperty("name").GetString());
+            return response.RootElement.GetProperty("bearer").GetString()!;
+        }
 
         async Task<(int Status, string Body, string? Location)> Request(string method, string path, string? grant, object? input = null)
         {

@@ -7,6 +7,7 @@ import { plainTextPreview, RichText, type TagLink } from "./rich-text";
 import { GalleryThumbnail, InlineMedia, previewSize } from "./inline-media";
 import { canOpenLightbox } from "./media-lightbox";
 import { audioTrack, useArchiveAudio } from "./archive-audio";
+import { useViewerAdministrator } from "./viewer-access";
 import { StickerPreview } from "./sticker-preview";
 import { MessageCard } from "./message-card";
 import { TranscriptDisclosure, type TranscriptAccess } from "./transcripts";
@@ -50,9 +51,10 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
 }) {
   const [preview, setPreview] = useState<Set<number>>(() => new Set());
   const player = useArchiveAudio();
+  const administrator = useViewerAdministrator();
   if (!items.length) return empty ? <p className="note">{empty}</p> : null;
   return <div className="media-list">{items.map(item => {
-    const available = item.state === "available" && ready;
+    const available = item.state === "available" && ready && administrator;
     const source = mediaUrl(account, item.id, true);
     const open = available && item.preview && preview.has(item.id);
     const sticker = item.kind === "sticker" && inline && !gallery;
@@ -78,12 +80,12 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
         </div>)}
       {!playable && <span className="media-name">{label}</span>}
       <span className="note">{gallery && `${contentLabel(item.kind)} · `}{item.condition ? conditionLabels[item.condition] : mediaLabels[item.state]}
-        {item.state === "available" && !ready && " · Preview and download unavailable in this tab"}
+        {item.state === "available" && (!administrator ? " · Read-only attachment" : !ready && " · Preview and download unavailable in this tab")}
         {item.length != null && ` · ${item.length.toLocaleString()} bytes`}
         {gallery && item.width != null && item.height != null && ` · ${item.width} × ${item.height}`}
         {gallery && item.duration_seconds != null && ` · ${Math.round(item.duration_seconds)} sec`}</span>
       {available && <a href={mediaUrl(account, item.id)}>Save original</a>}
-      {audio && <button type="button" className="quiet" aria-label={`Play ${label}`}
+      {administrator && audio && <button type="button" className="quiet" aria-label={`Play ${label}`}
         disabled={!available || !audioTrack(item) || player?.account !== account}
         onClick={() => player?.play(playbackQueue ?? items, item.id)}>Play audio</button>}
       {available && openLightbox && <button className="quiet" data-route-focus={gallery ? `gallery-preview-${item.id}` : undefined}
@@ -98,9 +100,9 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
       }}>{open ? "Hide preview" : "Preview original"}</button>}
       {open && item.preview?.startsWith("image/") && <img src={source} alt={item.name ?? "Retained original"} className="original-preview" />}
       {open && item.preview?.startsWith("video/") && <video src={source} controls preload="metadata" className="original-preview" />}
-      {verify && item.has_retained_original && <VerifyOriginal key={`${verify.scope.account}:${verify.scope.chat}:${verify.message}`}
+      {administrator && verify && item.has_retained_original && <VerifyOriginal key={`${verify.scope.account}:${verify.scope.chat}:${verify.message}`}
         access={verify} media={item.id} label={label} />}
-      {desktop && item.state === "available" && <details className="local-file-actions">
+      {administrator && desktop && item.state === "available" && <details className="local-file-actions">
         <summary aria-label={`Local file actions for ${label}`}>Local file actions</summary>
         <DesktopFileControls access={desktop} media={item} />
       </details>}

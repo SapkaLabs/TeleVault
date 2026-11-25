@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent } from "react";
-import { loadStorage, type DashboardAccount, type DashboardSample, type Storage } from "./reader-api";
+import { loadStorage, type DashboardAccount, type DashboardSample, type ReaderAccount, type Storage } from "./reader-api";
 import { changeFeedPath, configurationPath, dashboardPath, viewerPath } from "./reader-route";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { WorkPanel } from "./work";
@@ -108,6 +108,27 @@ export function AccountIdentity({ account }: { account: Pick<DashboardAccount, "
     <span className="avatar" aria-hidden="true">{account.name.trim().slice(0, 2).toLocaleUpperCase()}</span>
     <span>{account.name}</span>
   </span>;
+}
+
+export function SharedArchiveDashboard({ accounts, error, retry, navigate }: {
+  accounts: ReaderAccount[] | null; error: string; retry: () => void; navigate: Navigate;
+}) {
+  return <div className="dashboard">
+    <header className="page-heading">
+      <div><h1 tabIndex={-1} data-page-heading>Shared archives</h1><p className="note">Read-only access</p></div>
+    </header>
+    <section className="dashboard-panel" aria-label="Shared Telegram accounts">
+      {error && <p role="alert" className="panel-empty">{error} <button className="quiet" onClick={retry}>Retry</button></p>}
+      {!accounts && !error && <p className="panel-empty" role="status">Loading shared archives…</p>}
+      {accounts?.length === 0 && <p className="panel-empty">No archives have been shared with this reader.</p>}
+      {accounts && accounts.length > 0 && <ul className="shared-archives">
+        {accounts.map(account => <li key={account.id}>
+          <AccountIdentity account={account} />
+          <Follow to={viewerPath(account.id)} navigate={navigate} className="quiet">Open viewer</Follow>
+        </li>)}
+      </ul>}
+    </section>
+  </div>;
 }
 
 export function Dashboard({ grant, selected, sample, stale, error, retry, navigate, sequence, lock, mediaReady }: {

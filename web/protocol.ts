@@ -48,6 +48,9 @@ export type Snapshot = z.infer<typeof snapshot>;
 export type ReplayCursor = z.infer<typeof cursor>;
 export type ArchiveNotification = z.infer<typeof notification>;
 export type BrowserGrant = z.infer<typeof bearer>;
+export type ViewerSession =
+  | { kind: "administrator"; bearer: BrowserGrant }
+  | { kind: "reader"; bearer: BrowserGrant; name: string };
 
 export class HttpError extends Error {
   constructor(public readonly status: number, public readonly response?: Response) {
@@ -76,6 +79,7 @@ function conversationPath(scope: ChatScope) {
 }
 
 const authorizedTab = z.object({ bearer });
+const authorizedReader = z.extend(authorizedTab, { name: z.string() });
 const recoverySet = z.object({ codes: z.array(z.string()) });
 const adminStatus = z.object({ configured: z.boolean() });
 
@@ -95,6 +99,10 @@ export async function signIn(password: string) {
   return authorizedTab.parse(await response.json()).bearer;
 }
 
+export async function signInAsReader(name: string, password: string) {
+  const response = await postAccess("reader-login", { name, password });
+  return authorizedReader.parse(await response.json());
+}
 export async function configureAdministrator(password: string, setupToken: string) {
   const response = await postAccess("setup", { password, setup_token: setupToken });
   return recoverySet.parse(await response.json()).codes;

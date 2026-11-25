@@ -6,6 +6,9 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Browser;
 
+/// <summary>An authenticated tab and its local reader name.</summary>
+internal sealed record SignedInLocalReader(string Bearer, string Name);
+
 internal sealed class LocalReaders(IArchiveMetadata archive, OwnerBrowserAccess access, TimeProvider clock)
 {
     private const string AdministratorName = "administrator";
@@ -43,7 +46,7 @@ internal sealed class LocalReaders(IArchiveMetadata archive, OwnerBrowserAccess 
         return saved;
     }, WorkspaceRole.Owner);
 
-    internal string SignIn(string name, string password)
+    internal SignedInLocalReader SignIn(string name, string password)
     {
         lock (_signIn)
         {
@@ -60,7 +63,7 @@ internal sealed class LocalReaders(IArchiveMetadata archive, OwnerBrowserAccess 
             {
                 string grant = access.IssueGrant(reader.ApplicationUser, reader.Revision);
                 _failures = 0;
-                return grant;
+                return new SignedInLocalReader(grant, normalized!);
             }
             _failures++;
             _lastFailure = clock.GetTimestamp();

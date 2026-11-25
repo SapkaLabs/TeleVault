@@ -57,7 +57,8 @@ const logic = build({
       export { handleActionMenuBlur, handleActionMenuKey, menuKey, MenuCommand } from "./action-menu";
       export { overlayForRoute } from "./viewer-overlays";
       export { ViewerMenuItems } from "./viewer-menu";
-      export { Follow } from "./dashboard";
+      export { Follow, SharedArchiveDashboard } from "./dashboard";
+      export { ViewerAccess } from "./viewer-access";
       export * from "./viewer-keys";
     `,
     resolveDir: path.join(__dirname, "../.."),
@@ -2065,6 +2066,35 @@ test("Viewer menus offer the admitted account's destinations and honor the hidde
   assert.match(shown, /aria-haspopup="dialog">Notifications/);
   assert.match(shown, /role="menuitem"[^>]*>Sign out/);
   assert.doesNotMatch(render(true), /view=statistics/);
+});
+
+test("A named reader can open a shared account and read a transcript with original-file actions hidden", async () => {
+  const { MediaList, SharedArchiveDashboard, ViewerAccess, ViewerMenuItems } = await logic;
+  const render = element => renderToStaticMarkup(createElement(ViewerAccess.Provider, { value: "reader" }, element));
+  const navigate = () => {};
+  const dashboard = render(createElement(SharedArchiveDashboard, {
+    accounts: [{ id: 7, name: "Shared workshop" }], error: "", retry() {}, navigate,
+  }));
+  assert.match(dashboard, /Shared archives/);
+  assert.match(dashboard, /href="\/7"[^>]*>Open viewer/);
+  assert.doesNotMatch(dashboard, /Capture status|Worker memory|Configuration/);
+  const menu = render(createElement(ViewerMenuItems, {
+    account: 7, hideStatistics: false, navigate, settings() {}, signOut() {},
+  }));
+  assert.match(menu, /view=changes/);
+  assert.match(menu, /view=statistics/);
+  assert.doesNotMatch(menu, /Configuration|Archive status|Profile/);
+
+  const anchor = { chat: 91, message: 17 };
+  const media = render(createElement(MediaList, {
+    account: 7, ready: true, inline: true, transcripts: { grant: "synthetic", anchor, lock() {} },
+    desktop: { grant: "synthetic", scope: { account: 7, chat: 91 }, message: 17, lock() {} },
+    items: [{ id: 4, name: "Workshop recording", state: "available", kind: "voice", preview: "audio/ogg",
+      transcript: { state: "available", source: "Synthetic connector", observed_at: 1700000000, id: 5 } }],
+  }));
+  assert.match(media, /Workshop recording/);
+  assert.match(media, /Show transcript/);
+  assert.doesNotMatch(media, /Save original|Play audio|Local file actions|\/api\/v1\/accounts\/7\/media/);
 });
 
 test("A transient overlay stays on its opening route and never returns with Back or Forward", async () => {

@@ -4,15 +4,15 @@ import { Conversation } from "./conversation";
 import { Discovery } from "./discovery";
 import { useMediaClient } from "./media";
 import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke,
-  type BrowserGrant, type ChatScope, type MessageLinkHandle, type ReplayCursor } from "./protocol";
-import { loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadStatisticsPreference, loadWallpaper, writeReaderPersonalSetting,
+  type BrowserGrant, type ChatScope, type MessageLinkHandle, type ReplayCursor, type ViewerSession } from "./protocol";
+import { loadAccounts, loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadStatisticsPreference, loadWallpaper, writeReaderPersonalSetting,
   type Anchor, type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor,
-  type StatisticsPreference, type StatisticsRefreshMinutes, type Wallpaper } from "./reader-api";
+  type ReaderAccount, type StatisticsPreference, type StatisticsRefreshMinutes, type Wallpaper } from "./reader-api";
 import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { LocalReaderSettings } from "./local-reader-settings";
-import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
+import { AccountIdentity, CaptureStatus, Dashboard, SharedArchiveDashboard, Follow, type Navigate } from "./dashboard";
 import { changeFeedPath, changedMessagesPath, configurationPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath,
   sharedMediaPath, tagSearchPath, viewerMessagePath, viewerPath, viewerSearchPath, type ChatFolder } from "./reader-route";
 import { readerEntries, readerFocusKey, restoreReaderFocus } from "./reader-history";
@@ -38,6 +38,7 @@ import { coalescedReaderRead, readerRequests } from "./reader-requests";
 import { rememberDeletedExpansion, type DeletedMessageExpansions } from "./deleted-message-expansion";
 import { captureGalleryPosition, type GalleryPosition } from "./shared-media";
 import { OpenMessageLink } from "./message-link";
+import { ViewerAccess, useViewerAdministrator } from "./viewer-access";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
@@ -126,15 +127,22 @@ function useNavigation() {
   return { route: destination.route, position: destination.position, navigate, returnTo, openMessageLink };
 }
 
-export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
-  return <DisplayTimeProvider>{zoneControl => <ReaderSession grant={grant} lock={lock} zoneControl={zoneControl} />}</DisplayTimeProvider>;
+export function Reader({ session, lock }: { session: ViewerSession; lock: () => void }) {
+  return <ViewerAccess.Provider value={session.kind}>
+    <DisplayTimeProvider>{zoneControl => <ReaderSession grant={session.bearer}
+      readerName={session.kind === "reader" ? session.name : null} lock={lock} zoneControl={zoneControl} />}</DisplayTimeProvider>
+  </ViewerAccess.Provider>;
 }
 
-function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock: () => void; zoneControl: ReactNode }) {
-  const mediaClient = useMediaClient(grant);
-  const mediaReady = mediaClient === "ready";
+function ReaderSession({ grant, readerName, lock, zoneControl }: {
+  grant: BrowserGrant; readerName: string | null; lock: () => void; zoneControl: ReactNode;
+}) {
+  const administrator = useViewerAdministrator();
+  const mediaClient = useMediaClient(administrator ? grant : null);
+  const mediaReady = administrator && mediaClient === "ready";
   const { route, position, navigate, returnTo, openMessageLink } = useNavigation();
   const [dashboard, setDashboard] = useState<DashboardSample | null>(null);
+  const [sharedAccounts, setSharedAccounts] = useState<ReaderAccount[] | null>(null);
   const dashboardRead = useRef<(() => void) | null>(null);
   const [dashboardError, setDashboardError] = useState("");
   const [dashboardHeartbeat, setDashboardHeartbeat] = useState(0);
@@ -203,7 +211,13 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
           grant, mark: position, signal, connected: () => setConnection("Connected"),
           heartbeat: () => {
             if (signal.aborted) return;
-            if (++heartbeats > 1) failures = 0;
+            if (++heartbeats > 1) {
+              failures = 0;
+              // Account-wide events can include ungranted chats, so selected-chat views refresh their scoped reads here.
+              if (!administrator) setViewerChanges(previous => ({
+                global: Math.max(previous.global, ...previous.accounts.values()) + 1, accounts: new Map(),
+              }));
+            }
             setDashboardHeartbeat(value => value + 1);
           },
           changed: async event => {
@@ -240,7 +254,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
 
     void synchronize();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [grant, lock, retry, notificationDelivery]);
+  }, [administrator, grant, lock, retry, notificationDelivery]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -258,16 +272,22 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   }, [notificationDelivery]);
 
   useEffect(() => {
-    const read = coalescedReaderRead(signal => loadDashboard(grant, signal), sample => {
-      setDashboard(sample);
-      setDashboardError("");
-    }, failure => {
+    const failed = (failure: unknown) => {
       if (isLocked(failure)) lock();
-      else setDashboardError("Could not refresh account status.");
-    });
+      else setDashboardError(administrator ? "Could not refresh account status." : "Could not refresh shared archives.");
+    };
+    const read = administrator
+      ? coalescedReaderRead(signal => loadDashboard(grant, signal), sample => {
+        setDashboard(sample);
+        setDashboardError("");
+      }, failed)
+      : coalescedReaderRead(signal => loadAccounts(grant, signal), accounts => {
+        setSharedAccounts(accounts);
+        setDashboardError("");
+      }, failed);
     dashboardRead.current = read.refresh;
     return () => { dashboardRead.current = null; read.close(); };
-  }, [grant, lock]);
+  }, [administrator, grant, lock]);
 
   useEffect(() => {
     dashboardRead.current?.();
@@ -283,7 +303,8 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
     }
   }
 
-  const account = route.kind === "viewer" ? dashboard?.accounts.find(item => item.id === route.account) : undefined;
+  const status = route.kind === "viewer" ? dashboard?.accounts.find(item => item.id === route.account) : undefined;
+  const account = status ?? (route.kind === "viewer" ? sharedAccounts?.find(item => item.id === route.account) : undefined);
   const viewerTick = route.kind === "viewer" ? viewerChanges.accounts.get(route.account) ?? viewerChanges.global : 0;
   const viewer = route.kind === "viewer";
   const notificationAccount = account?.id ?? null;
@@ -343,38 +364,39 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
         <span className="brand-icon" aria-hidden="true">TV</span><span className="wordmark">TeleVault</span>
         {viewer ? <><Follow to="/" navigate={navigate} className="quiet">Dashboard</Follow>
           {account && <AccountIdentity account={account} />}</>
-          : <span className="workspace-label note">Local workspace</span>}
+          : <span className="workspace-label note">{readerName ?? "Local workspace"}</span>}
       </div>
       <div className="session">
-        {account && (connection !== "Connected" || dashboardError
-          ? <Follow to={dashboardPath(account.id)} navigate={navigate} className="note">Capture status may be stale</Follow>
-          : account.needs_attention ? <Follow to={dashboardPath(account.id)} navigate={navigate}><CaptureStatus account={account} /></Follow>
-            : <CaptureStatus account={account} />)}
+        {status && (connection !== "Connected" || dashboardError
+          ? <Follow to={dashboardPath(status.id)} navigate={navigate} className="note">Capture status may be stale</Follow>
+          : status.needs_attention ? <Follow to={dashboardPath(status.id)} navigate={navigate}><CaptureStatus account={status} /></Follow>
+            : <CaptureStatus account={status} />)}
         {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetry(value => value + 1)}>Refresh archive</button>}
         <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
-        {viewer && account ? <ActionMenu label="Viewer menu" route={route} description={`Local administrator · ${{
+        {viewer && account ? <ActionMenu label="Viewer menu" route={route} description={administrator ? `Local administrator · ${{
           ready: "Original downloads allowed", connecting: "Preparing downloads", unavailable: "Downloads unavailable in this tab",
-        }[mediaClient]}`}>
+        }[mediaClient]}` : `${readerName} · Read-only access`}>
           <ViewerMenuItems account={account.id} navigate={navigate} hideStatistics={statisticsPreference.hide_menu}
             settings={openSettings} signOut={() => void lockTab()} />
         </ActionMenu> : <>
-          <Follow to="/profile" navigate={navigate} className="quiet">Profile</Follow>
+          {administrator && <Follow to="/profile" navigate={navigate} className="quiet">Profile</Follow>}
           <button className="quiet" onClick={() => void lockTab()}>Sign out</button>
         </>}
       </div>
     </header>
     {!viewer && <nav className="workspace-nav" aria-label="Workspace">
       <Follow to="/" navigate={navigate} current={route.kind === "dashboard"}>Dashboard</Follow>
-      <Follow to="/configuration/telegram-accounts" navigate={navigate} current={route.kind === "configuration"}>Configuration</Follow>
+      {administrator && <Follow to="/configuration/telegram-accounts" navigate={navigate} current={route.kind === "configuration"}>Configuration</Follow>}
       <span className="connection" data-connected={connection === "Connected"} role="status">{connection === "Connected" ? "Worker online" : connection}</span>
     </nav>}
     {!viewer && <div className="workspace-body">
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="note" role="status">{notice}</p>}
-      {route.kind === "dashboard" && <Dashboard grant={grant} selected={route.selected} sample={dashboard}
+      {route.kind === "dashboard" && (administrator ? <Dashboard grant={grant} selected={route.selected} sample={dashboard}
         stale={connection !== "Connected"} error={dashboardError} retry={() => setRetry(value => value + 1)}
-        navigate={navigate} sequence={sequence} lock={lock} mediaReady={mediaReady} />}
-      {route.kind === "configuration" && <div className="configuration">
+        navigate={navigate} sequence={sequence} lock={lock} mediaReady={mediaReady} />
+        : <SharedArchiveDashboard accounts={sharedAccounts} error={dashboardError} retry={() => setRetry(value => value + 1)} navigate={navigate} />)}
+      {administrator && route.kind === "configuration" && <div className="configuration">
         <header className="page-heading"><h1 tabIndex={-1} data-page-heading>Configuration</h1></header>
         <div className="configuration-body">
           <nav className="configuration-nav dashboard-panel" aria-label="Configuration sections">
@@ -395,19 +417,19 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
           </div>
         </div>
       </div>}
-      {route.kind === "profile" && <div className="configuration">
+      {administrator && route.kind === "profile" && <div className="configuration">
         <AdministratorProfile grant={grant} lock={lock} />
       </div>}
       {route.kind === "message-link" && <OpenMessageLink key={route.handle} grant={grant} handle={route.handle} lock={lock} open={openMessageLink} />}
-      {route.kind === "missing" && <MissingArchive navigate={navigate} />}
+      {(route.kind === "missing" || !administrator && (route.kind === "configuration" || route.kind === "profile")) && <MissingArchive navigate={navigate} />}
     </div>}
     {viewer && (account
       ? <Viewer key={route.account} route={route} position={position} navigate={navigate} returnTo={returnTo} grant={grant} tick={viewerTick} lock={lock} zoneControl={zoneControl}
-        wallpaper={wallpaper ?? plainWallpaper} mediaReady={mediaReady} mediaUnavailable={mediaClient === "unavailable"}
+        wallpaper={wallpaper ?? plainWallpaper} mediaReady={mediaReady} mediaUnavailable={administrator && mediaClient === "unavailable"}
         hideStatistics={statisticsPreference.hide_menu} statisticsRefresh={statisticsPreference.refresh_minutes}
         notice={error || notice} deletedExpansions={{ opened: openedDeletions, remember: rememberDeletion }} />
       : <div className="unavailable-viewer">
-        {dashboard ? <MissingArchive navigate={navigate} /> : dashboardError
+        {dashboard || sharedAccounts ? <MissingArchive navigate={navigate} /> : dashboardError
           ? <p role="alert">{dashboardError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>
           : <p role="status">Opening account archive…</p>}
       </div>)}
@@ -457,6 +479,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
   deletedExpansions: DeletedMessageExpansions;
 }) {
   const { dateTime } = useDisplayTime();
+  const administrator = useViewerAdministrator();
   const { account, chat, search, target, folder, filter, statistics, recording, changes, observation } = route;
   const topic = target?.kind === "topics" ? target.id : route.topic;
   const [rosters, setRosters] = useState(() => new Map<ChatFolder, Roster>());
@@ -660,7 +683,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
           : folder === null ? "No chats are available in this list yet." : "No captured chats in this folder."}</p>}
         {roster?.next && <button className="quiet" ref={nextPage} aria-disabled={rosterBusy} onClick={() => void rosterAction.current?.("more")}>More chats</button>}
       </div>
-      <div className="rail-actions">{zoneControl}<Follow to={dashboardPath(account)} navigate={navigate} className="quiet">Capture status</Follow></div>
+      <div className="rail-actions">{zoneControl}{administrator && <Follow to={dashboardPath(account)} navigate={navigate} className="quiet">Capture status</Follow>}</div>
     </nav>
     <div className="reader-body" data-active-view={search ? "search" : "archive"}>
       {notice && <p className="note replay-notice" role="status">{notice}</p>}
@@ -672,11 +695,11 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
             <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>
             <ChangedMessageMenuLinks scope={scope} back={conversationPath} grant={grant} navigate={navigate} lock={lock} sequence={tick} />
             {!hideStatistics && <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>}
-            <MenuCommand opensDialog onClick={event => {
+            {administrator && <MenuCommand opensDialog onClick={event => {
               const item = event.currentTarget;
               const trigger = item.closest(".action-menu")?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']") ?? item;
               setExportChat(trigger);
-            }}>Export chat</MenuCommand>
+            }}>Export chat</MenuCommand>}
             <MenuCommand onClick={() => setExpandedTranscripts(current => {
               const next = new Set(current);
               if (next.has(scope.chat)) next.delete(scope.chat);
@@ -710,7 +733,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
           tagLink={{ path: token => tagSearchPath(conversationPath, { token, scope: "chat" }), navigate }}
           openMessage={(anchor, sourceTopic) => navigate(viewerMessagePath(account, anchor, folder, sourceTopic))} />
       </div>}
-      {scope && exportChat && !search && !filter && !statistics && !changes &&
+      {administrator && scope && exportChat && !search && !filter && !statistics && !changes &&
         <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} trigger={exportChat}
           close={() => setExportChat(null)} />}
       {filterView && <div hidden={!filterActive}>

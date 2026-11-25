@@ -9,12 +9,12 @@ export function registerViewerWorker() {
   return navigator.serviceWorker?.register(workerPath, { scope: "/", updateViaCache: "none" });
 }
 
-export function useMediaClient(grant: BrowserGrant) {
+export function useMediaClient(grant: BrowserGrant | null) {
   const [state, setState] = useState<MediaClientState>(() => navigator.serviceWorker ? "connecting" : "unavailable");
 
   useEffect(() => {
     const service = navigator.serviceWorker;
-    if (!service) return;
+    if (!service || !grant) return;
     let active = true;
     const workerUrl = new URL(workerPath, location.origin).href;
     const controllerChanged = () => {

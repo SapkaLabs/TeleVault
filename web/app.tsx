@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { administratorConfigured, configureAdministrator, recoverAdministrator, signIn, HttpError, type BrowserGrant } from "./protocol";
+import { administratorConfigured, configureAdministrator, recoverAdministrator, signIn, signInAsReader, HttpError, type ViewerSession } from "./protocol";
 import { RecoveryCodes } from "./administrator-profile";
 import { Reader } from "./reader";
 import { registerViewerWorker } from "./media";
 import { useViewerVersion } from "./viewer-version";
 
-type Entry = "loading" | "setup" | "login" | "recover" | "unavailable" | "desktop";
+type Entry = "loading" | "setup" | "login" | "reader-login" | "recover" | "unavailable" | "desktop";
 
-function AdministratorEntry({ open }: { open: (grant: BrowserGrant) => void }) {
+function ArchiveEntry({ open }: { open: (session: ViewerSession) => void }) {
   const [entry, setEntry] = useState<Entry>("loading");
   const [codes, setCodes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const signingIn = entry === "login" || entry === "reader-login";
   const setupToken = new URLSearchParams(location.hash.slice(1)).get("setup");
   useEffect(() => {
     const controller = new AbortController();
@@ -30,15 +31,17 @@ function AdministratorEntry({ open }: { open: (grant: BrowserGrant) => void }) {
     const values = new FormData(form);
     const password = String(values.get("password") ?? "");
     setError("");
-    if (entry !== "login" && password !== values.get("confirm")) {
+    if (!signingIn && password !== values.get("confirm")) {
       setError("The passwords do not match.");
       return;
     }
     setBusy(true);
     try {
-      if (entry === "login") {
-        const grant = await signIn(password);
-        if (form.isConnected) open(grant);
+      if (signingIn) {
+        const session: ViewerSession = entry === "reader-login"
+          ? { kind: "reader", ...await signInAsReader(String(values.get("reader") ?? ""), password) }
+          : { kind: "administrator", bearer: await signIn(password) };
+        if (form.isConnected) open(session);
       } else {
         const next = entry === "setup" && setupToken
           ? await configureAdministrator(password, setupToken)
@@ -52,6 +55,7 @@ function AdministratorEntry({ open }: { open: (grant: BrowserGrant) => void }) {
       setError(failure instanceof HttpError && failure.status === 429 ? "Too many attempts. Try again in 30 seconds."
         : entry === "recover" ? "Could not reset the password. Check the recovery code."
         : entry === "setup" ? "Could not set the password. Reopen the reader from TeleVault."
+        : entry === "reader-login" ? "Could not sign in. Check your reader name and password."
         : "Could not sign in. Check your password.");
     } finally { setBusy(false); }
   }
@@ -63,28 +67,33 @@ function AdministratorEntry({ open }: { open: (grant: BrowserGrant) => void }) {
       entry === "desktop" ? <p>Choose Open browser in TeleVault to set up the administrator.</p> :
       entry === "unavailable" ? <p role="alert">The local service is unavailable. Reopen the reader from TeleVault.</p> :
       <form className="settings-form" key={entry} onSubmit={submit}>
-        <h1>{entry === "setup" ? "Set administrator password" : entry === "recover" ? "Reset administrator password" : "Administrator sign-in"}</h1>
+        <h1>{entry === "setup" ? "Set administrator password" : entry === "recover" ? "Reset administrator password"
+          : entry === "reader-login" ? "Reader sign-in" : "Administrator sign-in"}</h1>
         {entry === "recover" && <label>Recovery code<input name="code" autoComplete="off" required /></label>}
-        <label>{entry === "login" ? "Password" : "New password"}<input name="password" type="password" required
-          autoComplete={entry === "login" ? "current-password" : "new-password"} minLength={entry === "login" ? 1 : 12} maxLength={256} /></label>
-        {entry !== "login" && <>
+        {entry === "reader-login" && <label>Reader name<input name="reader" autoComplete="username" required maxLength={40} /></label>}
+        <label>{signingIn ? "Password" : "New password"}<input name="password" type="password" required
+          autoComplete={signingIn ? "current-password" : "new-password"} minLength={signingIn ? 1 : 12} maxLength={256} /></label>
+        {!signingIn && <>
           <p>Use 12 to 256 characters.</p>
           <label>Confirm password<input name="confirm" type="password" autoComplete="new-password" required /></label>
         </>}
         {error && <p role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{entry === "setup" ? "Create administrator" : entry === "recover" ? "Reset password" : "Sign in"}</button>
+        {entry === "login" && <button className="quiet" type="button" disabled={busy} onClick={() => {
+          setError(""); setEntry("reader-login");
+        }}>Sign in as a reader</button>}
         {entry !== "setup" && <button className="quiet" type="button" disabled={busy} onClick={() => {
           setError(""); setEntry(entry === "login" ? "recover" : "login");
-        }}>{entry === "login" ? "Use a recovery code" : "Back to sign-in"}</button>}
+        }}>{entry === "login" ? "Use a recovery code" : "Administrator sign-in"}</button>}
       </form>}
   </main>;
 }
 
 function App() {
-  const [grant, setGrant] = useState<BrowserGrant | null>(null);
+  const [session, setSession] = useState<ViewerSession | null>(null);
   const [visit, setVisit] = useState(0);
   const updateAvailable = useViewerVersion();
-  const lock = useCallback(() => setGrant(null), []);
+  const lock = useCallback(() => setSession(null), []);
   useEffect(() => {
     void registerViewerWorker()?.catch(() => undefined);
     const leave = () => flushSync(() => { lock(); setVisit(value => value + 1); });
@@ -95,7 +104,7 @@ function App() {
     {updateAvailable && <div className="viewer-update" role="status">A new Viewer version is ready.
       <button className="quiet" type="button" onClick={() => location.reload()}>Reload Viewer</button>
     </div>}
-    {grant ? <Reader grant={grant} lock={lock} /> : <AdministratorEntry key={visit} open={setGrant} />}
+    {session ? <Reader session={session} lock={lock} /> : <ArchiveEntry key={visit} open={setSession} />}
   </>;
 }
 

@@ -10,6 +10,12 @@ internal static class LocalReaderEndpoints
 {
     internal static void MapLocalReaders(this WebApplication app, OwnerBrowserAccess access, LocalReaders readers)
     {
+        app.MapPost("/api/v1/access/reader-login", async (HttpRequest request, CancellationToken cancellation) =>
+        {
+            var input = await BrowserAccessEndpoints.ReadBodyAsync<ReaderLoginRequest>(request, cancellation, BrowserAccessEndpoints.BodyLimit);
+            return TypedResults.Ok(readers.SignIn(input.Name, input.Password));
+        }).WithName("SignInAsLocalReader").WithSummary("Sign in as a named local reader");
+
         var endpoints = app.MapGroup("/api/v1/access/readers");
         endpoints.MapGet("", (HttpRequest request, CancellationToken cancellation) =>
         {
@@ -48,4 +54,8 @@ internal static class LocalReaderEndpoints
     /// <summary>A revision-checked replacement of a local reader’s access settings.</summary>
     private sealed record UpdateLocalReaderRequest([property: JsonRequired] long Revision, [property: JsonRequired] bool Active,
         [property: JsonRequired] LocalReaderGrant[] Grants, string? Password = null);
+
+    /// <summary>The credentials entered by a named local reader.</summary>
+    private sealed record ReaderLoginRequest([property: JsonRequired] string Name, [property: JsonRequired] string Password);
+
 }

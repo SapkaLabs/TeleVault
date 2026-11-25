@@ -29,6 +29,7 @@ import { deletedJumpTarget, deletedMessageKey, type DeletedMessageExpansions } f
 import { timelineKey, viewerKey } from "./viewer-keys";
 import type { ReaderRoute } from "./reader-route";
 import { useRouteOverlay } from "./viewer-overlays";
+import { useViewerAdministrator } from "./viewer-access";
 
 type Context =
   | { kind: "details" }
@@ -90,6 +91,7 @@ export function Conversation({
   resize: ReactNode;
   active: boolean;
 }) {
+  const administrator = useViewerAdministrator();
   const { dateTime, day, label, zone } = useDisplayTime();
   const [state, setState] = useState<Timeline | null>(null);
   const playbackQueue = useMemo(() => state?.rows.filter(row => !row.deleted).flatMap(row => row.media) ?? [], [state]);
@@ -556,12 +558,14 @@ export function Conversation({
         {active && <PeerInfoPanel grant={grant} scope={scope} topic={topic} revision={sequence} lock={lock}
           first={anchor => { close(); go({ page: "around", anchor }); }} media={showGallery}
           edited={() => openHistoryFilter("edited")} deleted={() => openHistoryFilter("deleted")} />}
-        <dl>
-          <dt>Capture</dt><dd>{state.summary.selected ? "Selected" : "Unselected"}</dd>
-          <dt>Selection revision</dt><dd>Desired {state.summary.desired_revision} · Applied {state.summary.applied_revision}</dd>
-        </dl>
-        {active && state.summary.selected && <DetailRecovery key={`${scope.account}/${scope.chat}`} grant={grant} scope={scope} lock={lock} />}
-        <button className="quiet" type="button" onClick={event => openExport(event.currentTarget)}>Export chat</button>
+        {administrator && <>
+          <dl>
+            <dt>Capture</dt><dd>{state.summary.selected ? "Selected" : "Unselected"}</dd>
+            <dt>Selection revision</dt><dd>Desired {state.summary.desired_revision} · Applied {state.summary.applied_revision}</dd>
+          </dl>
+          {active && state.summary.selected && <DetailRecovery key={`${scope.account}/${scope.chat}`} grant={grant} scope={scope} lock={lock} />}
+          <button className="quiet" type="button" onClick={event => openExport(event.currentTarget)}>Export chat</button>
+        </>}
         <button className="quiet" type="button" onClick={openChanges}>What changed in this chat</button>
       </>}
       {active && context.kind === "media" && <ChatMedia grant={grant} scope={scope} topic={topic} ready={mediaReady} sequence={sequence}

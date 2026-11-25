@@ -45,7 +45,6 @@ export function LocalReaderSettings({ grant, lock }: { grant: BrowserGrant; lock
       <div><h2>Local readers</h2><p>Choose which Telegram accounts or chats each reader may open.</p></div>
       <button type="button" disabled={!settings} onClick={() => { setNotice(""); setEditor({ kind: "create" }); }}>Add reader</button>
     </header>
-    <p className="note">Reader sign-in is pending.</p>
     {failed ? <p className="error" role="alert">Could not load reader settings.{" "}
       <button type="button" className="quiet" onClick={() => setReload(value => value + 1)}>Retry</button>
     </p> : !settings && <p role="status">Loading readers…</p>}
