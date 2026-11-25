@@ -20,7 +20,7 @@ export function albumReactionRows<T extends Pick<Message, "reactions">>(rows: re
   for (const row of rows) {
     const snapshot = row.reactions;
     if (!snapshot || !snapshot.counts.length && !snapshot.earlier) continue;
-    const key = JSON.stringify(snapshot.counts);
+    const key = JSON.stringify(snapshot.counts.map(count => JSON.stringify([count.kind, count.value, count.count])).sort());
     const available = summaries.get(key);
     if (!available || snapshot.earlier && !available.reactions?.earlier) summaries.set(key, row);
   }

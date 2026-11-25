@@ -10,6 +10,7 @@ namespace TeleVault.Data;
 internal sealed partial class ArchiveOperations
 {
     private const int TimelineSize = 48;
+    private const int TimelineAlbumEdgeSize = 20;
     private const int RosterSize = 50;
     private const int HistorySize = 32;
 
@@ -342,6 +343,13 @@ internal sealed partial class ArchiveOperations
                 ReaderTimelinePage.Around => Around(db, route, conversation, boundary!),
                 _ => throw new ArgumentException("Invalid conversation page."),
             };
+            if (rows.Count > 0)
+            {
+                if (query.Page is ReaderTimelinePage.Latest or ReaderTimelinePage.Before or ReaderTimelinePage.Around)
+                    CompleteTimelineAlbum(db, route, conversation, rows, older: true);
+                if (query.Page is ReaderTimelinePage.After or ReaderTimelinePage.Around)
+                    CompleteTimelineAlbum(db, route, conversation, rows, older: false);
+            }
             var newest = conversation.OrderByDescending(row => row.PeerId != route.First).ThenByDescending(row => row.SourceId)
                 .Select(row => new { row.PeerId, row.SourceId }).Take(1).AsEnumerable()
                 .Select(row => new ReaderAnchor(row.PeerId.Value, row.SourceId.Value)).FirstOrDefault();
@@ -487,8 +495,25 @@ internal sealed partial class ArchiveOperations
         return rows;
     }
 
+    private static void CompleteTimelineAlbum(ArchiveDbContext db, ConversationRoute route,
+        IQueryable<CurrentConversation> conversation, List<ReaderMessage> rows, bool older)
+    {
+        var edge = older ? rows[0] : rows[^1];
+        if (edge.Album is null)
+            return;
+        // Finish the contiguous album at the open edge without stepping past the requested page boundary.
+        var peer = new PeerId(edge.Anchor.Chat);
+        long album = long.Parse(edge.Album, CultureInfo.InvariantCulture);
+        var continuation = TimelineRows(db, route, conversation.Where(row => row.PeerId == peer), route.Key(edge.Anchor),
+            older, TimelineAlbumEdgeSize, album);
+        if (older)
+            rows.InsertRange(0, continuation);
+        else
+            rows.AddRange(continuation);
+    }
+
     private static List<ReaderMessage> TimelineRows(ArchiveDbContext db, ConversationRoute route,
-        IQueryable<CurrentConversation> conversation, TimelineKey? boundary, bool older, int limit)
+        IQueryable<CurrentConversation> conversation, TimelineKey? boundary, bool older, int limit, long? continuingAlbum = null)
     {
         if (boundary is not null)
             conversation = Bound(conversation, route, boundary, older);
@@ -497,7 +522,7 @@ internal sealed partial class ArchiveOperations
             : conversation.OrderBy(row => row.PeerId != route.First).ThenBy(row => row.SourceId);
         var versions = db.InAccount<MessageObservationRow>(route.Scope);
         var media = ReaderAttachments(db, route.Scope);
-        var results = ordered.Take(limit).Select(row => new
+        var projected = ordered.Take(limit).Select(row => new
         {
             row.PeerId, row.SourceId, row.ObservationId, row.SentAt, row.Observation.Body, row.Observation.EditedAt,
             row.Observation.Batch.ObservedAt, row.Observation.SenderDisplay, row.Observation.Outgoing, row.Observation.ReplyTo,
@@ -535,7 +560,10 @@ internal sealed partial class ArchiveOperations
                        ? ArchivedMediaKind.Photo : attachment.Kind == CapturedMediaKind.Document
                        ? ArchivedMediaKind.File : ArchivedMediaKind.Other)).Select(kind => (ArchivedMediaKind?)kind).FirstOrDefault()
                 : null,
-        }).AsEnumerable().Select(row => new ReaderMessage(new(row.PeerId.Value, row.SourceId.Value), row.ObservationId.Value,
+        }).AsEnumerable();
+        if (continuingAlbum is { } album)
+            projected = projected.TakeWhile(row => (row.Album ?? row.PriorAlbum) == album);
+        var results = projected.Select(row => new ReaderMessage(new(row.PeerId.Value, row.SourceId.Value), row.ObservationId.Value,
             row.Body, row.SentAt, row.EditedAt, row.ObservedAt, row.SenderDisplay ?? row.PriorSender,
             row.Outgoing ?? row.PriorOutgoing, row.ReplyTo?.Value, row.Deleted, row.Versions, [],
             row.SenderKind is { } kind && row.SenderId is { } id ? $"{(int)kind}:{id.Value}" : null,

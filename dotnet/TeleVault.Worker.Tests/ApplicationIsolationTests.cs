@@ -2013,6 +2013,47 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void TimelineWindowsKeepAlbumsTogetherAcrossBothPageEdges()
+    {
+        using var fixture = new ArchiveFixture();
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var photo = new CapturedMedia(CapturedMediaKind.Photo, 26, "image/jpeg", null, 1200,
+            DisplayKind: ArchivedMediaKind.Photo, Width: 480, Height: 120);
+        var captured = new List<CaptureInput>();
+        foreach (int id in Enumerable.Range(18, 55))
+        {
+            long? album = id switch { >= 22 and <= 26 => 401, >= 68 => 402, _ => null };
+            captured.Add(new MessageObservation(peer, id, new SourceTransition(0, id - 15), [1],
+                new PresentMessage(id == 22 ? "Album cover" : "", album.HasValue ? [photo] : [], Album: album)));
+        }
+        captured.Add(new MessageObservation(peer, 24, new SourceTransition(0, 58), [2], new DeletedMessage()));
+        fixture.CommitFixtures(captured);
+        var reader = fixture.Reader;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        long chat = fixture.FirstChat;
+
+        var latest = reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest));
+        CollectionAssert.AreEqual(Enumerable.Range(22, 51).Select(id => (long)id).ToArray(), latest.Rows.Select(row => row.Anchor.Message).ToArray());
+        Assert.IsTrue(latest.Older);
+        Assert.IsFalse(latest.Newer);
+        Assert.AreEqual("Album cover", latest.Rows[0].Text);
+        Assert.AreEqual("401", latest.Rows[0].Album);
+        Assert.IsTrue(latest.Rows[2].Deleted);
+        Assert.AreEqual("401", latest.Rows[2].Album);
+        Assert.AreEqual(ArchivedMediaKind.Photo, latest.Rows[2].DeletedMediaKind);
+
+        var before = reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Before, latest.Rows[0].Anchor));
+        Assert.AreEqual(21L, before.Rows[^1].Anchor.Message);
+        Assert.IsFalse(before.Older);
+        var after = reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.After, before.Rows[^1].Anchor));
+        CollectionAssert.AreEqual(latest.Rows.Select(row => row.Anchor).ToArray(), after.Rows.Select(row => row.Anchor).ToArray());
+        Assert.IsFalse(after.Newer);
+        var around = reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Around, new ReaderAnchor(chat, 49)));
+        CollectionAssert.AreEqual(latest.Rows.Select(row => row.Anchor).ToArray(), around.Rows.Select(row => row.Anchor).ToArray());
+    }
+
+    [TestMethod]
     public void ForwardOriginsAndAlbumMembersRemainScopedAndRetained()
     {
         using var fixture = new ArchiveFixture();
