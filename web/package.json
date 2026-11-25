@@ -18,6 +18,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "esbuild": "0.28.2",
+    "jsdom": "29.1.1",
     "playwright": "1.65.1",
     "typescript": "7.0.2"
   }

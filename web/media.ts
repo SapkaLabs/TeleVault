@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { BrowserGrant } from "./protocol";
 
 const workerPath = "/media-worker.js";
-type MediaClientState = "connecting" | "ready" | "unavailable";
+export type MediaClientState = "connecting" | "ready" | "unavailable";
 
 export function registerViewerWorker() {
   return navigator.serviceWorker?.register(workerPath, { scope: "/", updateViaCache: "none" });

@@ -21,9 +21,8 @@ import { PaneResize } from "./pane-resize";
 import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidths, type ViewerPane } from "./pane-widths";
 import { DisplayTimeProvider, useDisplayTime } from "./display-time";
 import { peerKind } from "./timeline-groups";
-import { ChangedMessageMenuLinks, ChangedMessages } from "./changed-messages";
-import { ActionMenu, MenuCommand } from "./action-menu";
-import { ViewerMenuItems, type ViewerSetting } from "./viewer-menu";
+import { ChangedMessages } from "./changed-messages";
+import { ChatActionsMenu, ViewerMenu, type ViewerSetting } from "./viewer-menu";
 import { useRouteOverlay } from "./viewer-overlays";
 import { ArchiveStatistics } from "./archive-statistics";
 import { ArchiveAudio } from "./archive-audio";
@@ -373,12 +372,9 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
             : <CaptureStatus account={status} />)}
         {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetry(value => value + 1)}>Refresh archive</button>}
         <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
-        {viewer && account ? <ActionMenu label="Viewer menu" route={route} description={administrator ? `Local administrator · ${{
-          ready: "Original downloads allowed", connecting: "Preparing downloads", unavailable: "Downloads unavailable in this tab",
-        }[mediaClient]}` : `${readerName} · Read-only access`}>
-          <ViewerMenuItems account={account.id} navigate={navigate} hideStatistics={statisticsPreference.hide_menu}
-            settings={openSettings} signOut={() => void lockTab()} />
-        </ActionMenu> : <>
+        {viewer && account ? <ViewerMenu route={route} readerName={readerName} mediaClient={mediaClient}
+          account={account.id} navigate={navigate} hideStatistics={statisticsPreference.hide_menu}
+          settings={openSettings} signOut={() => void lockTab()} /> : <>
           {administrator && <Follow to="/profile" navigate={navigate} className="quiet">Profile</Follow>}
           <button className="quiet" onClick={() => void lockTab()}>Sign out</button>
         </>}
@@ -691,22 +687,14 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
         <div className="conversation-toolbar">
           <ChatListBack scope={scope} folder={folder} returnTo={returnTo} />
           <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">{topic ? "Search this topic" : "Search this chat"}</Follow>
-          <ActionMenu key={scope.chat} label="More actions" route={route}>
-            <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>
-            <ChangedMessageMenuLinks scope={scope} back={conversationPath} grant={grant} navigate={navigate} lock={lock} sequence={tick} />
-            {!hideStatistics && <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>}
-            {administrator && <MenuCommand opensDialog onClick={event => {
-              const item = event.currentTarget;
-              const trigger = item.closest(".action-menu")?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']") ?? item;
-              setExportChat(trigger);
-            }}>Export chat</MenuCommand>}
-            <MenuCommand onClick={() => setExpandedTranscripts(current => {
+          <ChatActionsMenu key={scope.chat} route={route} scope={scope} folder={folder} back={conversationPath} grant={grant}
+            lock={lock} sequence={tick} navigate={navigate} statisticsPath={hideStatistics ? undefined : viewerQuery("view=statistics")}
+            openExport={setExportChat} expandTranscripts={expandTranscripts} toggleTranscripts={() => setExpandedTranscripts(current => {
               const next = new Set(current);
               if (next.has(scope.chat)) next.delete(scope.chat);
               else next.add(scope.chat);
               return next;
-            })}>{expandTranscripts ? "Collapse all transcripts" : "Expand all transcripts"}</MenuCommand>
-          </ActionMenu>
+            })} />
         </div>
         {mediaUnavailable && <p className="note replay-notice" role="status">
           Media previews and downloads are unavailable in this tab.{" "}
