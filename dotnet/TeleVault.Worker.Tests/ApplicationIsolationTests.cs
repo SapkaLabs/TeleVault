@@ -2069,6 +2069,55 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void CrossChatQuotesResolveOnlyInTheCapturingAccountAndRetainAnUnavailableExcerpt()
+    {
+        using var fixture = new ArchiveFixture();
+        long forum = fixture.CaptureForum();
+        fixture.CaptureExternalReplies();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var rows = fixture.Reader.Timeline(owner, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest)).Rows;
+        var linked = rows.Single(row => row.Anchor.Message == 18);
+        Assert.IsNotNull(linked.Reply);
+        Assert.AreEqual(new ReaderAnchor(forum, 19), linked.Reply.Anchor);
+        Assert.AreEqual(71, linked.Reply.Topic);
+        Assert.IsTrue(linked.Reply.Deleted);
+        Assert.AreEqual("Captured wording", linked.Reply.Excerpt);
+        Assert.AreEqual(linked.Reply, fixture.Reader.MessageInformation(owner, scope, linked.Anchor).Reply);
+
+        var unavailable = rows.Single(row => row.Anchor.Message == 19);
+        Assert.IsNotNull(unavailable.Reply);
+        Assert.IsNull(unavailable.ReplyTo);
+        Assert.IsNull(unavailable.Reply.Anchor);
+        Assert.IsNull(unavailable.Reply.Sender);
+        Assert.IsNull(unavailable.Reply.Topic);
+        Assert.AreEqual("Contains hidden text", unavailable.Reply.Excerpt);
+        var info = fixture.Reader.MessageInformation(owner, scope, unavailable.Anchor);
+        Assert.AreEqual(unavailable.Reply, info.Reply);
+        Assert.IsNull(info.ReplyTo);
+
+        var writer = fixture.ExportWriter(originals: fixture.CreateBinaryStore());
+        using var json = new MemoryStream();
+        writer.Write(owner, scope, fixture.FirstChat, new(ChatExportFormat.Json, null, null, "UTC"), json, CancellationToken.None, fixture.Root);
+        json.Position = 0;
+        using var parsed = JsonDocument.Parse(json);
+        var exported = parsed.RootElement.GetProperty("messages").EnumerateArray()
+            .SelectMany(message => message.GetProperty("revisions").EnumerateArray())
+            .Select(revision => revision.GetProperty("observation")).Single(observation =>
+                observation.GetProperty("reply_to").ValueKind == JsonValueKind.Number && observation.GetProperty("reply_to").GetInt64() == 19);
+        Assert.AreEqual(411L, exported.GetProperty("reply_peer").GetInt64());
+        Assert.AreEqual("Captured wording", exported.GetProperty("reply_quote").GetProperty("text").GetString());
+
+        using var offline = new MemoryStream();
+        writer.Write(owner, scope, fixture.FirstChat, new(ChatExportFormat.HtmlZip, null, null, "UTC"), offline, CancellationToken.None, fixture.Root);
+        using var zip = new ZipArchive(offline, ZipArchiveMode.Read);
+        string html = ReadZipText(zip, "page-0001.html");
+        StringAssert.Contains(html, "Captured wording");
+        StringAssert.Contains(html, "Reply target is outside this export");
+        Assert.IsFalse(html.Contains("Go to replied message", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
     public void RepliesAndForwardsResolveTheRetainedSourcesOwnForumTopic()
     {
         using var fixture = new ArchiveFixture();
@@ -3360,6 +3409,32 @@ public sealed class ApplicationIsolationTests
             var forward = new MessageObservation(chat, 18, new(0, 3), [93],
                 new PresentMessage("Forward from General", [], Forward: new(forum, 18)));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 3, Guid.NewGuid(), null, [reply, forward])));
+        }
+
+        internal void CaptureExternalReplies()
+        {
+            var otherChat = new TelegramPeer(TelegramPeerKind.Channel, 999);
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(Second, [new(otherChat, "Other archive channel")]));
+            var other = _archive.ReadTelegramCatalog(Second.Scope, 0, "Other archive channel");
+            Assert.IsNotNull(_archive.TrySetTelegramSelection(Second.Scope, other.Revisions.Desired, [new(other.Chats.Single().Id, true)]));
+            var otherAuthority = _archive.ReadTelegramLivePlan(Second.Scope)!.Authority;
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(otherAuthority, 1, Guid.NewGuid(), null,
+                [new MessageObservation(otherChat, 17, new(999, 17), [94], new PresentMessage("Evidence in a different archive", []))])));
+
+            var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+            var mapper = new TelegramObservationMapper((_, bytes) => ImmutableArray.Create(bytes));
+            CaptureInput Reply(int id, long channel, int target, string excerpt, TL.MessageEntity[]? entities = null) => mapper.MapMessage(new TL.Message
+            {
+                id = id, peer_id = new TL.PeerChat { chat_id = 99 }, date = DashboardTime.UtcDateTime, message = "Synthetic response",
+                reply_to = new TL.MessageReplyHeader
+                {
+                    reply_to_msg_id = target, reply_to_peer_id = new TL.PeerChannel { channel_id = channel },
+                    quote_text = excerpt, quote_entities = entities,
+                },
+            }, new(0, id), _ => null);
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 3, Guid.NewGuid(), null,
+                [Reply(18, 411, 19, "Captured wording"), Reply(19, 999, 17, "Visible concealed",
+                    [new TL.MessageEntitySpoiler { offset = 8, length = 9 }])])));
         }
 
         internal LiveCaptureAuthority CaptureForumIcon(long document)

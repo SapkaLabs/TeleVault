@@ -46,7 +46,9 @@ internal sealed record LiveCaptureBatch(
                         throw new ArgumentException("Invalid source message evidence.");
                     if (message.State is PresentMessage present &&
                         (Encoding.UTF8.GetByteCount(present.Body) > 16 * 1024 ||
-                         present.ReplyTo is <= 0 || present.Media.IsDefault || present.Media.Length > MaxInputs ||
+                         present.ReplyTo is <= 0 || present.ReplyTo is null && (present.ReplyPeer is not null || present.ReplyQuote is not null) ||
+                         present.ReplyQuote is { } quote && (quote.Text.Length is 0 or > CapturedReplyQuote.MaxLength || quote.Entities.IsDefault) ||
+                         present.Media.IsDefault || present.Media.Length > MaxInputs ||
                          present.Topic is <= 0 || present.TopicDetails is { } details && !details.IsValid ||
                          !CapturedEmojiOriginal.IsValid(present.CustomEmoji)))
                         throw new ArgumentException("Invalid captured message state.");
@@ -143,10 +145,15 @@ internal sealed record PresentMessage(
     bool? Outgoing = null, int? ReplyTo = null, TelegramPeer? Sender = null, string? SenderDisplay = null,
     ImmutableArray<ArchivedTextEntity> Entities = default, CapturedForward? Forward = null, long? Album = null,
     ArchivedMessageDetail? Detail = null, long? PollId = null, ArchiveReactionSet? Reactions = null, bool Pinned = false,
-    int? Topic = null, CapturedForumTopic? TopicDetails = null, ImmutableArray<CapturedEmojiOriginal> CustomEmoji = default)
+    int? Topic = null, CapturedForumTopic? TopicDetails = null, ImmutableArray<CapturedEmojiOriginal> CustomEmoji = default,
+    TelegramPeer? ReplyPeer = null, CapturedReplyQuote? ReplyQuote = null)
     : CapturedMessageState;
 
 internal sealed record CapturedForward(TelegramPeer? Peer, int? Post);
+internal sealed record CapturedReplyQuote(string Text, ImmutableArray<ArchivedTextEntity> Entities)
+{
+    internal const int MaxLength = 4096;
+}
 
 internal enum ArchivedTextKind { Bold, Italic, Underline, Strike, Code, Pre, Quote, Mention, Email, Url, TextUrl, Spoiler, Hashtag, Cashtag, CustomEmoji }
 internal sealed record ArchivedTextEntity(ArchivedTextKind Kind, int Offset, int Length, string? Value = null);

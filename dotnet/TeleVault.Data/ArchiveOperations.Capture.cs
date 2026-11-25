@@ -317,6 +317,8 @@ internal sealed partial class ArchiveOperations
                 EditedAt = present?.EditedAt, SenderKind = present?.Sender?.Kind,
                 SenderId = present?.Sender is { } sender ? new(sender.Id) : null, SenderDisplay = present?.SenderDisplay,
                 Outgoing = present?.Outgoing, ReplyTo = present?.ReplyTo is { } reply ? new(reply) : null,
+                ReplyPeerKind = present?.ReplyPeer?.Kind, ReplyPeer = present?.ReplyPeer is { } replyPeer ? new(replyPeer.Id) : null,
+                ReplyQuote = present?.ReplyQuote is { } quote ? JsonSerializer.Serialize(quote) : null,
             }).Entity;
             priorInBatch.Add(observation);
             if (disposition == ObservationDisposition.Current)

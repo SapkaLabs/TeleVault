@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261125042432_ArchiveJobLastSuccess";
+    public override string LastMigrationId => "20261125052303_CapturedReplyContext";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1056,6 +1056,15 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int?>("Pts")
                     .HasColumnType("INTEGER");
+
+                b.Property<long?>("ReplyPeer")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("ReplyPeerKind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ReplyQuote")
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("ReplyTo")
                     .HasColumnType("INTEGER");

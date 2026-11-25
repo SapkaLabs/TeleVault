@@ -92,6 +92,7 @@ internal sealed partial class ArchiveOperations
                 .Select(row => new
                 {
                     row.Id, row.Body, row.SentAt, row.EditedAt, row.Deleted, row.SenderDisplay, row.Outgoing, row.ReplyTo, row.Album,
+                    row.ReplyPeerKind, row.ReplyPeer, row.ReplyQuote,
                     row.Forwarded, row.ForwardKind, row.ForwardPeer, row.ForwardPost, row.TextEntities, row.Detail,
                     row.Batch.ObservedAt, row.Batch.Origin,
                     Supplement = recovered.Where(candidate => candidate.ObservationId == row.Id).OrderByDescending(candidate => candidate.JobId)
@@ -116,7 +117,8 @@ internal sealed partial class ArchiveOperations
                 yield return new(new(row.Id.Value, row.ObservedAt, row.Origin, resolution, row.Body, row.SentAt, row.EditedAt,
                     row.Deleted, row.SenderDisplay, row.Outgoing, row.ReplyTo?.Value, row.Album?.ToString(CultureInfo.InvariantCulture),
                     row.Forwarded ? new(row.ForwardKind, row.ForwardPeer?.Value, row.ForwardPost?.Value) : null,
-                    ReadTextEntities(row.TextEntities), ArchivedDetailJson.Read(row.Detail)),
+                    ReadTextEntities(row.TextEntities), ArchivedDetailJson.Read(row.Detail),
+                    row.ReplyPeerKind, row.ReplyPeer?.Value, ReadReplyQuote(row.ReplyQuote)),
                     media.GetValueOrDefault(row.Id, []).Select(item => new ChatExportRecording(item,
                         ExportTranscripts(db, scope, item, cancellation),
                         includeOriginals ? () => ReadExportOriginal(db, scope, new(item.Id)) : null)),

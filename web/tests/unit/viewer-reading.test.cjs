@@ -915,10 +915,17 @@ test("Message details keep deleted provenance and select adjacent scoped message
       state: "available", duration_seconds: 19, preview: "audio/ogg", transcript: { source: "Synthetic captions" } }],
   };
   const props = { info, scope: { account: 2, chat: 91 }, ready: false, sender() {}, show() {}, history() {} };
-  t.mock.method(globalThis, "fetch", async () => Response.json({ ...info, media: [] }));
+  let response = { ...info, media: [] };
+  t.mock.method(globalThis, "fetch", async () => Response.json(response));
   const loaded = await loadMessageInformation("synthetic", props.scope, c.message, new AbortController().signal);
   assert.equal(loaded.reply.topic, 72);
   assert.equal(loaded.forward.topic, 1);
+  response = { ...info, media: [], reply_to: null,
+    reply: { anchor: null, sender: null, excerpt: "Captured excerpt", deleted: false, topic: null } };
+  const unavailable = await loadMessageInformation("synthetic", props.scope, c.message, new AbortController().signal);
+  assert.equal(unavailable.reply.anchor, null);
+  const unavailableMarkup = renderToStaticMarkup(createElement(MessageFacts, { ...props, info: unavailable }));
+  assert.match(unavailableMarkup, /Replied-to message unavailable<blockquote aria-label="Captured quote">Captured excerpt/);
   const html = renderToStaticMarkup(createElement(MessageFacts, props));
   for (const pattern of [/Observed deleted/, /Previously pinned/, /Synthetic &lt;actor&gt;/, /Synthetic reply · Deleted in Telegram/,
     /Synthetic Forward/, /Synthetic captions/, /Retained content observation/, /audio\/ogg/, /19 sec/, /Copy message link/]) assert.match(html, pattern);

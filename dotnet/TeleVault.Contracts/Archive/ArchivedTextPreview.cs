@@ -10,10 +10,12 @@ internal static class ArchivedTextPreview
             return text;
         try
         {
-            if (JsonSerializer.Deserialize<ArchivedTextEntity[]>(entities)?.Any(item => item is { Kind: ArchivedTextKind.Spoiler }) != true)
-                return text;
+            return Conceal(text, JsonSerializer.Deserialize<ArchivedTextEntity[]>(entities) ?? []);
         }
         catch (JsonException) { }
         return "Contains hidden text";
     }
+
+    internal static string? Conceal(string? text, IReadOnlyList<ArchivedTextEntity> entities) =>
+        !string.IsNullOrEmpty(text) && entities.Any(item => item is { Kind: ArchivedTextKind.Spoiler }) ? "Contains hidden text" : text;
 }

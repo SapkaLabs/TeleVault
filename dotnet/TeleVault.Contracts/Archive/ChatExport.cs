@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TeleVault.Worker.Storage;
 
 internal enum ChatExportFormat { Json, HtmlZip }
@@ -28,7 +30,10 @@ internal sealed record ChatExportRevision(ExportObservationFacts Observation, IE
 internal sealed record ExportRecoveredDetail(long ObservedAt, ArchivedMessageDetail Detail);
 internal sealed record ExportObservationFacts(long Id, long ObservedAt, ReaderProvenance Provenance, ReaderResolution Resolution,
     string? Text, long? SentAt, long? EditedAt, bool Deleted, string? Sender, bool? Outgoing, long? ReplyTo,
-    string? Album, ReaderForwardSource? Forward, IReadOnlyList<ArchivedTextEntity>? Entities, ArchivedMessageDetail? Detail);
+    string? Album, ReaderForwardSource? Forward, IReadOnlyList<ArchivedTextEntity>? Entities, ArchivedMessageDetail? Detail,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TelegramPeerKind? ReplyPeerKind = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ReplyPeer = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CapturedReplyQuote? ReplyQuote = null);
 internal sealed record ChatExportRecording(ReaderMedia Media, IEnumerable<ReaderTranscriptRevision> Transcripts,
     Func<ChatExportOriginal?>? ReadOriginal = null);
 internal sealed record ChatExportOriginal(ReaderOriginal Metadata, Func<long, MediaChunk> ReadChunk);

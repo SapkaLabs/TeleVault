@@ -397,7 +397,8 @@ internal sealed partial class ArchiveOperations
             return new ReaderTimeline(scope.AccountId, chat, summary, rows.Select(row => row with
             {
                 Media = media.GetValueOrDefault(new(row.Observation), []),
-                Reply = row.ReplyTo is { } reply ? replies.GetValueOrDefault(new(row.Anchor.Chat, reply)) : null,
+                Reply = replies.GetValueOrDefault(row.Anchor),
+                ReplyTo = row.ReplyPeer is not null && replies.GetValueOrDefault(row.Anchor)?.Anchor is null ? null : row.ReplyTo,
                 Forward = row.ForwardSource is { } forward ? forwards.GetValueOrDefault(forward) ?? new(null, null) : null,
                 Detail = TimelineDetail(row, pollDetails, recovered.GetValueOrDefault(new(row.Observation))?.Detail),
                 DetailObservedAt = row.PollId is { } id && pollDetails.TryGetValue(id, out var result)
@@ -492,7 +493,39 @@ internal sealed partial class ArchiveOperations
 
     private static Dictionary<ReaderAnchor, ReaderReply> ReaderReplies(ArchiveDbContext db, AccountArchive scope, List<ReaderMessage> rows)
     {
-        var targets = rows.Where(row => row.ReplyTo.HasValue).Select(row => new ReaderAnchor(row.Anchor.Chat, row.ReplyTo!.Value)).ToHashSet();
+        var references = rows.Where(row => row.ReplyTo.HasValue).ToArray();
+        if (references.Length == 0)
+            return [];
+
+        var sourcePeers = references.Select(row => row.ReplyPeer).OfType<TelegramPeer>().Select(peer => new SourcePeerId(peer.Id))
+            .Distinct().ToArray();
+        var archivedPeers = sourcePeers.Length == 0 ? [] : ReaderPeers(db, scope).Where(peer => sourcePeers.Contains(peer.SourceId))
+            .Select(peer => new { peer.Id, peer.Kind, peer.SourceId }).AsEnumerable()
+            .ToDictionary(peer => new TelegramPeer(peer.Kind, peer.SourceId.Value), peer => peer.Id.Value);
+        var targets = new Dictionary<ReaderAnchor, ReaderAnchor>();
+        foreach (var row in references)
+        {
+            if (row.ReplyPeer is null)
+                targets.Add(row.Anchor, new(row.Anchor.Chat, row.ReplyTo!.Value));
+            else if (archivedPeers.TryGetValue(row.ReplyPeer, out long chat))
+                targets.Add(row.Anchor, new(chat, row.ReplyTo!.Value));
+        }
+
+        var originals = ReadReplyOriginals(db, scope, targets.Values.ToHashSet());
+        var replies = new Dictionary<ReaderAnchor, ReaderReply>();
+        foreach (var row in references)
+        {
+            string? excerpt = row.ReplyQuote is { } quote ? TruncatePreview(ArchivedTextPreview.Conceal(quote.Text, quote.Entities)) : null;
+            if (targets.TryGetValue(row.Anchor, out var target) && originals.TryGetValue(target, out var original))
+                replies.Add(row.Anchor, original with { Excerpt = excerpt ?? original.Excerpt });
+            else if (row.ReplyPeer is not null || excerpt is not null)
+                replies.Add(row.Anchor, new(null, null, excerpt, false));
+        }
+        return replies;
+    }
+
+    private static Dictionary<ReaderAnchor, ReaderReply> ReadReplyOriginals(ArchiveDbContext db, AccountArchive scope, HashSet<ReaderAnchor> targets)
+    {
         if (targets.Count == 0)
             return [];
         var peers = targets.Select(row => new PeerId(row.Chat)).Distinct().ToArray();
@@ -516,8 +549,13 @@ internal sealed partial class ArchiveOperations
                 }).AsEnumerable()
             .Select(row => new ReaderReply(new(row.PeerId.Value, row.SourceId.Value), row.Sender,
                 TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.Entities)), row.Deleted, row.Topic))
-            .Where(reply => targets.Contains(reply.Anchor)).ToDictionary(reply => reply.Anchor);
+            .Where(reply => targets.Contains(reply.Anchor!)).ToDictionary(reply => reply.Anchor!);
     }
+
+    private static TelegramPeer? ReadReplyPeer(TelegramPeerKind? kind, SourcePeerId? peer) =>
+        kind is { } type && peer is { } id ? new TelegramPeer(type, id.Value) : null;
+
+    private static CapturedReplyQuote? ReadReplyQuote(string? quote) => quote is null ? null : JsonSerializer.Deserialize<CapturedReplyQuote>(quote);
 
     private static List<ReaderMessage> Around(ArchiveDbContext db, ConversationRoute route, IQueryable<CurrentConversation> conversation,
         TimelineKey key)
@@ -561,6 +599,7 @@ internal sealed partial class ArchiveOperations
         {
             row.PeerId, row.SourceId, row.ObservationId, row.SentAt, row.Observation.Body, row.Observation.EditedAt,
             row.Observation.Batch.ObservedAt, row.Observation.SenderDisplay, row.Observation.Outgoing, row.Observation.ReplyTo,
+            row.Observation.ReplyPeerKind, row.Observation.ReplyPeer, row.Observation.ReplyQuote,
             row.Observation.SenderKind, row.Observation.SenderId, row.Observation.TextEntities, row.Observation.Album,
             row.Observation.Detail, row.Observation.PollId,
             row.Observation.Forwarded, row.Observation.ForwardKind, row.Observation.ForwardPeer, row.Observation.ForwardPost,
@@ -606,7 +645,8 @@ internal sealed partial class ArchiveOperations
             DeletedMediaKind: row.PriorMediaKind,
             ForwardSource: row.Forwarded ? new(row.ForwardKind, row.ForwardPeer?.Value, row.ForwardPost?.Value) : null,
             Detail: row.Deleted ? ArchivedDetailJson.Read(row.PriorDetail) as ArchivedMessageDetail.Service : ArchivedDetailJson.Read(row.Detail),
-            DetailChanged: row.Detail != null && row.PriorDetail != null && row.Detail != row.PriorDetail, PollId: row.PollId)).ToList();
+            DetailChanged: row.Detail != null && row.PriorDetail != null && row.Detail != row.PriorDetail, PollId: row.PollId,
+            ReplyPeer: ReadReplyPeer(row.ReplyPeerKind, row.ReplyPeer), ReplyQuote: ReadReplyQuote(row.ReplyQuote))).ToList();
         if (older)
             results.Reverse();
         return results;

@@ -393,12 +393,14 @@ export function Conversation({
         </div>
         {!service && !albumTile && ends && row.outgoing !== true && state?.summary.peer_kind === "group" &&
           <span className="avatar message-avatar" aria-hidden="true">{sender.trim().slice(0, 2).toLocaleUpperCase()}</span>}
-        {row.reply && <button type="button" className="message-quote" data-route-focus={`reply-${key}`}
-          onClick={() => row.reply && openMessage(row.reply.anchor, row.reply.topic ?? undefined)}>
+        {row.reply?.anchor ? <button type="button" className="message-quote" data-route-focus={`reply-${key}`}
+          onClick={() => { if (row.reply?.anchor) openMessage(row.reply.anchor, row.reply.topic ?? undefined); }}>
           <strong>{row.reply.sender ?? "Replied-to message"}{row.reply.deleted ? " · Deleted in Telegram" : ""}</strong>
           {row.reply.excerpt && <span>{row.reply.excerpt}</span>}
-        </button>}
-        {row.reply_to !== null && !row.reply && <p className="note">Replied-to message unavailable</p>}
+        </button> : (row.reply_to !== null || row.reply) && <div className="note">
+          <p>Replied-to message unavailable</p>
+          {row.reply?.excerpt && <blockquote aria-label="Captured quote">{row.reply.excerpt}</blockquote>}
+        </div>}
         {forward && (forward.anchor
           ? <button type="button" className="forwarded-source" data-route-focus={`forward-${key}`}
             onClick={() => forward.anchor && openMessage(forward.anchor, forward.topic ?? undefined)}>

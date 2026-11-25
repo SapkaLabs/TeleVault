@@ -74,6 +74,9 @@ internal sealed class MessageObservationRow : IAccountRow
     public string? SenderDisplay { get; init; }
     public bool? Outgoing { get; init; }
     public SourceMessageId? ReplyTo { get; init; }
+    public TelegramPeerKind? ReplyPeerKind { get; init; }
+    public SourcePeerId? ReplyPeer { get; init; }
+    public string? ReplyQuote { get; init; }
     public int? TopicId { get; init; }
     public CaptureBatch Batch { get; init; } = null!;
     public Message Message { get; init; } = null!;

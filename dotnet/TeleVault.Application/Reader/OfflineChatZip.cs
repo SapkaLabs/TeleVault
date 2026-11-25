@@ -93,7 +93,13 @@ internal sealed class OfflineChatZip : IDisposable
             if (revision.Observation.ReplyTo is { } reply)
             {
                 var original = new ReaderAnchor(anchor.Chat, reply);
-                html.Reply(_pages.TryGetValue(original, out int page) ? PagePath(page) + "#" + OfflineChatMarkup.MessageId(original) : null);
+                html.Reply(revision.Observation.ReplyPeer is null && _pages.TryGetValue(original, out int page)
+                    ? PagePath(page) + "#" + OfflineChatMarkup.MessageId(original) : null);
+                if (revision.Observation.ReplyQuote is { } quote)
+                {
+                    html.Paragraph("Captured quote");
+                    html.RichText(quote.Text, quote.Entities);
+                }
             }
             html.RichText(revision.Observation.Text, revision.Observation.Entities);
             if (revision.Observation.Detail is { } detail)

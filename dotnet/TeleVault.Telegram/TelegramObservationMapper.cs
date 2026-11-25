@@ -72,8 +72,12 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
         TelegramPeer? sender = ReadPeer(message.From);
         long? sent = SourceTime(message.date);
         long? edited = SourceTime(message.edit_date);
-        int? replyTo = message.reply_to is MessageReplyHeader { reply_to_msg_id: > 0 } reply &&
-            (reply.reply_to_peer_id is null || ReadPeer(reply.reply_to_peer_id) == peer) ? reply.reply_to_msg_id : null;
+        var reply = message.reply_to as MessageReplyHeader;
+        var replyPeer = ReadPeer(reply?.reply_to_peer_id);
+        int? replyTo = reply is { reply_to_msg_id: > 0 } && (reply.reply_to_peer_id is null || replyPeer is not null)
+            ? reply.reply_to_msg_id : null;
+        var replyQuote = replyTo.HasValue && Clip(reply?.quote_text, CapturedReplyQuote.MaxLength) is { } quote
+            ? new CapturedReplyQuote(quote, TextEntities(reply?.quote_entities, quote.Length)) : null;
         bool outgoing = message.flags.HasFlag(Message.Flags.out_);
         var media = new List<Attachment>();
         MapMedia(message.media, media, depth: 0);
@@ -89,7 +93,8 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             ReadForward(message.fwd_from), message.grouped_id == 0 ? null : message.grouped_id,
             detail, message.media is MessageMediaPoll { poll.id: not 0 } poll ? poll.poll.id : null,
             reactions, message.flags.HasFlag(Message.Flags.pinned), TopicId(message.reply_to, peer),
-            CustomEmoji: EmojiOriginals(entities, reactions));
+            CustomEmoji: EmojiOriginals(entities, reactions),
+            ReplyPeer: replyTo.HasValue && replyPeer != peer ? replyPeer : null, ReplyQuote: replyQuote);
 
         byte[] identity = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -106,14 +111,23 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             identity = [.. identity, .. JsonSerializer.SerializeToUtf8Bytes(detail)];
         if (state.Topic is { } topic)
             identity = [.. identity, .. JsonSerializer.SerializeToUtf8Bytes(topic)];
+        if (state.ReplyPeer is not null || state.ReplyQuote is not null)
+            identity = [.. identity, .. JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                PeerKind = state.ReplyPeer?.Kind, PeerId = state.ReplyPeer?.Id, state.ReplyQuote,
+            })];
         return new MessageObservation(peer, message.id, position, ImmutableArray.Create(SHA256.HashData(identity)), state);
     }
 
-    private static int? TopicId(MessageReplyHeaderBase? header, TelegramPeer peer) =>
-        header is MessageReplyHeader reply && reply.flags.HasFlag(MessageReplyHeader.Flags.forum_topic) &&
-        (reply.reply_to_peer_id is null || ReadPeer(reply.reply_to_peer_id) == peer)
-            ? reply.reply_to_top_id > 0 ? reply.reply_to_top_id : reply.reply_to_msg_id > 0 ? reply.reply_to_msg_id : null
-            : null;
+    private static int? TopicId(MessageReplyHeaderBase? header, TelegramPeer peer)
+    {
+        if (header is not MessageReplyHeader reply || !reply.flags.HasFlag(MessageReplyHeader.Flags.forum_topic))
+            return null;
+        if (reply.reply_to_top_id > 0)
+            return reply.reply_to_top_id;
+        return reply.reply_to_msg_id > 0 && (reply.reply_to_peer_id is null || ReadPeer(reply.reply_to_peer_id) == peer)
+            ? reply.reply_to_msg_id : null;
+    }
 
     private ImmutableArray<CapturedEmojiOriginal> EmojiOriginals(ImmutableArray<ArchivedTextEntity> entities,
         ArchiveReactionSet? reactions, long? topicIcon = null) =>

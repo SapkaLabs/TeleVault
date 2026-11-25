@@ -72,10 +72,10 @@ export function MessageFacts({ info, scope, ready, show, sender, history, local 
       {info.deleted_at !== null && <><dt>Observed deleted</dt><dd>{dateTime(info.deleted_at)}</dd></>}
       <dt>Capture</dt><dd>{origins[info.provenance]} · {dateTime(info.observed_at)}</dd>
       {info.pin !== "none" && <><dt>Pin</dt><dd>{info.pin === "current" ? "Currently pinned" : "Previously pinned"}</dd></>}
-      {info.reply_to !== null && <><dt>Reply to</dt><dd>{replied
-        ? <button className="quiet" type="button" onClick={() => show(replied.anchor, replied.topic ?? undefined)}>
+      {(info.reply_to !== null || replied) && <><dt>Reply to</dt><dd>{replied?.anchor
+        ? <button className="quiet" type="button" onClick={() => { if (replied.anchor) show(replied.anchor, replied.topic ?? undefined); }}>
           {replied.sender ?? "Replied-to message"}{replied.deleted ? " · Deleted in Telegram" : ""}</button>
-        : "Replied-to message unavailable"}</dd></>}
+        : <>Replied-to message unavailable{replied?.excerpt && <blockquote aria-label="Captured quote">{replied.excerpt}</blockquote>}</>}</dd></>}
       {forwarded && <><dt>Forward from</dt><dd>{forwarded.anchor
         ? <button className="quiet" type="button" onClick={() => {
           if (forwarded.anchor) show(forwarded.anchor, forwarded.topic ?? undefined);
