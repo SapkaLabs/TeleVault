@@ -4,7 +4,7 @@ import { resolveTelegramLink, searchArchive, type Hit, type SearchResult, type T
 import { useDisplayTime } from "./display-time";
 import { isSearchTag, type TagScope, type TagSearch } from "./search-tag";
 import { readerRequests } from "./reader-requests";
-import { mergeSearchPage, refreshSearchResults, type SearchPage } from "./search-results";
+import { delayedSearch, mergeSearchPage, refreshSearchResults, type SearchPage } from "./search-results";
 import { viewerKey } from "./viewer-keys";
 
 const matchCount = (count: number) => count > 1000 ? "1,000+" : count.toLocaleString();
@@ -59,17 +59,23 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
   const action = useRef<((page: SearchPage, refresh?: boolean) => Promise<void>) | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const debounce = useRef<number | undefined>(undefined);
+  const [debounce] = useState(delayedSearch);
   const publish = useCallback((value: SearchResult | null) => {
     currentResults.current = value;
     setResults(value);
   }, []);
 
   function clearResults() {
+    debounce.cancel();
     requests.close();
     action.current = null;
     publish(null);
     setLinked(null);
+  }
+
+  function dismiss() {
+    clearResults();
+    back();
   }
 
   useEffect(() => {
@@ -83,12 +89,12 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
       setBusy(false);
       return;
     }
-    debounce.current = window.setTimeout(() => {
+    debounce.queue(() => {
       setQuery(current => current?.text === term && current.chat === scope
         ? current : { text: term, chat: scope });
-    }, 250);
-    return () => window.clearTimeout(debounce.current);
-  }, [active, chat, initialScope, text, tag, publish]);
+    });
+    return debounce.cancel;
+  }, [active, chat, initialScope, text, tag, publish, debounce]);
 
   useEffect(() => {
     if (!query || !active) return;
@@ -124,13 +130,11 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
         }
       }
 
-      async function load(request: SearchPage) {
+      function load(request: SearchPage) {
         signal.throwIfAborted();
-        const result = await searchArchive(grant, account, term, filter,
+        return searchArchive(grant, account, term, filter,
           request.kind === "messages" ? request.after : null, request.kind === "chats" ? request.after : null, signal,
           tag?.scope, request.kind === "transcripts" ? request.after : undefined, inTopic);
-        if (result.account !== account) throw new Error("Unexpected archive search scope.");
-        return result;
       }
     }
 
@@ -148,8 +152,8 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
   }, [active, query, tick, completed, requests]);
 
   return <section className="search-panel" aria-label="Search results"
-    onKeyDown={event => handleSearchKeys(event, input.current ?? heading.current, back)}>
-    <button className="quiet" onClick={back}>Close search</button>
+    onKeyDown={event => handleSearchKeys(event, input.current ?? heading.current, dismiss)}>
+    <button className="quiet" onClick={dismiss}>Close search</button>
     <h1 ref={heading} tabIndex={-1} data-page-heading data-route-focus={tag ? "search-entry" : undefined}>
       {tag?.token ?? (initialScope ? topic ? "Search this topic" : "Search this chat" : "Search archive")}</h1>
     {tag ? <div className="tag-scope" role="group" aria-label="Tag search scope">{tagScopes.map(({ scope, label }) =>
@@ -159,7 +163,6 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
       event.preventDefault();
       const term = text.trim();
       if (!term) return;
-      window.clearTimeout(debounce.current);
       clearResults();
       setQuery({ text: term, chat: initialScope ? chat : null });
     }}>

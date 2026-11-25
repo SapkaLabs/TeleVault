@@ -3,6 +3,24 @@ import { type SearchResult } from "./reader-api";
 export type SearchPage = { kind: "first" } | { kind: "messages" | "transcripts"; after: number }
   | { kind: "chats"; after: NonNullable<SearchResult["chat_next"]> };
 
+export function delayedSearch(timer: Pick<typeof globalThis, "setTimeout" | "clearTimeout"> = globalThis) {
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  function cancel() {
+    if (pending !== undefined) timer.clearTimeout(pending);
+    pending = undefined;
+  }
+  return {
+    queue(run: () => void) {
+      cancel();
+      pending = timer.setTimeout(() => {
+        pending = undefined;
+        run();
+      }, 250);
+    },
+    cancel,
+  };
+}
+
 function append<T>(current: T[], received: T[], key: (item: T) => number) {
   const found = new Set(received.map(key));
   return [...current.filter(item => !found.has(key(item))), ...received];

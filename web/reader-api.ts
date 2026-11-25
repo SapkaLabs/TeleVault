@@ -392,9 +392,13 @@ export function loadRoster(grant: BrowserGrant, account: ChatScope["account"], a
 export const loadChatGroups = (grant: BrowserGrant, account: ChatScope["account"], signal: AbortSignal) =>
   load(chatGroups, grant, `${accountPath(account)}/chat-groups`, signal);
 
-export const resolveTelegramLink = (grant: BrowserGrant, account: ChatScope["account"], link: string, signal: AbortSignal,
-  chat?: ChatScope["chat"], topic?: number) =>
-  load(telegramLinkTarget, grant, `${accountPath(account)}/telegram-message-link`, signal, { method: "POST", data: { link, chat, topic } });
+export async function resolveTelegramLink(grant: BrowserGrant, account: ChatScope["account"], link: string, signal: AbortSignal,
+  chat?: ChatScope["chat"], topic?: number) {
+  const target = await load(telegramLinkTarget, grant, `${accountPath(account)}/telegram-message-link`, signal,
+    { method: "POST", data: { link, chat, topic } });
+  if (chat !== undefined && target.chat !== chat) throw new Error("Unexpected Telegram link scope.");
+  return target;
+}
 
 export const loadTimeline = (grant: BrowserGrant, scope: ChatScope, page: TimelinePage, signal: AbortSignal, seen?: Anchor, topic?: number) =>
   load(timeline, grant, chatPath(scope), signal, { method: "POST", data: { ...page, seen_through: seen, topic } });
@@ -562,13 +566,20 @@ export async function loadChanged(grant: BrowserGrant, scope: ChatScope, kind: "
     next: page.next && { observation: page.next.observation, time: page.next.observed_at } };
 }
 
-export const searchArchive = (
+export async function searchArchive(
   grant: BrowserGrant, account: ChatScope["account"], text: string, chat: ChatScope["chat"] | null,
   after: number | null, chatAfter: ChatScope["chat"] | null, signal: AbortSignal, tagScope?: TagScope, transcriptAfter?: number | null,
   topic?: number,
-) => load(searchResult, grant, `${accountPath(account)}/search`, signal, {
-  method: "POST", data: { text, chat, after, chat_after: chatAfter, tag_scope: tagScope, transcript_after: transcriptAfter, topic },
-});
+) {
+  const result = await load(searchResult, grant, `${accountPath(account)}/search`, signal, {
+    method: "POST", data: { text, chat, after, chat_after: chatAfter, tag_scope: tagScope, transcript_after: transcriptAfter, topic },
+  });
+  if (result.account !== account || chat !== null && (
+    result.chats.some(item => item.id !== chat) || result.messages.some(item => item.anchor.chat !== chat) ||
+    result.transcripts?.some(item => item.anchor.chat !== chat)))
+    throw new Error("Unexpected archive search scope.");
+  return result;
+}
 
 export const loadPreferences = (grant: BrowserGrant, signal?: AbortSignal) =>
   load(preferences, grant, `${base}/preferences`, signal);

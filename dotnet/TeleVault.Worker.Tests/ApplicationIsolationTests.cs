@@ -3082,6 +3082,12 @@ public sealed class ApplicationIsolationTests
         var oldest = new ReaderAnchor(fixture.FirstChat, Message);
         Assert.AreEqual(oldest, fixture.Reader.CalendarAnchor(principal, scope, successor, null, TimeZoneInfo.Utc).Anchor);
         Assert.AreEqual(oldest, fixture.Reader.PeerInformation(principal, scope, successor, null, null).Oldest);
+        var plainLink = TelegramMessageLink.Parse("https://t.me/c/411/17");
+        Assert.IsNotNull(plainLink);
+        Assert.AreEqual(new ReaderTelegramLinkTarget(successor, 17, null), fixture.Reader.ResolveMessageLink(principal, scope, plainLink));
+        var wrongThread = TelegramMessageLink.Parse("https://t.me/c/411/71/17");
+        Assert.IsNotNull(wrongThread);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ResolveMessageLink(principal, scope, wrongThread));
         var preview = timeline.Rows.Single(row => row.Anchor == new ReaderAnchor(fixture.FirstChat, 18));
         Assert.IsTrue(preview.DetailChanged);
         Assert.AreEqual("Second proof", ((ArchivedMessageDetail.WebPreview)preview.Detail!).Title);

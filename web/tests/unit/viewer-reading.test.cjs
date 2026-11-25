@@ -340,6 +340,9 @@ test("Search and change pages retain source topics on message and recording resu
   const signal = new AbortController().signal;
   const search = await searchArchive("synthetic", 2, "proof", null, null, null, signal);
   assert.equal(viewerMessagePath(2, search.messages[0].anchor, null, search.messages[0].topic), "/2/91/messages/19?topic=71");
+  assert.equal((await searchArchive("synthetic", 2, "proof", 91, null, null, signal)).messages[0].anchor.chat, 91);
+  await assert.rejects(searchArchive("synthetic", 2, "proof", 92, null, null, signal), /Unexpected archive search scope/);
+  await assert.rejects(searchArchive("synthetic", 3, "proof", null, null, null, signal), /Unexpected archive search scope/);
   const voice = search.transcripts[0];
   const destination = messageInTopic(recordingPath(2, voice.anchor.chat, voice.anchor.message, voice.recording), voice.topic);
   assert.equal(destination, "/2/91/messages/18?recording=85&topic=1");
@@ -348,6 +351,41 @@ test("Search and change pages retain source topics on message and recording resu
   const markup = renderToStaticMarkup(createElement(ChangeList, { items: changes.items, account: 2, folder: "archived", navigate() {} }));
   assert.match(markup, /href="\/2\/91\/messages\/18\?folder=archived&amp;recording=85&amp;topic=1"/);
   assert.match(markup, /href="\/2\/91\/messages\/19\?folder=archived&amp;history=99&amp;topic=71"/);
+});
+
+test("Account and chat search debounce independently and only submit the latest input", async () => {
+  const { delayedSearch } = await logic;
+  let id = 0, now = 0;
+  const pending = new Map();
+  const timer = {
+    setTimeout(run, milliseconds) { pending.set(++id, { run, at: now + milliseconds }); return id; },
+    clearTimeout(handle) { pending.delete(handle); },
+  };
+  function advance(milliseconds) {
+    now += milliseconds;
+    for (const [handle, task] of pending) {
+      if (task.at > now) continue;
+      pending.delete(handle);
+      task.run();
+    }
+  }
+  const acrossArchive = delayedSearch(timer);
+  const inChat = delayedSearch(timer);
+  const issued = [];
+  acrossArchive.queue(() => issued.push("partial archive term"));
+  inChat.queue(() => issued.push("scoped chat term"));
+  advance(100);
+  acrossArchive.queue(() => issued.push("final archive term"));
+  advance(149);
+  assert.deepEqual(issued, []);
+  advance(1);
+  assert.deepEqual(issued, ["scoped chat term"]);
+  advance(100);
+  assert.deepEqual(issued, ["scoped chat term", "final archive term"]);
+  inChat.queue(() => issued.push("dismissed chat term"));
+  inChat.cancel();
+  advance(250);
+  assert.deepEqual(issued, ["scoped chat term", "final archive term"]);
 });
 
 test("A live delivery keeps the anchor if the reader leaves the bottom while it is in flight", async () => {
@@ -1017,6 +1055,7 @@ test("Pasted Telegram app links go to the scoped archive endpoint and keep the r
   assert.equal(options.method, "POST");
   assert.equal(options.headers.Authorization, "Bearer synthetic");
   assert.deepEqual(JSON.parse(options.body), { link, chat: 91, topic: 71 });
+  await assert.rejects(resolveTelegramLink("synthetic", 2, link, signal, 92), /Unexpected Telegram link scope/);
 });
 
 test("Message details keep deleted provenance and select adjacent scoped messages", async t => {

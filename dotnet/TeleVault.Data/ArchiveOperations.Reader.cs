@@ -291,7 +291,7 @@ internal sealed partial class ArchiveOperations
         if (match is null)
             throw MissingTarget();
         int? resolved = match.TopicId ?? selected ?? ResolveTopic(db, scope, peer.Value, CapturedForumTopic.GeneralId);
-        if (link.Thread is { } thread && resolved.HasValue && resolved.Value != thread)
+        if (link.Thread is { } thread && resolved != thread)
             throw MissingTarget();
         return new ReaderTelegramLinkTarget(peer.Value, link.Message, resolved);
     });
