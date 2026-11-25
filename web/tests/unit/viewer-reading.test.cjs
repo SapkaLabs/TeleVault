@@ -603,6 +603,34 @@ test("Captured revisions compare text, formatting, and attachments independently
   assert.doesNotMatch(markup, /<img|Save original/);
 });
 
+test("Deleted-message and revision previews use the selected retained attachment and caption", async () => {
+  const { retainedPreviewItems, lightboxQueue, MediaLightbox, RevisionComparison } = await logic;
+  const anchor = { chat: 91, message: 27 };
+  const earlier = { id: 10, text: "Earlier <caption>", sender: "First <sender>", sent_at: 330, seen_at: 410, media: [
+    { id: 52, name: "paper.jpg", state: "available", kind: "photo", preview: "image/jpeg" },
+    { id: 53, name: "round.mp4", state: "available", kind: "round_video", preview: "video/mp4" },
+    { id: 54, name: "unavailable.gif", state: "unavailable", kind: "animation", preview: "image/gif" },
+  ] };
+  const later = { ...earlier, id: 11, text: "Later caption", seen_at: 480, media: [earlier.media[2]] };
+  const items = retainedPreviewItems(anchor, earlier, 510);
+  const queue = lightboxQueue(items, 52);
+  assert.deepEqual(queue.items, [{ anchor, sender: earlier.sender, sent_at: 330, deleted_at: 510,
+    caption: earlier.text, entities: undefined, media: earlier.media[0] }]);
+  assert.equal(lightboxQueue(retainedPreviewItems(anchor, later, 510), 52), null);
+  assert.equal(retainedPreviewItems(anchor, earlier, null)[0].deleted_at, null);
+
+  const revisions = { earlier, later, account: 2, preview() {} };
+  const comparison = renderToStaticMarkup(createElement(RevisionComparison, { ...revisions, mediaReady: true }));
+  assert.equal([...comparison.matchAll(/>Open full preview</g)].length, 1);
+  const unavailable = renderToStaticMarkup(createElement(RevisionComparison, { ...revisions, mediaReady: false }));
+  assert.doesNotMatch(unavailable, /Open full preview|Save original/);
+  const markup = renderToStaticMarkup(createElement(MediaLightbox, { account: 2,
+    selection: { ...queue, trigger: {} }, close() {}, show() {} }));
+  assert.match(markup, /First &lt;sender&gt;/);
+  assert.match(markup, /Earlier &lt;caption&gt;/);
+  assert.match(markup, /Observed deleted/);
+});
+
 test("Calendar keyboard traversal crosses months and years and retains a valid day", async () => {
   const { shiftCalendarDay } = await logic;
   assert.equal(shiftCalendarDay("2024-12-31", "ArrowRight"), "2025-01-01");

@@ -267,6 +267,8 @@ export function Conversation({
   }
 
   const selection = context?.kind === "message" ? context.key : null;
+  const historySubject = context?.kind === "history"
+    ? state?.rows.find(row => keyOf(row.anchor) === keyOf(context.key)) : undefined;
   const previousInfo = state && selection ? adjacentMessage(state.rows, selection, -1) : undefined;
   const nextInfo = state && selection ? adjacentMessage(state.rows, selection, 1) : undefined;
   function selectInfo(anchor: Anchor | undefined) {
@@ -367,7 +369,9 @@ export function Conversation({
           {expanded.has(key) ? "Hide retained content" : "Show retained content"}
         </button>}
         {row.deleted && expanded.has(key) && <ObservationHistory grant={grant} account={scope.account} anchor={row.anchor}
-          highlighted={hit?.observation} latestContent mediaReady={mediaReady} lock={lock} sequence={sequence} />}
+          highlighted={hit && keyOf(hit.anchor) === key ? hit.observation : undefined}
+          latestContent mediaReady={mediaReady} lock={lock} sequence={sequence}
+          tagLink={tagLink} zoom={zoom} deletionObservedAt={row.observed_at} />}
         {!albumTile && renderReactions(row)}
         {!row.deleted && row.edited_at !== null ? <EditMarker key={row.observation} grant={grant} account={scope.account}
           row={row} lock={lock} history={event => open({ kind: "history", key: row.anchor, observation: row.observation }, event.currentTarget)} />
@@ -492,7 +496,7 @@ export function Conversation({
         renderRecording={item => <MediaList items={[item]} account={scope.account} ready={mediaReady} />} />}
       {active && context.kind === "history" && <ObservationHistory key={keyOf(context.key)} grant={grant} sequence={sequence}
         account={scope.account} anchor={context.key} highlighted={context.observation} startAt={observation} mediaReady={mediaReady} lock={lock}
-        tagLink={tagLink} />}
+        tagLink={tagLink} zoom={zoom} deletionObservedAt={historySubject && (historySubject.deleted ? historySubject.observed_at : null)} />}
     </aside>}
     {active && mediaReady && lightbox && <MediaLightbox account={scope.account} selection={lightbox}
       close={() => setLightbox(null)} tagLink={tagLink} show={showInChat} />}

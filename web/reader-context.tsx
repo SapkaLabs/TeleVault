@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { mediaUrl } from "./media";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { loadHistory, loadRetained, type Anchor, type History, type Media } from "./reader-api";
+import { loadHistory, loadRetained, type Anchor, type EmojiAssets, type GalleryItem, type History, type Media } from "./reader-api";
 import { useDisplayTime } from "./display-time";
 import { RichText, type TagLink } from "./rich-text";
 import { GalleryThumbnail, InlineMedia } from "./inline-media";
@@ -10,7 +10,6 @@ import { audioTrack, useArchiveAudio } from "./archive-audio";
 import { StickerPreview } from "./sticker-preview";
 import { MessageCard } from "./message-card";
 import { TranscriptDisclosure, type TranscriptAccess } from "./transcripts";
-import { type EmojiAssets } from "./reader-api";
 
 const mediaLabels: Record<Media["state"], string> = {
   pending: "Waiting to download",
@@ -92,6 +91,14 @@ const provenance = {
 };
 
 type Revision = History["revisions"][number];
+type OpenRevisionPreview = (item: Revision, media: Media, trigger: HTMLButtonElement) => void;
+
+export function retainedPreviewItems(anchor: Anchor, item: Revision, deletedAt: number | null): GalleryItem[] {
+  return item.media.map(media => ({
+    anchor, media, sender: item.sender, caption: item.text, entities: item.entities, sent_at: item.sent_at,
+    deleted_at: item.deleted ? item.seen_at ?? deletedAt : deletedAt,
+  }));
+}
 
 export function capturedChanges(earlier: Revision, later: Revision) {
   return {
@@ -117,20 +124,23 @@ function changedText(oldText: string, newText: string) {
   };
 }
 
-function RevisionBody({ item, account, mediaReady, tagLink, assets }: {
+function RevisionBody({ item, account, mediaReady, tagLink, assets, preview }: {
   item: Revision; account: ChatScope["account"]; mediaReady: boolean; tagLink?: TagLink; assets?: EmojiAssets | null;
+  preview?: OpenRevisionPreview;
 }) {
   return <>
     {item.detail?.kind !== "service" && item.text && <RichText text={item.text} entities={item.entities} tagLink={tagLink}
       emoji={{ account, assets, ready: mediaReady, still: true }} />}
     {item.detail && <MessageCard detail={item.detail} observed={item.seen_at} media={item.media} account={account} ready={mediaReady} />}
-    <MediaList items={item.media} account={account} ready={mediaReady} />
+    <MediaList items={item.media} account={account} ready={mediaReady}
+      zoom={preview && ((media, trigger) => preview(item, media, trigger))} />
     {!item.text && !item.detail && !item.media.length && <p className="note">No content in this observation.</p>}
   </>;
 }
 
-export function RevisionComparison({ earlier, later, account, mediaReady, tagLink, assets }: {
+export function RevisionComparison({ earlier, later, account, mediaReady, tagLink, assets, preview }: {
   earlier: Revision; later: Revision; account: ChatScope["account"]; mediaReady: boolean; tagLink?: TagLink; assets?: EmojiAssets | null;
+  preview?: OpenRevisionPreview;
 }) {
   const { dateTime } = useDisplayTime();
   const changes = capturedChanges(earlier, later);
@@ -139,23 +149,26 @@ export function RevisionComparison({ earlier, later, account, mediaReady, tagLin
     <section aria-label="Earlier captured version">
       <h3>Earlier capture</h3>
       <p className="note">{dateTime(earlier.seen_at)}</p>
-      <RevisionBody item={earlier} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets} />
+      <RevisionBody item={earlier} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets} preview={preview} />
       {diff?.removed && <div className="revision-diff"><strong>Removed text</strong>
         <p>{diff.before}<del>{diff.removed}</del>{diff.after}</p></div>}
     </section>
     <section aria-label="Later captured version">
       <h3>Later capture</h3>
       <p className="note">{dateTime(later.seen_at)}</p>
-      <RevisionBody item={later} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets} />
+      <RevisionBody item={later} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets} preview={preview} />
       {diff?.added && <div className="revision-diff"><strong>Added text</strong>
         <p>{diff.before}<ins>{diff.added}</ins>{diff.after}</p></div>}
     </section>
   </div>;
 }
 
-export function ObservationHistory({ grant, account, anchor, highlighted, startAt, latestContent, mediaReady, lock, sequence, tagLink }: {
+export function ObservationHistory({ grant, account, anchor, highlighted, startAt, latestContent, mediaReady, lock, sequence, tagLink,
+  zoom, deletionObservedAt }: {
   grant: BrowserGrant; account: ChatScope["account"]; anchor: Anchor; highlighted?: number; latestContent?: boolean;
   startAt?: number; mediaReady: boolean; lock: () => void; sequence?: number; tagLink?: TagLink;
+  zoom?: (items: GalleryItem[], selected: number, trigger: HTMLButtonElement) => void;
+  deletionObservedAt?: number | null;
 }) {
   const { dateTime } = useDisplayTime();
   const [history, setHistory] = useState<History | null>(null);
@@ -192,6 +205,12 @@ export function ObservationHistory({ grant, account, anchor, highlighted, startA
     preceding = item;
   }
 
+  const deletedAt = deletionObservedAt === undefined
+    ? history?.revisions.find(item => item.id === history.current_observation && item.deleted)?.seen_at ?? null
+    : deletionObservedAt;
+  const preview: OpenRevisionPreview | undefined = zoom && ((item, media, trigger) =>
+    zoom(retainedPreviewItems(anchor, item, deletedAt), media.id, trigger));
+
   return <>
     {error && <p className="error" role="alert">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry history</button></p>}
     {!history && !error && <p role="status">Loading captured history…</p>}
@@ -225,8 +244,9 @@ export function ObservationHistory({ grant, account, anchor, highlighted, startA
           {comparing ? "Close comparison" : "Compare with earlier capture"}
         </button>}
         {comparing
-          ? <RevisionComparison earlier={comparing} later={item} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={history.emoji} />
-          : <RevisionBody item={item} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={history.emoji} />}
+          ? <RevisionComparison earlier={comparing} later={item} account={account} mediaReady={mediaReady} tagLink={tagLink}
+            assets={history.emoji} preview={preview} />
+          : <RevisionBody item={item} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={history.emoji} preview={preview} />}
       </li>; })}
     </ol>
     {history?.next != null && <button className="quiet" onClick={() => setAfter(history.next)}>More observations</button>}
