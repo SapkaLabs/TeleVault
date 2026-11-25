@@ -12,7 +12,7 @@ import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
-import { changeFeedPath, changedMessagesPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath,
+import { changeFeedPath, changedMessagesPath, configurationPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath,
   sharedMediaPath, tagSearchPath, viewerMessagePath, viewerPath, viewerSearchPath, type ChatFolder } from "./reader-route";
 import { readerEntries, restoreReaderFocus } from "./reader-history";
 import { type TagSearch } from "./search-tag";
@@ -370,7 +370,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
           <Follow to="/" navigate={navigate} menu>Dashboard</Follow>
           {!statisticsPreference.hide_menu && <Follow to={viewerPath(account.id) + "?view=statistics"} navigate={navigate} menu>Statistics</Follow>}
           <Follow to={dashboardPath(account.id)} navigate={navigate} menu>Archive status</Follow>
-          <Follow to="/configuration/telegram-accounts" navigate={navigate} menu>Configuration</Follow>
+          <Follow to={configurationPath("telegram-accounts", account.id)} navigate={navigate} menu>Configuration</Follow>
           <Follow to="/profile" navigate={navigate} menu>Profile</Follow>
           <MenuCommand onClick={() => void lockTab()}>Sign out</MenuCommand>
         </ActionMenu> : <>
@@ -399,11 +399,10 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
             <Follow to="/configuration/storage" navigate={navigate} current={route.section === "storage"}>Storage</Follow>
           </nav>
           <div className="configuration-panel dashboard-panel">
-            {route.section === "telegram-accounts" && <>
-              <TelegramSettings grant={grant} cursor={sequence} lock={lock} />
-              <Follow to="/configuration/capture-policy" navigate={navigate} className="quiet">Review chat selection</Follow>
-            </>}
-            {route.section === "capture-policy" && <Discovery grant={grant} sequence={sequence} lock={lock} initialAccount={null} />}
+            {route.section === "telegram-accounts" && <TelegramSettings grant={grant} cursor={sequence} lock={lock}
+              selected={route.account} navigate={navigate} />}
+            {route.section === "capture-policy" && <Discovery key={route.account ?? "all"} grant={grant} sequence={sequence}
+              lock={lock} initialAccount={route.account ?? null} navigate={navigate} />}
             {route.section === "storage" && <ArchiveStorage grant={grant} sequence={sequence} lock={lock}
               statistics={statisticsPreference}
               onStatisticsPreference={change => setStatisticsPreference(previous => ({ ...previous, ...change }))} />}
@@ -731,7 +730,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
       </div>)}
       {!search && !scope && !statistics && !changes && <section className="reader-welcome">
         <div><h1 tabIndex={-1} data-page-heading>Select a chat</h1><p className="note">Open a conversation from this account’s archive.</p>
-          {roster?.chats.length === 0 && <Follow to="/configuration/capture-policy" navigate={navigate} className="quiet">Choose chats to capture</Follow>}</div>
+          {roster?.chats.length === 0 && <Follow to={configurationPath("capture-policy", account)} navigate={navigate} className="quiet">Choose chats to capture</Follow>}</div>
       </section>}
       {openedSearch && <div className="search-space" hidden={!search}>
         <ArchiveSearch key={openedTag ? `${openedSearch.chat}:${topic}:${openedTag.scope}:${openedTag.token}`

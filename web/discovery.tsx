@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { z } from "zod/mini";
+import { Follow, type Navigate } from "./dashboard";
 import { auth, chatView, HttpError, request, setSelection, type BrowserGrant, type Chat } from "./protocol";
+import { configurationPath } from "./reader-route";
 import { loadSetup, type TelegramAccount } from "./telegram";
 
 const revisions = z.object({ desired: z.int(), applied: z.int() });
@@ -34,12 +36,14 @@ function discoveryMessage(failure: z.infer<typeof discoveryFailure>): string {
 
 type Catalog = z.infer<typeof catalog>;
 
-async function loadCatalog(grant: BrowserGrant, account: Chat["account"], after: number, search: string, signal?: AbortSignal) {
+export async function loadCatalog(grant: BrowserGrant, account: Chat["account"], after: number, search: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ after: String(after), search });
   const response = await request(`/api/v1/telegram/accounts/${account}/policy?${query}`, {
     headers: auth(grant), signal,
   });
-  return catalog.parse(await response.json());
+  const result = catalog.parse(await response.json());
+  if (result.chats.some(chat => chat.account !== account)) throw new Error("Unexpected account in the capture policy.");
+  return result;
 }
 
 export function SelectionControl({ grant, item, lock, changed }: {
@@ -99,19 +103,25 @@ export function SelectionControl({ grant, item, lock, changed }: {
   </div>;
 }
 
-export function Discovery({ grant, sequence, lock, initialAccount }: {
-  grant: BrowserGrant; sequence: number | undefined; lock: () => void; initialAccount: Chat["account"] | null;
+export function Discovery({ grant, sequence, lock, initialAccount, navigate }: {
+  grant: BrowserGrant; sequence: number | undefined; lock: () => void; initialAccount: Chat["account"] | null; navigate: Navigate;
 }) {
-  const [accounts, setAccounts] = useState<TelegramAccount[]>([]);
+  const [accounts, setAccounts] = useState<TelegramAccount[] | null>(null);
   const [account, setAccount] = useState<Chat["account"] | null>(initialAccount);
-  const [view, setView] = useState<Catalog | null>(null);
+  const [saved, setSaved] = useState<{ account: Chat["account"]; page: Catalog } | null>(null);
   const [after, setAfter] = useState(0);
   const [search, setSearch] = useState("");
   const [more, setMore] = useState(false);
   const [discoveryStatus, setDiscoveryStatus] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [accountsError, setAccountsError] = useState("");
+  const [catalogError, setCatalogError] = useState("");
   const [reload, setReload] = useState(0);
+  const [reloadAccounts, setReloadAccounts] = useState(0);
+  const openAccount = accounts?.find(item => item.id === account);
+  const catalogAccount = openAccount?.id;
+  const view = saved && saved.account === catalogAccount ? saved.page : null;
 
   type Edit = { chat: Chat["chat"]; name: string; selected: boolean };
   type Draft = { expected: number; edits: Edit[]; conflict: boolean };
@@ -167,30 +177,34 @@ export function Discovery({ grant, sequence, lock, initialAccount }: {
 
   useEffect(() => {
     const controller = new AbortController();
-    loadSetup(grant, controller.signal).then(setup => {
-      if (!controller.signal.aborted) setAccounts(setup.accounts);
+    void loadSetup(grant, controller.signal).then(setup => {
+      if (controller.signal.aborted) return;
+      setAccounts(setup.accounts);
+      setAccountsError("");
     }).catch((failure: unknown) => {
       if (!controller.signal.aborted) {
         if (failure instanceof HttpError && failure.status === 401) lock();
-        else setError("Could not load Telegram accounts.");
+        else setAccountsError("Could not load Telegram accounts.");
       }
     });
     return () => controller.abort();
-  }, [grant, sequence, lock]);
+  }, [grant, sequence, lock, reloadAccounts]);
 
   useEffect(() => {
-    if (account === null) return;
+    if (catalogAccount === undefined) return;
     const controller = new AbortController();
-    loadCatalog(grant, account, after, search, controller.signal).then(result => {
-      if (!controller.signal.aborted) setView(result);
+    void loadCatalog(grant, catalogAccount, after, search, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setSaved({ account: catalogAccount, page: result });
+      setCatalogError("");
     }).catch((failure: unknown) => {
       if (!controller.signal.aborted) {
         if (failure instanceof HttpError && failure.status === 401) lock();
-        else setError("Could not load the saved list of chats.");
+        else setCatalogError("Could not load the saved list of chats.");
       }
     });
     return () => controller.abort();
-  }, [grant, account, sequence, search, after, reload, lock]);
+  }, [grant, catalogAccount, sequence, search, after, reload, lock]);
 
   async function discover(restart: boolean) {
     if (account === null) return;
@@ -230,29 +244,40 @@ export function Discovery({ grant, sequence, lock, initialAccount }: {
     }
   }
 
-  const openAccount = accounts.find(item => item.id === account);
   const canDiscover = openAccount?.phase.kind === "connected" && !openAccount.phase.paused;
 
   return <section className="account-settings" aria-label="Discover chats">
-    <h1>Discover chats</h1>
+    <h1>{initialAccount === null ? "Discover chats" : "Chat selection"}</h1>
+    {initialAccount !== null && openAccount && <div className="account-actions">
+      <strong>{openAccount.name}</strong>
+      <Follow to={configurationPath("telegram-accounts", openAccount.id)} navigate={navigate}
+        focusKey="capture-account-settings">Account settings</Follow>
+    </div>}
+    {!accounts && !accountsError && <p role="status">Loading Telegram accounts…</p>}
+    {accountsError && <p role="alert" className="error">{accountsError}{" "}
+      <button type="button" className="quiet" onClick={() => setReloadAccounts(value => value + 1)}>Retry</button></p>}
+    {accounts && initialAccount !== null && !openAccount && <p role="status">This archive is unavailable.</p>}
     <div className="settings-form">
-      <label>Telegram account
+      {initialAccount === null && accounts && <label>Telegram account
         <select value={account ?? ""} disabled={loading || saving} onChange={event => {
           const next = accounts.find(item => String(item.id) === event.currentTarget.value)?.id ?? null;
           if (next === account) return;
           setAccount(next);
-          setView(null); setAfter(0); setMore(false); setError(""); setDiscoveryStatus("");
+          setSaved(null); setAfter(0); setMore(false); setError(""); setCatalogError(""); setDiscoveryStatus("");
         }}>
           <option value="">Choose an account</option>
           {accounts.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
-      </label>
-      <button className="primary" disabled={!canDiscover || loading} onClick={() => void discover(true)}>Find chats</button>
-      {more && <button className="quiet" disabled={!canDiscover || loading} onClick={() => void discover(false)}>Load more from Telegram</button>}
+      </label>}
+      {openAccount && <button className="primary" disabled={!canDiscover || loading} onClick={() => void discover(true)}>Find chats</button>}
+      {openAccount && more && <button className="quiet" disabled={!canDiscover || loading} onClick={() => void discover(false)}>Load more from Telegram</button>}
     </div>
-    {account !== null && <label className="chat-search">Find by name<input value={search} maxLength={96}
+    {openAccount && <label className="chat-search">Find by name<input value={search} maxLength={96}
       onChange={event => { setAfter(0); setSearch(event.currentTarget.value); }} /></label>}
     {error && <p className="error" role="alert">{error}</p>}
+    {openAccount && catalogError && <p className="error" role="alert">{catalogError}{" "}
+      <button type="button" className="quiet" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
+    {openAccount && !view && !catalogError && !loading && <p role="status">Loading saved chats…</p>}
     {loading && <p role="status">Requesting chats from Telegram…</p>}
     {discoveryStatus && <p role="status">{discoveryStatus}</p>}
     {view && <>

@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { loadStorage, type DashboardAccount, type DashboardSample, type Storage } from "./reader-api";
-import { changeFeedPath, dashboardPath, viewerPath } from "./reader-route";
+import { changeFeedPath, configurationPath, dashboardPath, viewerPath } from "./reader-route";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { WorkPanel } from "./work";
 import { useDisplayTime } from "./display-time";
@@ -140,6 +140,8 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
     {account && <>
       <section className="dashboard-panel account-summary" aria-label="Account status">
         <Follow to={changeFeedPath(account.id)} navigate={navigate} className="quiet">What changed</Follow>
+        <Follow to={configurationPath("telegram-accounts", account.id)} navigate={navigate} className="quiet"
+          focusKey="manage-account">Manage account</Follow>
         <CaptureStatus account={account} />
         {account.needs_attention && <span className="error">Needs attention</span>}
         <p className="note">{account.last_capture_at ? `Last capture ${displayTime(account.last_capture_at)}` : "No capture recorded"}

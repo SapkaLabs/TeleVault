@@ -10,7 +10,14 @@ const render = build({
       import { renderToStaticMarkup } from "react-dom/server";
       import { Dashboard, WorkerResourceSample } from "./dashboard";
       import { loadArchiveWork, WorkJobProgress } from "./work";
+      import { AccountCard } from "./telegram-settings";
+      export { loadCatalog } from "./discovery";
       export { loadArchiveWork };
+      export function settingsAccount(account) {
+        return renderToStaticMarkup(createElement(AccountCard, {
+          account, configured: true, now: 1_900_000_000, disabled: false, navigate() {},
+        }));
+      }
       export function progress(job) { return renderToStaticMarkup(createElement(WorkJobProgress, { job })); }
       export function dashboard(props) {
         return renderToStaticMarkup(createElement(Dashboard, {
@@ -82,6 +89,7 @@ test("Account work requests current jobs and renders known media totals and unkn
   const sample = { sampled_at: "2030-03-04T05:06:07Z", accounts: [{ id: 2, name: "Workshop", connection: "connected",
     capture: "paused", selected_chats: 1, needs_attention: false, backfill_batches: null, last_capture_at: null }] };
   const view = dashboard({ sample, selected: 2 });
+  assert.match(view, /href="\/configuration\/telegram-accounts\?account=2"[^>]*>Manage account/);
   assert.match(view, /href="\/"[^>]*>All accounts</);
   assert.match(view, /aria-pressed="true">Current work</);
   assert.match(view, /aria-pressed="false">All work</);
@@ -124,4 +132,29 @@ test("Shared worker metrics show separate owner storage totals and sample times"
   assert.match(scoped, /Showing the resource sample from/);
   assert.doesNotMatch(scoped, /Database and journal|Verified media|Storage totals sampled|Storage details/);
   assert.match(worker({ sample: null, stale: false, failed: true }), /Resource sample unavailable/);
+});
+
+test("Account settings preserve the scope of chat selection while a disconnected archive remains readable", async t => {
+  const { settingsAccount, loadCatalog } = await render;
+  const studio = { id: 2, name: "Synthetic studio", attempt: null, phase: { kind: "connected", paused: true } };
+  const workshop = { id: 3, name: "Synthetic workshop", attempt: null,
+    phase: { kind: "revoking", problem: { kind: "revocation_unconfirmed" } } };
+  assert.match(settingsAccount(studio), /href="\/configuration\/capture-policy\?account=2"[^>]*>Review chat selection/);
+  assert.match(settingsAccount(studio), /Resume capture/);
+  const pending = settingsAccount(workshop);
+  assert.match(pending, /href="\/configuration\/capture-policy\?account=3"[^>]*>Review chat selection/);
+  assert.match(pending, /Source work is stopped and the archive is still available/);
+  assert.match(pending, /Retry revocation/);
+  assert.doesNotMatch(pending, /Resume capture|Add account/);
+
+  const chat = { account: 2, account_name: studio.name, chat: 91, name: "Synthetic group", selected: true,
+    desired_revision: 2, applied_revision: 1, peer_kind: "group" };
+  let chats = [chat];
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ revisions: { desired: 2, applied: 1 }, chats, next: null }));
+  const signal = new AbortController().signal;
+  assert.deepEqual((await loadCatalog("synthetic", 2, 0, "", signal)).chats, [chat]);
+  assert.equal(fetch.mock.calls[0].arguments[0], "/api/v1/telegram/accounts/2/policy?after=0&search=");
+  assert.equal(fetch.mock.calls[0].arguments[1].headers.Authorization, "Bearer synthetic");
+  chats = [{ ...chat, account: 3, account_name: workshop.name }];
+  await assert.rejects(loadCatalog("synthetic", 2, 0, "", signal), /Unexpected account in the capture policy/);
 });

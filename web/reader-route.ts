@@ -4,11 +4,12 @@ import { isSearchTag, type TagSearch } from "./search-tag";
 type Account = ChatScope["account"];
 type Chat = ChatScope["chat"];
 type Target = { kind: "messages" | "topics"; id: number };
+type AccountConfiguration = "telegram-accounts" | "capture-policy";
 export type ChatFolder = "archived" | number | null;
 
 export type ReaderRoute =
   | { kind: "dashboard"; selected: Account | null }
-  | { kind: "configuration"; section: "telegram-accounts" | "capture-policy" | "storage" }
+  | { kind: "configuration"; section: AccountConfiguration | "storage"; account?: Account }
   | { kind: "profile" }
   | { kind: "message-link"; handle: MessageLinkHandle }
   | { kind: "viewer"; account: Account; chat: Chat | null; target: Target | null; search: "account" | "chat" | TagSearch | null;
@@ -34,9 +35,15 @@ export function readRoute(path: string, query = ""): ReaderRoute {
     const handle = messageLinkHandle.safeParse(second);
     return handle.success ? { kind: "message-link", handle: handle.data } : { kind: "missing" };
   }
-  if (first === "configuration" && !third &&
-      (second === "telegram-accounts" || second === "capture-policy" || second === "storage")) {
-    return { kind: "configuration", section: second };
+  if (first === "configuration" && third === undefined) {
+    if (second === "storage") return { kind: "configuration", section: second };
+    if (second === "telegram-accounts" || second === "capture-policy") {
+      const requested = params.get("account");
+      if (requested === null) return { kind: "configuration", section: second };
+      const selected = positiveInteger(requested);
+      return selected === null ? { kind: "missing" }
+        : { kind: "configuration", section: second, account: accountId.parse(selected) };
+    }
   }
   const account = positiveInteger(first);
   const chat = positiveInteger(second);
@@ -119,6 +126,10 @@ export function observationPath(account: Account, chat: Chat, message: number, o
 
 export function dashboardPath(account: Account | null) {
   return account === null ? "/" : `/?account=${account}`;
+}
+
+export function configurationPath(section: AccountConfiguration, account?: Account) {
+  return `/configuration/${section}${account === undefined ? "" : `?account=${account}`}`;
 }
 
 export function archivedMessageLink(origin: string, handle: MessageLinkHandle) {

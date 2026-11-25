@@ -260,6 +260,23 @@ test("Account work, configuration, topic and search retain their scope", async (
   }
 });
 
+test("Account settings and capture policy round-trip without losing their selected account", async () => {
+  const { configurationPath, readerNavigation, readRoute } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  const account = { kind: "configuration", section: "telegram-accounts", account: 2 };
+  const policy = { kind: "configuration", section: "capture-policy", account: 2 };
+  assert.deepEqual(readRoute("/configuration/telegram-accounts", "?account=2"), account);
+  assert.deepEqual(routes.open(configurationPath("telegram-accounts", 2)), account);
+  assert.deepEqual(routes.open(configurationPath("capture-policy", 2)), policy);
+  assert.deepEqual(readRoute(browser.location.pathname, browser.location.search), policy);
+  browser.move(-1);
+  assert.deepEqual(routes.current(), account);
+  browser.move(1);
+  assert.deepEqual(routes.current(), policy);
+  assert.equal(readRoute("/configuration/capture-policy", "?account=0").kind, "missing");
+});
+
 test("Archived chats can return to the saved all-chats list and remain reachable with Forward", async () => {
   const { readerEntries, readerNavigation, viewerPath } = await contract;
   const browser = memoryHistory();
