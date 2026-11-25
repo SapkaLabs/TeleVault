@@ -22,6 +22,12 @@ export function ActionMenu({ label, children, description }: { label: string; ch
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const focusLast = useRef(false);
+
+  function closeAndRestoreFocus() {
+    setOpen(false);
+    button.current?.focus({ preventScroll: true });
+  }
+
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: PointerEvent) => {
@@ -43,8 +49,7 @@ export function ActionMenu({ label, children, description }: { label: string; ch
     event.preventDefault();
     if (action.kind === "close") {
       event.stopPropagation();
-      setOpen(false);
-      button.current?.focus();
+      closeAndRestoreFocus();
     } else items[action.index]?.focus();
   }}>
     <button ref={button} className="quiet" type="button" aria-haspopup="menu" aria-expanded={open}
@@ -56,15 +61,14 @@ export function ActionMenu({ label, children, description }: { label: string; ch
           setOpen(true);
         }
       }}>{label}</button>
-    {open && <div className="action-menu-panel" id={id} role="menu" ref={panel} aria-label={label}
-      onClick={event => {
-        if (event.target instanceof Element && event.target.closest(enabledMenuItem)) {
-          setOpen(false);
-          button.current?.focus({ preventScroll: true });
-        }
+    {open && <>
+      <div className="action-menu-backdrop" aria-hidden="true" onClick={closeAndRestoreFocus} />
+      <div className="action-menu-panel" id={id} role="menu" ref={panel} aria-label={label} onClick={event => {
+        if (event.target instanceof Element && event.target.closest(enabledMenuItem)) closeAndRestoreFocus();
       }}>
-      {description && <p className="note">{description}</p>}
-      {children}
-    </div>}
+        {description && <p className="note">{description}</p>}
+        {children}
+      </div>
+    </>}
   </div>;
 }

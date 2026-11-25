@@ -1122,6 +1122,22 @@ test("Viewer menu navigation wraps, closes on Escape, and leaves Tab and activat
   for (const key of ["Enter", "Tab", "ArrowLeft", "a"]) assert.equal(menuKey(key, 1, 3), null);
 });
 
+test("Viewer touch layout uses one pane and bounded bottom sheets on narrow and short landscape screens", () => {
+  const css = readFileSync(path.join(__dirname, "../../app.css"), "utf8");
+  const start = css.match(/@media \(max-width: 48rem\),\s*\(orientation: landscape\) and \(max-height: 30rem\) and \(pointer: coarse\)\s*\{/);
+  assert.ok(start, "the phone styles apply on narrow screens and short touch landscape screens");
+  const phone = css.slice(start.index, css.indexOf("@media (prefers-reduced-motion", start.index));
+  assert.match(phone, /\.viewer-layout \{ grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(phone, /\[data-context="true"\] > \.conversation \{ display: none/);
+  assert.match(phone, /\.viewer-shell \.pane-resize \{ display: none/);
+  assert.match(phone, /\.viewer-shell \.conversation-toolbar \.compact-back \{ display: inline-flex/);
+  assert.match(phone, /\.context-back[^}]+min-width: 44px; min-height: 44px/);
+  assert.match(phone, /:is\(\.chat-calendar, \.chat-export-dialog, \.media-lightbox\) \{[^}]+max-height:[^}]+100dvh[^}]+margin: auto 0 0/);
+  assert.match(phone, /\.action-menu-backdrop \{[^}]+position: fixed; inset: 0/);
+  assert.match(phone, /\.action-menu-panel \{[^}]+inset: auto 0 0;[^}]+max-height:[^}]+100dvh[^}]+overflow: auto/);
+  assert.match(phone, /env\(safe-area-inset-bottom\)/);
+});
+
 test("Captured tags link to internal scoped search and preserve malformed entity text", async () => {
   const { RichText, tagSearchPath } = await logic;
   const render = (text, kind) => renderToStaticMarkup(createElement(RichText, { text,
