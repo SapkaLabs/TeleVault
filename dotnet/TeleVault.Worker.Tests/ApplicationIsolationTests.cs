@@ -1663,7 +1663,7 @@ public sealed class ApplicationIsolationTests
         var shell = new SyntheticDesktopShell();
         var desktop = fixture.DesktopFiles(store, shell);
 
-        var (owner, ownerGallery, check, desktopStatus) = await ReadAndAct(ownerAccess, ownerGrant, desktop);
+        var (owner, ownerGallery, check, desktopStatus) = await ReadAndAct(ownerAccess, ownerGrant, desktop, StatusCodes.Status200OK);
         Assert.IsTrue(owner.GetProperty("can_verify_original").GetBoolean());
         Assert.IsTrue(owner.GetProperty("local_file_actions").GetBoolean());
         Assert.IsTrue(ownerGallery.GetProperty("local_file_actions").GetBoolean());
@@ -1678,7 +1678,7 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual("verified", verification.RootElement.GetProperty("state").GetString());
         Assert.AreEqual((long)bytes.Length, verification.RootElement.GetProperty("length").GetInt64());
 
-        var (reader, readerGallery, denied, deniedDesktop) = await ReadAndAct(readerAccess, readerGrant, desktop);
+        var (reader, readerGallery, denied, deniedDesktop) = await ReadAndAct(readerAccess, readerGrant, desktop, StatusCodes.Status404NotFound);
         Assert.IsFalse(reader.TryGetProperty("can_verify_original", out _));
         Assert.IsFalse(reader.TryGetProperty("local_file_actions", out _));
         Assert.IsFalse(readerGallery.TryGetProperty("local_file_actions", out _));
@@ -1697,7 +1697,7 @@ public sealed class ApplicationIsolationTests
         Assert.HasCount(1, shell.Calls);
 
         async Task<(JsonElement History, JsonElement Gallery, (int Status, string Body) Verification, int DesktopStatus)> ReadAndAct(
-            OwnerBrowserAccess access, string grant, DesktopOriginals? localFiles)
+            OwnerBrowserAccess access, string grant, DesktopOriginals? localFiles, int? expectedOriginalStatus = null)
         {
             var builder = WebApplication.CreateSlimBuilder();
             builder.Logging.ClearProviders();
@@ -1710,6 +1710,7 @@ public sealed class ApplicationIsolationTests
             app.UseRouting();
             app.MapBrowserAccess(access, new LocalAdministrator(fixture.Metadata, access, clock), binding, fixture.Root);
             app.MapArchiveReader(access, fixture.Reader, localFiles, fixture.RepairOperations(store));
+            new ArchiveMediaEndpoint(fixture.MapOriginals(store), access).Map(app);
             app.UseEndpoints(_ => { });
             var send = ((IApplicationBuilder)app).Build();
             string chatPath = $"/api/v1/reader/accounts/{scope.AccountId}/chats/{anchor.Chat}";
@@ -1718,6 +1719,20 @@ public sealed class ApplicationIsolationTests
             Assert.AreEqual(StatusCodes.Status200OK, history.Status);
             var gallery = await Request(HttpMethods.Get, $"{chatPath}/media");
             Assert.AreEqual(StatusCodes.Status200OK, gallery.Status);
+            if (expectedOriginalStatus is { } status)
+            {
+                string originalPath = $"/api/v1/accounts/{scope.AccountId}/media/{revision.Value}";
+                foreach (string method in new[] { HttpMethods.Get, HttpMethods.Head })
+                {
+                    foreach (string query in new[] { "", "?preview=1" })
+                    {
+                        var originalResponse = await Request(method, originalPath + query);
+                        Assert.AreEqual(status, originalResponse.Status, $"{method} {originalPath}{query}");
+                        if (status == StatusCodes.Status404NotFound)
+                            Assert.AreEqual("", originalResponse.Body);
+                    }
+                }
+            }
             string desktopPath = $"{messagePath}/media/{revision.Value}/desktop";
             if (localFiles is not null)
             {
@@ -1743,7 +1758,9 @@ public sealed class ApplicationIsolationTests
                 context.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
                 context.Features.Get<IHttpRequestFeature>()!.RawTarget = target;
                 context.Request.Method = method;
-                context.Request.Path = target;
+                int query = target.IndexOf('?');
+                context.Request.Path = query < 0 ? target : target[..query];
+                context.Request.QueryString = query < 0 ? QueryString.Empty : new(target[query..]);
                 context.Request.Host = new(binding.Host);
                 context.Request.Headers.Origin = binding.Origin;
                 context.Request.Headers.Authorization = $"Bearer {grant}";
@@ -3811,16 +3828,8 @@ public sealed class ApplicationIsolationTests
                 """;
             command.Parameters.AddWithValue("$account", selected.AccountId);
             command.ExecuteNonQuery();
-            return (new Principal(2, WorkspaceA, new FixtureReaderAdmission(selected.AccountId)), selected.AccountId, chat, FirstCursor);
-        }
-
-        private sealed class FixtureReaderAdmission(long visibleAccount) : IPrincipalAdmission
-        {
-            public T Admit<T>(Func<T> operation) => operation();
-            public T Admit<T>(Func<T> operation, long? account, WorkspaceRole role) =>
-                role == WorkspaceRole.Reader && (account is null || account == visibleAccount)
-                    ? operation() : throw new KeyNotFoundException();
-            public PrincipalStreamLease OpenStream() => throw new NotSupportedException();
+            var access = new OwnerBrowserAccess(WorkspaceA, new FixedClock(DashboardTime), _archive.ReadWorkspaceAccess);
+            return (access.ResolvePrincipal(access.IssueGrant(2)), selected.AccountId, chat, FirstCursor);
         }
 
         internal void PreparePagedRoster()

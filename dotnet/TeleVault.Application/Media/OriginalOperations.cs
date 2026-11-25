@@ -5,10 +5,12 @@ namespace TeleVault.Application;
 
 internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore store)
 {
+    private const WorkspaceRole OriginalAccess = WorkspaceRole.Operator;
+
     internal OriginalReference? Locate(Principal principal, AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderOriginal(scope, revision, attachment) is { } original
             ? new OriginalReference(scope, revision, original)
-            : null);
+            : null, OriginalAccess);
 
     internal OpenOriginal Open(Principal principal, OriginalReference reference) =>
         Open(principal, reference, offset => archive.ReadReaderOriginalChunk(reference.Scope, reference.Revision, reference.Original, offset));
@@ -18,7 +20,7 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
 
     private OpenOriginal Open(Principal principal, OriginalReference reference, Func<long, MediaChunk> readChunk)
     {
-        AccessAdmission.InAccount(principal, reference.Scope, () => true);
+        AccessAdmission.InAccount(principal, reference.Scope, () => true, OriginalAccess);
         try
         {
             return new OpenOriginal(store.OpenPublishedOriginal(reference.Original.Key, reference.Original.Length), reference, archive, readChunk);
@@ -36,7 +38,7 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
             {
                 archive.MarkOriginalDamaged(reference.Scope, reference.Revision, missing, reference.Original);
                 return true;
-            });
+            }, OriginalAccess);
             throw new OriginalIntegrityException(missing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair);
         }
     }
@@ -61,9 +63,9 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
         {
             try
             {
-                var chunk = AccessAdmission.InAccount(principal, reference.Scope, () => readChunk(offset));
+                var chunk = AccessAdmission.InAccount(principal, reference.Scope, () => readChunk(offset), OriginalAccess);
                 file.ReadVerified(chunk, buffer);
-                AccessAdmission.InAccount(principal, reference.Scope, () => true);
+                AccessAdmission.InAccount(principal, reference.Scope, () => true, OriginalAccess);
                 return chunk;
             }
             catch (Exception error) when (error is FileNotFoundException or EndOfStreamException or InvalidDataException)
@@ -72,7 +74,7 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
                 {
                     archive.MarkOriginalDamaged(reference.Scope, reference.Revision, expected: reference.Original);
                     return true;
-                });
+                }, OriginalAccess);
                 throw new OriginalIntegrityException();
             }
         }

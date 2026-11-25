@@ -17,8 +17,9 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
     private readonly Dictionary<string, GrantState> _grants = [];
     private bool _closed;
 
-    internal string IssueGrant()
+    internal string IssueGrant(long applicationUser = LocalOwner)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(applicationUser);
         lock (_gate)
         {
             RequireOpen();
@@ -32,11 +33,11 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
             }
             if (_grants.Count >= GrantLimit)
                 throw new BrowserAccessCapacityException();
-            var membership = resolveMembership?.Invoke(workspace, LocalOwner);
-            if (resolveMembership is not null && membership is null)
+            var membership = resolveMembership?.Invoke(workspace, applicationUser);
+            if (membership is null && (resolveMembership is not null || applicationUser != LocalOwner))
                 throw new BrowserAccessExpiredException();
             string bearer = NewToken(32);
-            _grants.Add(Digest(bearer)!, new GrantState(now, membership?.Revision));
+            _grants.Add(Digest(bearer)!, new GrantState(applicationUser, now, membership?.Revision));
             return bearer;
         }
     }
@@ -45,8 +46,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
     {
         string digest = Digest(bearer) ?? throw new BrowserAccessExpiredException();
         lock (_gate)
-            RequireActive(digest);
-        return new Principal(LocalOwner, workspace, new GrantAdmission(this, digest));
+            return new Principal(RequireActive(digest).ApplicationUser, workspace, new GrantAdmission(this, digest));
     }
 
     internal void Revoke(string bearer)
@@ -92,7 +92,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
     {
         if (resolveMembership is null)
             return;
-        var current = resolveMembership(workspace, LocalOwner);
+        var current = resolveMembership(workspace, grant.ApplicationUser);
         if (current is null || current.Revision != grant.MembershipRevision)
         {
             _grants.Remove(digest);
@@ -149,8 +149,9 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
         }
     }
 
-    private sealed class GrantState(long issued, long? membershipRevision)
+    private sealed class GrantState(long applicationUser, long issued, long? membershipRevision)
     {
+        internal long ApplicationUser { get; } = applicationUser;
         internal long Issued { get; } = issued;
         internal long? MembershipRevision { get; } = membershipRevision;
         internal int Streams { get; set; }

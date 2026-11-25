@@ -79,6 +79,36 @@ public sealed class OwnerBrowserAccessTests
         Assert.IsTrue(stream.Revoked.IsCancellationRequested);
     }
 
+    [TestMethod]
+    public void AReadersMembershipAndRevocationAreIndependentOfTheLocalOwner()
+    {
+        const long workspace = 11;
+        const long ownerId = 1;
+        const long readerId = 2;
+        var ownerMembership = new WorkspaceAccess(WorkspaceRole.Owner, 1, [101, 102]);
+        WorkspaceAccess? readerMembership = new(WorkspaceRole.Reader, 1, [102]);
+        var access = new OwnerBrowserAccess(workspace, new TestClock(), (id, user) =>
+            id == workspace ? user switch { ownerId => ownerMembership, readerId => readerMembership, _ => null } : null);
+
+        var owner = access.ResolvePrincipal(access.IssueGrant());
+        var reader = access.ResolvePrincipal(access.IssueGrant(readerId));
+        using var ownerStream = owner.OpenStream();
+        using var readerStream = reader.OpenStream();
+        Assert.AreEqual(ownerId, owner.ApplicationUser);
+        Assert.AreEqual(readerId, reader.ApplicationUser);
+        Assert.IsTrue(owner.Admit(() => true, 101, WorkspaceRole.Owner));
+        Assert.IsTrue(reader.Admit(() => true, 102, WorkspaceRole.Reader));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reader.Admit(() => true, 101, WorkspaceRole.Reader));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reader.Admit(() => true, 102, WorkspaceRole.Operator));
+
+        readerMembership = null;
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => reader.Admit(() => true));
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => access.IssueGrant(readerId));
+        Assert.IsTrue(readerStream.Revoked.IsCancellationRequested);
+        Assert.IsFalse(ownerStream.Revoked.IsCancellationRequested);
+        Assert.IsTrue(owner.Admit(() => true, 102, WorkspaceRole.Owner));
+    }
+
     private sealed class TestClock : TimeProvider
     {
         private long _ticks;
