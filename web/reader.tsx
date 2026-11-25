@@ -5,7 +5,7 @@ import { Discovery } from "./discovery";
 import { useMediaClient } from "./media";
 import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke, type BrowserGrant, type ChatScope, type ReplayCursor } from "./protocol";
 import { loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadStatisticsPreference, loadWallpaper, writeReaderPersonalSetting,
-  type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor, type Wallpaper } from "./reader-api";
+  type Anchor, type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor, type Wallpaper } from "./reader-api";
 import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
@@ -27,6 +27,7 @@ import { plainWallpaper, WallpaperSettings } from "./reader-wallpaper";
 import { browserNotificationService, readerNotifications, requestReaderNotifications } from "./reader-notifications";
 import { appendChatRoster, refreshChatRoster } from "./chat-roster";
 import { readerRequests } from "./reader-requests";
+import { rememberDeletedExpansion, type DeletedMessageExpansions } from "./deleted-message-expansion";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
@@ -112,6 +113,9 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const [viewerChanges, setViewerChanges] = useState<{ global: number; accounts: ReadonlyMap<ChatScope["account"], number> }>({
     global: 0, accounts: new Map(),
   });
+  const [openedDeletions, setOpenedDeletions] = useState<ReadonlySet<string>>(() => new Set());
+  const rememberDeletion = useCallback((account: ChatScope["account"], anchor: Anchor, expanded: boolean) =>
+    setOpenedDeletions(current => rememberDeletedExpansion(current, account, anchor, expanded)), []);
   const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -371,7 +375,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
     {viewer && (account
       ? <Viewer key={route.account} route={route} position={position} navigate={navigate} grant={grant} tick={viewerTick} lock={lock} zoneControl={zoneControl}
         wallpaper={wallpaper ?? plainWallpaper} mediaReady={mediaReady} mediaUnavailable={mediaClient === "unavailable"}
-        hideStatistics={hideStatistics === true} notice={error || notice} />
+        hideStatistics={hideStatistics === true} notice={error || notice} deletedExpansions={{ opened: openedDeletions, remember: rememberDeletion }} />
       : <div className="unavailable-viewer">
         {dashboard ? <MissingArchive navigate={navigate} /> : dashboardError
           ? <p role="alert">{dashboardError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>
@@ -412,11 +416,13 @@ function MissingArchive({ navigate }: { navigate: Navigate }) {
   </section>;
 }
 
-function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl, wallpaper, hideStatistics }: {
+function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl, wallpaper, hideStatistics,
+  deletedExpansions }: {
   route: Extract<ReturnType<typeof readRoute>, { kind: "viewer" }>;
   position: EntryPosition | undefined;
   navigate: Navigate; grant: BrowserGrant; tick: number; lock: () => void; mediaReady: boolean; mediaUnavailable: boolean;
   notice: string; zoneControl: ReactNode; wallpaper: Wallpaper; hideStatistics: boolean;
+  deletedExpansions: DeletedMessageExpansions;
 }) {
   const { dateTime } = useDisplayTime();
   const { account, chat, search, target, folder, filter, statistics, recording, changes, observation } = route;
@@ -639,7 +645,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           grant={grant} scope={scope} sequence={tick} active={!search && !filter && !statistics && !changes}
           lock={lock} mediaReady={mediaReady} wallpaper={wallpaper} message={message} recording={recording} observation={observation}
           topic={topic} expandTranscripts={expandTranscripts}
-          hit={hit} restore={position?.anchor}
+          hit={hit} restore={position?.anchor} restoringEntry={position !== undefined} deletedExpansions={deletedExpansions}
           reportContext={setDetailsOpen}
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
             resize={width => resize("details", width)} />}

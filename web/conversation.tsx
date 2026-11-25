@@ -25,6 +25,7 @@ import { PeerInfoPanel } from "./peer-information";
 import { DetailRecovery } from "./detail-recovery";
 import { copyEmojiAsText } from "./custom-emoji";
 import { AccountIdentity } from "./dashboard";
+import { deletedJumpTarget, deletedMessageKey, type DeletedMessageExpansions } from "./deleted-message-expansion";
 
 type Context =
   | { kind: "details" | "media" }
@@ -47,7 +48,8 @@ function readingPosition(list: HTMLElement): Extract<Scroll, { kind: "keep" }> |
 }
 
 export function Conversation({
-  grant, scope, sequence, lock, mediaReady, active, hit, message, recording, observation, expandTranscripts, restore, wallpaper, topic,
+  grant, scope, sequence, lock, mediaReady, active, hit, message, recording, observation, expandTranscripts, restore, restoringEntry, wallpaper, topic,
+  deletedExpansions: { opened, remember },
   openMessage, openRecording, openChat, openExport, openChanges, openTopic, openAllMessages, openHistoryFilter, reportContext, resize, tagLink,
 }: {
   grant: BrowserGrant;
@@ -63,6 +65,8 @@ export function Conversation({
   topic?: number;
   expandTranscripts: boolean;
   restore?: Anchor & { offset: number };
+  restoringEntry: boolean;
+  deletedExpansions: DeletedMessageExpansions;
   openMessage: (anchor: Anchor, keepTopic?: boolean) => void;
   openRecording: (anchor: Anchor, recording: number, keepTopic?: boolean) => void;
   openChat: (chat: ChatScope["chat"]) => void;
@@ -88,7 +92,6 @@ export function Conversation({
   );
   const [failure, setFailure] = useState<TimelineFailure | null>(null);
   const [loading, setLoading] = useState(true);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(message === undefined ? [] : [keyOf({ chat: scope.chat, message })]));
   const [requests] = useState(readerRequests);
   const [completed, setCompleted] = useState(0);
   const stateRef = useRef<Timeline | null>(null);
@@ -133,6 +136,8 @@ export function Conversation({
         if (signal.aborted || received.account !== scope.account || received.chat !== scope.chat) return;
         const frame = list.current;
         const prior = stateRef.current;
+        const deleted = deletedJumpTarget(received.rows, page, mode, prior === null && restoringEntry);
+        if (deleted) remember(scope.account, deleted, true);
         const focused = frame?.contains(document.activeElement) ?? false;
         const delivery = deliverTimeline({ prior, received, page, mode, seen: seen.current,
           following: canFollowNewest(frame, prior?.newer ?? false, focused) });
@@ -174,7 +179,7 @@ export function Conversation({
       read(anchor ? { page: "around", anchor } : { page: "latest" }, "replace");
     }
     return () => { action.current = null; requests.close(); };
-  }, [grant, scope.account, scope.chat, lock, message, restore, requests, active, topic]);
+  }, [grant, scope.account, scope.chat, lock, message, restore, restoringEntry, remember, requests, active, topic]);
 
   useEffect(() => {
     if (observedSequence.current !== sequence) {
@@ -240,16 +245,6 @@ export function Conversation({
     window.requestAnimationFrame(() => (trigger?.isConnected ? trigger : list.current)?.focus({ preventScroll: true }));
   }
 
-  function expand(row: Message) {
-    const key = keyOf(row.anchor);
-    setExpanded(current => {
-      const updated = new Set(current);
-      if (updated.has(key)) updated.delete(key);
-      else updated.add(key);
-      return updated;
-    });
-  }
-
   function go(page: TimelinePage, mode: "replace" | "before" | "after" = "replace") {
     action.current?.read(page, mode);
   }
@@ -290,7 +285,6 @@ export function Conversation({
     setCalendar(null);
     setCalendarNotice(following_day && sent_at !== null
       ? `No captured messages on that date. Showing the next captured day, ${label(sent_at)}.` : "");
-    setExpanded(current => new Set([...current, keyOf(anchor)]));
     go({ page: "around", anchor });
   }
 
@@ -310,6 +304,7 @@ export function Conversation({
   function renderMessage(row: Message, index: number, rows: Message[], albumTile = false) {
     const emoji = { account: scope.account, assets: state?.emoji, ready: mediaReady };
     const key = keyOf(row.anchor);
+    const expanded = row.deleted && opened.has(deletedMessageKey(scope.account, row.anchor));
     const prior = rows[index - 1];
     const starts = !sameSenderRun(prior, row, day);
     const ends = !sameSenderRun(row, rows[index + 1], day);
@@ -365,10 +360,10 @@ export function Conversation({
           zoom={(item, trigger) => zoomMessage(item.id, trigger)}
           playbackQueue={playbackQueue}
           transcripts={{ grant, lock, anchor: row.anchor, expandAll: expandTranscripts }} />}
-        {row.deleted && <button className="quiet" aria-expanded={expanded.has(key)} onClick={() => expand(row)}>
-          {expanded.has(key) ? "Hide retained content" : "Show retained content"}
+        {row.deleted && <button className="quiet" aria-expanded={expanded} onClick={() => remember(scope.account, row.anchor, !expanded)}>
+          {expanded ? "Hide retained content" : "Show retained content"}
         </button>}
-        {row.deleted && expanded.has(key) && <ObservationHistory grant={grant} account={scope.account} anchor={row.anchor}
+        {expanded && <ObservationHistory grant={grant} account={scope.account} anchor={row.anchor}
           highlighted={hit && keyOf(hit.anchor) === key ? hit.observation : undefined}
           latestContent mediaReady={mediaReady} lock={lock} sequence={sequence}
           tagLink={tagLink} zoom={zoom} deletionObservedAt={row.observed_at} />}

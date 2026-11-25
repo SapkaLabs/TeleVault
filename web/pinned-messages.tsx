@@ -4,39 +4,83 @@ import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadPins, type Anchor, type Pin, type PinPage } from "./reader-api";
 import { contentLabel } from "./reader-context";
 import { ReaderSettingsDialog } from "./reader-settings";
+import { readerRequests } from "./reader-requests";
 
 type Props = {
   grant: BrowserGrant; scope: ChatScope; revision?: number; lock: () => void; jump: (anchor: Anchor) => void;
 };
+type PageAction = "refresh" | "more";
+
+function appendPinPage(previous: PinPage, page: PinPage): PinPage {
+  const existing = new Set(previous.pins.map(pin => pin.id));
+  return {
+    ...page, next: page.next === previous.next ? null : page.next,
+    pins: [...previous.pins, ...page.pins.filter(pin => !existing.has(pin.id))],
+  };
+}
+
+export async function refreshPinPages(load: (before: number | null) => Promise<PinPage>, depth: number) {
+  let page = await load(null);
+  while (page.next !== null && page.pins.length < depth) {
+    const count = page.pins.length;
+    page = appendPinPage(page, await load(page.next));
+    if (page.pins.length === count) break;
+  }
+  return page;
+}
 
 function usePinPages({ grant, scope, revision, lock }: Props, current: boolean) {
   const [page, setPage] = useState<PinPage | null>(null);
-  const [before, setBefore] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const fresh = before === null ? revision : undefined;
+  const [error, setError] = useState<PageAction | null>(null);
+  const [requests] = useState(readerRequests);
+  const observedRevision = useRef(revision);
+  const loaded = useRef<PinPage | null>(null);
+  const action = useRef<((kind: PageAction) => Promise<PinPage | undefined>) | null>(null);
+
   useEffect(() => {
-    const operation = new AbortController();
-    setLoading(true);
-    setError(false);
-    void loadPins(grant, scope, current, before, operation.signal).then(result => {
-      if (operation.signal.aborted) return;
-      setPage(previous => {
-        if (!previous || before === null) return result;
-        const existing = new Set(previous.pins.map(pin => pin.id));
-        return { ...result, pins: [...previous.pins, ...result.pins.filter(pin => !existing.has(pin.id))] };
-      });
-    }).catch((failure: unknown) => {
-      if (operation.signal.aborted) return;
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setError(true);
-    }).finally(() => {
-      if (!operation.signal.aborted) setLoading(false);
-    });
-    return () => operation.abort();
-  }, [grant, scope.account, scope.chat, lock, current, before, fresh, retry]);
-  return { page, loading, error, retry: () => setRetry(value => value + 1), more: () => setBefore(page?.next ?? null) };
+    async function read(kind: PageAction) {
+      const previous = loaded.current;
+      if (kind === "more" && previous?.next == null) return;
+      const signal = requests.tryBegin();
+      if (!signal) return;
+      const load = (before: number | null) => {
+        signal.throwIfAborted();
+        return loadPins(grant, scope, current, before, signal);
+      };
+      setLoading(true);
+      setError(null);
+      try {
+        const result = kind === "more" && previous && previous.next !== null
+          ? appendPinPage(previous, await load(previous.next))
+          : await refreshPinPages(load, previous?.pins.length ?? 0);
+        if (signal.aborted) return;
+        loaded.current = result;
+        setPage(result);
+        return result;
+      } catch (failure: unknown) {
+        if (signal.aborted) return;
+        if (failure instanceof HttpError && failure.status === 401) lock();
+        else setError(kind);
+      } finally {
+        if (requests.finish(signal)) setLoading(false);
+      }
+    }
+
+    action.current = read;
+    void read("refresh");
+    return () => { action.current = null; requests.close(); };
+  }, [grant, scope.account, scope.chat, lock, current, requests]);
+
+  useEffect(() => {
+    if (observedRevision.current !== revision) {
+      observedRevision.current = revision;
+      requests.queueRefresh();
+    }
+    if (action.current && requests.takeRefresh()) void action.current("refresh");
+  }, [revision, loading, requests]);
+
+  return { page, loading, error, retry: () => { if (error) void action.current?.(error); }, more: () => action.current?.("more") };
 }
 
 export function pinLabel(pin: Pin) {
@@ -51,20 +95,28 @@ export function movePin(current: number, by: -1 | 1, loaded: number, hasNext: bo
     : { index: (next + loaded) % loaded, load: false };
 }
 
+export function selectedPinIndex(pins: readonly Pick<Pin, "id">[], selected: number | null) {
+  return selected === null ? 0 : Math.max(0, pins.findIndex(pin => pin.id === selected));
+}
+
 export function PinStrip(props: Props) {
   const { page, error, retry, loading, more } = usePinPages(props, true);
-  const [selected, setSelected] = useState(0);
+  const [selected, setSelected] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
   const listTrigger = useRef<HTMLButtonElement>(null);
-  if (!page?.total && !error) return null;
-  const index = Math.min(selected, Math.max(0, (page?.pins.length ?? 1) - 1));
+  if (!page?.total && !error && !open) return null;
+  const index = selectedPinIndex(page?.pins ?? [], selected);
   const pin = page?.pins[index];
   const current = page?.current ?? 0;
   function move(by: -1 | 1) {
-    if (!page) return;
+    if (loading || !page || !pin) return;
     const next = movePin(index, by, page.pins.length, page.next !== null);
-    setSelected(next.index);
-    if (next.load) more();
+    if (!next.load) { setSelected(page.pins[next.index]?.id ?? null); return; }
+    void more()?.then(updated => {
+      const previous = updated?.pins.findIndex(item => item.id === pin.id) ?? -1;
+      const older = previous < 0 ? undefined : updated?.pins[previous + 1];
+      if (older) setSelected(older.id);
+    });
   }
   return <section className="pin-strip" aria-label="Captured pins">
     {pin && <button type="button" className="pin-preview" disabled={!pin.available} onClick={() => props.jump(pin.anchor)}>
@@ -73,8 +125,8 @@ export function PinStrip(props: Props) {
     </button>}
     {!pin && Boolean(page?.total) && <span className="note">Previously pinned messages</span>}
     {current > 1 && <>
-      <button type="button" className="quiet" disabled={loading} aria-label="Previous pinned message" onClick={() => move(-1)}>‹</button>
-      <button type="button" className="quiet" disabled={loading} aria-label="Next pinned message" onClick={() => move(1)}>›</button>
+      <button type="button" className="quiet" aria-disabled={loading} aria-label="Previous pinned message" onClick={() => move(-1)}>‹</button>
+      <button type="button" className="quiet" aria-disabled={loading} aria-label="Next pinned message" onClick={() => move(1)}>›</button>
     </>}
     {Boolean(page?.total) && <button type="button" className="quiet" ref={listTrigger} onClick={() => setOpen(true)}>
       All pins
@@ -92,7 +144,7 @@ function PinnedMessages(props: Props) {
     {loading && <p role="status">Loading pins…</p>}
     {error && <p role="alert" className="error">Could not load this chat’s pins. <button className="quiet" onClick={retry}>Retry</button></p>}
     {page && <PinnedList page={page} jump={props.jump} />}
-    {page?.next !== null && page?.next !== undefined && <button type="button" className="quiet" disabled={loading} onClick={more}>
+    {page?.next != null && <button type="button" className="quiet" aria-disabled={loading} onClick={() => { if (!loading) void more(); }}>
       Load older pins
     </button>}
   </>;

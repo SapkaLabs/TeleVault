@@ -17,6 +17,7 @@ const logic = build({
       export * from "./reader-requests";
       export * from "./search-results";
       export * from "./chat-roster";
+      export * from "./deleted-message-expansion";
       export * from "./message-link";
       export * from "./reader-route";
       export * from "./rich-text";
@@ -601,6 +602,41 @@ test("Captured revisions compare text, formatting, and attachments independently
   assert.match(markup, /<ins>Later<\/ins>/);
   assert.match(markup, /Original was not captured/);
   assert.doesNotMatch(markup, /<img|Save original/);
+});
+
+test("Live pins refresh the loaded pages and keep the selected pin by identity", async () => {
+  const { refreshPinPages, selectedPinIndex } = await logic;
+  const page = (ids, next, current = 3) => ({ pins: ids.map(id => ({ id })), total: 5, current, next });
+  const old = page([8, 7, 6, 5], 5);
+  const requests = [];
+  const refreshed = await refreshPinPages(async cursor => {
+    requests.push(cursor);
+    return cursor === null ? page([10, 9], 9, 2) : page([9, 7, 5], null, 2);
+  }, old.pins.length);
+  assert.deepEqual(requests, [null, 9]);
+  assert.deepEqual(refreshed, page([10, 9, 7, 5], null, 2));
+  assert.equal(selectedPinIndex(refreshed.pins, 7), 2);
+  assert.equal(selectedPinIndex(refreshed.pins, 8), 0);
+});
+
+test("Deleted-message expansions belong to the signed-in account and original source chat", async () => {
+  const { deletedMessageKey, rememberDeletedExpansion, deletedJumpTarget } = await logic;
+  const original = { chat: 91, message: 27 };
+  const migrated = { chat: 92, message: 27 };
+  let choices = rememberDeletedExpansion(new Set(), 2, original, true);
+  assert.ok(choices.has(deletedMessageKey(2, original)));
+  assert.ok(!choices.has(deletedMessageKey(3, original)));
+  assert.ok(!choices.has(deletedMessageKey(2, migrated)));
+  choices = rememberDeletedExpansion(choices, 2, migrated, true);
+  choices = rememberDeletedExpansion(choices, 2, original, false);
+  assert.deepEqual([...choices], [deletedMessageKey(2, migrated)]);
+
+  const page = { page: "around", anchor: original };
+  const rows = [{ anchor: migrated, deleted: true }, { anchor: original, deleted: true }];
+  assert.equal(deletedJumpTarget(rows, page, "replace", false), original);
+  assert.equal(deletedJumpTarget(rows, page, "replace", true), undefined);
+  assert.equal(deletedJumpTarget(rows, page, "refresh", false), undefined);
+  assert.equal(deletedJumpTarget([{ anchor: original, deleted: false }], page, "replace", false), undefined);
 });
 
 test("Deleted-message and revision previews use the selected retained attachment and caption", async () => {
