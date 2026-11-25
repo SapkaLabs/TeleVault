@@ -102,6 +102,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     TelegramLivePlan? ReadTelegramLivePlan(AccountArchive scope);
     bool TryPublishTelegramDiscovery(LiveCaptureAuthority authority, IReadOnlyList<DiscoveredTelegramChat> chats,
         IReadOnlyList<DiscoveredTelegramFolder>? folders = null);
+    bool TryPublishTelegramFolders(LiveCaptureAuthority authority, TelegramFolderPage page);
     IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long? account, long after);
     IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long applicationUser, ArchiveWorkQuery query);
     ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long applicationUser, ArchiveWorkQuery query);

@@ -91,9 +91,8 @@ internal sealed partial class ArchiveOperations
         if (chats.Any(chat => chat.Name.Length == 0 || Encoding.UTF8.GetByteCount(chat.Name) > 1024 ||
             chat.Participants is < 0 || !ValidPeerPhoto(chat.Photo)))
             throw new ArgumentException("Invalid Telegram chat discovery page.", nameof(chats));
-        if (folders is not null && (folders.Any(item => item.Id <= 0 || item.Name.Length is 0 or > 256 || item.Emoji?.Length > 64) ||
-            folders.Select(item => item.Id).Distinct().Count() != folders.Count))
-            throw new ArgumentException("Invalid Telegram folder snapshot.", nameof(folders));
+        if (folders is not null)
+            ValidateFolders(folders);
         var scope = authority.Scope;
         return _database.Write(db =>
         {
@@ -108,9 +107,7 @@ internal sealed partial class ArchiveOperations
             var peerIds = known.Values.Select(peer => peer.Id).ToArray();
             var aliases = db.InAccount<TelegramPeerAlias>(scope).Where(row => peerIds.Contains(row.PeerId))
                 .Select(row => new { row.PeerId, row.Name }).ToList().Select(row => (row.PeerId, row.Name)).ToHashSet();
-            var memberships = folderIds is null ? [] :
-                db.InAccount<TelegramChatFolderMember>(scope).Where(row => peerIds.Contains(row.PeerId) && folderIds.Contains(row.FolderId))
-                    .ToList().ToLookup(row => row.PeerId).ToDictionary(group => group.Key, group => group.ToDictionary(item => item.FolderId));
+            var memberships = folderIds is null ? null : ReadFolderMemberships(db, scope, peerIds, folderIds);
             PeerId? highest = null;
             foreach (var chat in chats.DistinctBy(item => item.Peer))
             {
@@ -169,26 +166,67 @@ internal sealed partial class ArchiveOperations
                 }
                 if (folderIds is null || chat.Folders is null)
                     continue;
-                var desired = chat.Folders.Where(folderIds.Contains).ToHashSet();
-                memberships.TryGetValue(row.Id, out var previous);
-                foreach (var old in previous?.Values ?? Enumerable.Empty<TelegramChatFolderMember>())
-                {
-                    if (desired.Remove(old.FolderId))
-                        continue;
-                    db.Remove(old);
-                    changed = true;
-                }
-                foreach (int folder in desired)
-                {
-                    db.Add(new TelegramChatFolderMember
-                        { WorkspaceId = row.WorkspaceId, AccountId = row.AccountId, PeerId = row.Id, FolderId = folder });
-                    changed = true;
-                }
+                changed |= SaveFolderMembership(db, row, chat.Folders, folderIds, memberships![row.Id]);
             }
             if (changed)
                 Notify(db, scope, ArchiveResource.Account);
             return true;
         });
+    }
+
+    public bool TryPublishTelegramFolders(LiveCaptureAuthority authority, TelegramFolderPage page)
+    {
+        ValidateFolders(page.Folders);
+        var scope = authority.Scope;
+        return _database.Write(db =>
+        {
+            if (!HasAuthority(db, authority))
+                return false;
+            bool changed = SaveFolders(db, scope, page.Folders);
+            if (page.Memberships.Count != 0 && page.Folders.Count != 0)
+            {
+                var folderIds = page.Folders.Select(folder => folder.Id).ToHashSet();
+                var sourceIds = page.Memberships.Select(member => new SourcePeerId(member.Peer.Id)).Distinct().ToArray();
+                var peers = db.InAccount<Peer>(scope).AsNoTracking().Where(row => sourceIds.Contains(row.SourceId))
+                    .ToDictionary(row => new TelegramPeer(row.Kind, row.SourceId.Value));
+                var existing = ReadFolderMemberships(db, scope, peers.Values.Select(peer => peer.Id).ToArray(), folderIds);
+                foreach (var member in page.Memberships.DistinctBy(member => member.Peer))
+                    if (peers.TryGetValue(member.Peer, out var peer))
+                        changed |= SaveFolderMembership(db, peer, member.Folders, folderIds, existing[peer.Id]);
+            }
+            if (changed)
+                Notify(db, scope, ArchiveResource.Account);
+            return true;
+        });
+    }
+
+    private static void ValidateFolders(IReadOnlyList<DiscoveredTelegramFolder> folders)
+    {
+        if (folders.Any(item => item.Id <= 0 || item.Name.Length is 0 or > 256 || item.Emoji?.Length > 64) ||
+            folders.Select(item => item.Id).Distinct().Count() != folders.Count)
+            throw new ArgumentException("Invalid Telegram folder snapshot.", nameof(folders));
+    }
+
+    private static ILookup<PeerId, TelegramChatFolderMember> ReadFolderMemberships(ArchiveDbContext db, AccountArchive scope,
+        PeerId[] peers, HashSet<int> folders) => db.InAccount<TelegramChatFolderMember>(scope)
+        .Where(row => peers.Contains(row.PeerId) && folders.Contains(row.FolderId)).ToList().ToLookup(row => row.PeerId);
+
+    private static bool SaveFolderMembership(ArchiveDbContext db, Peer peer, IReadOnlyList<int> folders, HashSet<int> known,
+        IEnumerable<TelegramChatFolderMember> previous)
+    {
+        var desired = folders.Where(known.Contains).ToHashSet();
+        bool changed = false;
+        foreach (var old in previous)
+        {
+            if (desired.Remove(old.FolderId))
+                continue;
+            db.Remove(old);
+            changed = true;
+        }
+        foreach (int folder in desired)
+            db.Add(new TelegramChatFolderMember
+                { WorkspaceId = peer.WorkspaceId, AccountId = peer.AccountId, PeerId = peer.Id, FolderId = folder });
+        return changed || desired.Count != 0;
     }
 
     private static bool SaveFolders(ArchiveDbContext db, AccountArchive scope, IReadOnlyList<DiscoveredTelegramFolder>? folders)

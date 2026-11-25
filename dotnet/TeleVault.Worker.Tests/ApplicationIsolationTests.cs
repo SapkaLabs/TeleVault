@@ -2294,6 +2294,37 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void TelegramFolderRefreshChangesTheAccountRosterWithoutChangingSelection()
+    {
+        using var fixture = new ArchiveFixture();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var other = PrincipalFixture.Local(WorkspaceB);
+        var scope = fixture.First.Scope;
+        fixture.CaptureChatGroups();
+        var group = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var unknown = new TelegramPeer(TelegramPeerKind.User, 99);
+        var policy = fixture.Metadata.ReadTelegramCatalog(scope, 0, "");
+        DiscoveredTelegramFolder[] folders = [new(12, "Orders", "📦"), new(8, "Print proofs", "🖨")];
+        var page = new TelegramFolderPage(folders, [new(group, [12]), new(unknown, [8])]);
+
+        Assert.IsFalse(fixture.Metadata.TryPublishTelegramFolders(fixture.First with { Generation = fixture.First.Generation + 1 }, page));
+        Assert.AreEqual("Proofs", fixture.Reader.ChatGroups(owner, scope).Folders.Single().Name);
+        Assert.IsTrue(fixture.Metadata.TryPublishTelegramFolders(fixture.First, page));
+        CollectionAssert.AreEqual(new[] { new ReaderFolder(12, "Orders", "📦", 1), new ReaderFolder(8, "Print proofs", "🖨", 0) },
+            fixture.Reader.ChatGroups(owner, scope).Folders.ToArray());
+        Assert.AreEqual(fixture.FirstChat, fixture.Reader.Roster(owner, scope, null, folder: 12).Chats.Single().Chat);
+        Assert.IsEmpty(fixture.Reader.Roster(owner, scope, null, folder: 8).Chats);
+        Assert.IsEmpty(fixture.Reader.ChatGroups(other, fixture.Second.Scope).Folders);
+        var after = fixture.Metadata.ReadTelegramCatalog(scope, 0, "");
+        Assert.AreEqual(policy.Revisions, after.Revisions);
+        CollectionAssert.AreEqual(policy.Chats.ToArray(), after.Chats.ToArray());
+
+        Assert.IsTrue(fixture.Metadata.TryPublishTelegramFolders(fixture.First, new([], [])));
+        Assert.IsEmpty(fixture.Reader.ChatGroups(owner, scope).Folders);
+        Assert.AreEqual(Message, fixture.Reader.Timeline(owner, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest)).Rows.Single().Anchor.Message);
+    }
+
+    [TestMethod]
     public void TelegramArchiveMovesUpdateOnlyTheOriginatingAccountRoster()
     {
         using var fixture = new ArchiveFixture();

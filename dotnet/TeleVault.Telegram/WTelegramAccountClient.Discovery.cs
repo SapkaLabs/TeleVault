@@ -14,11 +14,98 @@ internal sealed partial class WTelegramAccountClient
     private DialogPosition? _discoveryPosition;
     private bool _discoveryComplete;
     private IReadOnlyList<DialogFilterBase>? _discoveryFolders;
+    private long _discoveryFolderSignal;
+    private FolderRefresh? _folderRefresh;
+    private long _folderSignal;
+    private long _refreshedFolderSignal;
+    private DateTimeOffset _nextFolderRefresh;
     private readonly ConcurrentDictionary<long, long> _channelAccess = new();
     private readonly ConcurrentDictionary<long, long> _userAccess = new();
 
-    public IReadOnlyList<DiscoveredTelegramFolder>? DiscoveredFolders => _discoveryFolders?
-        .Select(folder => new DiscoveredTelegramFolder(folder.ID, folder.Title.text, folder.Emoticon)).ToArray();
+    public IReadOnlyList<DiscoveredTelegramFolder>? DiscoveredFolders => _discoveryFolders is null ? null : DescribeFolders(_discoveryFolders);
+
+    public async Task RefreshFoldersAsync(DateTimeOffset now, Func<TelegramFolderPage, bool> publish)
+    {
+        long signal = Volatile.Read(ref _folderSignal);
+        if (_folderRefresh is null && signal == _refreshedFolderSignal && now < _nextFolderRefresh)
+            return;
+
+        if (_folderRefresh is not { } pending || pending.Signal != signal)
+        {
+            var response = await ReadCaptureAsync(() => _client.Messages_GetDialogFilters());
+            pending = new FolderRefresh(signal, ValidFolders(response.filters), null);
+            _folderRefresh = pending;
+        }
+
+        var current = pending.Position;
+        DialogPosition? next = null;
+        IReadOnlyList<TelegramFolderMembership> memberships = [];
+        if (pending.Folders.Count != 0)
+        {
+            var dialogs = await ReadCaptureAsync(async () =>
+            {
+                try
+                {
+                    return await _client.Messages_GetDialogs(current?.Date ?? default,
+                        current?.MessageId ?? 0, current?.Input, DialogPageSize, exclude_pinned: current is not null);
+                }
+                catch (RpcException error) when (error.Message == "OFFSET_PEER_ID_INVALID")
+                {
+                    _folderRefresh = null;
+                    throw;
+                }
+            });
+            if (dialogs is not Messages_Dialogs)
+                throw new InvalidDataException("Unexpected Telegram folder dialog page.");
+            try { next = AdvanceDialogs(dialogs, current); }
+            catch (TelegramDiscoveryUnavailableException)
+            {
+                _folderRefresh = null;
+                throw new InvalidDataException("Telegram folder dialog position is unavailable.");
+            }
+            CachePeerAccess(dialogs);
+            memberships = ReadFolderMemberships(dialogs, pending.Folders, now.UtcDateTime);
+        }
+
+        if (signal != Volatile.Read(ref _folderSignal) || !publish(new(DescribeFolders(pending.Folders), memberships)))
+            return;
+        _discoveryFolders = pending.Folders;
+        _discoveryFolderSignal = signal;
+        _folderRefresh = next is null ? null : pending with { Position = next };
+        if (next is null)
+        {
+            _refreshedFolderSignal = signal;
+            _nextFolderRefresh = now.AddMinutes(5);
+        }
+    }
+
+    private Task ObserveFolderUpdates(UpdatesBase envelope)
+    {
+        SignalFolderUpdates(envelope switch
+        {
+            Updates updates => updates.updates,
+            UpdatesCombined combined => combined.updates,
+            UpdateShort single => [single.update],
+            _ => null,
+        });
+        return Task.CompletedTask;
+    }
+
+    private void SignalFolderUpdates(IEnumerable<Update>? updates)
+    {
+        if (updates?.Any(update => update is UpdateDialogFilter or UpdateDialogFilterOrder or UpdateDialogFilters or UpdateFolderPeers) == true)
+            Interlocked.Increment(ref _folderSignal);
+    }
+
+    internal static IReadOnlyList<TelegramFolderMembership> ReadFolderMemberships(Messages_DialogsBase response,
+        IReadOnlyList<DialogFilterBase> folders, DateTime now)
+    {
+        var members = new List<TelegramFolderMembership>();
+        foreach (var dialog in response.Dialogs.OfType<Dialog>())
+            if (ReadPeer(dialog.Peer) is { } peer)
+                members.Add(new(peer, FolderIds(folders, peer, dialog, response.UserOrChat(dialog.Peer), now)));
+        return members;
+    }
 
     public async Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish)
     {
@@ -55,8 +142,13 @@ internal sealed partial class WTelegramAccountClient
         if (response is not Messages_Dialogs)
             throw new TelegramDiscoveryUnavailableException(TelegramDiscoveryProblem.UnexpectedReply);
 
-        if (previous is null)
+        long signal = Volatile.Read(ref _folderSignal);
+        if (previous is null || _discoveryFolderSignal != signal)
+        {
             _discoveryFolders = await ReadFoldersAsync();
+            if (_discoveryFolders is not null)
+                _discoveryFolderSignal = signal;
+        }
         CheckDiscoverySession();
         var chats = ReadDiscoveredChats(response, _discoveryFolders, DateTime.UtcNow);
         var pictures = new Dictionary<TelegramPeer, DiscoveredPeerPhoto>();
@@ -113,8 +205,7 @@ internal sealed partial class WTelegramAccountClient
         try
         {
             var reply = await _client.Messages_GetDialogFilters();
-            return reply.filters.OfType<DialogFilterBase>().Where(folder => folder.ID > 0 &&
-                !string.IsNullOrWhiteSpace(folder.Title?.text)).ToArray();
+            return ValidFolders(reply.filters);
         }
         catch (Exception error) when (error is RpcException or IOException or SocketException or TimeoutException or WTException)
         {
@@ -122,6 +213,14 @@ internal sealed partial class WTelegramAccountClient
             return null;
         }
     }
+
+    private static IReadOnlyList<DialogFilterBase> ValidFolders(IEnumerable<DialogFilterBase> filters) => filters
+        .Where(folder => folder.ID > 0 && folder.Title?.text is { Length: > 0 and <= 256 } name &&
+            !string.IsNullOrWhiteSpace(name) && folder.Emoticon is not { Length: > 64 })
+        .DistinctBy(folder => folder.ID).ToArray();
+
+    private static IReadOnlyList<DiscoveredTelegramFolder> DescribeFolders(IEnumerable<DialogFilterBase> folders) => folders
+        .Select(folder => new DiscoveredTelegramFolder(folder.ID, folder.Title.text, folder.Emoticon)).ToArray();
 
     private void CheckDiscoverySession()
     {
@@ -198,8 +297,7 @@ internal sealed partial class WTelegramAccountClient
                 _ => null,
             };
             bool archived = dialog.folder_id == 1;
-            var membership = folders?.Where(folder => InFolder(folder, peer, dialog, entity, archived, now))
-                .Select(folder => folder.ID).ToArray();
+            var membership = folders is null ? null : FolderIds(folders, peer, dialog, entity, now);
             bool? forum = entity is Channel channelInfo && !channelInfo.flags.HasFlag(Channel.Flags.min)
                 ? channelInfo.flags.HasFlag(Channel.Flags.forum) : null;
             int? count = entity switch
@@ -215,6 +313,9 @@ internal sealed partial class WTelegramAccountClient
         }
         return chats;
     }
+
+    private static int[] FolderIds(IEnumerable<DialogFilterBase> folders, TelegramPeer peer, Dialog dialog, IPeerInfo? entity, DateTime now) =>
+        folders.Where(folder => InFolder(folder, peer, dialog, entity, dialog.folder_id == 1, now)).Select(folder => folder.ID).ToArray();
 
     private static bool InFolder(DialogFilterBase folder, TelegramPeer peer, Dialog dialog, IPeerInfo? entity, bool archived, DateTime now)
     {
@@ -254,4 +355,5 @@ internal sealed partial class WTelegramAccountClient
     }
 
     private sealed record DialogPosition(TelegramPeer Peer, InputPeer Input, int MessageId, DateTime Date);
+    private sealed record FolderRefresh(long Signal, IReadOnlyList<DialogFilterBase> Folders, DialogPosition? Position);
 }

@@ -22,6 +22,7 @@ internal sealed partial class WTelegramAccountClient
     public async Task<TelegramDifferencePage<TelegramCommonPosition>> ReadCommonDifferenceAsync(TelegramCommonPosition saved)
     {
         var response = await ReadCaptureAsync(() => _client.Updates_GetDifference(saved.Pts, saved.Date, saved.Qts, pts_limit: 128));
+        SignalFolderUpdates(response.OtherUpdates);
         if (_diagnostics is { } diagnostics)
             TelegramReplyDiagnostics.Common(diagnostics, response);
         return ReadDifference().Common(response, saved);

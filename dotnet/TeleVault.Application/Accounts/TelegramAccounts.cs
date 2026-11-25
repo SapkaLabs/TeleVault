@@ -338,6 +338,8 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
                 await _capture.ReceiveAsync(principal, plan.Authority, source, operation);
             if (plan.PolicyPending)
                 archive.TryApplyTelegramPolicy(plan.Authority);
+            if (plan.HasSelection && !plan.PolicyPending && source is ITelegramFolderSource folders)
+                await RefreshFoldersAsync(plan.Authority, folders, runtime);
             if (plan.HasSelection && runtime.NextReconciliationAt <= DateTimeOffset.UtcNow)
             {
                 archive.ScheduleTelegramReconciliation(plan.Authority);
@@ -379,6 +381,25 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
                 ElapsedMs: (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         }
         return true;
+    }
+
+    private async Task RefreshFoldersAsync(LiveCaptureAuthority authority, ITelegramFolderSource source, AccountRuntime runtime)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now < runtime.NextFolderAttempt)
+            return;
+        try
+        {
+            await source.RefreshFoldersAsync(now, page => archive.TryPublishTelegramFolders(authority, page));
+        }
+        catch (TelegramCaptureUnavailableException failure) when (failure.FloodWait)
+        {
+            DelayCapture(runtime, failure.RetryAt);
+        }
+        catch (Exception error) when (error is TelegramCaptureUnavailableException or InvalidDataException or DbException or TimeoutException)
+        {
+            runtime.NextFolderAttempt = error is TelegramCaptureUnavailableException unavailable ? unavailable.RetryAt : now.AddSeconds(10);
+        }
     }
 
     private async Task RunBulkTurnAsync(LiveCaptureAuthority authority, ITelegramAccountClient client, AccountRuntime runtime)
@@ -736,6 +757,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
         internal string? Phone { get; set; }
         internal DateTimeOffset LiveRetryAt { get; set; }
         internal DateTimeOffset NextLiveTurn { get; set; }
+        internal DateTimeOffset NextFolderAttempt { get; set; }
         internal DateTimeOffset NextReconciliationAt { get; set; } = DateTimeOffset.UtcNow.Add(ReconciliationInterval);
         internal int NextLiveStream { get; set; }
         internal int ForegroundTurns { get; set; }

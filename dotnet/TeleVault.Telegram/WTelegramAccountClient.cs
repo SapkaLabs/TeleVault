@@ -9,7 +9,7 @@ namespace TeleVault.Worker.Telegram;
 
 /// <summary>The qualified client for one authorization generation. Its owner serializes login commands.</summary>
 internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, ITelegramLiveSource, ITelegramHistorySource,
-    ITelegramOriginalSource, ITelegramDetailSource
+    ITelegramOriginalSource, ITelegramDetailSource, ITelegramFolderSource
 {
     private readonly Client _client;
     private readonly ProtectedTelegramSession _session;
@@ -45,6 +45,7 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
             {
                 FloodRetryThreshold = 0,
             };
+            _client.OnUpdates += ObserveFolderUpdates;
         }
         catch (WTException error)
         {

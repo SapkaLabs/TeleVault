@@ -168,4 +168,35 @@ public sealed class WTelegramAccountClientTests
         }, discovered.ToArray());
     }
 
+    [TestMethod]
+    public void FolderRefreshReevaluatesExplicitAndDynamicMembership()
+    {
+        var now = DateTime.UnixEpoch.AddDays(1);
+        var group = new Dialog { peer = new PeerChat { chat_id = 123 }, unread_count = 1 };
+        var muted = new Dialog { peer = new PeerChat { chat_id = 124 }, unread_count = 1,
+            notify_settings = new PeerNotifySettings { mute_until = now.AddMinutes(5) } };
+        var person = new Dialog { peer = new PeerUser { user_id = 123 }, unread_count = 1 };
+        var dialogs = new Messages_Dialogs
+        {
+            dialogs = [group, muted, person],
+            chats = new() { [123] = new Chat { id = 123 }, [124] = new Chat { id = 124 } },
+            users = new() { [123] = new User { id = 123 } },
+        };
+        var dynamic = new DialogFilter { id = 5, flags = DialogFilter.Flags.groups | DialogFilter.Flags.exclude_archived |
+            DialogFilter.Flags.exclude_read | DialogFilter.Flags.exclude_muted };
+        var explicitPeers = new DialogFilterChatlist { id = 8, include_peers = [new InputPeerUser(123, 456)], pinned_peers = [] };
+
+        var initial = WTelegramAccountClient.ReadFolderMemberships(dialogs, [dynamic, explicitPeers], now);
+        CollectionAssert.AreEqual(new[] { 5 }, initial[0].Folders.ToArray());
+        Assert.IsEmpty(initial[1].Folders);
+        CollectionAssert.AreEqual(new[] { 8 }, initial[2].Folders.ToArray());
+
+        group.folder_id = 1;
+        explicitPeers.include_peers = [new InputPeerChat(123)];
+        var changed = WTelegramAccountClient.ReadFolderMemberships(dialogs, [explicitPeers, dynamic], now.AddMinutes(5));
+        CollectionAssert.AreEqual(new[] { 8 }, changed[0].Folders.ToArray());
+        CollectionAssert.AreEqual(new[] { 5 }, changed[1].Folders.ToArray());
+        Assert.IsEmpty(changed[2].Folders);
+    }
+
 }

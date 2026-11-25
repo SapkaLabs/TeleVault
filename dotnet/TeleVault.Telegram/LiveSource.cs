@@ -11,6 +11,11 @@ internal interface ITelegramLiveSource
     Task<TelegramChannelRead?> ReadChannelAsync(TelegramPeer channel, int? saved, ImmutableArray<byte> peers);
 }
 
+internal interface ITelegramFolderSource
+{
+    Task RefreshFoldersAsync(DateTimeOffset now, Func<TelegramFolderPage, bool> publish);
+}
+
 internal sealed record TelegramChannelRead(TelegramDifferencePage<int> Page, ImmutableArray<byte> ProtectedPeers);
 
 internal sealed class TelegramCaptureUnavailableException(DateTimeOffset retryAt, bool floodWait = false) : IOException("Telegram live capture is unavailable.")
