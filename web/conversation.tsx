@@ -9,7 +9,7 @@ import { ChatMedia, type GalleryPosition } from "./shared-media";
 import { lightboxQueue, MediaLightbox, type LightboxSelection } from "./media-lightbox";
 import { useDisplayTime } from "./display-time";
 import { albumReactionRows, groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
-import { atTimelineBottom, canFollowNewest, deliverTimeline, unseenLabel, type TimelineLoadMode } from "./timeline-delivery";
+import { atTimelineBottom, canFollowNewest, deliverTimeline, refreshLoadedTimeline, unseenLabel, type TimelineLoadMode } from "./timeline-delivery";
 import { readerRequests } from "./reader-requests";
 import { adjacentMessage, MessageInfoPanel } from "./message-information";
 import { RichText, type TagLink } from "./rich-text";
@@ -137,47 +137,69 @@ export function Conversation({
 
   useEffect(() => {
     if (!active) return;
-    function read(page: TimelinePage, mode: TimelineLoadMode) {
+    function followingNewest(prior: Timeline | null) {
+      const frame = list.current;
+      const focused = frame?.contains(document.activeElement) ?? false;
+      return canFollowNewest(frame, prior?.newer ?? false, focused);
+    }
+
+    async function read(page: TimelinePage, mode: TimelineLoadMode) {
       const signal = requests.begin();
+      const readSince = seen.current;
       setFailure(null);
       if (mode !== "refresh") setLoading(true);
-      void loadTimeline(grant, scope, page, signal, seen.current ?? undefined, topic).then(received => {
-        if (signal.aborted || received.account !== scope.account || received.chat !== scope.chat) return;
-        const frame = list.current;
+
+      async function load(position: TimelinePage) {
+        signal.throwIfAborted();
+        const received = await loadTimeline(grant, scope, position, signal, readSince ?? undefined, topic);
+        if (received.account !== scope.account || received.chat !== scope.chat) throw new Error("Unexpected timeline scope.");
+        return received;
+      }
+
+      try {
+        const primary = await load(page);
+        if (signal.aborted) return;
         const prior = stateRef.current;
+        const topicChanged = prior !== null && (prior.topic ?? null) !== (primary.topic ?? null);
+        const deliveryMode = mode === "refresh" && topicChanged ? "replace" : mode;
+        const updated = prior && deliveryMode === "refresh" && (page.page !== "latest" || !followingNewest(prior))
+          ? await refreshLoadedTimeline(load, primary, prior) : primary;
+        if (signal.aborted) return;
+        const following = followingNewest(prior);
+        const received = page.page === "latest" && following ? primary : updated;
+        const frame = list.current;
         const deleted = deletedJumpTarget(received.rows, page, mode, prior === null && restoringEntry);
         if (deleted) remember(scope.account, deleted, true);
-        const focused = frame?.contains(document.activeElement) ?? false;
-        const delivery = deliverTimeline({ prior, received, page, mode, seen: seen.current,
-          following: canFollowNewest(frame, prior?.newer ?? false, focused) });
+        const delivery = deliverTimeline({ prior, received, page, mode: deliveryMode, seen: seen.current, following });
         restoration.current = delivery.keepPosition ? frame && readingPosition(frame)
           : !prior && restore && page.page === "around" ? { kind: "keep", key: keyOf(restore), offset: restore.offset }
           : page.page === "around" ? { kind: "focus", key: keyOf(page.anchor) } : { kind: "bottom" };
+        const markerChanged = (seen.current && keyOf(seen.current)) !== (readSince && keyOf(readSince));
         stateRef.current = delivery.timeline;
         setState(delivery.timeline);
         seen.current = delivery.seen;
-        setUnseen(delivery.unseen);
-      }).catch((error: unknown) => {
+        if (delivery.keepPosition && markerChanged) requests.queueRefresh();
+        else setUnseen(delivery.unseen);
+      } catch (error) {
         if (signal.aborted) return;
         if (error instanceof HttpError && error.status === 401) { lock(); return; }
         setFailure({ page, mode, message: error instanceof HttpError && error.status === 404
           ? "This archive location is unavailable." : "Could not load the conversation. Try again." });
-      }).finally(() => {
-        if (!requests.finish(signal)) return;
-        setLoading(false);
-        setCompleted(value => value + 1);
-      });
+      } finally {
+        if (requests.finish(signal)) {
+          setLoading(false);
+          setCompleted(value => value + 1);
+        }
+      }
     }
 
     function refresh() {
       const prior = stateRef.current;
       if (!prior) return;
       const frame = list.current;
-      const focused = frame?.contains(document.activeElement) ?? false;
-      const following = canFollowNewest(frame, prior.newer, focused);
       const visible = frame?.clientHeight ? readingPosition(frame) : null;
       const anchor = visible?.kind === "keep" ? prior.rows.find(row => keyOf(row.anchor) === visible.key)?.anchor : prior.rows[0]?.anchor;
-      read(following || !anchor ? { page: "latest" } : { page: "around", anchor }, "refresh");
+      void read(followingNewest(prior) || !anchor ? { page: "latest" } : { page: "around", anchor }, "refresh");
     }
 
     action.current = { read, refresh };
@@ -185,7 +207,7 @@ export function Conversation({
     else {
       const anchor = restore ? { chat: restore.chat, message: restore.message }
         : message === undefined ? null : { chat: scope.chat, message };
-      read(anchor ? { page: "around", anchor } : { page: "latest" }, "replace");
+      void read(anchor ? { page: "around", anchor } : { page: "latest" }, "replace");
     }
     return () => { action.current = null; requests.close(); };
   }, [grant, scope.account, scope.chat, lock, message, restore, restoringEntry, remember, requests, active, topic]);

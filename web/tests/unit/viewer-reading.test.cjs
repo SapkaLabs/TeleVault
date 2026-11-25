@@ -352,6 +352,35 @@ test("Timeline replay fills a captured gap across a migration and updates the ar
   assert.equal(earlierPage.timeline.older, false);
 });
 
+test("Timeline replay refreshes every loaded page with a bounded request around each uncovered anchor", async () => {
+  const { deliverTimeline, refreshLoadedTimeline } = await logic;
+  const anchor = message => ({ chat: 91, message });
+  const row = (message, text = `Captured ${message}`, state = "unavailable") => ({ anchor: anchor(message), text, media: [{ state }] });
+  const page = (rows, options = {}) => ({ account: 2, chat: 91, topic: 7, rows, oldest: anchor(12), newest: anchor(50),
+    older: true, newer: true, arrivals: 1, ...options });
+  const prior = page([17, 18, 25, 29, 31, 43].map(id => row(id)), { oldest: anchor(17), newest: anchor(43), older: false, newer: false });
+  const visible = page([row(31, "Edited near reader"), row(43), row(50)]);
+  const requested = [];
+  const received = await refreshLoadedTimeline(async query => {
+    requested.push(query);
+    return query.anchor.message === 17
+      ? page([row(12), row(17, "Edited in earlier page"), row(18, "Retained original", "available"), row(21), row(25)], { emoji: { smile: {} } })
+      : page([row(28), row(29, "Edited in middle page"), row(31, "Edited near reader")], { arrivals: 2 });
+  }, visible, prior);
+  assert.deepEqual(requested, [{ page: "around", anchor: anchor(17) }, { page: "around", anchor: anchor(29) }]);
+  const delivery = deliverTimeline({ prior, received, page: { page: "around", anchor: anchor(31) }, mode: "refresh",
+    following: false, seen: anchor(43) });
+  assert.deepEqual(delivery.timeline.rows.map(item => item.anchor.message), [17, 18, 21, 25, 28, 29, 31, 43]);
+  assert.equal(delivery.timeline.rows[0].text, "Edited in earlier page");
+  assert.equal(delivery.timeline.rows[1].media[0].state, "available");
+  assert.equal(delivery.timeline.rows[5].text, "Edited in middle page");
+  assert.deepEqual(delivery.timeline.emoji, { smile: {} });
+  assert.equal(delivery.keepPosition, true);
+  assert.equal(delivery.unseen, 2);
+  await assert.rejects(refreshLoadedTimeline(async () => page([row(17)], { topic: 9 }), visible, prior), /Unexpected timeline refresh scope/);
+  await assert.rejects(refreshLoadedTimeline(async () => page([row(18)]), visible, prior), /Timeline refresh omitted its anchor/);
+});
+
 test("Live commits wait for a selected timeline jump and coalesce into one refresh", async () => {
   const { readerRequests } = await logic;
   const requests = readerRequests();

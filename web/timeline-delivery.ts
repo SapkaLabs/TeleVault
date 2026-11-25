@@ -19,6 +19,24 @@ function compareAnchors(left: Anchor, right: Anchor, predecessor: Anchor["chat"]
   return left.chat - right.chat;
 }
 
+export async function refreshLoadedTimeline(load: (page: TimelinePage) => Promise<Timeline>, visible: Timeline, prior: Timeline) {
+  const rows = new Map(visible.rows.map(row => [keyOf(row.anchor), row]));
+  const emoji = { ...visible.emoji };
+  let latest = visible;
+  for (const { anchor } of prior.rows) {
+    const key = keyOf(anchor);
+    if (rows.has(key)) continue;
+    const page = await load({ page: "around", anchor });
+    if (page.account !== visible.account || page.chat !== visible.chat || (page.topic ?? null) !== (visible.topic ?? null))
+      throw new Error("Unexpected timeline refresh scope.");
+    for (const row of page.rows) rows.set(keyOf(row.anchor), row);
+    if (!rows.has(key)) throw new Error("Timeline refresh omitted its anchor.");
+    Object.assign(emoji, page.emoji);
+    latest = page;
+  }
+  return latest === visible ? visible : { ...latest, rows: [...rows.values()], emoji };
+}
+
 export function deliverTimeline({ prior, received, page, mode, following, seen }: {
   prior: Timeline | null; received: Timeline; page: TimelinePage; mode: TimelineLoadMode; following: boolean; seen: Anchor | null;
 }) {
