@@ -41,6 +41,7 @@ const logic = build({
       export * from "./shared-media";
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
+      export { createPreferenceRead } from "./reader-personal-settings";
       export * from "./archive-audio";
       export { issueArchivedMessageLink, jumpInCalendar, loadCalendar, loadChangeFeed, loadHistory, loadMessageInformation, loadPins, loadProfilePhotos, loadSharedMedia,
         mediaPreview, resolveArchivedMessageLink, resolveTelegramLink, searchArchive } from "./reader-api";
@@ -771,6 +772,37 @@ test("A local wallpaper uses raster bytes, theme contrast, preview actions and a
   assert.match(css, /\.wallpaper-sample > p:last-child\s*\{[^}]*background: var\(--selection\)/);
 });
 
+test("Personal settings can load and retry independently and a stale read cannot undo a saved wallpaper", async () => {
+  const { createPreferenceRead, plainWallpaper } = await logic;
+  const unavailable = [];
+  const applied = [];
+  const wallpaperReads = [];
+  const deadline = () => new AbortController().signal;
+  const wallpaper = createPreferenceRead(signal => {
+    const reply = Promise.withResolvers();
+    wallpaperReads.push({ signal, reply });
+    return reply.promise;
+  }, value => applied.push(["wallpaper", value]), () => unavailable.push("wallpaper"), deadline);
+  const notifications = createPreferenceRead(async () => ({ enabled: true }),
+    value => applied.push(["notifications", value]), () => unavailable.push("notifications"), deadline);
+
+  const first = wallpaper.read();
+  await notifications.read();
+  wallpaperReads[0].reply.reject(new Error("Wallpaper unavailable"));
+  await first;
+  assert.deepEqual(unavailable, ["wallpaper"]);
+  assert.deepEqual(applied, [["notifications", { enabled: true }]]);
+
+  const retry = wallpaper.read();
+  wallpaper.replace(plainWallpaper);
+  assert.equal(wallpaperReads[1].signal.aborted, true);
+  wallpaperReads[1].reply.resolve({ kind: "dots", mime: null, image: null });
+  await retry;
+  assert.deepEqual(applied, [["notifications", { enabled: true }], ["wallpaper", plainWallpaper]]);
+  wallpaper.close();
+  notifications.close();
+});
+
 test("Notifications require consent, keep committed events scoped and redact the delivered alert", async () => {
   const { readerNotifications, requestReaderNotifications } = await logic;
   let permission = "default";
@@ -825,6 +857,46 @@ test("Notifications require consent, keep committed events scoped and redact the
   subscriber.committed({ ...event, account: 3 });
   assert.equal(unavailable, 1);
   assert.equal(requested, 1);
+});
+
+test("Notification permission and close failures stay inside the browser boundary", async () => {
+  const { readerNotifications, requestReaderNotifications } = await logic;
+  let brokenPermission = false;
+  let brokenClose = false;
+  let hidden = true;
+  let unavailable = 0;
+  let shown = 0;
+  let closed = 0;
+  const service = {
+    permission() { if (brokenPermission) throw new Error("Permission unavailable"); return "granted"; },
+    request() { assert.fail("Permission should not be requested during replay"); },
+    hidden: () => hidden,
+    show() { shown++; return { close() { if (brokenClose) throw new Error("Close unavailable"); closed++; } }; },
+  };
+  const subscriber = readerNotifications(service, () => { unavailable++; }, () => 0);
+  const event = { resource: "archive", account: 2 };
+  subscriber.configure(2, true);
+  brokenPermission = true;
+  assert.doesNotThrow(() => subscriber.committed(event));
+  assert.equal(unavailable, 1);
+  assert.equal(await requestReaderNotifications(service), "unavailable");
+  brokenPermission = false;
+  subscriber.committed(event);
+  assert.equal(shown, 1);
+  hidden = false;
+  subscriber.visibilityChanged();
+  subscriber.visibilityChanged();
+  assert.equal(closed, 1);
+
+  subscriber.configure(3, true);
+  hidden = true;
+  subscriber.committed({ ...event, account: 3 });
+  assert.equal(shown, 2);
+  brokenClose = true;
+  assert.doesNotThrow(() => subscriber.configure(null, false));
+  assert.equal(unavailable, 2);
+  subscriber.committed({ ...event, account: 3 });
+  assert.equal(shown, 2);
 });
 
 test("Lightbox admits scoped originals, supports arrow navigation, and restores focus", async () => {

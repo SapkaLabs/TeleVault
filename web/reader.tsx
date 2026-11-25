@@ -30,6 +30,7 @@ import { ArchiveChanges } from "./archive-changes";
 import { ChatExportDialog } from "./chat-export";
 import { plainWallpaper, WallpaperSettings } from "./reader-wallpaper";
 import { browserNotificationService, readerNotifications, requestReaderNotifications } from "./reader-notifications";
+import { useReaderPreference } from "./reader-personal-settings";
 import { appendChatRoster, refreshChatRoster } from "./chat-roster";
 import { ArchivedChatsEntry, ChatFolderTabs, ChatListBack } from "./chat-folder-navigation";
 import { coalescedReaderRead, readerRequests } from "./reader-requests";
@@ -149,13 +150,14 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [wallpaper, setWallpaper] = useState<Wallpaper | null>(null);
-  const [notifications, setNotifications] = useState<boolean | null>(null);
+  const wallpaperPreference = useReaderPreference(grant, loadWallpaper, lock);
+  const notificationPreference = useReaderPreference(grant, loadNotifications, lock);
+  const wallpaper = wallpaperPreference.value;
+  const notifications = notificationPreference.value?.enabled ?? null;
   const [statisticsPreference, setStatisticsPreference] = useState<StatisticsPreference>({ hide_menu: false, refresh_minutes: 0 });
   const [openedSettings, setSettings] = useRouteOverlay<{ section: ViewerSetting; trigger: HTMLButtonElement | null }>(route);
   const settings = openedSettings?.section;
   const [settingsSave, setSettingsSave] = useState(false);
-  const [settingsLoadError, setSettingsLoadError] = useState("");
   const [settingsError, setSettingsError] = useState("");
   const [notificationUnavailable, setNotificationUnavailable] = useState(false);
   const [notificationService] = useState(browserNotificationService);
@@ -209,7 +211,6 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
             failures = 0;
             setSequence(event.cursor.sequence);
             setTick(value => value + 1);
-            notificationDelivery.committed(event);
             if (event.resource !== "work") {
               const account = event.account;
               setViewerChanges(previous => ({
@@ -218,6 +219,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
                   Math.max(previous.global, previous.accounts.get(account) ?? 0) + 1),
               }));
             }
+            notificationDelivery.committed(event);
           },
         });
       } catch (failure) {
@@ -250,20 +252,9 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   }, [grant, lock, retry]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    setSettingsLoadError("");
-    void Promise.all([loadWallpaper(grant, signal), loadNotifications(grant, signal)]).then(([wallpaper, notifications]) => {
-      if (signal.aborted) return;
-      setWallpaper(wallpaper);
-      setNotifications(notifications.enabled);
-    }).catch((failure: unknown) => {
-      if (signal.aborted) return;
-      if (isLocked(failure)) lock();
-      else setSettingsLoadError("Could not load the saved settings.");
-    });
-    return () => controller.abort();
-  }, [grant, lock, retry]);
+    document.addEventListener("visibilitychange", notificationDelivery.visibilityChanged);
+    return () => document.removeEventListener("visibilitychange", notificationDelivery.visibilityChanged);
+  }, [notificationDelivery]);
 
   useEffect(() => {
     const read = coalescedReaderRead(signal => loadDashboard(grant, signal), sample => {
@@ -310,7 +301,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
     setSettingsError("");
     try {
       await writeReaderPersonalSetting(grant, { kind: "wallpaper", value });
-      setWallpaper(value);
+      wallpaperPreference.replace(value);
       setSettings(null);
     } catch (failure: unknown) {
       if (isLocked(failure)) lock();
@@ -332,7 +323,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
         }
       }
       await writeReaderPersonalSetting(grant, { kind: "notifications", value: { enabled } });
-      setNotifications(enabled);
+      notificationPreference.replace({ enabled });
       setNotificationUnavailable(false);
     } catch (failure: unknown) {
       if (isLocked(failure)) lock();
@@ -341,6 +332,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   }
 
   const permission = notificationService.permission();
+  const savedPreference = settings === "wallpaper" ? wallpaperPreference : notificationPreference;
   const workspaceClass = viewer ? "archive viewer-shell" : "archive workspace-shell";
   return <main className={workspaceClass} data-theme={preferences?.theme ?? "system"}
     data-chat-open={viewer && (route.chat !== null || route.statistics || route.changes) && account !== undefined} data-search-open={viewer && route.search !== null}>
@@ -418,12 +410,13 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
       </div>)}
     {viewer && openedSettings && <ReaderSettingsDialog title={settings === "wallpaper" ? "Themes and wallpaper" : "Notifications"}
       trigger={openedSettings.trigger} close={() => setSettings(null)}>
-      {settingsLoadError && <p role="alert" className="error">{settingsLoadError}
-        <button type="button" className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
+      {savedPreference.failed && <p role="alert" className="error">
+        {settings === "wallpaper" ? "Could not load the saved wallpaper." : "Could not load the notification preference."}
+        <button type="button" className="quiet" onClick={savedPreference.retry}>Retry</button></p>}
       {settings === "wallpaper" && <>
         <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
         {wallpaper ? <WallpaperSettings saved={wallpaper} saving={settingsSave} save={value => void saveWallpaper(value)} />
-          : !settingsLoadError && <p className="note" role="status">Loading wallpaper…</p>}
+          : !wallpaperPreference.failed && <p className="note" role="status">Loading wallpaper…</p>}
       </>}
       {settings === "notifications" && <>
         <p>While this tab is hidden, receive a notification when the open account archive changes. Alerts omit names and message content.</p>
@@ -435,7 +428,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
             onClick={() => void chooseNotifications(true)}>{notifications && permission === "default" ? "Allow in this browser" : "Enable browser notifications"}</button>
           <button type="button" className="quiet" disabled={!notifications || settingsSave} onClick={() => void chooseNotifications(false)}>Turn off</button>
         </div>}
-        {notifications === null && !settingsLoadError && <p role="status">Loading notification preference…</p>}
+        {notifications === null && !notificationPreference.failed && <p role="status">Loading notification preference…</p>}
         <p className="note">In-app updates stay on.</p>
       </>}
       {settingsError && <p role="alert" className="error">{settingsError}</p>}

@@ -10,7 +10,10 @@ type NotificationService = {
 
 export function browserNotificationService(): NotificationService {
   return {
-    permission: () => typeof Notification === "undefined" ? "unavailable" : Notification.permission,
+    permission: () => {
+      try { return typeof Notification === "undefined" ? "unavailable" : Notification.permission; }
+      catch { return "unavailable"; }
+    },
     request: () => typeof Notification === "undefined" ? Promise.resolve("unavailable") : Notification.requestPermission(),
     hidden: () => document.visibilityState === "hidden",
     show: (title, options) => new Notification(title, options),
@@ -18,9 +21,10 @@ export function browserNotificationService(): NotificationService {
 }
 
 export async function requestReaderNotifications(service: Pick<NotificationService, "permission" | "request">) {
-  const current = service.permission();
-  if (current !== "default") return current;
-  try { return await service.request(); }
+  try {
+    const current = service.permission();
+    return current === "default" ? await service.request() : current;
+  }
   catch { return "unavailable" as const; }
 }
 
@@ -29,29 +33,39 @@ export function readerNotifications(service: NotificationService, unavailable: (
   let active = false;
   let last = -Infinity;
   let visible: ReturnType<NotificationService["show"]> | null = null;
+  function closeVisible() {
+    const previous = visible;
+    visible = null;
+    previous?.close();
+  }
+
   return {
     configure(scope: ChatScope["account"] | null, enabled: boolean) {
-      if (account !== scope || active && !enabled) {
-        visible?.close();
-        visible = null;
-        last = -Infinity;
-      }
+      const reset = account !== scope || active && !enabled;
       account = scope;
       active = enabled;
+      if (reset) {
+        last = -Infinity;
+        try { closeVisible(); }
+        catch { unavailable(); }
+      }
     },
     committed(change: ArchiveNotification) {
-      if (!active || account === null || change.account !== account || change.resource !== "archive" ||
-          !service.hidden() || service.permission() !== "granted") return;
-      const time = now();
-      if (time - last < 20_000) return;
-      last = time;
+      if (!active || account === null || change.account !== account || change.resource !== "archive") return;
       try {
-        visible?.close();
+        if (!service.hidden() || service.permission() !== "granted") return;
+        const time = now();
+        if (time - last < 20_000) return;
+        last = time;
+        closeVisible();
         visible = service.show("TeleVault", { body: "An archive you’re viewing has changed.", tag: "televault-archive-change" });
-      } catch {
-        visible = null;
-        unavailable();
       }
+      catch { unavailable(); }
+    },
+    visibilityChanged() {
+      if (!visible) return;
+      try { if (!service.hidden()) closeVisible(); }
+      catch { unavailable(); }
     },
   };
 }

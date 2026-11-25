@@ -109,7 +109,10 @@ export function WallpaperSettings({ saved, saving, save }: {
     {error && <p role="alert" className="error">{error}</p>}
     <div className="wallpaper-actions">
       <button type="button" className="primary" disabled={reading || saving} onClick={() => save(draft)}>Apply wallpaper</button>
-      <button type="button" className="quiet" disabled={saving} onClick={() => save(plainWallpaper)}>Reset wallpaper</button>
+      <button type="button" className="quiet" disabled={saving} onClick={() => {
+        choose("plain");
+        save(plainWallpaper);
+      }}>Reset wallpaper</button>
     </div>
   </section>;
 }
