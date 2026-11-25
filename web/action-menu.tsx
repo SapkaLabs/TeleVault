@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { viewerKey } from "./viewer-keys";
 
 const enabledMenuItem = "[role='menuitem']:not(:disabled):not([aria-disabled='true'])";
 
@@ -35,7 +36,7 @@ export function ActionMenu({ label, children, description }: { label: string; ch
   return <div ref={root} className="action-menu" onBlur={event => {
     if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) setOpen(false);
   }} onKeyDown={event => {
-    if (!open || event.defaultPrevented) return;
+    if (!open || !viewerKey(event)) return;
     const items = Array.from(panel.current?.querySelectorAll<HTMLElement>(enabledMenuItem) ?? []);
     const action = menuKey(event.key, items.findIndex(item => item === document.activeElement), items.length);
     if (action === null) return;
@@ -49,7 +50,7 @@ export function ActionMenu({ label, children, description }: { label: string; ch
     <button ref={button} className="quiet" type="button" aria-haspopup="menu" aria-expanded={open}
       data-route-focus={label} aria-controls={open ? id : undefined}
       onClick={() => { focusLast.current = false; setOpen(value => !value); }} onKeyDown={event => {
-        if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        if (!open && viewerKey(event) && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
           event.preventDefault();
           focusLast.current = event.key === "ArrowUp";
           setOpen(true);

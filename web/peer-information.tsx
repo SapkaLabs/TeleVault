@@ -7,6 +7,7 @@ import { loadPeerInformation, loadProfilePhotos, type Anchor, type PeerInformati
   type ProfilePhotoContinuation, type ProfilePhotos } from "./reader-api";
 import { ReaderSettingsDialog } from "./reader-settings";
 import { peerKind } from "./timeline-groups";
+import { viewerKey } from "./viewer-keys";
 
 type ProfileScope = { grant: BrowserGrant; scope: ChatScope; message?: number; lock: () => void };
 
@@ -131,7 +132,7 @@ function ProfilePhotoHistory({ grant, scope, message, lock, name }: ProfileScope
     if (destination.load) setContinuation(next);
   }
   return <div className="photo-history" onKeyDown={event => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (!viewerKey(event) || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
     event.preventDefault();
     move(event.key === "ArrowLeft" ? -1 : 1);
   }}>

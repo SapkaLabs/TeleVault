@@ -460,7 +460,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   const [visitedFeeds, setVisitedFeeds] = useState<{ account?: ChangeFeedView; chat?: ChangeFeedView }>({});
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const [expandedTranscripts, setExpandedTranscripts] = useState(new Set<ChatScope["chat"]>());
-  const [exportChat, setExportChat] = useState<ChatScope["chat"] | null>(null);
+  const [exportChat, setExportChat] = useState<{ chat: ChatScope["chat"]; trigger: HTMLButtonElement } | null>(null);
   useEffect(() => { setExportChat(null); }, [chat]);
   const list = useRef<HTMLElement>(null);
   const nextPage = useRef<HTMLButtonElement>(null);
@@ -659,7 +659,11 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
             <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>
             <ChangedMessageMenuLinks scope={scope} back={conversationPath} grant={grant} navigate={navigate} lock={lock} sequence={tick} />
             {!hideStatistics && <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>}
-            <button type="button" role="menuitem" onClick={() => setExportChat(scope.chat)}>Export chat</button>
+            <button type="button" role="menuitem" onClick={event => {
+              const item = event.currentTarget;
+              const trigger = item.closest(".action-menu")?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']") ?? item;
+              setExportChat({ chat: scope.chat, trigger });
+            }}>Export chat</button>
             <button type="button" role="menuitem" onClick={() => setExpandedTranscripts(current => {
               const next = new Set(current);
               if (next.has(scope.chat)) next.delete(scope.chat);
@@ -682,7 +686,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
             resize={width => resize("details", width)} />}
           openChat={chatId => navigate(viewerPath(account, chatId, undefined, folder))}
-          openExport={() => setExportChat(scope.chat)}
+          openExport={trigger => setExportChat({ chat: scope.chat, trigger })}
           openChanges={() => navigate(changeFeedPath(account, scope.chat, folder))}
           openGallery={() => navigate(sharedMediaPath(conversationPath))} closeGallery={() => navigate(conversationPath)}
           openTopic={id => navigate(viewerPath(account, scope.chat, { kind: "topics", id }, folder))}
@@ -694,8 +698,9 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           openMessage={(anchor, keepTopic) => navigate(messageInTopic(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder),
             keepTopic && anchor.chat === chat ? topic : undefined))} />
       </div>}
-      {scope && exportChat === scope.chat && !search && !filter && !statistics && !changes &&
-        <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} close={() => setExportChat(null)} />}
+      {scope && exportChat?.chat === scope.chat && !search && !filter && !statistics && !changes &&
+        <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} trigger={exportChat.trigger}
+          close={() => setExportChat(null)} />}
       {filterView && <div hidden={!filterActive}>
         <ChangedMessages key={`${filterView.chat}:${filterView.kind}`} grant={grant} scope={{ account, chat: filterView.chat }}
           folder={filterView.folder} back={filterView.back} lock={lock} navigate={navigate} sequence={tick} kind={filterView.kind}

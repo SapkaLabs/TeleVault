@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import {
   keyOf, loadTimeline,
@@ -26,6 +26,7 @@ import { DetailRecovery } from "./detail-recovery";
 import { copyEmojiAsText } from "./custom-emoji";
 import { AccountIdentity } from "./dashboard";
 import { deletedJumpTarget, deletedMessageKey, type DeletedMessageExpansions } from "./deleted-message-expansion";
+import { timelineKey, viewerKey } from "./viewer-keys";
 
 type Context =
   | { kind: "details" }
@@ -76,7 +77,7 @@ export function Conversation({
   openMessage: (anchor: Anchor, keepTopic?: boolean) => void;
   openRecording: (anchor: Anchor, recording: number, keepTopic?: boolean) => void;
   openChat: (chat: ChatScope["chat"]) => void;
-  openExport: () => void;
+  openExport: (trigger: HTMLButtonElement) => void;
   openChanges: () => void;
   openTopic: (id: number) => void;
   openAllMessages: () => void;
@@ -241,6 +242,25 @@ export function Conversation({
   function open(section: Context, trigger: HTMLElement) {
     returnFocus.current = trigger;
     setContext(section);
+  }
+
+  function selectMessageWithKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (!viewerKey(event) || (event.key !== "ArrowUp" && event.key !== "ArrowDown" && event.key !== "Enter")) return;
+    const frame = event.currentTarget;
+    const rows = Array.from(frame.querySelectorAll<HTMLElement>("[data-message]"));
+    const visibleKey = event.target === frame ? readingPosition(frame)?.key : undefined;
+    const navigation = timelineKey(event, rows, rows.findIndex(row => row.dataset.message === visibleKey));
+    if (!navigation) return;
+    const row = rows[navigation.index];
+    if (!row) return;
+    event.preventDefault();
+    if (navigation.kind === "focus") {
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "nearest" });
+    } else {
+      const message = state?.rows.find(item => keyOf(item.anchor) === row.dataset.message);
+      if (message) open({ kind: "message", key: message.anchor }, row);
+    }
   }
 
   function close() {
@@ -431,7 +451,8 @@ export function Conversation({
           {visibleTime === null ? "Jump to date" : label(visibleTime)}
         </button>
       </div>}
-      <div className="timeline" ref={list} tabIndex={0} aria-label="Message timeline" aria-busy={loading} onScroll={followReadingPosition}>
+      <div className="timeline" ref={list} tabIndex={0} aria-label="Message timeline" aria-busy={loading}
+        onScroll={followReadingPosition} onKeyDown={selectMessageWithKey}>
         {state?.older && first && <button className="quiet page-messages" disabled={loading}
           onClick={() => go({ page: "before", anchor: first.anchor }, "before")}>Load earlier messages</button>}
         {state && !state.older && first && <p className="note timeline-boundary">Start of retained history. Earlier Telegram messages may be unavailable.</p>}
@@ -470,9 +491,10 @@ export function Conversation({
         cancel={cancelCalendar} jump={jumpToCalendarResult} />}
     </section>
     {context && <aside id="viewer-details" className="reader-context" aria-label="Conversation context" onKeyDown={event => {
-      if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); close(); }
-      if (context.kind !== "message" || event.target instanceof HTMLInputElement ||
-          event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      if (!viewerKey(event)) return;
+      if (event.key === "Escape") { event.preventDefault(); close(); return; }
+      if (context.kind !== "message" || (event.key !== "ArrowUp" && event.key !== "ArrowDown") ||
+          (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input, textarea, select, video, audio")))) return;
       event.preventDefault();
       selectInfo(event.key === "ArrowUp" ? previousInfo : nextInfo);
     }}>
@@ -500,7 +522,7 @@ export function Conversation({
           <dt>Selection revision</dt><dd>Desired {state.summary.desired_revision} · Applied {state.summary.applied_revision}</dd>
         </dl>
         {active && state.summary.selected && <DetailRecovery key={`${scope.account}/${scope.chat}`} grant={grant} scope={scope} lock={lock} />}
-        <button className="quiet" type="button" onClick={openExport}>Export chat</button>
+        <button className="quiet" type="button" onClick={event => openExport(event.currentTarget)}>Export chat</button>
         <button className="quiet" type="button" onClick={openChanges}>What changed in this chat</button>
       </>}
       {active && context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence}

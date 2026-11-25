@@ -4,6 +4,7 @@ import { mediaUrl } from "./media";
 import { type Anchor, type GalleryItem, type Media } from "./reader-api";
 import { type ChatScope } from "./protocol";
 import { RichText, type TagLink } from "./rich-text";
+import { activateModal, cancelModal, handleModalKeys, viewerKey } from "./viewer-keys";
 
 export type LightboxSelection = { items: GalleryItem[]; index: number; trigger: HTMLButtonElement };
 
@@ -20,21 +21,10 @@ export function lightboxQueue(items: GalleryItem[], selected: number) {
 
 export function lightboxKey(key: string, index: number, length: number) {
   switch (key) {
-    case "Escape": return { kind: "close" } as const;
-    case "ArrowLeft": return { kind: "select", index: Math.max(0, index - 1) } as const;
-    case "ArrowRight": return { kind: "select", index: Math.min(length - 1, index + 1) } as const;
+    case "ArrowLeft": return Math.max(0, index - 1);
+    case "ArrowRight": return Math.min(length - 1, index + 1);
     default: return null;
   }
-}
-
-export function activateModal(dialog: Pick<HTMLDialogElement, "showModal" | "close" | "open">,
-  closer: Pick<HTMLButtonElement, "focus">, trigger: Pick<HTMLButtonElement, "focus" | "isConnected"> | null) {
-  dialog.showModal();
-  closer.focus();
-  return () => {
-    if (dialog.open) dialog.close();
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-  };
 }
 
 export function MediaLightbox({ account, selection, close, show, tagLink }: {
@@ -60,16 +50,16 @@ export function MediaLightbox({ account, selection, close, show, tagLink }: {
   const source = mediaUrl(account, media.id, true);
 
   function keys(event: KeyboardEvent<HTMLDialogElement>) {
-    if (event.key !== "Escape" && event.target instanceof HTMLMediaElement) return;
-    const action = lightboxKey(event.key, index, total);
-    if (!action) return;
+    handleModalKeys(event);
+    if (!viewerKey(event) || event.target instanceof HTMLMediaElement) return;
+    const next = lightboxKey(event.key, index, total);
+    if (next === null) return;
     event.preventDefault();
-    if (action.kind === "close") close();
-    else setIndex(action.index);
+    setIndex(next);
   }
 
   return <dialog ref={frame} className="media-lightbox" aria-labelledby="media-lightbox-title" onKeyDown={keys}
-    onCancel={event => { event.preventDefault(); close(); }}>
+    onCancel={event => cancelModal(event, close)}>
     <header>
       <h2 id="media-lightbox-title">{title}</h2>
       <button className="quiet" type="button" ref={closer} onClick={close}>Close preview</button>

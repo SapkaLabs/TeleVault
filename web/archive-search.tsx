@@ -5,6 +5,7 @@ import { useDisplayTime } from "./display-time";
 import { isSearchTag, type TagScope, type TagSearch } from "./search-tag";
 import { readerRequests } from "./reader-requests";
 import { mergeSearchPage, refreshSearchResults, type SearchPage } from "./search-results";
+import { viewerKey } from "./viewer-keys";
 
 const matchCount = (count: number) => count > 1000 ? "1,000+" : count.toLocaleString();
 const looksLikeLink = (value: string) => /^(?:https?:\/\/)?(?:t\.me|telegram\.me)\//i.test(value);
@@ -129,6 +130,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
   }, [active, query, tick, completed, requests]);
 
   return <section className="search-panel" aria-label="Search results" ref={resultsPanel} onKeyDown={event => {
+    if (!viewerKey(event)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       back();

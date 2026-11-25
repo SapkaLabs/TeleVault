@@ -47,6 +47,7 @@ const logic = build({
       export { viewerVersionChanged } from "./viewer-version";
       export * from "./custom-emoji";
       export { menuKey } from "./action-menu";
+      export * from "./viewer-keys";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -465,7 +466,7 @@ test("Notifications require consent, keep committed events scoped and redact the
   assert.equal(requested, 1);
 });
 
-test("Lightbox admits scoped originals, supports arrow and Escape intent, and restores focus", async () => {
+test("Lightbox admits scoped originals, supports arrow navigation, and restores focus", async () => {
   const { activateModal, lightboxKey, lightboxQueue, MediaLightbox, viewerPath } = await logic;
   const item = (id, kind, state, preview) => ({
     anchor: { chat: 91, message: id + 10 }, media: { id, kind, state, preview, name: `Proof ${id}` },
@@ -478,9 +479,8 @@ test("Lightbox admits scoped originals, supports arrow and Escape intent, and re
   const queue = lightboxQueue(rows, 4);
   assert.deepEqual(queue.items.map(row => row.media.id), [1, 4]);
   assert.equal(queue.index, 1);
-  assert.deepEqual(lightboxKey("ArrowLeft", 1, 2), { kind: "select", index: 0 });
-  assert.deepEqual(lightboxKey("ArrowRight", 1, 2), { kind: "select", index: 1 });
-  assert.deepEqual(lightboxKey("Escape", 1, 2), { kind: "close" });
+  assert.equal(lightboxKey("ArrowLeft", 1, 2), 0);
+  assert.equal(lightboxKey("ArrowRight", 1, 2), 1);
   assert.equal(lightboxKey("Tab", 1, 2), null);
 
   const calls = [];
@@ -501,6 +501,67 @@ test("Lightbox admits scoped originals, supports arrow and Escape intent, and re
   assert.match(markup, /Caption &lt;retained&gt;/);
   assert.match(markup, />Show in chat</);
   assert.match(markup, /\/api\/v1\/accounts\/2\/media\/4/);
+});
+
+test("A modal wraps Tab at its visible endpoints and reserves Escape for its own dismissal", async () => {
+  const { cancelModal, handleModalKeys, viewerKey } = await logic;
+  const document = { activeElement: null, defaultView: { getComputedStyle: element => ({ visibility: element.visibility }) } };
+  const calls = [];
+  const element = (id, { rendered = true, visibility = "visible", tabIndex = 0 } = {}) => ({
+    id, visibility, tabIndex, getClientRects: () => rendered ? [{}] : [],
+    focus() { document.activeElement = this; calls.push(id); },
+  });
+  const stops = [element("closed details", { rendered: false }), element("close"), element("entry"),
+    element("confirm"), element("offscreen", { visibility: "hidden" }), element("programmatic", { tabIndex: -1 })];
+  const dialog = { ownerDocument: document, querySelectorAll: () => stops, contains: focused => stops.includes(focused) };
+  const press = (key, target, options = {}) => {
+    document.activeElement = target;
+    return { key, currentTarget: dialog, target,
+      altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, defaultPrevented: false, nativeEvent: { isComposing: false },
+      preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }, ...options };
+  };
+  const into = press("Tab", stops[3]);
+  handleModalKeys(into);
+  assert.deepEqual(calls, ["close"]);
+  assert.equal(into.defaultPrevented, true);
+  const back = press("Tab", stops[1], { shiftKey: true });
+  handleModalKeys(back);
+  assert.deepEqual(calls, ["close", "confirm"]);
+  const between = press("Tab", stops[2]);
+  handleModalKeys(between);
+  assert.equal(between.defaultPrevented, false);
+  const escape = press("Escape", stops[2]);
+  handleModalKeys(escape);
+  assert.equal(escape.stopped, true);
+  assert.equal(escape.defaultPrevented, false);
+  const cancel = press("native cancel", stops[2]);
+  cancelModal(cancel, () => calls.push("dismiss inner modal"));
+  if (!cancel.stopped) calls.push("dismiss parent");
+  assert.equal(cancel.defaultPrevented, true);
+  assert.deepEqual(calls, ["close", "confirm", "dismiss inner modal"]);
+  const alreadyHandled = press("Escape", stops[2], { defaultPrevented: true });
+  handleModalKeys(alreadyHandled);
+  assert.equal(alreadyHandled.stopped, undefined);
+  for (const modifier of ["altKey", "ctrlKey", "metaKey", "shiftKey"]) {
+    assert.equal(viewerKey(press("ArrowLeft", stops[2], { [modifier]: true })), false);
+  }
+  assert.equal(viewerKey(press("ArrowUp", stops[2], { nativeEvent: { isComposing: true } })), false);
+  assert.equal(viewerKey(press("PageDown", stops[2], { shiftKey: true }), true), true);
+});
+
+test("Timeline keyboard selection starts at the visible message and leaves controls and editing alone", async () => {
+  const { timelineKey } = await logic;
+  const currentTarget = {};
+  const rows = [{}, {}, {}];
+  const press = (key, target, modifiers = {}) => ({ key, target, currentTarget, defaultPrevented: false,
+    altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, nativeEvent: { isComposing: false }, ...modifiers });
+  assert.deepEqual(timelineKey(press("ArrowDown", currentTarget), rows, 1), { kind: "focus", index: 1 });
+  assert.deepEqual(timelineKey(press("ArrowUp", rows[1]), rows, -1), { kind: "focus", index: 0 });
+  assert.deepEqual(timelineKey(press("ArrowDown", rows[2]), rows, -1), { kind: "focus", index: 2 });
+  assert.deepEqual(timelineKey(press("Enter", rows[1]), rows, -1), { kind: "details", index: 1 });
+  assert.equal(timelineKey(press("Enter", { tagName: "BUTTON" }), rows, -1), null);
+  assert.equal(timelineKey(press("ArrowUp", { tagName: "INPUT" }), rows, -1), null);
+  assert.equal(timelineKey(press("ArrowDown", rows[1], { shiftKey: true }), rows, -1), null);
 });
 
 test("One audio queue keeps its original tracks, separates speeds, and releases media on scope change", async () => {

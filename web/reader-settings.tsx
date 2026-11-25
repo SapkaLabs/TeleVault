@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { activateModal } from "./media-lightbox";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { activateModal, cancelModal, handleModalKeys } from "./viewer-keys";
 import { HttpError, type BrowserGrant } from "./protocol";
 import { loadPreferences, loadSqliteRuntime, loadStorage, savePreference, theme, writeReaderPersonalSetting, type Preferences, type SqliteRuntime, type Storage } from "./reader-api";
 import { formattedBytes } from "./archive-statistics";
@@ -9,15 +9,15 @@ export function ReaderSettingsDialog({ title, close, trigger, children }: {
 }) {
   const frame = useRef<HTMLDialogElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
+  const headingId = useId();
   useLayoutEffect(() => {
     const dialog = frame.current;
     const button = closer.current;
     if (dialog && button) return activateModal(dialog, button, trigger);
   }, [trigger]);
-  return <dialog className="chat-export-dialog reader-settings-dialog" ref={frame} aria-labelledby="reader-settings-title"
-    onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}
-    onCancel={event => { event.preventDefault(); close(); }}>
-    <header><h2 id="reader-settings-title">{title}</h2><button ref={closer} className="quiet" type="button" onClick={close}>Close</button></header>
+  return <dialog className="chat-export-dialog reader-settings-dialog" ref={frame} aria-labelledby={headingId} onKeyDown={handleModalKeys}
+    onCancel={event => cancelModal(event, close)}>
+    <header><h2 id={headingId}>{title}</h2><button ref={closer} className="quiet" type="button" onClick={close}>Close</button></header>
     {children}
   </dialog>;
 }

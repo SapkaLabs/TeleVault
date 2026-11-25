@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import { z } from "zod/mini";
 import { useDisplayTime } from "./display-time";
 import { auth, HttpError, request, type BrowserGrant, type ChatScope } from "./protocol";
+import { activateModal, cancelModal, handleModalKeys } from "./viewer-keys";
 
 const formatType = z.enum(["json", "html_zip"]);
 type ExportFormat = z.infer<typeof formatType>;
@@ -72,11 +73,13 @@ function exportError(failure: unknown, operation: "options" | "stage" | "downloa
     : "Could not contact the archive worker. Try again.";
 }
 
-export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, now = Date.now }: {
-  grant: BrowserGrant; scope: ChatScope; mediaReady: boolean; close: () => void; signIn: () => void; now?: () => number;
+export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, trigger, now = Date.now }: {
+  grant: BrowserGrant; scope: ChatScope; mediaReady: boolean; close: () => void; signIn: () => void;
+  trigger: HTMLButtonElement; now?: () => number;
 }) {
   const { zone, day } = useDisplayTime();
   const dialog = useRef<HTMLDialogElement>(null);
+  const closer = useRef<HTMLButtonElement>(null);
   const operation = useRef<AbortController>(null);
   const [options, setOptions] = useState<Awaited<ReturnType<typeof loadOptions>> | null>(null);
   const [dates, setDates] = useState<Dates>(() => chatExportDefaults(null, now(), day));
@@ -96,9 +99,8 @@ export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, now 
 
   useLayoutEffect(() => {
     const element = dialog.current;
-    element?.showModal();
-    return () => { if (element?.open) element.close(); };
-  }, []);
+    if (element) return activateModal(element, closer.current, trigger);
+  }, [trigger]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -180,11 +182,9 @@ export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, now 
     close();
   }
 
-  return <dialog ref={dialog} className="chat-export-dialog" aria-labelledby="chat-export-title" onCancel={event => {
-    event.preventDefault();
-    dismiss();
-  }}>
-    <header><h2 id="chat-export-title">Export chat</h2><button type="button" className="quiet" onClick={dismiss}>{pending ? "Cancel" : "Close"}</button></header>
+  return <dialog ref={dialog} className="chat-export-dialog" aria-labelledby="chat-export-title" onKeyDown={handleModalKeys}
+    onCancel={event => cancelModal(event, dismiss)}>
+    <header><h2 id="chat-export-title">Export chat</h2><button ref={closer} type="button" className="quiet" onClick={dismiss}>{pending ? "Cancel" : "Close"}</button></header>
     {!options && !error && <p role="status">Loading export options…</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {error && !options && <button type="button" className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button>}

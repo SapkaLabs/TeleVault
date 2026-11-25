@@ -6,6 +6,7 @@ import { keyOf, loadChanged, loadHistoryCounts, type ChangedPage, type HistoryCo
 import { changedMessagesPath, viewerPath, type ChatFolder } from "./reader-route";
 import { ObservationHistory } from "./reader-context";
 import { readerRequests } from "./reader-requests";
+import { viewerKey } from "./viewer-keys";
 
 type ResultOptions = {
   grant: BrowserGrant; folder: ChatFolder; sequence: number; mediaReady: boolean; lock: () => void; navigate: Navigate;
@@ -116,7 +117,7 @@ export function ChangedMessages({ scope, back, active, clear, ...options }: Resu
   }, [active, busy, sequence, requests]);
 
   return <section className="search-panel" onKeyDown={event => {
-    if (event.key === "Escape") { event.preventDefault(); clear(back); }
+    if (event.key === "Escape" && viewerKey(event)) { event.preventDefault(); clear(back); }
   }} aria-label={heading}>
     <Follow to={back} navigate={clear} className="quiet">{kind === "edited" ? "Clear Edited only" : "Clear Deleted only"}</Follow>
     <h1 tabIndex={-1} data-page-heading>{heading}</h1>

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { jumpInCalendar, loadCalendar, type CalendarJump } from "./reader-api";
+import { cancelModal, handleModalKeys, viewerKey } from "./viewer-keys";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const dayFormat = new Intl.DateTimeFormat("en", { timeZone: "UTC", dateStyle: "full" });
@@ -118,10 +119,8 @@ export function ChatCalendar({ initialDay, grant, scope, revision, lock, cancel,
     setFocused(today);
   }
 
-  return <dialog ref={dialog} className="chat-calendar" aria-labelledby="calendar-heading" onCancel={event => {
-    event.preventDefault();
-    cancel();
-  }}>
+  return <dialog ref={dialog} className="chat-calendar" aria-labelledby="calendar-heading" onKeyDown={handleModalKeys}
+    onCancel={event => cancelModal(event, cancel)}>
     <header><h2 id="calendar-heading">Jump to date</h2><button className="quiet" onClick={cancel}>Close</button></header>
     <div className="calendar-navigation">
       <button className="quiet" aria-label="Previous year" onClick={() => move("PageUp", true, false)}>«</button>
@@ -131,7 +130,7 @@ export function ChatCalendar({ initialDay, grant, scope, revision, lock, cancel,
       <button className="quiet" aria-label="Next year" onClick={() => move("PageDown", true, false)}>»</button>
     </div>
     <div ref={grid} className="calendar-days" role="group" aria-label="Calendar days" onKeyDown={event => {
-      if (event.target instanceof HTMLElement && event.target.dataset.day &&
+      if (viewerKey(event, event.key === "PageUp" || event.key === "PageDown") && event.target instanceof HTMLElement && event.target.dataset.day &&
           move(event.key, event.shiftKey, true)) event.preventDefault();
     }}>
       {weekdays.map(value => <span key={value} aria-hidden="true" className="note">{value}</span>)}

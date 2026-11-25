@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { keyboardPaneWidth, type ViewerPane } from "./pane-widths";
+import { viewerKey } from "./viewer-keys";
 
 export function PaneResize({ pane, value, limits, resize }: {
   pane: ViewerPane; value: number; limits: { min: number; max: number }; resize: (value: number) => void;
@@ -14,6 +15,7 @@ export function PaneResize({ pane, value, limits, resize }: {
     aria-controls={pane === "chats" ? "viewer-chats" : "viewer-details"} aria-orientation="vertical"
     aria-valuemin={limits.min} aria-valuemax={limits.max} aria-valuenow={value}
     onKeyDown={event => {
+      if (!viewerKey(event)) return;
       const width = keyboardPaneWidth(pane, event.key, value, limits);
       if (width === null) return;
       event.preventDefault();

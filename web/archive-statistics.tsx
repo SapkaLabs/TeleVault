@@ -3,6 +3,7 @@ import { Follow, type Navigate } from "./dashboard";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadStatistics, type Statistics } from "./reader-api";
+import { viewerKey } from "./viewer-keys";
 
 export function formattedBytes(value: number) {
   if (value < 1_000) return `${value.toLocaleString()} B`;
@@ -38,7 +39,7 @@ export function ArchiveStatistics({ grant, account, chat, lock, navigate, back, 
   }, [grant, account, chat, lock, refresh, revision]);
 
   return <section className="search-panel statistics-panel" aria-label="Archive statistics" onKeyDown={event => {
-    if (event.key === "Escape") { event.preventDefault(); navigate(back); }
+    if (event.key === "Escape" && viewerKey(event)) { event.preventDefault(); navigate(back); }
   }}>
     <Follow to={back} className="quiet" navigate={navigate}>Back to archive</Follow>
     <h1 tabIndex={-1} data-page-heading>{chat === null ? "Account statistics" : "Chat statistics"}</h1>

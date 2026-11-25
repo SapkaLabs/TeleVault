@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type MouseEventHandler } from "reac
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadPreviousEdit, type Message } from "./reader-api";
+import { viewerKey } from "./viewer-keys";
 
 type Preview = { kind: "loading" | "error" } |
   { kind: "loaded"; previous: Awaited<ReturnType<typeof loadPreviousEdit>>["previous"] };
@@ -55,7 +56,12 @@ export function EditMarker({ grant, account, row, lock, history }: {
       }}
       onPointerUp={() => window.clearTimeout(hold.current)}
       onPointerCancel={() => window.clearTimeout(hold.current)}
-      onKeyDown={event => { if (event.key === "Escape" && visible) { setVisible(false); event.stopPropagation(); } }}
+      onKeyDown={event => {
+        if (event.key !== "Escape" || !visible || !viewerKey(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setVisible(false);
+      }}
       onClick={event => {
         if (!suppressClick.current || event.detail === 0) history(event);
         suppressClick.current = false;
