@@ -59,6 +59,78 @@ public sealed class TelegramAccountsTests
     }
 
     [TestMethod]
+    public async Task DisconnectPreservesRetainedHistoryWhileTheOtherAccountKeepsCapturing()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var first = archive.CreateTelegramAccount(1, "Synthetic first archive");
+        var second = archive.CreateTelegramAccount(1, "Synthetic second archive");
+        var principal = PrincipalFixture.Local(first.Scope.WorkspaceId);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 78);
+        var firstClient = new SyntheticClient(new Authorized(123))
+        {
+            Revocations = new Queue<TelegramLoginReply>([new Failed(TelegramLoginProblem.RevocationUnconfirmed), new Revoked()]),
+        };
+        var secondClient = new SyntheticClient(new Authorized(124));
+        var owner = new TelegramAccounts(archive, (binding, _) => binding.Account == first.Scope ? firstClient : secondClient);
+        try
+        {
+            await owner.BeginAsync(principal, first.Scope, "+15550100001");
+            await owner.BeginAsync(principal, second.Scope, "+15550100002");
+            var (firstAuthority, firstAnchor) = SelectSharedPeer(first.Scope);
+            var (secondAuthority, secondAnchor) = SelectSharedPeer(second.Scope);
+            Commit(firstAuthority, 0, 8, new PresentMessage("First account history", []));
+            Commit(firstAuthority, 1, 9, new DeletedMessage());
+            Commit(secondAuthority, 0, 8, new PresentMessage("Second account history", []));
+
+            var pending = await owner.ControlAsync(principal, first.Scope, TelegramAccountControl.Disconnect);
+            var revocation = (TelegramAccountPhase.Revoking)pending.Authorization.Phase;
+            Assert.AreEqual(TelegramLoginProblem.RevocationUnconfirmed, revocation.Problem?.Kind);
+            Assert.IsNull(archive.ReadTelegramLivePlan(first.Scope));
+            Assert.AreEqual(CaptureCommit.Fenced, archive.CommitLive(new(firstAuthority, 2, Guid.NewGuid(), null,
+                [new MessageObservation(peer, 7, new SourceTransition(0, 10), [10], new PresentMessage("Late first-account update", []))])));
+            AssertRetainedHistory(firstAnchor);
+
+            var disconnected = await owner.ControlAsync(principal, first.Scope, TelegramAccountControl.RetryRevocation);
+            Assert.IsInstanceOfType<TelegramAccountPhase.Disconnected>(disconnected.Authorization.Phase);
+            AssertRetainedHistory(firstAnchor);
+            Assert.IsTrue(firstClient.Disposed);
+            Assert.IsFalse(secondClient.Disposed);
+            Assert.IsEmpty(secondClient.RevocationRequests);
+            Assert.AreEqual(secondAuthority, archive.ReadTelegramLivePlan(second.Scope)?.Authority);
+            Assert.AreEqual("Second account history", archive.ReadReaderHistory(second.Scope, secondAnchor, null).Revisions.Single().Text);
+            Commit(secondAuthority, 1, 9, new PresentMessage("Second account still capturing", []));
+            Assert.AreEqual("Second account still capturing", archive.ReadReaderTimeline(second.Scope, secondAnchor.Chat,
+                new(ReaderTimelinePage.Latest)).Rows.Single().Text);
+        }
+        finally
+        {
+            await owner.StopAsync(CancellationToken.None);
+        }
+
+        (LiveCaptureAuthority, ReaderAnchor) SelectSharedPeer(AccountArchive scope)
+        {
+            var authority = archive.ReadTelegramLivePlan(scope)!.Authority;
+            Assert.IsTrue(archive.TryPublishTelegramDiscovery(authority, [new(peer, "Shared synthetic source")]));
+            var chat = archive.ReadTelegramCatalog(scope, 0, "").Chats.Single();
+            Assert.IsNotNull(archive.TrySetTelegramSelection(scope, 0, [new TelegramSelectionEdit(chat.Id, true)]));
+            return (archive.ReadTelegramLivePlan(scope)!.Authority, new(chat.Id, 7));
+        }
+
+        void Commit(LiveCaptureAuthority authority, long previous, int pts, CapturedMessageState state) =>
+            Assert.AreEqual(CaptureCommit.Committed, archive.CommitLive(new(authority, previous, Guid.NewGuid(), null,
+                [new MessageObservation(peer, 7, new SourceTransition(0, pts), [(byte)pts], state)])));
+
+        void AssertRetainedHistory(ReaderAnchor anchor)
+        {
+            var history = archive.ReadReaderHistory(first.Scope, anchor, after: null);
+            Assert.HasCount(2, history.Revisions);
+            Assert.AreEqual("First account history", history.Revisions[0].Text);
+            Assert.IsTrue(history.Revisions[1].Deleted);
+        }
+    }
+
+    [TestMethod]
     public async Task ChallengeFailuresCanBeRetriedAndPauseSurvivesVerifiedRestart()
     {
         using var fixture = new Fixture();
