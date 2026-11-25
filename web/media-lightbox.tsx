@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useDisplayTime } from "./display-time";
 import { mediaUrl } from "./media";
 import { type Anchor, type GalleryItem, type Media } from "./reader-api";
@@ -25,6 +25,24 @@ export function lightboxKey(key: string, index: number, length: number) {
     case "ArrowRight": return Math.min(length - 1, index + 1);
     default: return null;
   }
+}
+
+function LightboxGif({ source, title, failed }: { source: string; title: string; failed: () => void }) {
+  const [preference] = useState(() => typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null);
+  const [reduced, setReduced] = useState(() => preference?.matches ?? true);
+  const [requested, setRequested] = useState(false);
+  useEffect(() => {
+    if (!preference) return;
+    function update(event: MediaQueryListEvent) {
+      setReduced(event.matches);
+      setRequested(false);
+    }
+    preference.addEventListener("change", update);
+    return () => preference.removeEventListener("change", update);
+  }, [preference]);
+  return reduced && !requested
+    ? <button type="button" className="quiet" onClick={() => setRequested(true)}>Play GIF</button>
+    : <img src={source} alt={title} onError={failed} />;
 }
 
 export function MediaLightbox({ account, selection, close, show, tagLink }: {
@@ -68,6 +86,7 @@ export function MediaLightbox({ account, selection, close, show, tagLink }: {
     </header>
     <div className="media-lightbox-frame" key={media.id}>
       {failed === media.id ? <p role="status">Could not open the retained preview.</p>
+        : media.preview === "image/gif" ? <LightboxGif source={source} title={title} failed={() => setFailed(media.id)} />
         : media.preview?.startsWith("image/")
           ? <img src={source} alt={title} onError={() => setFailed(media.id)} />
           : <video src={source} controls preload="metadata" playsInline aria-label={title} onError={() => setFailed(media.id)} />}

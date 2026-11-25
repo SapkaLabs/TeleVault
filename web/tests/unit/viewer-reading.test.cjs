@@ -1017,6 +1017,28 @@ test("Lightbox admits scoped originals, supports arrow navigation, and restores 
   assert.match(markup, /\/api\/v1\/accounts\/2\/media\/4/);
 });
 
+test("The lightbox requires explicit GIF playback when reduced motion is selected", async t => {
+  const { MediaLightbox } = await logic;
+  const preference = { matches: true };
+  const matchMedia = t.mock.fn(query => {
+    assert.equal(query, "(prefers-reduced-motion: reduce)");
+    return preference;
+  });
+  const original = Object.getOwnPropertyDescriptor(globalThis, "matchMedia");
+  Object.defineProperty(globalThis, "matchMedia", { value: matchMedia, configurable: true });
+  t.after(() => original ? Object.defineProperty(globalThis, "matchMedia", original) : delete globalThis.matchMedia);
+  const selection = { index: 0, trigger: { dataset: {} }, items: [{
+    anchor: { chat: 91, message: 17 }, sender: null, sent_at: 110, deleted_at: null, caption: null,
+    media: { id: 88, kind: "animation", state: "available", preview: "image/gif" },
+  }] };
+  const draw = () => renderToStaticMarkup(createElement(MediaLightbox, { account: 2, selection, close() {}, show() {} }));
+  assert.match(draw(), />Play GIF</);
+  assert.doesNotMatch(draw(), /\/accounts\/2\/media\/88/);
+  preference.matches = false;
+  assert.match(draw(), /src="\/api\/v1\/accounts\/2\/media\/88\?preview=1"/);
+  assert.equal(matchMedia.mock.callCount(), 3);
+});
+
 test("A modal wraps Tab at its visible endpoints and reserves Escape for its own dismissal", async () => {
   const { cancelModal, handleModalKeys, viewerKey } = await logic;
   const document = { activeElement: null, defaultView: { getComputedStyle: element => ({ visibility: element.visibility }) } };

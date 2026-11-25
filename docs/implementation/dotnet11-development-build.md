@@ -53,6 +53,12 @@ The directory holds `config.json`, `database\archive.sqlite3`, managed originals
 
 To back up or relocate the data, exit TeleVault from the tray and copy or move the entire directory. Supply a non-default path every time you start the app. Ordinary folder permissions and disk encryption are under the owner's control. DPAPI material needs the same Windows user and protection keys. Earlier split-profile archives stay with the builds that created them.
 
+## Install the Viewer in a browser
+
+Start TeleVault once to initialize the archive. In desktop **Settings**, choose **Set up browser installation**, then approve the TeleVault Viewer certificate for your Windows account. TeleVault restarts the worker and opens the Viewer at its stable local HTTPS address. Sign in and use your browser's install action if supported.
+
+The installed Viewer reuses that address after the worker restarts. Start TeleVault before opening it. When the worker is unreachable, the installed Viewer shows an offline status page. Archive content and credentials stay out of its offline cache.
+
 ## Native chat export
 
 Exit the desktop from its tray menu before opening the same archive with the maintenance tool. It needs the archive writer lock and asks for the local administrator password without echoing it. Use the account and chat IDs from the Viewer URL and an output filename that does not exist.
