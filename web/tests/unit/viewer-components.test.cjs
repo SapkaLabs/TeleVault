@@ -58,6 +58,18 @@ function message(id, time, sender, senderKey, outgoing = false) {
     outgoing, reply_to: null, deleted: false, revisions: 1, media: [] };
 }
 
+function conversationProps(route, overrides = {}) {
+  const noop = () => {};
+  return {
+    grant, scope, route, active: true, mediaReady: false, wallpaper: { kind: "plain", mime: null, image: null },
+    restoringEntry: false, deletedExpansions: { opened: new Set(), remember: noop },
+    gallery: false, openGallery: noop, closeGallery: noop, openMessage: noop, openRecording: noop,
+    openChat: noop, openExport: noop, openChanges: noop, openTopic: noop, openAllMessages: noop,
+    openHistoryFilter: noop, reportContext: noop, tagLink: noop, expandTranscripts: false, lock: noop,
+    ...overrides,
+  };
+}
+
 function timelineLayout(window) {
   // The DOM unit test supplies deterministic geometry. Rows are 40 px tall in an 80 px viewport.
   Object.defineProperties(window.HTMLElement.prototype, {
@@ -103,14 +115,9 @@ test("The conversation renders chronological sender runs and keeps the restored 
         selected: true, desired_revision: 1, applied_revision: 1 } });
   });
 
-  const noop = () => {};
-  await render(createElement(DisplayTimeProvider, { children: () => createElement(Conversation, {
-    grant, scope, route, active: true, mediaReady: false, wallpaper: { kind: "plain", mime: null, image: null },
-    restoringEntry: true, restore: { ...rows[1].anchor, offset: 5 }, deletedExpansions: { opened: new Set(), remember: noop },
-    gallery: false, openGallery: noop, closeGallery: noop, openMessage: noop, openRecording: noop,
-    openChat: noop, openExport: noop, openChanges: noop, openTopic: noop, openAllMessages: noop,
-    openHistoryFilter: noop, reportContext: noop, tagLink: noop, expandTranscripts: false, lock: noop,
-  }) }));
+  await render(createElement(DisplayTimeProvider, { children: () => createElement(Conversation, conversationProps(route, {
+    restoringEntry: true, restore: { ...rows[1].anchor, offset: 5 },
+  })) }));
 
   const frame = document.querySelector('[aria-label="Message timeline"]');
   const rendered = () => [...frame.querySelectorAll("[data-message]")];
@@ -257,4 +264,163 @@ test("A named reader can open retained attachment thumbnails without loading ori
   await click(control("Revoked recording"));
   assert.equal(lock.mock.callCount(), 1);
   assert.deepEqual(calls, [51, 52, 53, 54].map(id => `/api/v1/reader/accounts/7/media/${id}/thumbnail`));
+});
+
+test("The read-only poll card shows current, earlier, and unavailable results at the correct chat scope", async t => {
+  const { MessageCard } = await components;
+  const { document, render } = mount(t);
+  const observed = Date.parse("2025-11-25T12:00:00Z") / 1000;
+  const quiz = {
+    kind: "poll", question: "Which proof?", quiz: true, closed: true,
+    choices: [{ key: "a", text: "Blue" }],
+    results: { total: 3, votes: [{ key: "a", count: 2, correct: true }] },
+  };
+  const earlier = { ...quiz, closed: false, results: { total: 1, votes: [{ key: "a", count: 1, correct: null }] } };
+  const next = { batch: 18, ordinal: 0 };
+  const endpoint = `${chatEndpoint}/messages/19/poll-history`;
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.headers.Authorization, `Bearer ${grant}`);
+    if (url === endpoint) return Response.json({ observations: [{ cursor: next, observed_at: observed, detail: quiz }], next });
+    assert.equal(url, `${endpoint}?batch=18&ordinal=0`);
+    return Response.json({ observations: [{ cursor: { batch: 17, ordinal: 0 }, observed_at: observed - 3600, detail: earlier }], next: null });
+  });
+  await render(createElement("section", null,
+    createElement(MessageCard, { detail: quiz, media: [], ready: false, account: scope.account, observed,
+      poll: { grant, account: scope.account, anchor: { chat: scope.chat, message: 19 }, lock: () => {} },
+    }),
+    createElement(MessageCard, { detail: { ...quiz, question: null, quiz: null, closed: null, choices: [], results: null },
+      media: [], ready: false, account: scope.account,
+    })));
+
+  const button = label => [...document.querySelectorAll("button")].find(item => item.textContent === label);
+  const current = document.querySelector('[aria-label="Quiz"]');
+  const unavailable = document.querySelector('[aria-label="Poll"]');
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(current.querySelector("progress").value, 67);
+  assert.match(current.textContent, /3 voters · Closed/);
+  assert.match(unavailable.textContent, /Poll details unavailable/);
+  assert.equal(unavailable.querySelector("button, progress"), null);
+  await act(async () => button("View poll observations").click());
+  await act(async () => button("Load older observations").click());
+  const history = [...document.querySelectorAll(".poll-history > ol > li")];
+  assert.equal(history.length, 2);
+  assert.match(history[0].textContent, /Observed .*12:00 PM/);
+  assert.match(history[1].textContent, /Observed .*11:00 AM/);
+  assert.match(history[0].textContent, /3 voters · Closed/);
+  assert.match(history[1].textContent, /1 voter/);
+  assert.doesNotMatch(history[1].textContent, /Closed/);
+  assert.equal(history[1].querySelector("progress").value, 100);
+  assert.equal(current.querySelector("input, select, textarea"), null);
+  assert.deepEqual([...current.querySelectorAll("button")].map(item => item.textContent), ["Hide poll observations"]);
+});
+
+test("Inline archive previews reserve their dimensions and gate GIF playback by visibility and reduced motion", async t => {
+  const { MediaList } = await components;
+  const { document, window, render } = mount(t);
+  Object.defineProperty(document, "hidden", { value: false });
+  const motion = { matches: true, addEventListener() {}, removeEventListener() {} };
+  let intersection;
+  const original = { matchMedia: globalThis.matchMedia, IntersectionObserver: globalThis.IntersectionObserver };
+  globalThis.matchMedia = () => motion;
+  globalThis.IntersectionObserver = class {
+    constructor(callback) { intersection = callback; }
+    observe() {}
+    disconnect() { intersection = undefined; }
+  };
+  t.after(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  t.mock.method(window.HTMLMediaElement.prototype, "pause", () => {});
+  t.mock.method(window.HTMLMediaElement.prototype, "load", () => {});
+  const items = [
+    { id: 51, name: "Panorama", kind: "photo", preview: "image/jpeg", state: "available", width: 480, height: 120 },
+    { id: 52, name: "Archived clip", kind: "video", preview: "video/mp4", state: "available" },
+    { id: 53, name: "Archive animation", kind: "animation", preview: "image/gif", state: "available", width: 200, height: 100 },
+    { id: 54, name: "Missing photo", kind: "photo", preview: "image/jpeg", state: "unavailable" },
+  ];
+  await render(createElement(MediaList, { account: 7, inline: true, ready: true, items }));
+  const [panorama, clip, animation, missing] = [...document.querySelectorAll(".media-item")];
+  const ratio = item => {
+    const [width, height = 1] = item.querySelector(".inline-media").style.aspectRatio.split("/").map(Number);
+    return width / height;
+  };
+  const photo = panorama.querySelector("img");
+  assert.equal(photo.width, 480);
+  assert.equal(photo.height, 120);
+  assert.equal(ratio(panorama), 4);
+  assert.equal(photo.getAttribute("src"), "/api/v1/accounts/7/media/51?preview=1");
+  assert.equal(clip.querySelector("video").controls, true);
+  assert.ok(clip.querySelector("video").getAttribute("src").endsWith("/media/52?preview=1"));
+  assert.ok(Math.abs(ratio(clip) - 4 / 3) < 0.00001);
+  assert.equal(missing.querySelector("img, video, a"), null);
+  assert.match(missing.textContent, /Original was not captured/);
+
+  const visibility = visible => act(async () => intersection([{ isIntersecting: visible, intersectionRatio: visible ? 0.8 : 0 }]));
+  assert.equal(ratio(animation), 2);
+  assert.equal(animation.querySelector("img"), null);
+  await visibility(true);
+  assert.equal(animation.querySelector("img"), null);
+  await act(async () => animation.querySelector(".inline-media button").click());
+  assert.equal(animation.querySelector("img").getAttribute("src"), "/api/v1/accounts/7/media/53?preview=1");
+  await visibility(false);
+  await visibility(true);
+  assert.equal(animation.querySelector("img"), null);
+});
+
+test("Conversation albums render representative sizes, preserve attachments and captions, and fold a deleted member", async t => {
+  const { Conversation, readRoute } = await components;
+  const { document, render } = mount(t);
+  const originalMatch = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  t.after(() => {
+    if (originalMatch === undefined) delete globalThis.matchMedia;
+    else globalThis.matchMedia = originalMatch;
+  });
+  const sizes = [2, 3, 6];
+  const rows = sizes.flatMap((size, albumIndex) => Array.from({ length: size }, (_, i) => {
+    const id = 10 + albumIndex * 10 + i;
+    const row = message(id, "2025-11-25T09:00:00Z", "Robin", "person:101");
+    const deleted = id === 11;
+    return {
+      ...row, album: String(albumIndex + 100), deleted, deleted_media_kind: deleted ? "photo" : null,
+      text: deleted ? null : i === 0 ? `Caption for album ${albumIndex + 1}` : null,
+      media: deleted ? [] : [{ id: id + 100, position: 0, name: `Photo ${id}`, preview: "image/jpeg", state: "available", kind: "photo" }],
+      reactions: albumIndex === 1 ? { cursor: { batch: id, ordinal: 0 }, observed_at: row.sent_at,
+        provenance: "live", counts: [{ kind: "emoji", value: "👍", count: 2 }], earlier: false } : null,
+    };
+  }));
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url === `${chatEndpoint}/topics`) return Response.json({ forum: false, topics: [] });
+    if (url === `${chatEndpoint}/pins?current=true`) return Response.json({ total: 0, current: 0, pins: [], next: null });
+    assert.equal(url, chatEndpoint);
+    return Response.json({ ...scope, rows, older: false, newer: false, newest: rows.at(-1).anchor, migration: null,
+      summary: { ...scope, account_name: "Workshop archive", name: "Planning group", peer_kind: "group",
+        selected: true, desired_revision: 1, applied_revision: 1 } });
+  });
+  const retained = [];
+  await render(createElement(Conversation, conversationProps(readRoute("/7/92"), {
+    mediaReady: true, deletedExpansions: { opened: new Set(), remember: (...args) => retained.push(args) },
+  })));
+  const albums = [...document.querySelectorAll(".media-album")];
+  assert.deepEqual(albums.map(album => album.getAttribute("aria-label")), sizes.map(size => `Album, ${size} messages`));
+  assert.deepEqual(albums.map(album => album.querySelector(".album-tiles").dataset.size), ["2", "3", "5"]);
+  assert.deepEqual(albums.map(album => [...album.querySelectorAll("[data-message]")].map(row => row.dataset.message)),
+    [["92:10", "92:11"], ["92:20", "92:21", "92:22"], ["92:30", "92:31", "92:32", "92:33", "92:34", "92:35"]]);
+  assert.deepEqual(albums.map(album => [...album.querySelectorAll(".message-body")].map(body => body.textContent)),
+    [["Caption for album 1"], ["Caption for album 2"], ["Caption for album 3"]]);
+  const reactions = albums[1].querySelectorAll(".album-reactions .reaction-counts li");
+  assert.equal(reactions.length, 1);
+  assert.equal(reactions[0].getAttribute("aria-label"), "👍, 2");
+  assert.ok(reactions[0].closest('[aria-label="Album reactions"]'));
+  assert.deepEqual([...albums[1].querySelectorAll('a[href*="/media/"]')].map(link => link.getAttribute("href")),
+    [120, 121, 122].map(id => `/api/v1/accounts/7/media/${id}`));
+  const deleted = albums[0].querySelector('[data-message="92:11"]');
+  assert.match(deleted.textContent, /Deleted photo.*Observed deleted/);
+  assert.equal(deleted.querySelector("img"), null);
+  const show = [...deleted.querySelectorAll("button")].find(button => button.textContent === "Show retained content");
+  await act(async () => show.click());
+  assert.deepEqual(retained, [[7, { chat: 92, message: 11 }, true]]);
 });
