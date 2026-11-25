@@ -10,7 +10,7 @@ import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
-import { changeFeedPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
+import { changeFeedPath, changedMessagesPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
 import { readerEntries, restoreReaderFocus } from "./reader-history";
 import { type TagSearch } from "./search-tag";
 import { PaneResize } from "./pane-resize";
@@ -448,6 +448,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   const roster = rosters.get(folder) ?? null;
   const restoreDepth = position?.rosterDepth ?? 0;
   const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; search: NonNullable<typeof search> } | null>(null);
+  const [lastFilter, setLastFilter] = useState<{ chat: ChatScope["chat"]; kind: NonNullable<typeof filter>; back: string; folder: ChatFolder } | null>(null);
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const [expandedTranscripts, setExpandedTranscripts] = useState(new Set<ChatScope["chat"]>());
   const [exportChat, setExportChat] = useState<ChatScope["chat"] | null>(null);
@@ -578,8 +579,15 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
 
   const path = messageInTopic(viewerPath(account, chat, target ?? undefined, folder), route.topic);
   const viewerQuery = (entry: string) => path + (path.includes("?") ? "&" : "?") + entry;
+  const filterBack = observation !== undefined ? viewerQuery("history=" + observation)
+    : recording !== undefined ? viewerQuery("recording=" + recording) : path;
   const searchPath = (kind: "account" | "chat") => viewerQuery("search=" + kind);
   const scope = chat === null ? null : { account, chat };
+  const filterActive = filter !== null && chat !== null && !search && !statistics && !changes;
+  useEffect(() => {
+    if (filterActive && chat !== null && filter !== null) setLastFilter({ chat, kind: filter, back: filterBack, folder });
+  }, [filterActive, chat, filter, filterBack, folder]);
+  const filterView = filterActive && chat !== null && filter !== null ? { chat, kind: filter, back: filterBack, folder } : lastFilter;
   const expandTranscripts = chat !== null && expandedTranscripts.has(chat);
   const openedSearch = search ? { chat, search } : searchOpened;
   const openedTag = openedSearch && typeof openedSearch.search === "object" ? openedSearch.search : undefined;
@@ -634,8 +642,8 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">{topic ? "Search this topic" : "Search this chat"}</Follow>
           <ActionMenu label="More actions">
             <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>
-            <Follow to={viewerQuery("show=edited")} navigate={navigate} menu>Edited messages</Follow>
-            <Follow to={viewerQuery("show=deleted")} navigate={navigate} menu>Deleted messages</Follow>
+            <Follow to={changedMessagesPath(filterBack, "edited")} navigate={navigate} menu>Edited messages</Follow>
+            <Follow to={changedMessagesPath(filterBack, "deleted")} navigate={navigate} menu>Deleted messages</Follow>
             {!hideStatistics && <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>}
             <button type="button" role="menuitem" onClick={() => setExportChat(scope.chat)}>Export chat</button>
             <button type="button" role="menuitem" onClick={() => setExpandedTranscripts(current => {
@@ -663,7 +671,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           openChanges={() => navigate(changeFeedPath(account, scope.chat, folder))}
           openTopic={id => navigate(viewerPath(account, scope.chat, { kind: "topics", id }, folder))}
           openAllMessages={() => navigate(viewerPath(account, scope.chat, undefined, folder))}
-          openHistoryFilter={kind => navigate(viewerPath(account, scope.chat, undefined, folder) + (folder === null ? "?" : "&") + "show=" + kind)}
+          openHistoryFilter={kind => navigate(changedMessagesPath(filterBack, kind))}
           openRecording={(anchor, id, keepTopic = true) => navigate(messageInTopic(recordingPath(account, anchor.chat, anchor.message, id, folder),
             keepTopic && anchor.chat === chat ? topic : undefined))}
           tagLink={{ path: token => tagSearchPath(path, { token, scope: "chat" }), navigate }}
@@ -672,8 +680,11 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
       </div>}
       {scope && exportChat === scope.chat && !search && !filter && !statistics && !changes &&
         <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} close={() => setExportChat(null)} />}
-      {!search && !statistics && !changes && filter && scope && <ChangedMessages key={`${scope.chat}:${filter}`}
-        grant={grant} scope={scope} folder={folder} lock={lock} navigate={navigate} sequence={tick} kind={filter} />}
+      {filterView && <div hidden={!filterActive}>
+        <ChangedMessages key={`${filterView.chat}:${filterView.kind}`} grant={grant} scope={{ account, chat: filterView.chat }}
+          folder={filterView.folder} back={filterView.back} lock={lock} navigate={navigate} sequence={tick} kind={filterView.kind}
+          clear={destination => { setLastFilter(null); navigate(destination); }} active={filterActive} mediaReady={mediaReady} />
+      </div>}
       {!search && statistics && <ArchiveStatistics key={`${account}:${chat}`}
         grant={grant} account={account} chat={chat} lock={lock} navigate={navigate} back={path} revision={tick} />}
       {!search && changes && <ArchiveChanges key={`${account}:${chat}`} grant={grant} account={account} chat={chat}

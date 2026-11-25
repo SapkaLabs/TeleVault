@@ -56,6 +56,21 @@ test("Account and chat change feeds and historical observations round-trip throu
   assert.deepEqual(routes.current(), selected);
 });
 
+test("A changed-message filter preserves its message, folder, topic and observation on Back and Forward", async () => {
+  const { changedMessagesPath, messageInTopic, observationPath, readerNavigation } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  const back = messageInTopic(observationPath(2, 91, 17, 401, "archived"), 71);
+  const original = routes.open(back);
+  const filter = routes.open(changedMessagesPath(back, "deleted"));
+  assert.deepEqual(filter, { ...original, filter: "deleted" });
+  browser.move(-1);
+  assert.deepEqual(routes.current(), original);
+  browser.move(1);
+  assert.deepEqual(routes.current(), filter);
+  assert.deepEqual(routes.open(back), original);
+});
+
 test("After a fresh sign-in, older browser entries cannot acquire a newer route's position", async () => {
   const { readerEntries, readerNavigation } = await contract;
   const browser = memoryHistory();

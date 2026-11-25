@@ -89,6 +89,10 @@ export function changeFeedPath(account: Account, chat: Chat | null = null, folde
   return viewerPath(account, chat, undefined, folder) + (folder === null ? "?" : "&") + "view=changes";
 }
 
+export function changedMessagesPath(path: string, filter: "edited" | "deleted") {
+  return path + (path.includes("?") ? "&" : "?") + "show=" + filter;
+}
+
 export function observationPath(account: Account, chat: Chat, message: number, observation: number, folder: ChatFolder = null) {
   return viewerPath(account, chat, { kind: "messages", id: message }, folder) +
     (folder === null ? "?" : "&") + "history=" + observation;

@@ -31,6 +31,7 @@ const logic = build({
       export * from "./transcripts";
       export * from "./chat-export";
       export * from "./archive-changes";
+      export * from "./changed-messages";
       export * from "./media-lightbox";
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
@@ -156,6 +157,32 @@ test("Live roster replay refreshes the loaded window from the head with fresh sc
     return { chats: [chat(5, "Only current chat")], next: null };
   }, roster.chats.length);
   assert.deepEqual(smaller.chats, [chat(5, "Only current chat")]);
+});
+
+test("Edited and deleted result replay keeps the loaded depth and deduplicates the same source message", async () => {
+  const { refreshChangedMessages } = await logic;
+  const row = (chat, message, observation) => ({ anchor: { chat, message }, observation, text: "Retained proof", time: 1700000000 });
+  const cursor = { time: 1700000000, observation: 30 };
+  const requests = [];
+  const updated = await refreshChangedMessages(async after => {
+    requests.push(after);
+    return after === null ? { count: 3, next: cursor, messages: [row(91, 17, 31), row(91, 16, 30)] }
+      : { count: 3, next: null, messages: [row(91, 16, 29), row(92, 16, 28)] };
+  }, 3);
+  assert.deepEqual(requests, [null, cursor]);
+  assert.deepEqual(updated, { count: 3, next: null, messages: [row(91, 17, 31), row(91, 16, 30), row(92, 16, 28)] });
+});
+
+test("Deleted-only rows can open retained content in place while keeping a scoped Show in chat link", async () => {
+  const { ChangedMessageResults } = await logic;
+  const props = { grant: "synthetic", account: 2, folder: "archived", mediaReady: false, sequence: 1, active: true, lock() {}, navigate() {},
+    rows: [{ anchor: { chat: 92, message: 17 }, observation: 310, text: "Retained proof", time: 1700000000 }] };
+  const deleted = renderToStaticMarkup(createElement(ChangedMessageResults, { ...props, kind: "deleted" }));
+  assert.match(deleted, /Observed deleted/);
+  assert.match(deleted, /aria-expanded="false">Show retained content/);
+  assert.match(deleted, /href="\/2\/92\/messages\/17\?folder=archived"[^>]*>Show in chat/);
+  const edited = renderToStaticMarkup(createElement(ChangedMessageResults, { ...props, kind: "edited" }));
+  assert.doesNotMatch(edited, /Show retained content/);
 });
 
 test("Change feed groups by display day while preserving capture order and chat identity", async () => {
