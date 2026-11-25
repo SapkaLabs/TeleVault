@@ -465,6 +465,8 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
   const rosterTick = useRef(tick);
   const rosterAnchor = useRef<{ folder: ChatFolder; chat: string; offset: number } | null>(null);
   const [groups, setGroups] = useState<ChatGroups | null>(null);
+  const [groupsError, setGroupsError] = useState(false);
+  const groupsRead = useRef<(() => void) | null>(null);
   const roster = rosters.get(folder) ?? null;
   const restoreDepth = position?.rosterDepth ?? 0;
   const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; search: NonNullable<typeof search> } | null>(null);
@@ -533,13 +535,19 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
   }, [chat, search]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadChatGroups(grant, account, controller.signal).then(result => {
-      if (!controller.signal.aborted) setGroups(result);
-    }).catch((failure: unknown) => {
-      if (!controller.signal.aborted && isLocked(failure)) lock();
+    const read = coalescedReaderRead(signal => loadChatGroups(grant, account, signal), result => {
+      setGroups(result);
+      setGroupsError(false);
+    }, failure => {
+      if (isLocked(failure)) lock();
+      else setGroupsError(true);
     });
-    return () => controller.abort();
+    groupsRead.current = read.refresh;
+    return () => { groupsRead.current = null; read.close(); };
+  }, [account, grant, lock]);
+
+  useEffect(() => {
+    groupsRead.current?.();
   }, [account, grant, lock, tick]);
 
   useEffect(() => {
@@ -629,6 +637,8 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
         <h2>{folder === "archived" ? "Archived chats" : "Chats"}</h2>
         <Follow to={searchPath("account")} navigate={navigate} className="quiet rail-search" focusKey="archive-search">Search archive</Follow>
         <ChatFolderTabs account={account} folder={folder} groups={groups} navigate={navigate} returnTo={returnTo} />
+        {groupsError && <p role="status" className="note">Could not refresh Telegram folders.{" "}
+          <button className="quiet" onClick={() => groupsRead.current?.()}>Retry folders</button></p>}
       </div>
       <div className="chat-roster">
         {folder === null && groups && <ArchivedChatsEntry account={account} count={groups.archived_count} navigate={navigate} />}

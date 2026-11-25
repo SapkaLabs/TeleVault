@@ -951,6 +951,41 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ExportIncludesExactlyTheSelectedShortDayInTheViewerTimeZone()
+    {
+        using var fixture = new ArchiveFixture();
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var start = new DateTimeOffset(2024, 3, 10, 5, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        long end = start + (23 * 60 * 60);
+        var boundaries = new[] { start - 1, start, end - 1, end };
+        fixture.CommitFixtures(boundaries.Select((sent, index) => (CaptureInput)new MessageObservation(peer, 18 + index,
+            new SourceTransition(0, 3 + index), [(byte)(18 + index)], new PresentMessage($"Synthetic date boundary {index}", [], SentAt: sent)))
+            .ToArray());
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var date = new DateOnly(2024, 3, 10);
+        var selection = new ChatExportSelection(ChatExportFormat.Json, date, date, "America/New_York");
+        var writer = fixture.ExportWriter(originals: fixture.CreateBinaryStore());
+        using var jsonBytes = new MemoryStream();
+        writer.Write(owner, scope, fixture.FirstChat, selection, jsonBytes, CancellationToken.None, fixture.Root);
+        jsonBytes.Position = 0;
+        using var json = JsonDocument.Parse(jsonBytes);
+        Assert.AreEqual("America/New_York", json.RootElement.GetProperty("archive").GetProperty("zone").GetString());
+        CollectionAssert.AreEqual(new[] { start, end - 1 }, json.RootElement.GetProperty("messages").EnumerateArray()
+            .Select(row => row.GetProperty("message").GetProperty("sent_at").GetInt64()).ToArray());
+
+        using var htmlBytes = new MemoryStream();
+        writer.Write(owner, scope, fixture.FirstChat, selection with { Format = ChatExportFormat.HtmlZip },
+            htmlBytes, CancellationToken.None, fixture.Root);
+        using var zip = new ZipArchive(htmlBytes, ZipArchiveMode.Read);
+        string page = ReadZipText(zip, "page-0001.html");
+        StringAssert.Contains(page, "Synthetic date boundary 1");
+        StringAssert.Contains(page, "Synthetic date boundary 2");
+        Assert.IsFalse(page.Contains("Synthetic date boundary 0", StringComparison.Ordinal));
+        Assert.IsFalse(page.Contains("Synthetic date boundary 3", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
     public void OfflineExportKeepsCrossingSpoilerTextInsideItsDisclosure()
     {
         using var fixture = new ArchiveFixture();

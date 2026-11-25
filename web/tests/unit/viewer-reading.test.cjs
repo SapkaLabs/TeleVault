@@ -44,7 +44,7 @@ const logic = build({
       export * from "./reader-notifications";
       export { createPreferenceRead } from "./reader-personal-settings";
       export * from "./archive-audio";
-      export { issueArchivedMessageLink, jumpInCalendar, loadCalendar, loadChangeFeed, loadHistory, loadMessageInformation, loadPins, loadProfilePhotos, loadSharedMedia,
+      export { issueArchivedMessageLink, jumpInCalendar, loadCalendar, loadChangeFeed, loadChatGroups, loadHistory, loadMessageInformation, loadPins, loadProfilePhotos, loadSharedMedia,
         mediaPreview, resolveArchivedMessageLink, resolveTelegramLink, searchArchive } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
@@ -724,6 +724,32 @@ test("A status read that reaches its deadline allows a queued refresh to finish"
   assert.deepEqual(failures, [timeout]);
   assert.deepEqual(values, ["fresh sample"]);
   assert.equal(calls, 2);
+  read.close();
+});
+
+test("Live folder updates keep one account read in flight and apply the newest counts", async t => {
+  const { coalescedReaderRead, loadChatGroups } = await logic;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", (url, { signal }) => {
+    const response = Promise.withResolvers();
+    calls.push({ url, signal, response });
+    return response.promise;
+  });
+  const counts = [];
+  const read = coalescedReaderRead(signal => loadChatGroups("synthetic", 3, signal),
+    result => counts.push(result.archived_count), assert.fail);
+  read.refresh();
+  read.refresh();
+  read.refresh();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].signal.aborted, false);
+  assert.match(calls[0].url, /\/accounts\/3\/chat-groups$/);
+  calls[0].response.resolve(Response.json({ folders: [], archived_count: 1 }));
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 2);
+  calls[1].response.resolve(Response.json({ folders: [], archived_count: 2 }));
+  await new Promise(setImmediate);
+  assert.deepEqual(counts, [1, 2]);
   read.close();
 });
 
@@ -2180,7 +2206,7 @@ test("Pane resize preserves reading space, clips the requested size, and remembe
   assert.deepEqual(readPaneWidths(() => ({ getItem: () => "broken" })), { chats: 388, details: 384 });
 });
 
-test("The display zone and sender runs respect midnight, DST, identity and the 15-minute gap", async () => {
+test("The display zone and sender runs respect midnight, DST, identity and the 15-minute gap", async t => {
   const { makeDisplayTime, sameSenderRun } = await logic;
   const ny = makeDisplayTime("America/New_York");
   const seconds = time => Date.parse(time) / 1000;
@@ -2198,6 +2224,11 @@ test("The display zone and sender runs respect midnight, DST, identity and the 1
   assert.equal(sameSenderRun(first, { ...first, sent_at: midnight + 901 }, ny.day), false);
   assert.equal(sameSenderRun(first, { ...first, sender_key: "1:43" }, ny.day), false);
   assert.equal(sameSenderRun(first, { ...first, deleted: true }, ny.day), false);
+  const warning = t.mock.method(console, "warn", () => {});
+  const fallback = makeDisplayTime("Synthetic/Private-Value");
+  assert.equal(fallback.zone, "UTC");
+  assert.equal(fallback.day(before), "2025-03-09");
+  assert.deepEqual(warning.mock.calls.map(call => call.arguments), [["TeleVault Viewer time zone is invalid. Using UTC."]]);
 });
 
 test("Rich text keeps nested ranges, omits malformed ranges, and only makes permitted URLs clickable", async () => {
