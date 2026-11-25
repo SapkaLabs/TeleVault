@@ -106,6 +106,47 @@ test("An older page still admits that new arrivals are waiting beyond the loaded
   assert.equal(delivery.unseen, 1);
 });
 
+test("Live commits wait for a selected timeline jump and coalesce into one refresh", async () => {
+  const { timelineRequests } = await logic;
+  const requests = timelineRequests();
+  const jump = requests.begin();
+  for (let event = 0; event < 3; event++) {
+    requests.queueRefresh();
+    assert.equal(requests.takeRefresh(), false);
+    assert.equal(jump.aborted, false);
+  }
+
+  assert.equal(requests.finish(jump), true);
+  assert.equal(requests.takeRefresh(), true);
+  assert.equal(requests.takeRefresh(), false);
+  const refresh = requests.begin();
+  requests.queueRefresh();
+  assert.equal(requests.takeRefresh(), false);
+  assert.equal(requests.finish(refresh), true);
+  assert.equal(requests.takeRefresh(), true);
+  assert.equal(requests.takeRefresh(), false);
+});
+
+test("A newer intentional request supersedes an old one and closing clears queued updates", async () => {
+  const { timelineRequests } = await logic;
+  const requests = timelineRequests();
+  const old = requests.begin();
+  requests.queueRefresh();
+  const selected = requests.begin();
+  assert.equal(old.aborted, true);
+  assert.equal(selected.aborted, false);
+  assert.equal(requests.finish(old), false);
+  assert.equal(requests.takeRefresh(), false);
+
+  requests.close();
+  assert.equal(selected.aborted, true);
+  assert.equal(requests.finish(selected), false);
+  assert.equal(requests.takeRefresh(), false);
+  const reopened = requests.begin();
+  assert.equal(reopened.aborted, false);
+  assert.equal(requests.finish(reopened), true);
+});
+
 test("A local wallpaper uses raster bytes, theme contrast, preview actions and a plain reset", async () => {
   const { plainWallpaper, wallpaperBlob, wallpaperSize, WallpaperSettings } = await logic;
   const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4QAAAABJRU5ErkJggg==";

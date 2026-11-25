@@ -9,7 +9,7 @@ import { ChatMedia } from "./shared-media";
 import { lightboxQueue, MediaLightbox, type LightboxSelection } from "./media-lightbox";
 import { useDisplayTime } from "./display-time";
 import { albumReactionRows, groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
-import { atTimelineBottom, canFollowNewest, deliverTimeline, unseenLabel, type TimelineLoadMode } from "./timeline-delivery";
+import { atTimelineBottom, canFollowNewest, deliverTimeline, timelineRequests, unseenLabel, type TimelineLoadMode } from "./timeline-delivery";
 import { adjacentMessage, MessageInfoPanel } from "./message-information";
 import { RichText, type TagLink } from "./rich-text";
 import { EditMarker } from "./edit-marker";
@@ -33,6 +33,7 @@ type Context =
   | { kind: "history"; key: Anchor; observation?: number };
 
 type Scroll = { kind: "bottom" } | { kind: "focus"; key: string } | { kind: "keep"; key: string; offset: number; sent?: number };
+type TimelineFailure = { page: TimelinePage; mode: TimelineLoadMode; message: string };
 
 function readingPosition(list: HTMLElement): Extract<Scroll, { kind: "keep" }> | null {
   const frame = list.getBoundingClientRect();
@@ -84,12 +85,13 @@ export function Conversation({
         ? { kind: "history", key: { chat: scope.chat, message }, observation }
         : hit?.deleted ? { kind: "history", key: hit.anchor, observation: hit.observation } : null,
   );
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<TimelineFailure | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(message === undefined ? [] : [keyOf({ chat: scope.chat, message })]));
-  const [retry, setRetry] = useState(0);
+  const [requests] = useState(timelineRequests);
+  const [completed, setCompleted] = useState(0);
   const stateRef = useRef<Timeline | null>(null);
-  const pending = useRef<AbortController | null>(null);
+  const observedSequence = useRef(sequence);
   const list = useRef<HTMLDivElement>(null);
   const restoration = useRef<Scroll | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -101,7 +103,7 @@ export function Conversation({
   const [calendarNotice, setCalendarNotice] = useState("");
   const [lightbox, setLightbox] = useState<LightboxSelection | null>(null);
   const seen = useRef<Anchor | null>(null);
-  const action = useRef<((page: TimelinePage, mode: TimelineLoadMode) => void) | null>(null);
+  const action = useRef<{ read: (page: TimelinePage, mode: TimelineLoadMode) => void; refresh: () => void } | null>(null);
 
   useEffect(() => {
     if (!active || !mediaReady) setLightbox(null);
@@ -123,13 +125,11 @@ export function Conversation({
   useEffect(() => {
     if (!active) return;
     function read(page: TimelinePage, mode: TimelineLoadMode) {
-      pending.current?.abort();
-      const controller = new AbortController();
-      pending.current = controller;
-      setError("");
+      const signal = requests.begin();
+      setFailure(null);
       if (mode !== "refresh") setLoading(true);
-      void loadTimeline(grant, scope, page, controller.signal, seen.current ?? undefined, topic).then(received => {
-        if (controller.signal.aborted || received.account !== scope.account || received.chat !== scope.chat) return;
+      void loadTimeline(grant, scope, page, signal, seen.current ?? undefined, topic).then(received => {
+        if (signal.aborted || received.account !== scope.account || received.chat !== scope.chat) return;
         const frame = list.current;
         const prior = stateRef.current;
         const focused = frame?.contains(document.activeElement) ?? false;
@@ -142,31 +142,47 @@ export function Conversation({
         setState(delivery.timeline);
         seen.current = delivery.seen;
         setUnseen(delivery.unseen);
-      }).catch((failure: unknown) => {
-        if (controller.signal.aborted) return;
-        if (failure instanceof HttpError && failure.status === 401) lock();
-        else if (failure instanceof HttpError && failure.status === 404) setError("This archive location is unavailable.");
-        else setError("Could not load the conversation. Try again.");
-      }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      }).catch((error: unknown) => {
+        if (signal.aborted) return;
+        if (error instanceof HttpError && error.status === 401) { lock(); return; }
+        setFailure({ page, mode, message: error instanceof HttpError && error.status === 404
+          ? "This archive location is unavailable." : "Could not load the conversation. Try again." });
+      }).finally(() => {
+        if (!requests.finish(signal)) return;
+        setLoading(false);
+        setCompleted(value => value + 1);
+      });
     }
 
-    action.current = read;
-    const frame = list.current;
-    const prior = stateRef.current;
-    if (!prior) {
-      const anchor = restore ? { chat: restore.chat, message: restore.message }
-        : message === undefined ? null : { chat: scope.chat, message };
-      read(anchor ? { page: "around", anchor } : { page: "latest" }, "replace");
-    }
-    else {
+    function refresh() {
+      const prior = stateRef.current;
+      if (!prior) return;
+      const frame = list.current;
       const focused = frame?.contains(document.activeElement) ?? false;
       const following = canFollowNewest(frame, prior.newer, focused);
       const visible = frame?.clientHeight ? readingPosition(frame) : null;
       const anchor = visible?.kind === "keep" ? prior.rows.find(row => keyOf(row.anchor) === visible.key)?.anchor : prior.rows[0]?.anchor;
       read(following || !anchor ? { page: "latest" } : { page: "around", anchor }, "refresh");
     }
-    return () => pending.current?.abort();
-  }, [grant, scope.account, scope.chat, sequence, lock, message, restore, retry, active, topic]);
+
+    action.current = { read, refresh };
+    if (stateRef.current) refresh();
+    else {
+      const anchor = restore ? { chat: restore.chat, message: restore.message }
+        : message === undefined ? null : { chat: scope.chat, message };
+      read(anchor ? { page: "around", anchor } : { page: "latest" }, "replace");
+    }
+    return () => { action.current = null; requests.close(); };
+  }, [grant, scope.account, scope.chat, lock, message, restore, requests, active, topic]);
+
+  useEffect(() => {
+    if (observedSequence.current !== sequence) {
+      observedSequence.current = sequence;
+      if (active) requests.queueRefresh();
+    }
+    if (active && action.current && (!failure || failure.mode === "refresh") && requests.takeRefresh())
+      action.current.refresh();
+  }, [active, sequence, completed, failure, requests]);
 
   useLayoutEffect(() => {
     const frame = list.current;
@@ -234,7 +250,7 @@ export function Conversation({
   }
 
   function go(page: TimelinePage, mode: "replace" | "before" | "after" = "replace") {
-    action.current?.(page, mode);
+    action.current?.read(page, mode);
   }
 
   function showInChat(anchor: Anchor) {
@@ -377,7 +393,10 @@ export function Conversation({
       {active && <ForumTopics grant={grant} scope={scope} selected={topic} resolved={state ? state.topic ?? null : undefined}
         revision={sequence} mediaReady={mediaReady} lock={lock} open={openTopic} all={openAllMessages} />}
       {active && <PinStrip grant={grant} scope={scope} revision={sequence} lock={lock} jump={showInChat} />}
-      {error && <p className="error" role="alert">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry conversation</button></p>}
+      {failure && <p className="error" role="alert">{failure.message} <button className="quiet" onClick={() => {
+        if (failure.mode === "refresh") action.current?.refresh();
+        else action.current?.read(failure.page, failure.mode);
+      }}>Retry conversation</button></p>}
       {calendarNotice && <p className="note calendar-notice" role="status">{calendarNotice}</p>}
       {verifiedMigration && <div className="note migration">
         <span>{verifiedMigration.predecessor_name} moved to {verifiedMigration.successor_name}.</span>
