@@ -231,7 +231,8 @@ internal sealed partial class ArchiveOperations
             return (current, ReadArchiveCounts(db, scope, chat, null));
         });
 
-    private static ReaderArchiveCounts ReadArchiveCounts(ArchiveDbContext db, AccountArchive scope, long? chat, int? topic)
+    private static ReaderArchiveCounts ReadArchiveCounts(ArchiveDbContext db, AccountArchive scope, long? chat, int? topic,
+        PeerId? related = null)
     {
         RequireReaderAccount(db, scope);
         var peers = ReaderPeers(db, scope);
@@ -241,9 +242,10 @@ internal sealed partial class ArchiveOperations
         {
             RequireChat(db, scope, key);
             var peer = new PeerId(key);
-            peers = peers.Where(row => row.Id == peer);
-            messages = messages.Where(row => row.PeerId == peer);
-            media = media.Where(row => row.Observation.Message.PeerId == peer);
+            var other = topic is null ? related ?? peer : peer;
+            peers = peers.Where(row => row.Id == peer || row.Id == other);
+            messages = messages.Where(row => row.PeerId == peer || row.PeerId == other);
+            media = media.Where(row => row.Observation.Message.PeerId == peer || row.Observation.Message.PeerId == other);
             if (topic is { } selected)
             {
                 messages = InTopic(messages, key, selected);

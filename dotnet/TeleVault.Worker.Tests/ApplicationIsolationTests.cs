@@ -3116,7 +3116,11 @@ public sealed class ApplicationIsolationTests
         Assert.IsTrue(timeline.Rows.Any(row => row.Anchor == new ReaderAnchor(successor, 17)));
         var oldest = new ReaderAnchor(fixture.FirstChat, Message);
         Assert.AreEqual(oldest, fixture.Reader.CalendarAnchor(principal, scope, successor, null, TimeZoneInfo.Utc).Anchor);
-        Assert.AreEqual(oldest, fixture.Reader.PeerInformation(principal, scope, successor, null, null).Oldest);
+        var predecessorDetails = fixture.Reader.PeerInformation(principal, scope, fixture.FirstChat, null, null);
+        var successorDetails = fixture.Reader.PeerInformation(principal, scope, successor, null, null);
+        Assert.AreEqual(oldest, successorDetails.Oldest);
+        Assert.AreEqual(5L, successorDetails.Counts!.Messages);
+        Assert.AreEqual(predecessorDetails.Counts, successorDetails.Counts);
         var plainLink = TelegramMessageLink.Parse("https://t.me/c/411/17");
         Assert.IsNotNull(plainLink);
         Assert.AreEqual(new ReaderTelegramLinkTarget(successor, 17, null), fixture.Reader.ResolveMessageLink(principal, scope, plainLink));

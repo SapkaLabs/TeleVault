@@ -26,7 +26,8 @@ internal sealed partial class ArchiveOperations
             ? db.InAccount<ArchivedForumTopic>(scope).Where(row => row.PeerId == chatPeer && row.Topic == topicId)
                 .OrderByDescending(row => row.Id).Select(row => row.Title).FirstOrDefault() ?? (topicId == 1 ? "General" : $"Topic {topicId}")
             : null;
-        return new ReaderPeerInfo(summary.AccountName, identity, oldest, selected, TopicTitle: topicTitle,
+        return new ReaderPeerInfo(summary.AccountName, identity, oldest, selected,
+            Counts: route is null ? null : ReadArchiveCounts(db, scope, chat, selected, route.Other), TopicTitle: topicTitle,
             HistoryCounts: route is null ? null : HistoryCounts(ChangedConversation(db, route)));
     });
 

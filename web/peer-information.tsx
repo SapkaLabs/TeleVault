@@ -6,6 +6,7 @@ import { CopyMessageLink } from "./message-link";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadPeerInformation, loadProfilePhotos, type Anchor, type PeerInformation, type ProfilePhoto,
   type ProfilePhotoContinuation, type ProfilePhotos } from "./reader-api";
+import { coalescedReaderRead } from "./reader-requests";
 import { ReaderSettingsDialog } from "./reader-settings";
 import { peerKind } from "./timeline-groups";
 import { viewerKey } from "./viewer-keys";
@@ -18,25 +19,32 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
 }) {
   const [info, setInfo] = useState<PeerInformation | null>(null);
   const [failed, setFailed] = useState(false);
-  const [reload, setReload] = useState(0);
   const [photos, setPhotos] = useState(false);
   const photoTrigger = useRef<HTMLButtonElement>(null);
+  const refreshInfo = useRef<(() => void) | null>(null);
   useEffect(() => {
-    const controller = new AbortController();
+    setInfo(null);
     setFailed(false);
-    void loadPeerInformation(grant, scope, controller.signal, message, topic).then(value => {
-      if (!controller.signal.aborted) setInfo(value);
-    }).catch((failure: unknown) => {
-      if (controller.signal.aborted) return;
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setFailed(true);
+    setPhotos(false);
+    const read = coalescedReaderRead(signal => loadPeerInformation(grant, scope, signal, message, topic), value => {
+      setInfo(value);
+      setFailed(false);
+    }, failure => {
+      if (failure instanceof HttpError && failure.status === 401) { lock(); return; }
+      if (failure instanceof HttpError && failure.status === 404) {
+        setInfo(null);
+        setPhotos(false);
+      }
+      setFailed(true);
     });
-    return () => controller.abort();
-  }, [grant, scope.account, scope.chat, message, topic, lock, reload, revision]);
+    refreshInfo.current = read.refresh;
+    return () => { refreshInfo.current = null; read.close(); };
+  }, [grant, scope.account, scope.chat, message, topic, lock]);
+  useEffect(() => { refreshInfo.current?.(); }, [grant, scope.account, scope.chat, message, topic, lock, revision]);
   return <>
     {!failed && !info && <p role="status">Loading information…</p>}
     {failed && <p role="alert" className="error">Could not load archived information.
-      <button className="quiet" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
+      <button className="quiet" onClick={() => refreshInfo.current?.()}>Retry</button></p>}
     {info && <PeerSummary info={info} open={info.peer.has_photos ? () => setPhotos(true) : undefined} trigger={photoTrigger}
       first={first} media={media} edited={edited} deleted={deleted}
       sourceMessage={message === undefined ? undefined : { grant, lock, scope, message }} />}

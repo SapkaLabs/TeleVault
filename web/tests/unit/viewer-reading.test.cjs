@@ -1016,7 +1016,13 @@ test("Profile photo pagination sends the original snapshot within the same chat 
     { id: 40, observed_at: 1695000000, thumbnail: null, current: false },
   ], next: 40, snapshot: 42 };
   const older = { total: 3, photos: [{ id: 39, observed_at: 1690000000, thumbnail: null, current: false }], next: null, snapshot: 42 };
-  const pages = [first, older, { ...older, snapshot: 43 }, { ...older, photos: [{ ...older.photos[0], id: 40 }] }];
+  const pages = [first, older, { ...older, snapshot: 43 }, { ...older, photos: [{ ...older.photos[0], id: 40 }] },
+    { ...first, photos: first.photos.toReversed() },
+    { ...first, photos: [first.photos[0], { ...first.photos[1], current: true }] },
+    { ...first, next: 41 },
+    { ...first, next: null },
+    { ...older, total: 4, photos: [...older.photos, older.photos[0]] },
+  ];
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(pages.shift()));
 
   const page = await loadProfilePhotos(grant, scope, signal, 12, null);
@@ -1025,9 +1031,14 @@ test("Profile photo pagination sends the original snapshot within the same chat 
   assert.deepEqual(next, older);
   await assert.rejects(loadProfilePhotos(grant, scope, signal, 12, { before: 40, snapshot: 42 }), /Unexpected profile photo page/);
   await assert.rejects(loadProfilePhotos(grant, scope, signal, 12, { before: 40, snapshot: 42 }), /Unexpected profile photo page/);
+  for (let invalid = 0; invalid < 4; invalid++) {
+    await assert.rejects(loadProfilePhotos(grant, scope, signal, 12, null), /Unexpected profile photo page/);
+  }
+  await assert.rejects(loadProfilePhotos(grant, scope, signal, 12, { before: 40, snapshot: 42 }), /Unexpected profile photo page/);
   const path = "/api/v1/reader/accounts/7/chats/18/profile-photos";
   assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [
     `${path}?message=12`, ...Array(3).fill(`${path}?message=12&before=40&snapshot=42`),
+    ...Array(4).fill(`${path}?message=12`), `${path}?message=12&before=40&snapshot=42`,
   ]);
   assert.ok(fetch.mock.calls.every(call => call.arguments[1].headers.Authorization === `Bearer ${grant}`));
 });

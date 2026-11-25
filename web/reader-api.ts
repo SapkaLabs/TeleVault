@@ -425,8 +425,16 @@ export async function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, s
     query.set("snapshot", String(continuation.snapshot));
   }
   const page = await load(profilePhotos, grant, `${chatPath(scope)}/profile-photos?${query}`, signal);
-  if (continuation && (page.snapshot !== continuation.snapshot || page.photos.some(photo => photo.id >= continuation.before) ||
-      (page.next !== null && page.next >= continuation.before))) throw new Error("Unexpected profile photo page.");
+  const descending = page.photos.every((photo, index) => {
+    const previous = page.photos[index - 1]?.id ?? continuation?.before;
+    return photo.id > 0 && page.snapshot !== null && photo.id <= page.snapshot &&
+      (previous === undefined || photo.id < previous) && photo.current === (photo.id === page.snapshot);
+  });
+  const validCount = page.total >= page.photos.length &&
+    (continuation !== null || page.next !== null || page.total === page.photos.length);
+  const validNext = page.next === null || (page.next === page.photos.at(-1)?.id && page.total > page.photos.length);
+  if (!descending || !validCount || !validNext || (continuation && page.snapshot !== continuation.snapshot))
+    throw new Error("Unexpected profile photo page.");
   return page;
 }
 
