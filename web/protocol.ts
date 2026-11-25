@@ -131,13 +131,14 @@ export class ReplayReset extends Error {
 }
 
 export async function followChanges({
-  grant, mark, signal, connected, changed,
+  grant, mark, signal, connected, changed, heartbeat,
 }: {
   grant: BrowserGrant;
   mark: ReplayCursor;
   signal: AbortSignal;
   connected: () => void;
   changed: (event: ArchiveNotification) => Promise<void>;
+  heartbeat?: () => void;
 }) {
   const query = new URLSearchParams({
     archive: mark.archive, epoch: mark.epoch,
@@ -163,6 +164,7 @@ export async function followChanges({
         if (boundary > 16_384) throw new Error("Browser event exceeded the size limit.");
         const frame = buffer.slice(0, boundary);
         buffer = buffer.slice(boundary + 2);
+        if (frame === ": connected") heartbeat?.();
         if (frame.startsWith("event: resnapshot\n")) throw new ReplayReset();
         if (frame.startsWith("event: archive\n")) {
           const data = frame.split("\n").find(line => line.startsWith("data: "));

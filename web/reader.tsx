@@ -106,6 +106,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const { route, position, navigate } = useNavigation();
   const [dashboard, setDashboard] = useState<DashboardSample | null>(null);
   const [dashboardError, setDashboardError] = useState("");
+  const [dashboardHeartbeat, setDashboardHeartbeat] = useState(0);
   const [preferences, setPreferences] = useState<Preferences | null>(null);
   const [connection, setConnection] = useState<Connection>("Connecting");
   const [sequence, setSequence] = useState<number>();
@@ -167,6 +168,11 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
         }
         await followChanges({
           grant, mark: position, signal, connected: () => setConnection("Connected"),
+          heartbeat: () => {
+            if (signal.aborted) return;
+            failures = 0;
+            setDashboardHeartbeat(value => value + 1);
+          },
           changed: async event => {
             if (signal.aborted) return;
             position = event.cursor;
@@ -241,7 +247,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
       else setDashboardError("Could not refresh account status.");
     });
     return () => controller.abort();
-  }, [grant, lock, retry, tick]);
+  }, [grant, lock, retry, tick, dashboardHeartbeat]);
 
   async function lockTab() {
     try {
@@ -317,8 +323,10 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
           : <span className="workspace-label note">Local workspace</span>}
       </div>
       <div className="session">
-        {account && (connection === "Connected" && !dashboardError
-          ? <CaptureStatus account={account} /> : <span className="note" role="status">Capture status may be stale</span>)}
+        {account && (connection !== "Connected" || dashboardError
+          ? <Follow to={dashboardPath(account.id)} navigate={navigate} className="note">Capture status may be stale</Follow>
+          : account.needs_attention ? <Follow to={dashboardPath(account.id)} navigate={navigate}><CaptureStatus account={account} /></Follow>
+            : <CaptureStatus account={account} />)}
         {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetry(value => value + 1)}>Refresh archive</button>}
         <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
         {viewer && account ? <ActionMenu label="Viewer menu" description="Local administrator · Original downloads allowed">

@@ -26,12 +26,12 @@ internal abstract record TelegramLoginAction
 internal sealed class TelegramAccounts(IArchiveMetadata archive,
     Func<TelegramSessionOwner, bool, ITelegramAccountClient> mount,
     Action<TelegramSessionOwner>? deleteRevokedSession = null, ArchiveMediaDownloader? media = null,
-    WorkerDiagnostics? diagnostics = null) : IHostedService
+    WorkerDiagnostics? diagnostics = null, CaptureLiveness? liveness = null) : IHostedService
 {
     private readonly Lock _state = new();
     private readonly Dictionary<AccountArchive, AccountRuntime> _accounts = [];
     private readonly CancellationTokenSource _captureStop = new();
-    private readonly TelegramLiveCapture _capture = new(archive, diagnostics);
+    private readonly TelegramLiveCapture _capture = new(archive, diagnostics, liveness);
     private readonly DetailRecoveryOperations _details = new(archive);
     private static readonly TimeSpan ReconciliationInterval = TimeSpan.FromMinutes(5);
     private Task? _captureLoop;

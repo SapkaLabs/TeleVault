@@ -15,6 +15,7 @@ const logic = build({
       export * from "./timeline-groups";
       export * from "./timeline-delivery";
       export * from "./reader-requests";
+      export { followChanges } from "./protocol";
       export * from "./search-results";
       export * from "./chat-roster";
       export * from "./deleted-message-expansion";
@@ -52,6 +53,18 @@ const logic = build({
   const module = { exports: {} };
   new Function("require", "module", result.outputFiles[0].text)(require, module);
   return module.exports;
+});
+
+test("Idle replay heartbeats refresh status without replaying archive changes", async t => {
+  const { followChanges } = await logic;
+  t.mock.method(globalThis, "fetch", async () => new Response(": connected\n\n: ignored\n\n: connected\n\n"));
+  const calls = [];
+  await followChanges({
+    grant: "synthetic", mark: { archive: "archive", epoch: "epoch", workspace: 1, sequence: 0 },
+    signal: new AbortController().signal, connected: () => calls.push("opened"),
+    changed: async () => calls.push("change"), heartbeat: () => calls.push("heartbeat"),
+  });
+  assert.deepEqual(calls, ["opened", "heartbeat", "heartbeat"]);
 });
 
 test("Live roster replay refreshes the loaded window from the head with fresh scoped cursors", async () => {

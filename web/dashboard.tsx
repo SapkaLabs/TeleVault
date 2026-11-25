@@ -10,7 +10,7 @@ type Filter = "all" | "active" | "attention";
 
 const captureLabels: Record<DashboardAccount["capture"], string> = {
   receiving: "Live capture", backfilling: "Backfilling", waiting: "Waiting for capture",
-  paused: "Paused", off: "Off", interrupted: "Interrupted",
+  paused: "Paused", off: "Off", interrupted: "Interrupted", stale: "Capture check stale",
 };
 const connectionLabels: Record<DashboardAccount["connection"], string> = {
   connected: "Authorized", disconnected: "Disconnected", signing_in: "Signing in",
@@ -68,7 +68,10 @@ function WorkerFootprint({ grant, sequence, stale, lock }: {
 }
 
 export function CaptureStatus({ account }: { account: DashboardAccount }) {
-  return <span className="capture-status" data-tone={account.needs_attention ? "danger" : account.capture}>
+  const { dateTime } = useDisplayTime();
+  const check = account.last_capture_check_at;
+  const title = check ? `Last successful Telegram check ${dateTime(Date.parse(check) / 1000)}` : undefined;
+  return <span className="capture-status" data-tone={account.needs_attention ? "danger" : account.capture} title={title}>
     {captureLabels[account.capture]}
   </span>;
 }
@@ -117,6 +120,7 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
         {account.needs_attention && <span className="error">Needs attention</span>}
         <p className="note">{account.last_capture_at ? `Last capture ${displayTime(account.last_capture_at)}` : "No capture recorded"}
           {account.last_capture_kind && ` · ${captureKinds[account.last_capture_kind]}`}</p>
+        {account.last_capture_check_at && <p className="note">Last successful Telegram check {displayTime(account.last_capture_check_at)}</p>}
       </section>
       <section className="dashboard-panel account-summary" aria-label="Processing summary">
         <h2>Processing</h2>

@@ -40,6 +40,7 @@ public sealed class LocalArchive
                 metadata.TrySaveTelegramRegistration, _protector, _files);
         });
         services.AddHostedService<MountGuard>();
+        services.AddSingleton(_ => new CaptureLiveness(TimeProvider.System));
         services.AddSingleton(provider =>
         {
             var mounted = provider.GetRequiredService<MountedArchive>();
@@ -57,7 +58,8 @@ public sealed class LocalArchive
                     return new WTelegramAccountClient(registration, SessionFor(owner), requireExistingSession, diagnostics);
                 },
                 owner => SessionFor(owner).DeleteRevokedSession(),
-                new ArchiveMediaDownloader(metadata, mounted.BinaryStore, diagnostics), diagnostics);
+                new ArchiveMediaDownloader(metadata, mounted.BinaryStore, diagnostics), diagnostics,
+                provider.GetRequiredService<CaptureLiveness>());
         });
         services.AddHostedService(provider => provider.GetRequiredService<TelegramAccounts>());
     }
@@ -77,7 +79,8 @@ public sealed class LocalArchive
             var api = new TelegramOperations(archive.Metadata, provider.GetRequiredService<ProtectedTelegramRegistration>(),
                 provider.GetRequiredService<TelegramAccounts>());
             string version = typeof(ArchiveWorkerHost).Assembly.GetName().Version!.ToString(3);
-            var reader = new ReaderOperations(archive.Metadata, archive.BinaryStore, version, _data.Root);
+            var reader = new ReaderOperations(archive.Metadata, archive.BinaryStore, version, _data.Root,
+                captureLiveness: provider.GetRequiredService<CaptureLiveness>());
             var work = new WorkOperations(archive.Metadata, archive.BinaryStore);
             var originals = new OriginalOperations(archive.Metadata, archive.BinaryStore);
             var localFiles = shell is null ? null : new DesktopOriginals(originals, shell);

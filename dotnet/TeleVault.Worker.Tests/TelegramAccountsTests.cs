@@ -280,6 +280,13 @@ public sealed class TelegramAccountsTests
             var common = new TelegramCommonPosition(7, 0, 1, DateTime.UnixEpoch.AddDays(1));
             var bootstrap = new SyntheticLiveSource(common, _ => throw new AssertFailedException("No common difference expected"));
             await capture.ReceiveAsync(AccessAdmission.ResolveRuntime(plan.Authority), plan.Authority, bootstrap);
+            var checks = new CaptureLiveness(TimeProvider.System);
+            var quietCapture = new TelegramLiveCapture(fixture.Archive, liveness: checks);
+            var quiet = new SyntheticLiveSource(common, saved => Task.FromResult(
+                new TelegramDifferencePage<TelegramCommonPosition>(saved, [], false)));
+            await quietCapture.ReceiveAsync(AccessAdmission.ResolveRuntime(plan.Authority), plan.Authority, quiet);
+            Assert.IsTrue(checks.Read(plan.Authority) is { Fresh: true });
+            Assert.AreEqual(1L, fixture.Archive.ReadLiveResume(account.Scope).Receipt);
             var channelSource = new SyntheticLiveSource(common, _ => throw new AssertFailedException("No common difference expected"))
             {
                 Channel = (actual, previous, protectedPeers) =>

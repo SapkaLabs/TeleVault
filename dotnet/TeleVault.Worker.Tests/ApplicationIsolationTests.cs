@@ -189,10 +189,54 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(DashboardCaptureState.Paused, paused.Capture);
         Assert.IsNull(paused.LastCaptureAt);
         var receiving = dashboard.Accounts[1];
-        Assert.AreEqual(DashboardCaptureState.Receiving, receiving.Capture);
+        Assert.AreEqual(DashboardCaptureState.Stale, receiving.Capture);
         Assert.IsNotNull(receiving.LastCaptureAt);
         Assert.AreEqual(1, receiving.SelectedChats);
         Assert.AreEqual(fixture.DashboardTime, dashboard.SampledAt);
+    }
+
+    [TestMethod]
+    public void DashboardRequiresRecentCaptureEvidenceFromTheCurrentAccountAndPolicy()
+    {
+        using var fixture = new ArchiveFixture();
+        fixture.PrepareDashboardAccounts();
+        var clock = new CaptureCheckClock(fixture.DashboardTime);
+        var liveness = new CaptureLiveness(clock);
+        var reader = fixture.ReaderWithCaptureChecks(clock, liveness);
+        DashboardAccount Sample() => reader.Dashboard(fixture.DashboardPrincipal, WorkspaceA).Accounts.Single(item => item.Id == fixture.First.Scope.AccountId);
+
+        liveness.Record(fixture.Second);
+        Assert.AreEqual(DashboardCaptureState.Stale, Sample().Capture);
+        Assert.IsNull(Sample().LastCaptureCheckAt);
+
+        liveness.Record(fixture.First);
+        var fresh = Sample();
+        Assert.AreEqual(DashboardCaptureState.Receiving, fresh.Capture);
+        Assert.AreEqual(fixture.DashboardTime, fresh.LastCaptureCheckAt);
+        clock.Elapsed = TimeSpan.FromSeconds(31);
+        var stale = Sample();
+        Assert.AreEqual(DashboardCaptureState.Stale, stale.Capture);
+        Assert.IsTrue(stale.NeedsAttention);
+        Assert.AreEqual(fresh.LastCaptureAt, stale.LastCaptureAt);
+        Assert.AreEqual(fresh.LastCaptureCheckAt, stale.LastCaptureCheckAt);
+
+        fixture.SetFixtureChatSelection(false);
+        Assert.AreEqual(DashboardCaptureState.Off, Sample().Capture);
+        var resumed = fixture.SetFixtureChatSelection(true);
+        liveness.Record(fixture.First);
+        Assert.AreEqual(DashboardCaptureState.Stale, Sample().Capture);
+        Assert.IsNull(Sample().LastCaptureCheckAt);
+        liveness.Record(resumed);
+        Assert.AreEqual(DashboardCaptureState.Receiving, Sample().Capture);
+        Assert.AreEqual(DashboardCaptureState.Paused, reader.Dashboard(fixture.DashboardPrincipal, WorkspaceA).Accounts[0].Capture);
+    }
+
+    private sealed class CaptureCheckClock(DateTimeOffset start) : TimeProvider
+    {
+        internal TimeSpan Elapsed { get; set; }
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override DateTimeOffset GetUtcNow() => start + Elapsed;
+        public override long GetTimestamp() => Elapsed.Ticks;
     }
 
     [TestMethod]
@@ -2204,6 +2248,9 @@ public sealed class ApplicationIsolationTests
         internal DetailRecoveryOperations DetailRecovery() => new(_archive, _captureClock);
 
         internal ReaderOperations ReaderWithStorage(IBinaryStore store) => new(_archive, store, "1.0.0", Root, _captureClock);
+
+        internal ReaderOperations ReaderWithCaptureChecks(TimeProvider clock, CaptureLiveness liveness) =>
+            new(_archive, null!, "1.0.0", Root, clock, liveness);
 
         internal AccountArchive AddConnectedAuthor()
         {

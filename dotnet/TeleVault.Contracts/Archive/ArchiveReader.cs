@@ -6,12 +6,13 @@ namespace TeleVault.Worker.Storage;
 internal sealed record ReaderAccount(long Id, string Name);
 
 internal enum DashboardConnection { Disconnected, SigningIn, Connected, Interrupted, Revoking }
-internal enum DashboardCaptureState { Off, Paused, Waiting, Receiving, Backfilling, Interrupted }
+internal enum DashboardCaptureState { Off, Paused, Waiting, Receiving, Backfilling, Interrupted, Stale }
 
 /// <summary>Capture and authorization status for one account the application user can read.</summary>
 internal sealed record DashboardAccount(long Id, string Name, DashboardConnection Connection, DashboardCaptureState Capture,
     int SelectedChats, bool NeedsAttention, long? BackfillBatches, DateTimeOffset? LastCaptureAt,
-    ReaderProvenance? LastCaptureKind = null, DashboardMediaWork? Media = null, DateTimeOffset? LastStatisticsAt = null);
+    ReaderProvenance? LastCaptureKind = null, DashboardMediaWork? Media = null, DateTimeOffset? LastStatisticsAt = null,
+    DateTimeOffset? LastCaptureCheckAt = null, [property: JsonIgnore] LiveCaptureAuthority? CaptureAuthority = null);
 internal sealed record DashboardMediaWork(int Queued, int Running, int Verified, int SourceUnavailable, int Attention);
 
 /// <summary>A sample of the authorized accounts in the current workspace.</summary>

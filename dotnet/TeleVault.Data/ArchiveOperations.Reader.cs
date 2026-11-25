@@ -48,7 +48,8 @@ internal sealed partial class ArchiveOperations
             .OrderBy(account => account.SortName).ThenBy(account => account.AccountId)
             .Select(account => new
             {
-                account.AccountId, account.Name, account.Session.Phase,
+                account.AccountId, account.Name, account.Session.Phase, account.Control.Generation,
+                ControlRevision = account.Control.Revision, account.Control.PolicyRevision,
                 Selected = peers.Count(peer => peer.AccountId == account.AccountId),
                 Connection = checkpoints.Where(checkpoint => checkpoint.AccountId == account.AccountId &&
                     checkpoint.Generation == account.Control.Generation)
@@ -68,7 +69,9 @@ internal sealed partial class ArchiveOperations
                     capture == DashboardCaptureState.Interrupted,
                     capture == DashboardCaptureState.Backfilling ? account.Backfill : null,
                     account.LastCapture is { } last ? DateTimeOffset.FromUnixTimeSeconds(last.ObservedAt) : null,
-                    account.LastCapture?.Origin, mediaWork.GetValueOrDefault(account.AccountId) ?? new(0, 0, 0, 0, 0));
+                    account.LastCapture?.Origin, mediaWork.GetValueOrDefault(account.AccountId) ?? new(0, 0, 0, 0, 0),
+                    CaptureAuthority: new(new AccountArchive(workspace, account.AccountId.Value), account.Generation.Value,
+                        account.PolicyRevision.Value, account.ControlRevision.Value));
             }).ToArray();
     });
 
@@ -80,11 +83,11 @@ internal sealed partial class ArchiveOperations
         TelegramAccountPhase.Interrupted => (DashboardConnection.Interrupted, DashboardCaptureState.Interrupted),
         TelegramAccountPhase.Connected { Paused: true } => (DashboardConnection.Connected, DashboardCaptureState.Paused),
         TelegramAccountPhase.Connected when selected == 0 => (DashboardConnection.Connected, DashboardCaptureState.Off),
+        TelegramAccountPhase.Connected when connection == CaptureConnection.Interrupted =>
+            (DashboardConnection.Connected, DashboardCaptureState.Interrupted),
         TelegramAccountPhase.Connected when backfill => (DashboardConnection.Connected, DashboardCaptureState.Backfilling),
         TelegramAccountPhase.Connected when connection == CaptureConnection.Receiving =>
             (DashboardConnection.Connected, DashboardCaptureState.Receiving),
-        TelegramAccountPhase.Connected when connection == CaptureConnection.Interrupted =>
-            (DashboardConnection.Connected, DashboardCaptureState.Interrupted),
         TelegramAccountPhase.Connected => (DashboardConnection.Connected, DashboardCaptureState.Waiting),
         _ => (DashboardConnection.SigningIn, DashboardCaptureState.Off),
     };

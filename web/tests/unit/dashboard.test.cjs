@@ -54,3 +54,19 @@ test("The dashboard has distinct loading, empty, stale and scoped populated stat
   assert.match(stale, /href="\/configuration\/telegram-accounts"[^>]*>Manage accounts/);
   assert.doesNotMatch(stale, /Add account/);
 });
+
+test("A stale Telegram capture check is separate from Paused and Off", async () => {
+  const dashboard = await render;
+  const sampled_at = "2030-03-04T05:06:07Z";
+  const account = { id: 1, name: "Studio", connection: "connected", capture: "stale", selected_chats: 1,
+    needs_attention: true, backfill_batches: null, last_capture_at: null, last_capture_check_at: sampled_at };
+  const inactive = { ...account, needs_attention: false, last_capture_check_at: null };
+  const sample = { sampled_at, accounts: [account, { ...inactive, id: 2, name: "Workshop", capture: "paused" },
+    { ...inactive, id: 3, name: "Print room", capture: "off" }] };
+  const summary = dashboard({ sample });
+  assert.match(summary, />Capture check stale</);
+  assert.match(summary, />Paused</);
+  assert.match(summary, />Off</);
+  assert.match(summary, /<dt>Capturing<\/dt><dd>0<\/dd>/);
+  assert.match(dashboard({ sample, selected: 1 }), /Last successful Telegram check/);
+});

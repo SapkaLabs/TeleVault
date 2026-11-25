@@ -1,10 +1,11 @@
 using TeleVault.Contracts;
 using TeleVault.Worker.Storage;
+using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Application;
 
 internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore store, string version, string dataFolder,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null, CaptureLiveness? captureLiveness = null)
 {
     private readonly Lock _statisticsLock = new();
     private readonly Dictionary<(AccountArchive, long?),
@@ -15,13 +16,28 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         {
             var accounts = archive.ReadDashboardAccounts(workspace, principal.ApplicationUser);
             lock (_statisticsLock)
-                return new ReaderDashboard(accounts.Select(account =>
+                return new ReaderDashboard(accounts.Select(savedAccount =>
                 {
+                    var account = WithCaptureCheck(savedAccount);
                     var key = (new AccountArchive(workspace, account.Id), (long?)null);
                     return _statistics.TryGetValue(key, out var saved)
                         ? account with { LastStatisticsAt = saved.Sample.SampledAt } : account;
                 }).ToArray(), Now);
         });
+
+    private DashboardAccount WithCaptureCheck(DashboardAccount account)
+    {
+        var check = account.CaptureAuthority is { } authority ? captureLiveness?.Read(authority) : null;
+        bool fresh = check is { Fresh: true };
+        var status = account.Capture switch
+        {
+            DashboardCaptureState.Receiving or DashboardCaptureState.Backfilling when !fresh => DashboardCaptureState.Stale,
+            DashboardCaptureState.Waiting when fresh => DashboardCaptureState.Receiving,
+            _ => account.Capture,
+        };
+        return account with { Capture = status, LastCaptureCheckAt = check?.CheckedAt,
+            NeedsAttention = account.NeedsAttention || status == DashboardCaptureState.Stale };
+    }
 
     internal ReaderSnapshot Snapshot(Principal principal, long workspace) =>
         AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderSnapshot(workspace, principal.ApplicationUser));

@@ -7,9 +7,10 @@ const accounts = z.array(z.object({ id: accountId, name: z.string() }));
 const dashboardAccount = z.object({
   id: accountId, name: z.string(),
   connection: z.enum(["disconnected", "signing_in", "connected", "interrupted", "revoking"]),
-  capture: z.enum(["off", "paused", "waiting", "receiving", "backfilling", "interrupted"]),
+  capture: z.enum(["off", "paused", "waiting", "receiving", "backfilling", "interrupted", "stale"]),
   selected_chats: z.int(), needs_attention: z.boolean(), backfill_batches: z.nullable(z.int()),
   last_capture_at: z.nullable(z.string()),
+  last_capture_check_at: z.optional(z.nullable(z.string())),
   last_capture_kind: z.optional(z.nullable(z.enum(["legacy", "live", "backfill", "reconciliation"]))),
   last_statistics_at: z.optional(z.nullable(z.string())),
   media: z.optional(z.nullable(z.object({ queued: z.int(), running: z.int(), verified: z.int(),
