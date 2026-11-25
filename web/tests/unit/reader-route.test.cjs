@@ -57,7 +57,7 @@ test("Account and chat change feeds and historical observations round-trip throu
 });
 
 test("A shared-media deep link reopens the scoped gallery when Back returns from its source message", async () => {
-  const { sharedMediaPath, messageInTopic, viewerPath, readerNavigation, readRoute } = await contract;
+  const { sharedMediaPath, messageInTopic, recordingPath, viewerMessagePath, viewerPath, readerNavigation, readRoute } = await contract;
   const browser = memoryHistory();
   const routes = readerNavigation(browser.location, browser.history);
   const original = messageInTopic(viewerPath(2, 91, { kind: "messages", id: 17 }, "archived"), 71);
@@ -73,6 +73,24 @@ test("A shared-media deep link reopens the scoped gallery when Back returns from
   assert.deepEqual(routes.current(), gallery);
   browser.move(1);
   assert.deepEqual(routes.current(), source);
+
+  const general = { chat: 91, message: 18 };
+  const wholeGallery = routes.open(sharedMediaPath(viewerPath(2, general.chat, undefined, "archived")));
+  const inTopic = routes.open(viewerMessagePath(2, general, "archived", 1));
+  assert.deepEqual(inTopic.target, { kind: "messages", id: 18 });
+  assert.equal(inTopic.topic, 1);
+  assert.equal(inTopic.folder, "archived");
+  browser.move(-1);
+  assert.deepEqual(routes.current(), wholeGallery);
+  browser.move(1);
+  assert.deepEqual(routes.current(), inTopic);
+  browser.move(-1);
+  const recording = routes.open(messageInTopic(recordingPath(2, general.chat, general.message, 42, "archived"), 1));
+  assert.deepEqual(recording, { ...inTopic, recording: 42 });
+  browser.move(-1);
+  assert.deepEqual(routes.current(), wholeGallery);
+  browser.move(1);
+  assert.deepEqual(routes.current(), recording);
 });
 
 test("A changed-message filter preserves its message, folder, topic and observation on Back and Forward", async () => {

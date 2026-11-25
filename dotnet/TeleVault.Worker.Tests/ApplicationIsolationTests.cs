@@ -158,6 +158,7 @@ public sealed class ApplicationIsolationTests
         using var fixture = new ArchiveFixture();
         fixture.CaptureRichReplies();
         fixture.CaptureChatGroups();
+        long forum = fixture.CaptureForum(captureBeforeDiscovery: true);
         var originStore = new ViewerOriginStore(fixture.Root, fixture.Metadata.Identity, new FixtureViewerProtector(),
             new FixtureArchiveFiles(), new ArchiveFixture.FixedClock(fixture.DashboardTime));
         if (stable)
@@ -208,6 +209,13 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(StatusCodes.Status200OK, login.Status);
         using var authorized = JsonDocument.Parse(login.Body);
         string grant = authorized.RootElement.GetProperty("bearer").GetString()!;
+        string galleryPath = $"{Timeline(account, forum)}/media";
+        await AssertGallery("?topic=71", "visual", (19L, 71));
+        await AssertGallery("?topic=1&category=audio&filter=general.ogg", "audio", (18L, 1));
+        await AssertGallery("?topic=72", null);
+        await AssertGallery("?topic=901", "visual", (19L, 71));
+        await AssertGallery("?category=audio", "audio", (18L, 1));
+        Assert.AreEqual(StatusCodes.Status400BadRequest, (await RequestAsync(HttpMethods.Get, $"{galleryPath}?topic=0", grant: grant)).Status);
         string workPath = $"/api/v1/work?account={account}&after=0&includeFinished=false";
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, workPath));
         var work = await RequestAsync(HttpMethods.Get, workPath, grant: grant);
@@ -285,9 +293,24 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual((StatusCodes.Status404NotFound, ""), denied);
         Assert.AreEqual(denied, await RequestAsync(HttpMethods.Post, Timeline(999, chat), Anchor(chat), grant));
         Assert.AreEqual(denied, await RequestAsync(HttpMethods.Get, $"{Timeline(unshared.Scope.AccountId, unsharedChat)}/history-counts", grant: grant));
+        Assert.AreEqual(denied, await RequestAsync(HttpMethods.Get, $"{Timeline(unshared.Scope.AccountId, unsharedChat)}/media?topic=71", grant: grant));
         Assert.AreEqual((StatusCodes.Status204NoContent, ""), await RequestAsync(HttpMethods.Delete, "/api/v1/access", grant: grant));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Post, own, Anchor(chat), grant));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, $"{own}/history-counts", grant: grant));
+
+        async Task AssertGallery(string query, string? category, params (long Message, int Topic)[] expected)
+        {
+            var response = await RequestAsync(HttpMethods.Get, galleryPath + query, grant: grant);
+            Assert.AreEqual(StatusCodes.Status200OK, response.Status);
+            using var gallery = JsonDocument.Parse(response.Body);
+            var root = gallery.RootElement;
+            Assert.AreEqual(category, root.GetProperty("category").GetString());
+            var items = root.GetProperty("items").EnumerateArray().ToArray();
+            CollectionAssert.AreEqual(expected, items.Select(item =>
+                (item.GetProperty("anchor").GetProperty("message").GetInt64(), item.GetProperty("topic").GetInt32())).ToArray());
+            if (expected.Any(item => item.Message == 19))
+                Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), items[0].GetProperty("deleted_at").GetInt64());
+        }
 
         async Task<(int Status, string Body)> RequestAsync(string method, string path, string? json = null, string? grant = null,
             bool? https = null, string? originHeader = null)
@@ -3369,14 +3392,22 @@ public sealed class ApplicationIsolationTests
             long march3 = DashboardTime.AddDays(-1).ToUnixTimeSeconds();
             var voice = new CapturedMedia(CapturedMediaKind.Document, 87, "audio/ogg", "general.ogg", 128,
                 DisplayKind: ArchivedMediaKind.Voice);
+            var photo = new CapturedMedia(CapturedMediaKind.Photo, 90, "image/jpeg", "proof.jpg", 128,
+                DisplayKind: ArchivedMediaKind.Photo);
             MessageObservation Post(int id, int? topic, long date) =>
-                new(channel, id, new(411, id), [(byte)id], new PresentMessage($"Proof {id}", id == 18 ? [voice] : [], SentAt: date, Topic: topic));
-            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 1, Guid.NewGuid(), null,
+                new(channel, id, new(411, id), [(byte)id], new PresentMessage($"Proof {id}", id switch
+                {
+                    18 => [voice],
+                    19 => [photo],
+                    _ => [],
+                }, SentAt: date, Topic: topic));
+            long receipt = _archive.ReadLiveResume(First.Scope).Receipt;
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, receipt, Guid.NewGuid(), null,
                 [Post(18, null, march3), new ForumTopicObservation(channel, new(71, "Proofs", 0xAABBCC, long.MaxValue)),
                  new ForumTopicObservation(channel, new(72, "Orders", Closed: true)),
                  new ForumPinOrder(channel, [71]), Post(19, 71, march2), Post(20, 71, march2),
                  Post(21, 72, march3), Post(22, 73, march3)])));
-            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 2, Guid.NewGuid(), null,
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, receipt + 1, Guid.NewGuid(), null,
                 [new MessageObservation(channel, 19, new(411, 23), [90], new DeletedMessage())])));
             if (historyCatalog)
             {

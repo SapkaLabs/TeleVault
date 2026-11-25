@@ -28,7 +28,8 @@ export function lightboxKey(key: string, index: number, length: number) {
 }
 
 export function MediaLightbox({ account, selection, close, show, tagLink }: {
-  account: ChatScope["account"]; selection: LightboxSelection; close: () => void; show: (anchor: Anchor) => void; tagLink?: TagLink;
+  account: ChatScope["account"]; selection: LightboxSelection; close: () => void; show: (anchor: Anchor, topic?: number) => void;
+  tagLink?: TagLink;
 }) {
   const { dateTime } = useDisplayTime();
   const frame = useRef<HTMLDialogElement>(null);
@@ -76,7 +77,7 @@ export function MediaLightbox({ account, selection, close, show, tagLink }: {
       <span role="status">{index + 1} of {total}</span>
       <button type="button" className="quiet" aria-disabled={index + 1 === total}
         onClick={() => setIndex(value => Math.min(total - 1, value + 1))}>Next</button>
-      <button type="button" className="quiet" onClick={() => { close(); show(item.anchor); }}>Show in chat</button>
+      <button type="button" className="quiet" onClick={() => { close(); show(item.anchor, item.topic ?? undefined); }}>Show in chat</button>
     </div>
     <p className="note">{item.sender ?? "Unknown sender"} · {dateTime(item.sent_at)}</p>
     {item.deleted_at !== null && <p className="note">Observed deleted {dateTime(item.deleted_at)}</p>}

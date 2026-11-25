@@ -4,7 +4,7 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
-    public ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter)
+    public ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter, int? topic)
     {
         const int pageSize = 50;
         string search = filter?.Trim().ToLowerInvariant() ?? "";
@@ -16,13 +16,16 @@ internal sealed partial class ArchiveOperations
         {
             RequireChat(db, scope, chat);
             var route = ReadRoute(db, scope, chat);
+            var conversation = InTopic(Conversation(db, route), chat, ResolveTopic(db, scope, chat, topic));
+            var forums = ReaderForums(db, scope);
             var documents = db.InAccount<SearchDocument>(scope);
-            var retained = from row in Conversation(db, route)
+            var retained = from row in conversation
                            join document in documents on row.MessageId equals document.MessageId
                            join item in ReaderAttachments(db, scope) on document.ObservationId equals item.ObservationId
                            select new
                            {
                                row.PeerId, row.SourceId, row.SentAt, item.Id, item.ObservationId, item.FileName,
+                               Topic = row.TopicId ?? (forums.Any(forum => forum.Id == row.PeerId) ? CapturedForumTopic.GeneralId : (int?)null),
                                Category = item.DisplayKind == ArchivedMediaKind.Voice || item.DisplayKind == ArchivedMediaKind.Audio ||
                                    item.DisplayKind == null && item.Mime != null && item.Mime.StartsWith("audio/")
                                    ? ReaderMediaCategory.Audio
@@ -60,7 +63,7 @@ internal sealed partial class ArchiveOperations
                 includeAll: true, selected: page.Select(row => row.Id).ToArray()).Values
                 .SelectMany(items => items).ToDictionary(item => item.Id);
             var items = page.Select(row => new ReaderGalleryItem(new(row.PeerId.Value, row.SourceId.Value), row.Sender,
-                row.SentAt, row.DeletedAt, row.Caption, ReadTextEntities(row.Entities), attachments[row.Id.Value])).ToArray();
+                row.SentAt, row.DeletedAt, row.Caption, ReadTextEntities(row.Entities), attachments[row.Id.Value], row.Topic)).ToArray();
             return new ReaderSharedMedia(categories, selected, items, rows.Length > pageSize ? rows[pageSize - 1].Id.Value : null);
         });
     }

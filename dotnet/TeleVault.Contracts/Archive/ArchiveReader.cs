@@ -116,7 +116,7 @@ internal sealed record ReaderDeletedPage(int Count, IReadOnlyList<ReaderDeletedM
 
 internal enum ReaderMediaCategory { Visual, Audio, Files }
 internal sealed record ReaderGalleryItem(ReaderAnchor Anchor, string? Sender, long? SentAt, long? DeletedAt, string? Caption,
-    IReadOnlyList<ArchivedTextEntity>? Entities, ReaderMedia Media);
+    IReadOnlyList<ArchivedTextEntity>? Entities, ReaderMedia Media, int? Topic);
 internal sealed record ReaderSharedMedia(IReadOnlyList<ReaderMediaCategory> Categories, ReaderMediaCategory? Category,
     IReadOnlyList<ReaderGalleryItem> Items, long? Next,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool LocalFileActions = false);

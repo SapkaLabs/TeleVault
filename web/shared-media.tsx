@@ -29,9 +29,9 @@ export async function refreshSharedMedia(load: LoadMedia, category: MediaCategor
   return page;
 }
 
-export function ChatMedia({ grant, scope, ready, sequence, lock, open, openRecording, zoom, restore }: {
-  grant: BrowserGrant; scope: ChatScope; ready: boolean; sequence?: number; lock: () => void;
-  open: (key: Anchor) => void; openRecording: (key: Anchor, recording: number) => void;
+export function ChatMedia({ grant, scope, topic, ready, sequence, lock, open, openRecording, zoom, restore }: {
+  grant: BrowserGrant; scope: ChatScope; topic?: number; ready: boolean; sequence?: number; lock: () => void;
+  open: (key: Anchor, sourceTopic?: number) => void; openRecording: (key: Anchor, recording: number, sourceTopic?: number) => void;
   zoom: (items: GalleryItem[], selected: number, trigger: HTMLButtonElement) => void;
   restore?: GalleryPosition;
 }) {
@@ -58,7 +58,7 @@ export function ChatMedia({ grant, scope, ready, sequence, lock, open, openRecor
       if (!signal) return;
       const load: LoadMedia = (category, after) => {
         signal.throwIfAborted();
-        return loadSharedMedia(grant, scope, category, query.filter, after, signal);
+        return loadSharedMedia(grant, scope, category, query.filter, after, signal, topic);
       };
       setLoading(true);
       setError(null);
@@ -82,7 +82,7 @@ export function ChatMedia({ grant, scope, ready, sequence, lock, open, openRecor
     action.current = read;
     void read("refresh");
     return () => { action.current = null; requests.close(); };
-  }, [grant, scope.account, scope.chat, query, initial, restore, lock, requests]);
+  }, [grant, scope.account, scope.chat, topic, query, initial, restore, lock, requests]);
 
   useEffect(() => {
     if (observedSequence.current !== sequence) {
@@ -127,11 +127,11 @@ export function ChatMedia({ grant, scope, ready, sequence, lock, open, openRecor
       {item.deleted_at !== null && <p className="note">Observed deleted {dateTime(item.deleted_at)}</p>}
       <MediaList items={[item.media]} account={scope.account} ready={ready} inline={selected === "visual"} gallery playbackQueue={playbackQueue}
         desktop={page?.local_file_actions ? { grant, lock, scope: { account: scope.account, chat: item.anchor.chat }, message: item.anchor.message } : undefined}
-        zoom={(_, trigger) => zoom(items, item.media.id, trigger)} openRoundVideo={() => open(item.anchor)} transcripts={{
-          grant, lock, anchor: item.anchor, openRecording: recording => openRecording(item.anchor, recording),
+        zoom={(_, trigger) => zoom(items, item.media.id, trigger)} openRoundVideo={() => open(item.anchor, item.topic ?? undefined)} transcripts={{
+          grant, lock, anchor: item.anchor, openRecording: recording => openRecording(item.anchor, recording, item.topic ?? undefined),
         }} />
       {item.media.kind !== "round_video" && <button className="quiet" type="button"
-        data-route-focus={`gallery-message-${item.media.id}`} onClick={() => open(item.anchor)}>Show in chat</button>}
+        data-route-focus={`gallery-message-${item.media.id}`} onClick={() => open(item.anchor, item.topic ?? undefined)}>Show in chat</button>}
     </li>)}</ul>
     {page?.next != null && <button className="quiet" type="button" aria-disabled={loading} onClick={() => void action.current?.("more")}>Load more</button>}
   </div>;

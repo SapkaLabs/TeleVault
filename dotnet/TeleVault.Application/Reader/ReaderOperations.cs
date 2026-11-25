@@ -126,8 +126,8 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         AccessAdmission.InAccount(principal, scope, () => archive.FindReaderCalendarAnchor(scope, chat, day, zone, topic));
 
     internal ReaderSharedMedia Media(Principal principal, AccountArchive scope, long chat, long? after,
-        ReaderMediaCategory? category = null, string? filter = null) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadSharedMedia(scope, chat, after, category, filter));
+        ReaderMediaCategory? category = null, string? filter = null, int? topic = null) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadSharedMedia(scope, chat, after, category, filter, topic));
 
     internal ReaderPinPage Pins(Principal principal, AccountArchive scope, long chat, bool current, long? before) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadPins(scope, chat, current, before));

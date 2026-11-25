@@ -41,7 +41,7 @@ const logic = build({
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
       export * from "./archive-audio";
-      export { loadChangeFeed, loadHistory, loadMessageInformation, loadProfilePhotos, mediaPreview, resolveTelegramLink } from "./reader-api";
+      export { loadChangeFeed, loadHistory, loadMessageInformation, loadProfilePhotos, loadSharedMedia, mediaPreview, resolveTelegramLink } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
       export * from "./peer-information";
@@ -294,6 +294,18 @@ test("Shared media replay refreshes availability through the loaded depth and ke
     lock() {}, open() {}, openRecording() {}, zoom() {}, restore: { category: "audio", filter: "packing list", depth: 81, scroll: 550 } }));
   assert.match(restored, /data-gallery-category="audio"/);
   assert.match(restored, /File name or transcript <input[^>]*value="packing list"/);
+});
+
+test("Shared media requests keep the selected topic across filters and pages", async t => {
+  const { loadSharedMedia } = await logic;
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ categories: ["audio"], category: "audio", items: [], next: null }));
+  const signal = new AbortController().signal;
+  await loadSharedMedia("synthetic", { account: 2, chat: 91 }, "audio", "packing list", 42, signal, 71);
+  const [target, options] = fetch.mock.calls[0].arguments;
+  const url = new URL(target, "https://synthetic.localhost");
+  assert.equal(url.pathname, "/api/v1/reader/accounts/2/chats/91/media");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { after: "42", category: "audio", filter: "packing list", topic: "71" });
+  assert.equal(options.headers.Authorization, "Bearer synthetic");
 });
 
 test("Change feed groups by display day while preserving capture order and chat identity", async () => {
@@ -558,10 +570,10 @@ test("Notifications require consent, keep committed events scoped and redact the
 });
 
 test("Lightbox admits scoped originals, supports arrow navigation, and restores focus", async () => {
-  const { activateModal, lightboxKey, lightboxQueue, MediaLightbox, viewerPath } = await logic;
+  const { activateModal, lightboxKey, lightboxQueue, MediaLightbox, viewerMessagePath } = await logic;
   const item = (id, kind, state, preview) => ({
     anchor: { chat: 91, message: id + 10 }, media: { id, kind, state, preview, name: `Proof ${id}` },
-    sender: "Archive <sender>", caption: "Caption <retained>", sent_at: 1000, deleted_at: 2000,
+    sender: "Archive <sender>", caption: "Caption <retained>", sent_at: 1000, deleted_at: 2000, topic: id === 4 ? 71 : 1,
   });
   const rows = [item(1, "photo", "available", "image/jpeg"), item(2, "round_video", "available", "video/mp4"),
     item(3, "animation", "unavailable", "image/gif"), item(4, "video", "available", "video/mp4")];
@@ -583,8 +595,8 @@ test("Lightbox admits scoped originals, supports arrow navigation, and restores 
   activateModal(dialog, { focus: () => calls.push("focused close") }, trigger)();
   assert.equal(calls.at(-1), "closed");
 
-  const selected = queue.items[queue.index].anchor;
-  assert.equal(viewerPath(2, selected.chat, { kind: "messages", id: selected.message }), "/2/91/messages/14");
+  const selected = queue.items[queue.index];
+  assert.equal(viewerMessagePath(2, selected.anchor, null, selected.topic), "/2/91/messages/14?topic=71");
   const markup = renderToStaticMarkup(createElement(MediaLightbox, { account: 2, selection: { ...queue, trigger }, close() {}, show() {} }));
   assert.match(markup, /<dialog .*aria-labelledby="media-lightbox-title"/);
   assert.match(markup, /Archive &lt;sender&gt;/);

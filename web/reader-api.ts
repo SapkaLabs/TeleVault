@@ -131,7 +131,7 @@ const forum = z.object({ forum: z.boolean(), topics: z.array(z.object({ id: z.in
   icon_emoji: text, pinned: z.boolean(), closed: z.boolean(), messages: z.int() })), emoji: emojiAssets });
 export const mediaCategory = z.enum(["visual", "audio", "files"]);
 const galleryItem = z.object({ anchor, sender: text, sent_at: timestamp, deleted_at: timestamp, caption: text,
-  entities: archivedEntities, media });
+  entities: archivedEntities, media, topic: sourceTopic });
 const sharedMedia = z.object({
   categories: z.array(mediaCategory), category: z.nullable(mediaCategory), items: z.array(galleryItem),
   next: z.nullable(z.int()), local_file_actions: z.optional(z.boolean()),
@@ -483,11 +483,12 @@ export function jumpInCalendar(grant: BrowserGrant, scope: ChatScope, day: strin
 }
 
 export function loadSharedMedia(grant: BrowserGrant, scope: ChatScope, category: MediaCategory | null, filter: string,
-  after: number | null, signal: AbortSignal) {
+  after: number | null, signal: AbortSignal, topic?: number) {
   const params = new URLSearchParams();
   if (after !== null) params.set("after", String(after));
   if (category) params.set("category", category);
   if (filter) params.set("filter", filter);
+  if (topic !== undefined) params.set("topic", String(topic));
   return load(sharedMedia, grant, `${chatPath(scope)}/media?${params}`, signal);
 }
 

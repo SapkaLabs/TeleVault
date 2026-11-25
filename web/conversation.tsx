@@ -75,7 +75,7 @@ export function Conversation({
   openGallery: () => void;
   closeGallery: () => void;
   openMessage: (anchor: Anchor, sourceTopic?: number) => void;
-  openRecording: (anchor: Anchor, recording: number, keepTopic?: boolean) => void;
+  openRecording: (anchor: Anchor, recording: number, sourceTopic?: number) => void;
   openChat: (chat: ChatScope["chat"]) => void;
   openExport: (trigger: HTMLButtonElement) => void;
   openChanges: () => void;
@@ -130,7 +130,7 @@ export function Conversation({
   function zoomMessage(selected: number, trigger: HTMLButtonElement) {
     const items = state?.rows.filter(row => !row.deleted).flatMap(row => row.media.map(media => ({
       anchor: row.anchor, sender: row.sender, sent_at: row.sent_at, caption: row.text, entities: row.entities,
-      deleted_at: null, media,
+      deleted_at: null, media, topic: state.topic,
     }))) ?? [];
     zoom(items, selected, trigger);
   }
@@ -552,8 +552,8 @@ export function Conversation({
         <button className="quiet" type="button" onClick={event => openExport(event.currentTarget)}>Export chat</button>
         <button className="quiet" type="button" onClick={openChanges}>What changed in this chat</button>
       </>}
-      {active && context.kind === "media" && <ChatMedia grant={grant} scope={scope} ready={mediaReady} sequence={sequence}
-        restore={restoreGallery} lock={lock} openRecording={(anchor, recording) => openRecording(anchor, recording, false)}
+      {active && context.kind === "media" && <ChatMedia grant={grant} scope={scope} topic={topic} ready={mediaReady} sequence={sequence}
+        restore={restoreGallery} lock={lock} openRecording={openRecording}
         zoom={zoom} open={showInChat} />}
       {active && context.kind === "transcript" && <TranscriptPanel access={{ grant, lock, anchor: context.key }}
         account={scope.account} recording={context.recording} summary={sequence}
