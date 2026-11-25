@@ -12,10 +12,21 @@ const mediaOptions = [
 ] as const;
 type MediaCategory = typeof mediaOptions[number]["value"];
 type ZipOptions = { media: MediaCategory[]; max_file_bytes: number | null; embed_playback: boolean };
-const exportOptions = z.object({ first_sent_at: z.nullable(z.int()), message_limit: z.int(), formats: z.array(formatType) });
+const exportOptions = z.object({ first_sent_at: z.nullable(z.int()), message_limit: z.int(), formats: z.array(formatType),
+  zip_byte_limit: z.optional(z.nullable(z.int().check(z.positive()))) });
 const exportReceipt = z.object({ id: z.uuid(), file_name: z.string(), length: z.int() });
 type ExportReceipt = z.infer<typeof exportReceipt>;
 type Dates = { from: string; through: string };
+
+export function exportLimitNote(format: ExportFormat, { message_limit, zip_byte_limit }:
+  Pick<z.infer<typeof exportOptions>, "message_limit" | "zip_byte_limit">) {
+  const messages = message_limit.toLocaleString("en");
+  if (format !== "html_zip" || zip_byte_limit == null) return `Up to ${messages} messages per export.`;
+  const gibibyte = 1024 ** 3;
+  const size = zip_byte_limit % gibibyte === 0 ? `${(zip_byte_limit / gibibyte).toLocaleString("en")} GiB`
+    : `${zip_byte_limit.toLocaleString("en")} bytes`;
+  return `Up to ${messages} messages and ${size} per ZIP.`;
+}
 
 export function chatExportDefaults(first: number | null, now: number, day: (seconds: number) => string): Dates {
   return { from: first === null ? "" : day(first), through: day(now / 1000) };
@@ -50,23 +61,24 @@ async function stageExport(grant: BrowserGrant, scope: ChatScope, format: Export
   return exportReceipt.parse(await response.json());
 }
 
-async function generationError(failure: unknown, limit?: number) {
-  if (failure instanceof HttpError && failure.status === 413 && failure.response) {
-    const problem = await failure.response.json().catch(() => null);
+export async function generationError(failure: unknown, format: ExportFormat) {
+  if (failure instanceof HttpError && failure.status === 413) {
+    const problem = await failure.response?.json().catch(() => null);
     const detail = z.object({ detail: z.string() }).safeParse(problem);
     if (detail.success) return detail.data.detail;
+    return format === "html_zip" ? "The export exceeds a supported limit. Narrow the date range or media selection."
+      : "The export exceeds the message limit. Narrow the date range.";
   }
-  return exportError(failure, "stage", limit);
+  return exportError(failure, "stage");
 }
 
-function exportError(failure: unknown, operation: "options" | "stage" | "download", limit?: number) {
+function exportError(failure: unknown, operation: "options" | "stage" | "download") {
   if (failure instanceof HttpError) {
     if (failure.status === 401) return "Sign in again to export this chat.";
     if (failure.status === 404 || failure.status === 403) return operation === "download"
       ? "This export has expired or is unavailable. Generate a new export."
       : "Export is unavailable for this chat.";
     if (failure.status === 429) return "Other archive work is using the export slots. Try again shortly.";
-    if (failure.status === 413) return `The export exceeds ${limit?.toLocaleString() ?? "the supported number of"} messages. Narrow the date range.`;
     if (failure.status === 400) return "Check the date range, display time zone, and format.";
   }
   return operation === "download" ? "Could not start the download. Generate a new export."
@@ -134,7 +146,7 @@ export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, trig
         setStatus("Export ready to download.");
       }
     } catch (failure) {
-      const message = await generationError(failure, options.message_limit);
+      const message = await generationError(failure, format);
       if (!controller.signal.aborted) {
         setStatus("");
         setError(message);
@@ -197,6 +209,7 @@ export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, trig
         <option value="json" disabled={!options.formats.includes("json")}>JSON</option>
         <option value="html_zip" disabled={!options.formats.includes("html_zip")}>Offline HTML ZIP</option>
       </select></label>
+      <p className="note">{exportLimitNote(format, options)}</p>
       <p className="note">Inclusive dates in {zone}. Clear a date to leave that end open.</p>
       <div className="chat-export-dates">
         <label>From<input type="date" value={dates.from} disabled={pending || !!receipt} onChange={event => {

@@ -241,7 +241,7 @@ internal sealed class OfflineChatMarkup(TextWriter writer, TimeZoneInfo zone)
                 Text(path);
                 writer.Write("\">");
             }
-            else if (mime == "video/mp4")
+            else if (mime.StartsWith("video/", StringComparison.Ordinal))
                 Playback("video", path);
             else if (mime.StartsWith("audio/", StringComparison.Ordinal))
                 Playback("audio", path);

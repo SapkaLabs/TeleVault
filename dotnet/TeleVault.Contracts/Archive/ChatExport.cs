@@ -17,7 +17,7 @@ internal sealed record ChatExportSelection(ChatExportFormat Format, DateOnly? Fr
     }
 }
 
-internal sealed record ChatExportOptions(long? FirstSentAt, int MessageLimit, IReadOnlyList<ChatExportFormat> Formats);
+internal sealed record ChatExportOptions(long? FirstSentAt, int MessageLimit, IReadOnlyList<ChatExportFormat> Formats, long? ZipByteLimit);
 internal sealed record ChatExportHeader(long Account, long Chat, string ChatName, string AccountName,
     DateTimeOffset SnapshotAt, long Commit, int MessageCount, DateOnly? From, DateOnly? Through, string Zone);
 internal sealed record ChatExportMessage(ExportMessageFacts Message, IEnumerable<ChatExportRevision> Revisions,

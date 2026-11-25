@@ -15,7 +15,7 @@ const logic = build({
       export * from "./timeline-groups";
       export * from "./timeline-delivery";
       export * from "./reader-requests";
-      export { followChanges } from "./protocol";
+      export { followChanges, HttpError } from "./protocol";
       export * from "./search-results";
       export * from "./chat-roster";
       export * from "./deleted-message-expansion";
@@ -924,7 +924,15 @@ test("Sticker playback caps visible animations and validates bounded local TGS i
 });
 
 test("Export selections use display-zone dates and allow either end to be cleared", async () => {
-  const { chatExportDefaults, validChatExportDates, makeDisplayTime, chatExportPath } = await logic;
+  const { chatExportDefaults, validChatExportDates, makeDisplayTime, chatExportPath, exportLimitNote, generationError, HttpError } = await logic;
+  const limits = { message_limit: 100_000, zip_byte_limit: 2 ** 31 };
+  assert.equal(exportLimitNote("json", limits), "Up to 100,000 messages per export.");
+  assert.equal(exportLimitNote("html_zip", limits), "Up to 100,000 messages and 2 GiB per ZIP.");
+  assert.match(exportLimitNote("html_zip", { message_limit: 3, zip_byte_limit: 500 }), /3 messages and 500 bytes/);
+  assert.match(await generationError(new HttpError(413), "html_zip"), /Narrow the date range or media selection/);
+  assert.match(await generationError(new HttpError(413), "json"), /message limit.*Narrow the date range/);
+  const detail = "The fixture ZIP exceeded its limit. Narrow the date range or media selection.";
+  assert.equal(await generationError(new HttpError(413, Response.json({ detail }, { status: 413 })), "html_zip"), detail);
   const display = makeDisplayTime("America/New_York");
   const first = Date.UTC(2024, 2, 10, 4, 30) / 1000;
   const now = Date.UTC(2024, 2, 11, 2);

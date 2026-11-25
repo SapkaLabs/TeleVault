@@ -17,7 +17,8 @@ internal sealed class ChatExportWriter(IArchiveMetadata archive, int maximumMess
 
     internal ChatExportOptions Options(Principal grant, AccountArchive scope, long chat) =>
         AccessAdmission.InAccount(grant, scope, () => new ChatExportOptions(archive.FirstExportDate(scope, chat), maximumMessages,
-            originals is null ? [ChatExportFormat.Json] : [ChatExportFormat.Json, ChatExportFormat.HtmlZip]), WorkspaceRole.Owner);
+            originals is null ? [ChatExportFormat.Json] : [ChatExportFormat.Json, ChatExportFormat.HtmlZip],
+            originals is null ? null : maximumZipBytes), WorkspaceRole.Owner);
 
     internal void Write(Principal grant, AccountArchive scope, long chat, ChatExportSelection selection, Stream output,
         CancellationToken cancellation, string? stagingDirectory = null)

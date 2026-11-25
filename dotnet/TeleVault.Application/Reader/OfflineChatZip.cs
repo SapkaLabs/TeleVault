@@ -126,7 +126,7 @@ internal sealed class OfflineChatZip : IDisposable
     {
         _cancellation.ThrowIfCancellationRequested();
         var media = recording.Media;
-        if (_selection.Media is { } categories && !categories.Contains(Category(media.Kind)))
+        if (_selection.Media is { } categories && !categories.Contains(Category(media)))
             return (null, null, "Media category excluded");
         if (media.State != ReaderMediaAvailability.Available)
             return (null, null, Availability(media));
@@ -170,12 +170,12 @@ internal sealed class OfflineChatZip : IDisposable
         }
         finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
 
-        var mime = original.Metadata.Preview?.Mime();
-        string path = FormattableString.Invariant($"media/{media.Id}.{Extension(mime)}");
+        var preview = original.Metadata.Preview;
+        string path = FormattableString.Invariant($"media/{media.Id}.{Extension(preview)}");
         _mediaFile.Position = 0;
         using var entry = _zip.CreateEntry(path, CompressionLevel.Fastest).Open();
         Copy(_mediaFile, entry);
-        return (path, mime, null);
+        return (path, preview?.Mime(), null);
     }
 
     internal void FinishPage()
@@ -225,16 +225,21 @@ internal sealed class OfflineChatZip : IDisposable
 
     private int PageCount => (_header!.MessageCount + _pageSize - 1) / _pageSize;
     private static string PagePath(int page) => FormattableString.Invariant($"page-{page:D4}.html");
-    private static string Extension(string? mime) => mime switch
+    private static string Extension(OriginalPreviewType? preview) => preview switch
     {
-        "image/jpeg" => "jpg", "image/png" => "png", "image/gif" => "gif", "image/webp" => "webp",
-        "video/mp4" => "mp4", "audio/ogg" => "ogg", "audio/wav" => "wav", _ => "bin",
+        OriginalPreviewType.Jpeg => "jpg", OriginalPreviewType.Png => "png", OriginalPreviewType.Gif => "gif", OriginalPreviewType.Webp => "webp",
+        OriginalPreviewType.Mp4 => "mp4", OriginalPreviewType.Webm => "webm",
+        OriginalPreviewType.Ogg => "ogg", OriginalPreviewType.Wav => "wav", OriginalPreviewType.Mp3 => "mp3", OriginalPreviewType.M4a => "m4a",
+        _ => "bin",
     };
-    private static ChatExportMediaCategory Category(ArchivedMediaKind? kind) => kind switch
+    private static ChatExportMediaCategory Category(ReaderMedia media) => media.Kind switch
     {
         ArchivedMediaKind.Photo or ArchivedMediaKind.Animation or ArchivedMediaKind.Sticker => ChatExportMediaCategory.Images,
         ArchivedMediaKind.Video or ArchivedMediaKind.RoundVideo => ChatExportMediaCategory.Video,
         ArchivedMediaKind.Voice or ArchivedMediaKind.Audio => ChatExportMediaCategory.Audio,
+        _ when media.Preview?.StartsWith("image/", StringComparison.Ordinal) == true => ChatExportMediaCategory.Images,
+        _ when media.Preview?.StartsWith("video/", StringComparison.Ordinal) == true => ChatExportMediaCategory.Video,
+        _ when media.Preview?.StartsWith("audio/", StringComparison.Ordinal) == true => ChatExportMediaCategory.Audio,
         _ => ChatExportMediaCategory.Files,
     };
     private static string Availability(ReaderMedia media) => media.Condition switch

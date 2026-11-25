@@ -473,7 +473,10 @@ public sealed class ApplicationIsolationTests
         var scope = fixture.First.Scope;
         var selection = new ChatExportSelection(ChatExportFormat.HtmlZip, null, null, "UTC");
         using var prepared = new PreparedChatExports(writer, fixture.Root);
-        CollectionAssert.AreEqual(new[] { ChatExportFormat.Json, ChatExportFormat.HtmlZip }, prepared.Options(grant, scope, fixture.FirstChat).Formats.ToArray());
+        var options = prepared.Options(grant, scope, fixture.FirstChat);
+        CollectionAssert.AreEqual(new[] { ChatExportFormat.Json, ChatExportFormat.HtmlZip }, options.Formats.ToArray());
+        Assert.AreEqual(100_000, options.MessageLimit);
+        Assert.AreEqual(2L * 1024 * 1024 * 1024, options.ZipByteLimit);
         var receipt = prepared.Stage(grant, scope, fixture.FirstChat, selection, CancellationToken.None);
         Assert.AreEqual(ChatExportFormat.HtmlZip, receipt.Format);
         Assert.AreEqual($"chat-{fixture.FirstChat}.zip", receipt.FileName);
@@ -522,6 +525,50 @@ public sealed class ApplicationIsolationTests
 
         StringAssert.Contains(ReadZipText(zip, "page-0001.html"),
             "<strong>Before </strong><details><summary>Spoiler</summary><strong>secre</strong>t-proof</details> after");
+    }
+
+    [TestMethod]
+    [DataRow("mp3", "audio", "Audio")]
+    [DataRow("m4a", "audio", "Audio")]
+    [DataRow("webm", "video", "Video")]
+    [DataRow("bin", "", "Files")]
+    public void OfflineExportUsesVerifiedTypesForLocalPlaybackAndMediaSelection(string suffix, string player, string category)
+    {
+        using var fixture = new ArchiveFixture();
+        byte[] sample = suffix switch
+        {
+            "mp3" => [0xff, 0xfb, 0x90, 0x64],
+            "m4a" => "\0\0\0\u0018ftypM4A "u8.ToArray(),
+            "webm" => [0x1a, 0x45, 0xdf, 0xa3, 0x87, 0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d],
+            _ => "<!doctype html><script>synthetic</script>"u8.ToArray(),
+        };
+        var original = fixture.CaptureOfflineExportFixture(sample: (sample,
+            new(CapturedMediaKind.Document, 98, "application/octet-stream", "../untrusted.html", sample.Length,
+                ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.File)));
+        var writer = fixture.ExportWriter(originals: original.Store);
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var selection = new ChatExportSelection(ChatExportFormat.HtmlZip, null, null, "UTC", [Enum.Parse<ChatExportMediaCategory>(category)]);
+        string member = $"media/{original.Recording.Value}.{suffix}";
+        foreach (bool embed in new[] { true, false })
+        {
+            using var output = new MemoryStream();
+            writer.Write(owner, scope, fixture.FirstChat, selection with { EmbedPlayback = embed },
+                output, CancellationToken.None, fixture.Root);
+            using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+            string markup = ReadZipText(zip, "page-0001.html");
+            var entry = zip.GetEntry(member);
+            Assert.IsNotNull(entry);
+            using var archived = entry.Open();
+            using var verified = new MemoryStream();
+            archived.CopyTo(verified);
+            CollectionAssert.AreEqual(sample, verified.ToArray());
+            StringAssert.Contains(markup, $"href=\"{member}\"");
+            Assert.AreEqual(embed && player.Length > 0, markup.Contains($"<{player} controls preload=\"none\" src=\"{member}\"", StringComparison.Ordinal));
+            if (player.Length == 0)
+                StringAssert.Contains(markup, $"<a download href=\"{member}\"");
+            Assert.IsFalse(markup.Contains("<script>", StringComparison.Ordinal));
+        }
     }
 
     [TestMethod]
@@ -590,6 +637,7 @@ public sealed class ApplicationIsolationTests
         }
 
         using var tiny = new PreparedChatExports(fixture.ExportWriter(originals: file.Store, zipLimit: 500), fixture.Root);
+        Assert.AreEqual(500L, tiny.Options(grant, scope, fixture.FirstChat).ZipByteLimit);
         var error = Assert.ThrowsExactly<ChatExportLimitException>(() =>
             tiny.Stage(grant, scope, fixture.FirstChat, selection, CancellationToken.None));
         StringAssert.Contains(error.Message, "Narrow the date range or media selection");
@@ -1070,7 +1118,8 @@ public sealed class ApplicationIsolationTests
         Box(metadataOffset + 108, bytes.Length - (metadataOffset + 108), "free"u8);
 
         using var fixture = new ArchiveFixture();
-        var (store, revision, _) = fixture.CaptureOfflineExportFixture(unknownDisplay: true, video: bytes);
+        var (store, revision, _) = fixture.CaptureOfflineExportFixture(unknownDisplay: true, sample: (bytes,
+            new(CapturedMediaKind.Document, 98, "video/mp4", "synthetic.mp4", null, ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Video)));
         var principal = PrincipalFixture.Local(WorkspaceA);
         var scope = fixture.First.Scope;
         var anchor = new ReaderAnchor(fixture.FirstChat, 19);
@@ -2679,16 +2728,13 @@ public sealed class ApplicationIsolationTests
         }
 
         internal (FixtureOriginalStore Store, MediaRevisionId Recording, byte[] Bytes) CaptureOfflineExportFixture(
-            bool unknownDisplay = false, byte[]? video = null)
+            bool unknownDisplay = false, (byte[] Bytes, CapturedMedia Attachment)? sample = null)
         {
             CaptureTranscriptRevisions();
-            var bytes = video ?? Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
+            var bytes = sample?.Bytes ?? Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
             var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
-            var attachment = video is null
-                ? new CapturedMedia(CapturedMediaKind.Photo, 98, "image/png", "../<img>.png", unknownDisplay ? null : bytes.Length,
-                    ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Photo)
-                : new CapturedMedia(CapturedMediaKind.Document, 98, "video/mp4", "synthetic.mp4", null,
-                    ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Video);
+            var attachment = sample?.Attachment ?? new CapturedMedia(CapturedMediaKind.Photo, 98, "image/png", "../<img>.png",
+                unknownDisplay ? null : bytes.Length, ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Photo);
             var location = new ArchivedMessageDetail.Location(false, 48.5, 30.3, null, null, "Synthetic venue", null);
             var contact = new ArchivedMessageDetail.Contact("Synthetic", "Contact", "+000", null);
             var poll = new ArchivedMessageDetail.Poll("Synthetic question", false, false, [new("a", "Option")],
@@ -2715,7 +2761,7 @@ public sealed class ApplicationIsolationTests
                 offset += chunk.Length;
                 chunks++;
                 Assert.IsTrue(_archive.TryCommitMediaChunk(receipt, chunk, offset == bytes.Length, [7],
-                    unknownDisplay ? null : OriginalPreviewType.Png));
+                    unknownDisplay ? null : OriginalPreviewTypes.FromPrefix(bytes)));
                 if (offset < bytes.Length)
                 {
                     receipt = _archive.TryClaimMediaTransfer(First, long.MaxValue);
