@@ -321,6 +321,37 @@ test("An older page still admits that new arrivals are waiting beyond the loaded
   assert.equal(delivery.unseen, 1);
 });
 
+test("Timeline replay fills a captured gap across a migration and updates the archive boundaries", async () => {
+  const { deliverTimeline } = await logic;
+  const item = (chat, message, text) => ({ anchor: { chat, message }, text });
+  const old = item(95, 40, "Predecessor");
+  const fill = item(95, 41, "Backfilled between loaded messages");
+  const successor = item(91, 17, "Successor");
+  const changed = { ...successor, text: "Edited successor" };
+  const older = item(95, 38, "Earlier capture");
+  const live = item(91, 18, "New live message");
+  const migration = { predecessor: 95, successor: 91, state: "verified" };
+  const prior = { chat: 91, migration, rows: [old, successor], oldest: old.anchor, newest: successor.anchor, older: false, newer: false };
+  const received = { chat: 91, migration, rows: [older, old, fill, changed, live], oldest: older.anchor,
+    newest: live.anchor, older: false, newer: false, arrivals: 1 };
+  const request = { prior, received, page: { page: "around", anchor: successor.anchor }, mode: "refresh",
+    following: false, seen: successor.anchor };
+  const delivery = deliverTimeline(request);
+  assert.deepEqual(delivery.timeline.rows, [old, fill, changed]);
+  assert.equal(delivery.timeline.older, true);
+  assert.equal(delivery.timeline.newer, true);
+  assert.equal(delivery.keepPosition, true);
+  assert.equal(delivery.unseen, 1);
+  assert.deepEqual(delivery.seen, successor.anchor);
+
+  const shortRefresh = deliverTimeline({ ...request, received: { ...received, rows: [changed, live], older: true, oldest: old.anchor } });
+  assert.equal(shortRefresh.timeline.older, false);
+  const earlierPage = deliverTimeline({ ...request, prior: delivery.timeline, received: { ...received, rows: [older] }, mode: "before",
+    page: { page: "before", anchor: old.anchor } });
+  assert.deepEqual(earlierPage.timeline.rows, [older, old, fill, changed]);
+  assert.equal(earlierPage.timeline.older, false);
+});
+
 test("Live commits wait for a selected timeline jump and coalesce into one refresh", async () => {
   const { readerRequests } = await logic;
   const requests = readerRequests();

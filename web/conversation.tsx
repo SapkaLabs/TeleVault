@@ -203,21 +203,21 @@ export function Conversation({
     const frame = list.current;
     const restore = restoration.current;
     restoration.current = null;
-    if (!frame || !restore || !frame.clientHeight) return;
-    if (restore.kind === "bottom") {
+    if (!frame?.clientHeight) return;
+    if (restore?.kind === "bottom") {
       frame.scrollTop = frame.scrollHeight;
       setAway(false);
-      return;
+    } else if (restore) {
+      const row = Array.from(frame.querySelectorAll<HTMLElement>("[data-message]"))
+        .find(item => item.dataset.message === restore.key);
+      if (row && restore.kind === "focus") {
+        row.scrollIntoView({ block: "center" });
+        row.focus({ preventScroll: true });
+      } else if (row && restore.kind === "keep") {
+        frame.scrollTop += row.getBoundingClientRect().top - frame.getBoundingClientRect().top - restore.offset;
+      }
     }
-    const row = Array.from(frame.querySelectorAll<HTMLElement>("[data-message]"))
-      .find(item => item.dataset.message === restore.key);
-    if (!row) return;
-    if (restore.kind === "focus") {
-      row.scrollIntoView({ block: "center" });
-      row.focus({ preventScroll: true });
-    } else {
-      frame.scrollTop += row.getBoundingClientRect().top - frame.getBoundingClientRect().top - restore.offset;
-    }
+    setVisibleTime(readingPosition(frame)?.sent ?? null);
   }, [state]);
 
   function followReadingPosition() {

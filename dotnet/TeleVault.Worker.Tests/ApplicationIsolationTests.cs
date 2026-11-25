@@ -75,6 +75,9 @@ public sealed class ApplicationIsolationTests
         using var data = JsonDocument.Parse(timeline.Body);
         Assert.AreEqual(account, data.RootElement.GetProperty("account").GetInt64());
         Assert.AreEqual(chat, data.RootElement.GetProperty("chat").GetInt64());
+        var oldest = data.RootElement.GetProperty("oldest");
+        Assert.AreEqual(chat, oldest.GetProperty("chat").GetInt64());
+        Assert.AreEqual(Message, oldest.GetProperty("message").GetInt64());
         Assert.IsTrue(data.RootElement.GetProperty("rows").EnumerateArray().Any(row =>
             row.GetProperty("anchor").GetProperty("message").GetInt64() == Message));
 
@@ -2245,6 +2248,9 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(successor, timeline.Migration!.Successor);
         Assert.AreEqual(ReaderMigrationState.Verified, timeline.Migration.State);
         Assert.IsTrue(timeline.Rows.Any(row => row.Anchor == new ReaderAnchor(successor, 17)));
+        var oldest = new ReaderAnchor(fixture.FirstChat, Message);
+        Assert.AreEqual(oldest, fixture.Reader.CalendarAnchor(principal, scope, successor, null, TimeZoneInfo.Utc).Anchor);
+        Assert.AreEqual(oldest, fixture.Reader.PeerInformation(principal, scope, successor, null, null).Oldest);
         var preview = timeline.Rows.Single(row => row.Anchor == new ReaderAnchor(fixture.FirstChat, 18));
         Assert.IsTrue(preview.DetailChanged);
         Assert.AreEqual("Second proof", ((ArchivedMessageDetail.WebPreview)preview.Detail!).Title);

@@ -44,14 +44,17 @@ internal sealed partial class ArchiveOperations
             RequireChat(db, scope, chat);
             var route = ReadRoute(db, scope, chat);
             var conversation = InTopic(Conversation(db, route), chat, ResolveTopic(db, scope, chat, topic));
-            var rows = day is { } date
-                ? conversation.Where(row => row.SentAt >= DayStart(date, zone)).OrderBy(row => row.SentAt)
-                    .ThenBy(row => row.PeerId != route.First).ThenBy(row => row.SourceId)
-                : conversation.OrderBy(row => row.PeerId != route.First).ThenBy(row => row.SourceId);
+            if (day is not { } date)
+            {
+                var oldest = ConversationEdge(conversation, route, oldest: true);
+                return new ReaderCalendarJump(oldest?.Anchor, oldest?.SentAt, false);
+            }
+            var rows = conversation.Where(row => row.SentAt >= DayStart(date, zone)).OrderBy(row => row.SentAt)
+                .ThenBy(row => row.PeerId != route.First).ThenBy(row => row.SourceId);
             var result = rows.Select(row => new { row.PeerId, row.SourceId, row.SentAt }).FirstOrDefault();
             return result is null ? new ReaderCalendarJump(null, null, false)
                 : new(new ReaderAnchor(result.PeerId.Value, result.SourceId.Value), result.SentAt,
-                    day is { } selected && result.SentAt >= DayStart(selected.AddDays(1), zone));
+                    result.SentAt >= DayStart(date.AddDays(1), zone));
         });
 
     private static long DayStart(DateOnly day, TimeZoneInfo zone)

@@ -12,6 +12,13 @@ export function canFollowNewest(viewport: Viewport | null, newer: boolean, focus
   return viewport !== null && !newer && !focused && atTimelineBottom(viewport);
 }
 
+function compareAnchors(left: Anchor, right: Anchor, predecessor: Anchor["chat"]) {
+  if (left.chat === right.chat) return left.message - right.message;
+  if (left.chat === predecessor) return -1;
+  if (right.chat === predecessor) return 1;
+  return left.chat - right.chat;
+}
+
 export function deliverTimeline({ prior, received, page, mode, following, seen }: {
   prior: Timeline | null; received: Timeline; page: TimelinePage; mode: TimelineLoadMode; following: boolean; seen: Anchor | null;
 }) {
@@ -22,12 +29,19 @@ export function deliverTimeline({ prior, received, page, mode, following, seen }
   if (prior && keepPosition) {
     const updates = new Map(received.rows.map(row => [keyOf(row.anchor), row]));
     const existing = prior.rows.map(row => updates.get(keyOf(row.anchor)) ?? row);
-    const known = mode === "refresh" ? null : new Set(prior.rows.map(row => keyOf(row.anchor)));
-    const additions = known ? received.rows.filter(row => !known.has(keyOf(row.anchor))) : [];
-    const rows = mode === "before" ? [...additions, ...existing] : [...existing, ...additions];
+    const known = new Set(prior.rows.map(row => keyOf(row.anchor)));
+    const compare = (left: Anchor, right: Anchor) => compareAnchors(left, right, received.migration?.predecessor ?? received.chat);
+    const firstLoaded = prior.rows[0];
+    const lastLoaded = prior.rows.at(-1);
+    const additions = received.rows.filter(({ anchor }) => !known.has(keyOf(anchor)) && (mode !== "refresh" ||
+      (firstLoaded && lastLoaded && compare(anchor, firstLoaded.anchor) >= 0 && compare(anchor, lastLoaded.anchor) <= 0)));
+    const rows = additions.length ? [...existing, ...additions].sort((left, right) => compare(left.anchor, right.anchor)) : existing;
+    const first = rows[0];
     const last = rows.at(-1);
+    const older = received.oldest === undefined ? (mode === "before" ? received.older : prior.older)
+      : received.oldest !== null && (!first || keyOf(first.anchor) !== keyOf(received.oldest));
     timeline = { ...received, rows, emoji: { ...prior.emoji, ...received.emoji },
-      older: mode === "before" ? received.older : prior.older,
+      older,
       newer: received.newest !== null && (!last || keyOf(last.anchor) !== keyOf(received.newest)) };
   }
 

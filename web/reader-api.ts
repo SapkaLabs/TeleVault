@@ -113,7 +113,7 @@ const row = z.object({
 });
 const timeline = z.object({
   account: accountId, chat: chatId, summary: chatView, rows: z.array(row), older: z.boolean(),
-  newer: z.boolean(), newest: z.nullable(anchor), migration: z.nullable(migrationView),
+  newer: z.boolean(), newest: z.nullable(anchor), oldest: z.optional(z.nullable(anchor)), migration: z.nullable(migrationView),
   arrivals: z.optional(z.int()),
   topic: z.optional(z.nullable(z.int())),
   emoji: emojiAssets,

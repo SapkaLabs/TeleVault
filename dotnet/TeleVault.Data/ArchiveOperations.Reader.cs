@@ -350,10 +350,9 @@ internal sealed partial class ArchiveOperations
                 if (query.Page is ReaderTimelinePage.After or ReaderTimelinePage.Around)
                     CompleteTimelineAlbum(db, route, conversation, rows, older: false);
             }
-            var newest = conversation.OrderByDescending(row => row.PeerId != route.First).ThenByDescending(row => row.SourceId)
-                .Select(row => new { row.PeerId, row.SourceId }).Take(1).AsEnumerable()
-                .Select(row => new ReaderAnchor(row.PeerId.Value, row.SourceId.Value)).FirstOrDefault();
-            bool older = rows.Count > 0 && Bound(conversation, route, route.Key(rows[0].Anchor), older: true).Any();
+            var oldest = ConversationEdge(conversation, route, oldest: true)?.Anchor;
+            var newest = ConversationEdge(conversation, route, oldest: false)?.Anchor;
+            bool older = rows.Count > 0 && rows[0].Anchor != oldest;
             int arrivals = query.SeenThrough is { } seen
                 ? Bound(conversation, route, route.Key(seen), older: false).Where(row => !row.Observation.Deleted).Take(100).Count()
                 : 0;
@@ -381,7 +380,7 @@ internal sealed partial class ArchiveOperations
                 Reactions = reactions.GetValueOrDefault(row.Anchor),
                 ConnectedAuthor = TelegramAuthor(row.SenderKey) is { } sender ? authors.GetValueOrDefault(sender) : null,
             }).ToArray(),
-                older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals, topic, emoji);
+                older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals, topic, emoji, oldest);
         });
     }
 
@@ -636,7 +635,7 @@ internal sealed partial class ArchiveOperations
     public ReaderHistoryCounts ReadHistoryCounts(AccountArchive scope, long chat) => _database.Read(db =>
     {
         RequireChat(db, scope, chat);
-        return HistoryCounts(ChangedConversation(db, scope, chat));
+        return HistoryCounts(ChangedConversation(db, ReadRoute(db, scope, chat)));
     });
 
     private static ReaderHistoryCounts HistoryCounts(IQueryable<CurrentConversation> changed)
@@ -647,8 +646,8 @@ internal sealed partial class ArchiveOperations
             totals.SingleOrDefault(row => row.Deleted)?.Count ?? 0);
     }
 
-    private static IQueryable<CurrentConversation> ChangedConversation(ArchiveDbContext db, AccountArchive scope, long chat) =>
-        Conversation(db, ReadRoute(db, scope, chat)).Where(row => row.Observation.Deleted || row.Observation.EditedAt != null);
+    private static IQueryable<CurrentConversation> ChangedConversation(ArchiveDbContext db, ConversationRoute route) =>
+        Conversation(db, route).Where(row => row.Observation.Deleted || row.Observation.EditedAt != null);
 
     public ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after)
     {
@@ -659,7 +658,7 @@ internal sealed partial class ArchiveOperations
         return _database.Read(db =>
         {
             RequireChat(db, scope, chat);
-            var edited = ChangedConversation(db, scope, chat).Where(row => !row.Observation.Deleted);
+            var edited = ChangedConversation(db, ReadRoute(db, scope, chat)).Where(row => !row.Observation.Deleted);
             if (!string.IsNullOrEmpty(filter))
                 edited = edited.Where(row => row.Observation.Body != null && row.Observation.Body.ToLower().Contains(filter));
             int count = edited.Count();
@@ -690,7 +689,7 @@ internal sealed partial class ArchiveOperations
             RequireChat(db, scope, chat);
             var retained = db.InAccount<SearchDocument>(scope);
             var observations = db.InAccount<MessageObservationRow>(scope);
-            var deleted = from row in ChangedConversation(db, scope, chat)
+            var deleted = from row in ChangedConversation(db, ReadRoute(db, scope, chat))
                           where row.Observation.Deleted
                           join document in retained on row.MessageId equals document.MessageId into documents
                           from document in documents.DefaultIfEmpty()
@@ -970,6 +969,24 @@ internal sealed partial class ArchiveOperations
 
     private static IQueryable<CurrentConversation> Conversation(ArchiveDbContext db, ConversationRoute route) =>
         db.InAccount<CurrentConversation>(route.Scope).Where(row => row.PeerId == route.Chat || row.PeerId == route.Other);
+
+    private static ConversationBoundary? ConversationEdge(IQueryable<CurrentConversation> conversation, ConversationRoute route, bool oldest)
+    {
+        var last = route.First == route.Chat ? route.Other ?? route.Chat : route.Chat;
+        var preferred = oldest ? route.First : last;
+        var fallback = oldest ? last : route.First;
+        return InPeer(preferred) ?? (fallback == preferred ? null : InPeer(fallback));
+
+        ConversationBoundary? InPeer(PeerId peer)
+        {
+            var messages = conversation.Where(row => row.PeerId == peer);
+            var ordered = oldest ? messages.OrderBy(row => row.SourceId) : messages.OrderByDescending(row => row.SourceId);
+            var row = ordered.Select(item => new { item.SourceId, item.SentAt }).FirstOrDefault();
+            return row is null ? null : new(new ReaderAnchor(peer.Value, row.SourceId.Value), row.SentAt);
+        }
+    }
+
+    private sealed record ConversationBoundary(ReaderAnchor Anchor, long? SentAt);
 
     private sealed record TimelineKey(PeerId Chat, SourceMessageId Message);
     private sealed record ConversationRoute(AccountArchive Scope, PeerId Chat, PeerId? Other, PeerId First, ReaderMigration? Migration)

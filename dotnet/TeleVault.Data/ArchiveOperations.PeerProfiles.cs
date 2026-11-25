@@ -20,16 +20,14 @@ internal sealed partial class ArchiveOperations
             source?.Value.ToString(CultureInfo.InvariantCulture), peer?.TelegramUsername, profile?.Bio,
             profile?.Participants ?? peer?.TelegramParticipants, picture?.SourcePhoto > 0 ? picture.Thumbnail : null,
             peer is not null && (picture?.SourcePhoto > 0 || pictures.Any(row => row.SourcePhoto > 0)));
-        var oldest = message is null
-            ? InTopic(db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == chatPeer), chat, selected)
-                .OrderBy(row => row.SourceId).Select(row => (SourceMessageId?)row.SourceId).FirstOrDefault()
-            : null;
+        var route = message is null ? ReadRoute(db, scope, chat) : null;
+        var oldest = route is null ? null : ConversationEdge(InTopic(Conversation(db, route), chat, selected), route, oldest: true)?.Anchor;
         var topicTitle = selected is { } topicId
             ? db.InAccount<ArchivedForumTopic>(scope).Where(row => row.PeerId == chatPeer && row.Topic == topicId)
                 .OrderByDescending(row => row.Id).Select(row => row.Title).FirstOrDefault() ?? (topicId == 1 ? "General" : $"Topic {topicId}")
             : null;
-        return new ReaderPeerInfo(summary.AccountName, identity, oldest is { } first ? new ReaderAnchor(chat, first.Value) : null, selected,
-            TopicTitle: topicTitle, HistoryCounts: message is null ? HistoryCounts(ChangedConversation(db, scope, chat)) : null);
+        return new ReaderPeerInfo(summary.AccountName, identity, oldest, selected, TopicTitle: topicTitle,
+            HistoryCounts: route is null ? null : HistoryCounts(ChangedConversation(db, route)));
     });
 
     public ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot)
