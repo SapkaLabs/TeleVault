@@ -5,15 +5,16 @@ namespace TeleVault.Application;
 
 internal sealed class WorkOperations(IArchiveMetadata archive, IBinaryStore store)
 {
-    internal IReadOnlyList<ArchiveJobView> ReadJobs(Principal principal, long workspace, long? account, long after) =>
-        account is { } id
-            ? AccessAdmission.InAccount(principal, new AccountArchive(workspace, id), () => archive.ReadArchiveJobs(workspace, account, after))
-            : AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadArchiveJobs(workspace, null, after));
+    internal IReadOnlyList<ArchiveJobView> ReadJobs(Principal principal, long workspace, long? account, long after, bool includeFinished = true) =>
+        Read(principal, workspace, new(account, after, includeFinished), archive.ReadArchiveJobs);
 
-    internal ArchiveWorkSnapshot Snapshot(Principal principal, long workspace, long? account, long after) =>
-        account is { } id
-            ? AccessAdmission.InAccount(principal, new AccountArchive(workspace, id), () => archive.ReadWorkSnapshot(workspace, account, after))
-            : AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadWorkSnapshot(workspace, null, after));
+    internal ArchiveWorkSnapshot Snapshot(Principal principal, long workspace, long? account, long after, bool includeFinished = true) =>
+        Read(principal, workspace, new(account, after, includeFinished), archive.ReadWorkSnapshot);
+
+    private static T Read<T>(Principal principal, long workspace, ArchiveWorkQuery query, Func<long, long, ArchiveWorkQuery, T> read) =>
+        query.Account is { } id
+            ? AccessAdmission.InAccount(principal, new AccountArchive(workspace, id), () => read(workspace, principal.ApplicationUser, query))
+            : AccessAdmission.InWorkspace(principal, workspace, () => read(workspace, principal.ApplicationUser, query));
 
     internal RetryArchiveJob Retry(Principal principal, long workspace, long job) =>
         AccessAdmission.InWorkspace(principal, workspace, () => archive.RetryJob(workspace, job), WorkspaceRole.Operator);

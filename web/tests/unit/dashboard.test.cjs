@@ -9,6 +9,9 @@ const render = build({
       import { createElement } from "react";
       import { renderToStaticMarkup } from "react-dom/server";
       import { Dashboard, WorkerResourceSample } from "./dashboard";
+      import { loadArchiveWork, WorkJobProgress } from "./work";
+      export { loadArchiveWork };
+      export function progress(job) { return renderToStaticMarkup(createElement(WorkJobProgress, { job })); }
       export function dashboard(props) {
         return renderToStaticMarkup(createElement(Dashboard, {
           grant: {}, selected: null, sample: null, stale: false, error: "", navigate() {},
@@ -72,6 +75,33 @@ test("A stale Telegram capture check is separate from Paused and Off", async () 
   assert.match(summary, />Off</);
   assert.match(summary, /<dt>Capturing<\/dt><dd>0<\/dd>/);
   assert.match(dashboard({ sample, selected: 1 }), /Last successful Telegram check/);
+});
+
+test("Account work requests current jobs and renders known media totals and unknown backfill totals", async t => {
+  const { dashboard, progress, loadArchiveWork } = await render;
+  const sample = { sampled_at: "2030-03-04T05:06:07Z", accounts: [{ id: 2, name: "Workshop", connection: "connected",
+    capture: "paused", selected_chats: 1, needs_attention: false, backfill_batches: null, last_capture_at: null }] };
+  const view = dashboard({ sample, selected: 2 });
+  assert.match(view, /href="\/"[^>]*>All accounts</);
+  assert.match(view, /aria-pressed="true">Current work</);
+  assert.match(view, /aria-pressed="false">All work</);
+
+  const base = { id: 18, account: 2, original: null, account_name: "Workshop", failures: 0,
+    eligible_at: 0, condition: null };
+  const media = { ...base, kind: "media", progress: 64, total: 128, status: "running" };
+  const history = { ...base, kind: "backfill", progress: 3, total: null, status: "paused" };
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json([media, history]));
+  const signal = new AbortController().signal;
+  assert.deepEqual(await loadArchiveWork("synthetic", 2, 0, "current", signal), [media, history]);
+  await loadArchiveWork("synthetic", 2, 18, "all", signal);
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [
+    "/api/v1/work?after=0&account=2&includeFinished=false", "/api/v1/work?after=18&account=2&includeFinished=true",
+  ]);
+  assert.equal(fetch.mock.calls[0].arguments[1].signal, signal);
+  assert.equal(fetch.mock.calls[0].arguments[1].headers.Authorization, "Bearer synthetic");
+  assert.match(progress(media), /64 of 128 bytes saved/);
+  assert.match(progress({ ...media, total: null }), /64 bytes saved · Total unknown/);
+  assert.match(progress(history), /3 batches captured · Total unknown/);
 });
 
 test("Shared worker metrics show separate owner storage totals and sample times", async () => {

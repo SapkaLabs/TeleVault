@@ -103,7 +103,8 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     bool TryPublishTelegramDiscovery(LiveCaptureAuthority authority, IReadOnlyList<DiscoveredTelegramChat> chats,
         IReadOnlyList<DiscoveredTelegramFolder>? folders = null);
     IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long? account, long after);
-    ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long? account, long after);
+    IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long applicationUser, ArchiveWorkQuery query);
+    ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long applicationUser, ArchiveWorkQuery query);
     RetryArchiveJob RetryJob(long workspace, long job);
 }
 

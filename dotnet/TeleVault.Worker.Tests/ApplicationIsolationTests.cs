@@ -55,6 +55,7 @@ public sealed class ApplicationIsolationTests
         app.UseRouting();
         app.MapBrowserAccess(access, administrator, binding, fixture.Root);
         app.MapArchiveReader(access, fixture.Reader);
+        app.MapArchiveWork(access, fixture.Work);
         app.UseEndpoints(_ => { });
         var send = ((IApplicationBuilder)app).Build();
 
@@ -69,6 +70,16 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(StatusCodes.Status200OK, login.Status);
         using var authorized = JsonDocument.Parse(login.Body);
         string grant = authorized.RootElement.GetProperty("bearer").GetString()!;
+        string workPath = $"/api/v1/work?account={account}&after=0&includeFinished=false";
+        Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, workPath));
+        var work = await RequestAsync(HttpMethods.Get, workPath, grant: grant);
+        Assert.AreEqual(StatusCodes.Status200OK, work.Status);
+        using var workJobs = JsonDocument.Parse(work.Body);
+        Assert.IsGreaterThan(0, workJobs.RootElement.GetArrayLength());
+        Assert.IsTrue(workJobs.RootElement.EnumerateArray().All(job => job.GetProperty("account").GetInt64() == account &&
+            job.GetProperty("status").GetString() is not ("complete" or "cancelled")));
+        Assert.AreEqual((StatusCodes.Status404NotFound, ""), await RequestAsync(HttpMethods.Get,
+            $"/api/v1/work?account={unshared.Scope.AccountId}&includeFinished=true", grant: grant));
         const string statisticsPreferencePath = "/api/v1/reader/statistics-preference";
         Assert.AreEqual(StatusCodes.Status400BadRequest,
             (await RequestAsync(HttpMethods.Put, statisticsPreferencePath, "{\"refresh_minutes\":7}", grant)).Status);
@@ -318,6 +329,33 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(fixture.Reader.Snapshot(reader, WorkspaceA).Cursor, replay.Through);
         Assert.IsTrue(replay.Through.Sequence > replay.Events[^1].Cursor.Sequence);
         Assert.IsTrue(((ArchiveReplay.Available)fixture.Reader.ReplayAfter(reader, WorkspaceA, replay.Through)).Events.IsEmpty);
+    }
+
+    [TestMethod]
+    public void CurrentWorkKeepsActionableJobsAndCompletedMediaStaysInAuthorizedHistory()
+    {
+        using var fixture = new ArchiveFixture();
+        var retained = fixture.CaptureOfflineExportFixture();
+        var (reader, visible, _, _) = fixture.PrepareScopedReader();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        long account = fixture.First.Scope.AccountId;
+
+        var history = fixture.ReadWork(owner, account, true);
+        var completed = history.Jobs.Single(job => job.Original?.Id == retained.Recording.Value);
+        Assert.AreEqual(ArchiveJobStatus.Complete, completed.Status);
+        Assert.AreEqual((long)retained.Bytes.Length, completed.Progress);
+        Assert.AreEqual((long?)retained.Bytes.Length, completed.Total);
+
+        var current = fixture.ReadWork(owner, account, false);
+        Assert.AreEqual(history.Cursor, current.Cursor);
+        Assert.IsTrue(current.Jobs.Any(job => job.Kind == ArchiveJobKind.Backfill && job.Total is null));
+        CollectionAssert.AreEqual(history.Jobs.Where(job => job.Status is not (ArchiveJobStatus.Complete or ArchiveJobStatus.Cancelled))
+            .Select(job => job.Id).ToArray(), current.Jobs.Select(job => job.Id).ToArray());
+
+        var granted = fixture.ReadWork(reader, null, false);
+        Assert.IsNotEmpty(granted.Jobs);
+        Assert.IsTrue(granted.Jobs.All(job => job.Account == visible));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.ReadWork(reader, account, true));
     }
 
     [TestMethod]
@@ -2455,7 +2493,10 @@ public sealed class ApplicationIsolationTests
         internal long SecondChat { get; }
         internal ArchiveCursor FirstCursor { get; }
         internal ReaderOperations Reader { get; }
+        internal WorkOperations Work => _work;
         internal string Root => _root.FullName;
+        internal ArchiveWorkSnapshot ReadWork(Principal principal, long? account, bool includeFinished) =>
+            _work.Snapshot(principal, WorkspaceA, account, 0, includeFinished);
         internal const string ExportPassword = "Synthetic export password.";
 
         internal void ConfigureExportAdministrator()

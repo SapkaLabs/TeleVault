@@ -281,26 +281,33 @@ internal sealed partial class ArchiveOperations
     }
 
     public IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long? account, long after) =>
-        _database.Read(db => JobPage(db, WorkspaceKey(workspace), account, after));
+        ReadArchiveJobs(workspace, ArchiveDbContext.LocalUser.Value, new ArchiveWorkQuery(account, after));
 
-    public ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long? account, long after) =>
+    public IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long applicationUser, ArchiveWorkQuery query) =>
+        _database.Read(db => JobPage(db, WorkspaceKey(workspace), new(applicationUser), query));
+
+    public ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long applicationUser, ArchiveWorkQuery query) =>
         _database.Read(db =>
         {
             var key = WorkspaceKey(workspace);
-            return new ArchiveWorkSnapshot(JobPage(db, key, account, after), Cursor(db, key));
+            return new ArchiveWorkSnapshot(JobPage(db, key, new(applicationUser), query), Cursor(db, key));
         });
 
-    private static IReadOnlyList<ArchiveJobView> JobPage(ArchiveDbContext db, WorkspaceId workspace, long? account, long after)
+    private static IReadOnlyList<ArchiveJobView> JobPage(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user,
+        ArchiveWorkQuery query)
     {
-        if (account is <= 0 || after < 0)
+        if (query.Account is <= 0 || query.After < 0)
             throw new ArgumentException("Invalid archive work page.");
-        var start = new ArchiveJobId(after);
-        var jobs = VisibleJobs(db, workspace).Where(row => row.Id > start);
-        if (account.HasValue)
+        var start = new ArchiveJobId(query.After);
+        var grants = AccountGrants(db, workspace, user);
+        var jobs = db.InWorkspace<ArchiveJob>(workspace).Where(row => row.Id > start && grants.Any(grant => grant.AccountId == row.AccountId));
+        if (query.Account is { } account)
         {
-            var key = new TelegramAccountId(account.Value);
+            var key = new TelegramAccountId(account);
             jobs = jobs.Where(row => row.AccountId == key);
         }
+        if (!query.IncludeFinished)
+            jobs = jobs.Where(row => row.Status != ArchiveJobStatus.Complete && row.Status != ArchiveJobStatus.Cancelled);
         return jobs.OrderBy(row => row.Id).Take(100).Select(row => new
         {
             row.Id, row.AccountId, row.Account.Name, row.Kind, row.Status, row.Condition, row.Progress, row.Failures,
@@ -308,7 +315,8 @@ internal sealed partial class ArchiveOperations
             Original = row.Media != null && row.Media.Acquisition != null &&
                 row.Media.Acquisition.Phase == MediaRecoveryPhase.Available && !row.Media.Acquisition.Damaged
                 ? (MediaRevisionId?)row.Media.Id : null,
-            Preview = row.Media == null || row.Media.Acquisition == null ? null : row.Media.Acquisition.Preview
+            Preview = row.Media == null || row.Media.Acquisition == null ? null : row.Media.Acquisition.Preview,
+            ExpectedBytes = row.Media == null ? null : row.Media.Length,
         }).AsEnumerable().Select(row =>
         {
             var status = row.Status;
@@ -321,8 +329,10 @@ internal sealed partial class ArchiveOperations
                     (status, condition) = (ArchiveJobStatus.Waiting, ArchiveJobCondition.Authorization);
             }
 
+            long? total = row.Kind == ArchiveJobKind.Media ? row.Original is not null ? row.Progress : row.ExpectedBytes : null;
             return new ArchiveJobView(row.Id.Value, row.AccountId.Value, row.Name, row.Kind, status, condition, row.Progress,
-                row.Failures, row.EligibleAt, row.Original is { } original ? new WorkOriginal(original.Value, row.Preview?.Mime()) : null);
+                row.Failures, row.EligibleAt, row.Original is { } original ? new WorkOriginal(original.Value, row.Preview?.Mime()) : null,
+                total >= row.Progress ? total : null);
         }).ToArray();
     }
 

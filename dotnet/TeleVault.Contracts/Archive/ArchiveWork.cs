@@ -17,9 +17,11 @@ internal enum ArchiveJobCondition
 /// <summary>An available original and its approved preview type, when one exists.</summary>
 internal sealed record WorkOriginal(long Id, string? Mime);
 
+internal readonly record struct ArchiveWorkQuery(long? Account, long After, bool IncludeFinished = true);
+
 /// <summary>A bounded, account-scoped job listing with durable progress and retry state.</summary>
 internal sealed record ArchiveJobView(long Id, long Account, string AccountName, ArchiveJobKind Kind, ArchiveJobStatus Status,
-    ArchiveJobCondition? Condition, long Progress, int Failures, long EligibleAt, WorkOriginal? Original);
+    ArchiveJobCondition? Condition, long Progress, int Failures, long EligibleAt, WorkOriginal? Original, long? Total);
 internal sealed record ArchiveWorkSnapshot(IReadOnlyList<ArchiveJobView> Jobs, ArchiveCursor Cursor);
 
 internal enum RetryArchiveJob { Accepted, Missing, Blocked }

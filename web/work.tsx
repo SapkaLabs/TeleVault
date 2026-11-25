@@ -25,12 +25,30 @@ const job = z.object({
   kind: kinds,
   status: states,
   progress: z.int(),
+  total: z.optional(z.nullable(z.int().check(z.nonnegative()))),
   failures: z.int(),
   eligible_at: z.int(),
   condition: z.nullable(waits),
 });
 const page = z.array(job);
 type Job = z.infer<typeof job>;
+type WorkView = "current" | "all";
+
+export async function loadArchiveWork(grant: BrowserGrant, account: Job["account"] | null, after: number, view: WorkView,
+  signal: AbortSignal) {
+  const filters = new URLSearchParams({ after: String(after) });
+  if (account !== null) filters.set("account", String(account));
+  filters.set("includeFinished", String(view === "all"));
+  const response = await request(`/api/v1/work?${filters}`, { headers: auth(grant), signal });
+  return page.parse(await response.json());
+}
+
+export function WorkJobProgress({ job }: { job: Pick<Job, "kind" | "progress" | "total"> }) {
+  if (job.kind === "backfill") return <p>{job.progress.toLocaleString()} batches captured · Total unknown</p>;
+  if (job.kind !== "media") return null;
+  return <p>{job.total == null ? `${job.progress.toLocaleString()} bytes saved · Total unknown`
+    : `${job.progress.toLocaleString()} of ${job.total.toLocaleString()} bytes saved`}</p>;
+}
 
 const jobLabels: Record<Job["kind"], string> = {
   projection: "Update archive view",
@@ -75,6 +93,7 @@ export function WorkPanel({
 }) {
   const { dateTime } = useDisplayTime();
   const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [view, setView] = useState<WorkView>("current");
   const [after, setAfter] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [retrying, setRetrying] = useState<number | null>(null);
@@ -83,9 +102,8 @@ export function WorkPanel({
 
   useEffect(() => {
     const controller = new AbortController();
-    request(`/api/v1/work?after=${after}${account === null ? "" : `&account=${account}`}`, { headers: auth(grant), signal: controller.signal })
-      .then(async response => {
-        const results = page.parse(await response.json());
+    loadArchiveWork(grant, account, after, view, controller.signal)
+      .then(results => {
         if (!controller.signal.aborted) { setJobs(results); setError(""); }
       })
       .catch((failure: unknown) => {
@@ -94,7 +112,16 @@ export function WorkPanel({
         else setError("Could not load archive work. Try opening this view again.");
       });
     return () => controller.abort();
-  }, [grant, sequence, after, refresh, lock, account]);
+  }, [grant, sequence, after, refresh, lock, account, view]);
+
+  function openPage(cursor: number, nextView = view) {
+    if (after === cursor && view === nextView) return;
+    setJobs(null);
+    setError("");
+    setPreview(null);
+    setAfter(cursor);
+    setView(nextView);
+  }
 
   async function retry(item: Job, recheck = false) {
     setError("");
@@ -115,18 +142,23 @@ export function WorkPanel({
 
   const last = jobs?.at(-1);
   return <section className="work-panel" aria-label="Capture status">
-    <h1>Capture status</h1>
+    <div className="work-heading">
+      <h2>Capture work</h2>
+      <div className="account-filters" role="group" aria-label="Work to show">
+        <button type="button" aria-pressed={view === "current"} onClick={() => openPage(0, "current")}>Current work</button>
+        <button type="button" aria-pressed={view === "all"} onClick={() => openPage(0, "all")}>All work</button>
+      </div>
+    </div>
     {!backendKnown && <p className="note" role="status">Current capture status is unknown. Showing the last loaded work.</p>}
     {error && <p className="error" role="alert">{error}</p>}
-    {!jobs ? <p role="status">Loading archive work…</p> :
-      jobs.length === 0 ? <p>No work on this page.</p> :
+    {!jobs ? !error && <p role="status">Loading archive work…</p> :
+      jobs.length === 0 ? <p>{view === "current" && after === 0 ? "No current work." : "No work on this page."}</p> :
         <ul className="work-list">
           {jobs.map(item => <li key={item.id}>
             <strong>{jobLabels[item.kind]}</strong>
             <p>{item.account_name}</p>
             <p role="status">{statusLabels[item.status]}</p>
-            {item.kind === "backfill" && <p>{item.progress.toLocaleString()} batches captured · Total unknown</p>}
-            {item.kind === "media" && <p>{item.progress.toLocaleString()} bytes saved · Total unknown</p>}
+            <WorkJobProgress job={item} />
             {item.failures > 0 && <p>{item.failures} {item.failures === 1 ? "failed attempt" : "failed attempts"} in this retry episode</p>}
             {item.status === "retry_scheduled" && item.eligible_at > 0 && <p>Eligible to retry {dateTime(item.eligible_at)}</p>}
             {item.condition && <p>{conditionLabels[item.condition]}</p>}
@@ -152,9 +184,9 @@ export function WorkPanel({
           </li>)}
         </ul>
     }
-    {after > 0 && <button className="quiet" onClick={() => setAfter(0)}>First page</button>}
+    {after > 0 && <button className="quiet" onClick={() => openPage(0)}>First page</button>}
     {jobs?.length === 100 && last &&
-      <button className="quiet" onClick={() => setAfter(last.id)}>More work</button>}
+      <button className="quiet" onClick={() => openPage(last.id)}>More work</button>}
   </section>;
 }
 
@@ -171,8 +203,11 @@ function OriginalPreview({ source, mime }: {
       return <img className="original-preview" src={source} alt="Retained original" />;
     case "audio/wav":
     case "audio/ogg":
+    case "audio/mpeg":
+    case "audio/mp4":
       return <audio className="original-preview" src={source} controls preload="metadata" />;
     case "video/mp4":
+    case "video/webm":
       return <video className="original-preview" src={source} controls preload="metadata" />;
   }
 }
