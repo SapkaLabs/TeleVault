@@ -250,6 +250,7 @@ internal sealed class OfflineChatZip : IDisposable
     private static string Availability(ReaderMedia media) => media.Condition switch
     {
         ArchiveJobCondition.HistoricalBytes => "Earlier bytes are unavailable",
+        ArchiveJobCondition.SourceSizeLimit => "Exceeds the Telegram web-file size limit",
         ArchiveJobCondition.StorageMissing => "Archive volume is unavailable",
         ArchiveJobCondition.IntegrityRepair => "Archive copy needs integrity repair",
         ArchiveJobCondition.OriginalMissing => "Original is missing from the archive volume",

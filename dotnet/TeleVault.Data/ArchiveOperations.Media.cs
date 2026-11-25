@@ -197,6 +197,7 @@ internal sealed partial class ArchiveOperations
                 return;
             lease.Original.Reserved = 0;
             FailClaim(lease.Job, lease.Attempt, condition, retryAt);
+            Notify(db, transfer.Claim.Scope, ArchiveResource.Archive, [lease.Job.PeerId]);
             Notify(db, transfer.Claim.Scope, ArchiveResource.Work);
         });
 

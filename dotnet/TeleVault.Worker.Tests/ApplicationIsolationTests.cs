@@ -2163,6 +2163,48 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public async Task TelegramWebFileSizeRejectionKeepsTheAttachmentAndExplainsTheUnavailableOriginal()
+    {
+        using var fixture = new ArchiveFixture();
+        const long length = (long)int.MaxValue + 1;
+        var revision = fixture.CaptureUnfetchedAttachment(length);
+        var scope = fixture.First.Scope;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var anchor = new ReaderAnchor(fixture.FirstChat, 18);
+        var reader = fixture.CreateSelectedChatReader(fixture.FirstChat);
+        var start = fixture.Reader.Snapshot(reader, WorkspaceA).Cursor;
+        var store = new FixtureOriginalStore(MediaObjectKey.Create(), []);
+        var source = new FixtureOversizedWebFile();
+        Assert.IsTrue(await fixture.DownloadOriginalAsync(fixture.First, source, store));
+        Assert.IsFalse(await fixture.DownloadOriginalAsync(fixture.First, source, store));
+
+        var actual = fixture.Reader.MessageInformation(reader, scope, anchor).Media.Single();
+        Assert.AreEqual(revision.Value, actual.Id);
+        Assert.AreEqual(length, actual.Length);
+        Assert.AreEqual(ReaderMediaAvailability.Unavailable, actual.State);
+        Assert.AreEqual(ArchiveJobCondition.SourceSizeLimit, actual.Condition);
+        Assert.IsFalse(actual.HasRetainedOriginal);
+        Assert.IsNull(fixture.MapOriginals(store).Locate(owner, scope, revision, anchor));
+        var replay = (ArchiveReplay.Available)fixture.Reader.ReplayAfter(reader, WorkspaceA, start);
+        Assert.AreEqual(ArchiveResource.Archive, replay.Events.Single().Resource);
+
+        using var output = new MemoryStream();
+        fixture.ExportWriter(originals: store).Write(owner, scope, fixture.FirstChat, new(ChatExportFormat.HtmlZip, null, null, "UTC"),
+            output, CancellationToken.None, fixture.Root);
+        using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+        StringAssert.Contains(ReadZipText(zip, "page-0001.html"), "Exceeds the Telegram web-file size limit");
+    }
+
+    private sealed class FixtureOversizedWebFile : ITelegramOriginalSource
+    {
+        public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
+        {
+            _ = TelegramOriginalLocation.WebFileOffset(offset, request.Length);
+            throw new AssertFailedException("The synthetic web-file transfer should exceed the source size limit.");
+        }
+    }
+
+    [TestMethod]
     public async Task OriginalVerificationDistinguishesUnavailableVolumeMissingAndDamagedBytes()
     {
         using var fixture = new ArchiveFixture();
@@ -3973,10 +4015,10 @@ public sealed class ApplicationIsolationTests
 
         internal void MarkOriginalDamaged(MediaRevisionId revision) => _archive.MarkOriginalDamaged(First.Scope, revision);
 
-        internal MediaRevisionId CaptureUnfetchedAttachment()
+        internal MediaRevisionId CaptureUnfetchedAttachment(long length = 128)
         {
             var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
-            var media = new CapturedMedia(CapturedMediaKind.Photo, 98, "image/png", "synthetic.png", 128,
+            var media = new CapturedMedia(CapturedMediaKind.Photo, 98, "image/png", "synthetic.png", length,
                 ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Photo);
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null,
                 [new MessageObservation(peer, 18, new(0, 3), [2], new PresentMessage("Synthetic attachment", [media]))])));

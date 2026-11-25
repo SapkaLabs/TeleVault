@@ -15,6 +15,14 @@ internal sealed class TelegramOriginalLocation
     internal int DataCenter { get; }
     internal IObject Location { get; }
 
+    internal static int WebFileOffset(long offset, long? length)
+    {
+        // upload.getWebFile takes a signed 32-bit offset and reports size as a signed 32-bit integer.
+        if (offset > int.MaxValue || length > int.MaxValue)
+            throw new TelegramOriginalSizeLimitException();
+        return checked((int)offset);
+    }
+
     internal static TelegramOriginalLocation Read(byte[] plaintext)
     {
         if (plaintext.Length is < 8 or > 24 * 1024)

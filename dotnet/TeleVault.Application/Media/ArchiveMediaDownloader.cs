@@ -64,6 +64,11 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
                 () => archive.TryCommitMediaChunk(transfer, chunk, bytes.Complete, bytes.ProtectedReference, preview, bytes.DisplayAlt)))
                 Record(DiagnosticLevel.Trace, DiagnosticEvent.OriginalProgress, DiagnosticOutcome.Complete, chunk?.Length);
         }
+        catch (TelegramOriginalSizeLimitException)
+        {
+            archive.DeferMediaTransfer(transfer, ArchiveJobCondition.SourceSizeLimit);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.Unavailable);
+        }
         catch (TelegramOriginalUnavailableException)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.HistoricalBytes);

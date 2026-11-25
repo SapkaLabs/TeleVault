@@ -281,7 +281,8 @@ internal sealed partial class ArchiveOperations
         bool attention = job.Failures >= RetryDelays.Length;
         var (outcome, status, eligible) = condition switch
         {
-            ArchiveJobCondition.HistoricalBytes => (AttemptOutcome.Unavailable, ArchiveJobStatus.SourceUnavailable, 0L),
+            ArchiveJobCondition.HistoricalBytes or ArchiveJobCondition.SourceSizeLimit =>
+                (AttemptOutcome.Unavailable, ArchiveJobStatus.SourceUnavailable, 0L),
             ArchiveJobCondition.IntegrityRepair => (AttemptOutcome.Damaged, ArchiveJobStatus.NeedsAttention, 0L),
             { } => (AttemptOutcome.Waiting, ArchiveJobStatus.Waiting, retryAt?.ToUnixTimeSeconds() ?? now + ClaimSeconds),
             _ when attention => (AttemptOutcome.Failed, ArchiveJobStatus.NeedsAttention, 0L),

@@ -2428,6 +2428,7 @@ test("Unavailable media explains its reason without offering a download", async 
     ["repair", "original_missing", "Original missing from the archive volume"],
     ["waiting", "storage_missing", "Archive volume unavailable"],
     ["unavailable", null, "Original was not captured"],
+    ["unavailable", "source_size_limit", "Exceeds the Telegram web-file size limit"],
   ];
   for (const [state, condition, reason] of reasons) {
     const html = view(state, condition);

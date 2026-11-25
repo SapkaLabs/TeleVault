@@ -75,10 +75,11 @@ internal sealed partial class WTelegramAccountClient
                 }
 
                 var web = (InputWebFileLocationBase)original.Location;
-                if (offset > int.MaxValue || _client.TLConfig.webfile_dc_id <= 0)
+                int webOffset = TelegramOriginalLocation.WebFileOffset(offset, length);
+                if (_client.TLConfig.webfile_dc_id <= 0)
                     throw new TelegramOriginalUnavailableException();
                 var proxy = await _client.GetClientForDC(_client.TLConfig.webfile_dc_id);
-                var returned = await proxy.Upload_GetWebFile(web, (int)offset, MediaChunk.MaximumLength);
+                var returned = await proxy.Upload_GetWebFile(web, webOffset, MediaChunk.MaximumLength);
                 if (returned is null || length is { } expected && returned.size != expected)
                     throw new TelegramOriginalUnavailableException();
                 if (web is InputWebFileGeoPointLocation &&

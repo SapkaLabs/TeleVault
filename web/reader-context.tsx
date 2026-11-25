@@ -43,6 +43,7 @@ const conditionLabels: Record<NonNullable<Media["condition"]>, string> = {
   storage_missing: "Archive volume unavailable", authorization: "Waiting for Telegram authorization",
   historical_bytes: "Earlier bytes unavailable from Telegram", integrity_repair: "Storage integrity needs attention",
   original_missing: "Original missing from the archive volume",
+  source_size_limit: "Exceeds the Telegram web-file size limit",
 };
 
 export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts, playbackQueue, openRoundVideo, verify, desktop }: {
