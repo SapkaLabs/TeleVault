@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.IO.Compression;
 using System.Text.Json;
@@ -629,6 +630,46 @@ public sealed class ApplicationIsolationTests
             JsonSerializer.Serialize(after.Revisions.Select(row => row with { Media = [] })));
         CollectionAssert.AreEqual(before.Revisions.SelectMany(row => row.Media).Select(media => media.ComparisonKey).ToArray(),
             after.Revisions.SelectMany(row => row.Media).Select(media => media.ComparisonKey).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task OriginalVerificationReadsVideoDimensionsAcrossVerifiedChunks(bool trackFitsContainer)
+    {
+        int metadataOffset = MediaChunk.MaximumLength - 4;
+        var bytes = new byte[MediaChunk.MaximumLength * 2 + 16];
+        Box(0, 24, "ftyp"u8);
+        "isom"u8.CopyTo(bytes.AsSpan(8));
+        "isom"u8.CopyTo(bytes.AsSpan(16));
+        Box(24, 1, "mdat"u8);
+        BinaryPrimitives.WriteUInt64BigEndian(bytes.AsSpan(32), (ulong)(metadataOffset - 24));
+        Box(metadataOffset, 108, "moov"u8);
+        Box(metadataOffset + 8, trackFitsContainer ? 100 : 101, "trak"u8);
+        Box(metadataOffset + 16, 92, "tkhd"u8);
+        BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(metadataOffset + 100), 640);
+        BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(metadataOffset + 104), 360);
+        Box(metadataOffset + 108, bytes.Length - (metadataOffset + 108), "free"u8);
+
+        using var fixture = new ArchiveFixture();
+        var (store, revision, _) = fixture.CaptureOfflineExportFixture(unknownDisplay: true, video: bytes);
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var anchor = new ReaderAnchor(fixture.FirstChat, 19);
+        var result = await fixture.RepairOperations(store).CheckAsync(principal, scope, anchor, revision, CancellationToken.None);
+
+        int? expectedWidth = trackFitsContainer ? 640 : null;
+        int? expectedHeight = trackFitsContainer ? 360 : null;
+        Assert.AreEqual(new OriginalCheckResult(OriginalCheckState.Verified, bytes.Length, expectedWidth, expectedHeight, "video/mp4"), result);
+        var repaired = fixture.Reader.MessageInformation(principal, scope, anchor).Media.Single();
+        Assert.AreEqual(expectedWidth, repaired.Width);
+        Assert.AreEqual(expectedHeight, repaired.Height);
+
+        void Box(int offset, int length, ReadOnlySpan<byte> type)
+        {
+            BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(offset), length);
+            type.CopyTo(bytes.AsSpan(offset + 4));
+        }
     }
 
     [TestMethod]
@@ -1768,13 +1809,17 @@ public sealed class ApplicationIsolationTests
             Assert.AreEqual(1, command.ExecuteNonQuery());
         }
 
-        internal (FixtureOriginalStore Store, MediaRevisionId Recording, byte[] Bytes) CaptureOfflineExportFixture(bool unknownDisplay = false)
+        internal (FixtureOriginalStore Store, MediaRevisionId Recording, byte[] Bytes) CaptureOfflineExportFixture(
+            bool unknownDisplay = false, byte[]? video = null)
         {
             CaptureTranscriptRevisions();
-            var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
+            var bytes = video ?? Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
             var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
-            var photo = new CapturedMedia(CapturedMediaKind.Photo, 98, "image/png", "../<img>.png", unknownDisplay ? null : bytes.Length,
-                ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Photo);
+            var attachment = video is null
+                ? new CapturedMedia(CapturedMediaKind.Photo, 98, "image/png", "../<img>.png", unknownDisplay ? null : bytes.Length,
+                    ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Photo)
+                : new CapturedMedia(CapturedMediaKind.Document, 98, "video/mp4", "synthetic.mp4", null,
+                    ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Video);
             var location = new ArchivedMessageDetail.Location(false, 48.5, 30.3, null, null, "Synthetic venue", null);
             var contact = new ArchivedMessageDetail.Contact("Synthetic", "Contact", "+000", null);
             var poll = new ArchivedMessageDetail.Poll("Synthetic question", false, false, [new("a", "Option")],
@@ -1782,7 +1827,7 @@ public sealed class ApplicationIsolationTests
             var additions = new LiveCaptureBatch(First, 2, Guid.NewGuid(), null,
             [
                 new MessageObservation(peer, 19, new SourceTransition(0, 4), [3],
-                    new PresentMessage("<script> printed text", [photo], ReplyTo: 18,
+                    new PresentMessage("<script> printed text", [attachment], ReplyTo: 18,
                         Entities: [new(ArchivedTextKind.Bold, 0, 8)], Detail: location)),
                 new MessageObservation(peer, 20, new SourceTransition(0, 5), [4],
                     new PresentMessage("Synthetic contact", [], ReplyTo: 99, Detail: contact)),
@@ -1792,16 +1837,34 @@ public sealed class ApplicationIsolationTests
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(additions));
             var receipt = _archive.TryClaimMediaTransfer(First, long.MaxValue);
             Assert.IsNotNull(receipt);
-            Assert.IsTrue(_archive.TryCommitMediaChunk(receipt, MediaChunk.FromBytes(0, bytes), true, [7],
-                unknownDisplay ? null : OriginalPreviewType.Png));
+            var key = receipt.Prefix.Key;
+            var revision = receipt.Claim.Revision;
+            int chunks = 0;
+            for (int offset = 0; offset < bytes.Length;)
+            {
+                var chunk = MediaChunk.FromBytes(offset, bytes.AsSpan(offset, Math.Min(MediaChunk.MaximumLength, bytes.Length - offset)));
+                offset += chunk.Length;
+                chunks++;
+                Assert.IsTrue(_archive.TryCommitMediaChunk(receipt, chunk, offset == bytes.Length, [7],
+                    unknownDisplay ? null : OriginalPreviewType.Png));
+                if (offset < bytes.Length)
+                {
+                    receipt = _archive.TryClaimMediaTransfer(First, long.MaxValue);
+                    Assert.IsNotNull(receipt);
+                }
+            }
             foreach (var phase in new[] { MediaRecoveryPhase.VerifyStage, MediaRecoveryPhase.Publish, MediaRecoveryPhase.VerifyPublished })
             {
-                var attempt = _archive.TryClaimMediaTransfer(First, long.MaxValue);
-                Assert.IsNotNull(attempt);
-                Assert.AreEqual(phase, attempt.Phase);
-                Assert.IsTrue(_archive.TryCommitMediaVerification(attempt));
+                int attempts = phase == MediaRecoveryPhase.Publish ? 1 : chunks;
+                for (int index = 0; index < attempts; index++)
+                {
+                    var attempt = _archive.TryClaimMediaTransfer(First, long.MaxValue);
+                    Assert.IsNotNull(attempt);
+                    Assert.AreEqual(phase, attempt.Phase);
+                    Assert.IsTrue(_archive.TryCommitMediaVerification(attempt));
+                }
             }
-            return (new(receipt.Prefix.Key, bytes), receipt.Claim.Revision, bytes);
+            return (new(key, bytes), revision, bytes);
         }
         internal DateTimeOffset DashboardTime { get; } = DateTimeOffset.Parse("2030-03-04T05:06:07Z");
         internal Principal DashboardPrincipal { get; private set; } = null!;

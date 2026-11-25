@@ -5,7 +5,9 @@ namespace TeleVault.Application;
 
 internal static class OriginalDisplayMetadata
 {
-    internal static VerifiedDisplayMetadata Read(ReadOnlySpan<byte> bytes)
+    internal delegate void ReadOriginalBytes(long offset, Span<byte> destination);
+
+    internal static VerifiedDisplayMetadata Read(ReadOnlySpan<byte> bytes, long length, ReadOriginalBytes readOriginal)
     {
         var preview = OriginalPreviewTypes.FromPrefix(bytes);
         var size = preview switch
@@ -17,7 +19,7 @@ internal static class OriginalDisplayMetadata
                 (BinaryPrimitives.ReadUInt16LittleEndian(bytes[6..]), BinaryPrimitives.ReadUInt16LittleEndian(bytes[8..])),
             OriginalPreviewType.Jpeg => JpegSize(bytes),
             OriginalPreviewType.Webp => WebpSize(bytes),
-            OriginalPreviewType.Mp4 => Mp4Size(bytes),
+            OriginalPreviewType.Mp4 => Mp4Size(length, readOriginal),
             _ => default,
         };
         return size is (> 0, > 0) ? new(size.Item1, size.Item2, preview) : new(null, null, preview);
@@ -70,52 +72,76 @@ internal static class OriginalDisplayMetadata
 
     private static int Read24(ReadOnlySpan<byte> bytes) => bytes[0] | bytes[1] << 8 | bytes[2] << 16;
 
-    private static (int Width, int Height) Mp4Size(ReadOnlySpan<byte> bytes)
+    private static (int Width, int Height) Mp4Size(long length, ReadOriginalBytes readOriginal)
     {
-        while (ReadBox(ref bytes, out var kind, out var payload))
+        Span<byte> headerPrefix = stackalloc byte[1];
+        Span<byte> dimensions = stackalloc byte[8];
+        int remainingBoxes = 16_384;
+        long next = 0;
+        while (ReadBox(ref next, length, out var box))
         {
-            if (kind.SequenceEqual("moov"u8))
+            if (box.Kind != Mp4BoxKind.Movie)
+                continue;
+            long nextTrack = box.Payload;
+            while (ReadBox(ref nextTrack, box.End, out var track))
             {
-                while (ReadBox(ref payload, out var track, out var content))
+                if (track.Kind != Mp4BoxKind.Track)
+                    continue;
+                long nextChild = track.Payload;
+                while (ReadBox(ref nextChild, track.End, out var child))
                 {
-                    if (!track.SequenceEqual("trak"u8))
+                    if (child.Kind != Mp4BoxKind.TrackHeader || child.Payload == child.End)
                         continue;
-                    while (ReadBox(ref content, out var header, out var data))
-                    {
-                        if (!header.SequenceEqual("tkhd"u8) || data.IsEmpty)
-                            continue;
-                        int width = data[0] switch { 0 => 76, 1 => 88, _ => -1 };
-                        if (width < 0 || data.Length < width + 8)
-                            continue;
-                        int horizontal = BinaryPrimitives.ReadUInt16BigEndian(data[width..]);
-                        int vertical = BinaryPrimitives.ReadUInt16BigEndian(data[(width + 4)..]);
-                        if (horizontal > 0 && vertical > 0)
-                            return (horizontal, vertical);
-                    }
+                    readOriginal(child.Payload, headerPrefix);
+                    int widthOffset = headerPrefix[0] switch { 0 => 76, 1 => 88, _ => -1 };
+                    if (widthOffset < 0 || child.End - child.Payload < widthOffset + dimensions.Length)
+                        continue;
+                    readOriginal(child.Payload + widthOffset, dimensions);
+                    int width = BinaryPrimitives.ReadUInt16BigEndian(dimensions);
+                    int height = BinaryPrimitives.ReadUInt16BigEndian(dimensions[4..]);
+                    if (width > 0 && height > 0)
+                        return (width, height);
                 }
             }
         }
         return default;
+
+        bool ReadBox(ref long offset, long containerEnd, out Mp4Box box)
+        {
+            box = default;
+            long available = containerEnd - offset;
+            if (available < 8 || remainingBoxes <= 0)
+                return false;
+            remainingBoxes--;
+            Span<byte> header = stackalloc byte[8];
+            readOriginal(offset, header);
+            var kind = (Mp4BoxKind)BinaryPrimitives.ReadUInt32BigEndian(header[4..]);
+            ulong size = BinaryPrimitives.ReadUInt32BigEndian(header);
+            int headerLength = header.Length;
+            if (size == 1)
+            {
+                if (available < 16)
+                    return false;
+                readOriginal(offset + headerLength, header);
+                size = BinaryPrimitives.ReadUInt64BigEndian(header);
+                headerLength += header.Length;
+            }
+            else if (size == 0)
+                size = (ulong)available;
+            if (size < (ulong)headerLength || size > (ulong)available)
+                return false;
+            box = new(kind, offset + headerLength, offset + (long)size);
+            offset = box.End;
+            return true;
+        }
     }
 
-    private static bool ReadBox(ref ReadOnlySpan<byte> bytes, out ReadOnlySpan<byte> kind, out ReadOnlySpan<byte> payload)
+    private enum Mp4BoxKind : uint
     {
-        kind = default;
-        payload = default;
-        if (bytes.Length < 8)
-            return false;
-        int header = 8;
-        ulong size = BinaryPrimitives.ReadUInt32BigEndian(bytes);
-        if (size == 1 && bytes.Length >= 16)
-        {
-            size = BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]);
-            header = 16;
-        }
-        if (size < (ulong)header || size > (ulong)bytes.Length)
-            return false;
-        kind = bytes[4..8];
-        payload = bytes[header..(int)size];
-        bytes = bytes[(int)size..];
-        return true;
+        Movie = 0x6d6f6f76, // moov
+        Track = 0x7472616b, // trak
+        TrackHeader = 0x746b6864, // tkhd
     }
+
+    private readonly record struct Mp4Box(Mp4BoxKind Kind, long Payload, long End);
 }

@@ -78,15 +78,54 @@ internal sealed class OriginalRepairOperations(IArchiveMetadata archive, IBinary
         try
         {
             int prefixLength = 0;
+            MediaChunk? buffered = null;
             foreach (var chunk in manifest.Chunks)
             {
                 token.ThrowIfCancellationRequested();
                 file.ReadVerified(chunk, buffer.AsSpan(0, chunk.Length));
+                buffered = chunk;
                 int count = Math.Min(chunk.Length, MediaChunk.MaximumLength - prefixLength);
                 buffer.AsSpan(0, count).CopyTo(prefix.AsSpan(prefixLength));
                 prefixLength += count;
             }
-            return OriginalDisplayMetadata.Read(prefix.AsSpan(0, prefixLength));
+            return OriginalDisplayMetadata.Read(prefix.AsSpan(0, prefixLength), manifest.Length, ReadVerifiedBytes);
+
+            void ReadVerifiedBytes(long offset, Span<byte> destination)
+            {
+                while (!destination.IsEmpty)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int count;
+                    if (offset < prefixLength)
+                    {
+                        count = Math.Min(destination.Length, prefixLength - (int)offset);
+                        prefix.AsSpan((int)offset, count).CopyTo(destination);
+                    }
+                    else
+                    {
+                        if (buffered is null || offset < buffered.Offset || offset - buffered.Offset >= buffered.Length)
+                        {
+                            int lo = 0, hi = manifest.Chunks.Length - 1;
+                            while (lo < hi)
+                            {
+                                int middle = lo + (hi - lo) / 2;
+                                var candidate = manifest.Chunks[middle];
+                                if (offset >= candidate.Offset + candidate.Length)
+                                    lo = middle + 1;
+                                else
+                                    hi = middle;
+                            }
+                            buffered = manifest.Chunks[lo];
+                            file.ReadVerified(buffered, buffer.AsSpan(0, buffered.Length));
+                        }
+                        int start = (int)(offset - buffered.Offset);
+                        count = Math.Min(destination.Length, buffered.Length - start);
+                        buffer.AsSpan(start, count).CopyTo(destination);
+                    }
+                    offset += count;
+                    destination = destination[count..];
+                }
+            }
         }
         finally
         {
