@@ -217,9 +217,9 @@ internal static class ArchiveReaderEndpoints
                     new MediaRevisionId(recording), after)))
             .WithName("ReadRecordingTranscript").WithSummary("Read retained transcript revisions for an authorized recording");
 
-        chatReader.MapGet("/messages/{message:long}/history", (HttpRequest request, long account, long chat, long message, long? after) =>
-            Read(access, request, principal => operations.History(principal, Scope(principal, account), new ReaderAnchor(chat, message), after)))
-            .WithName("ReadCapturedHistory").WithSummary("Read retained revisions of an authorized message");
+        chatReader.MapGet("/messages/{message:long}/history", (HttpRequest request, long account, long chat, long message, long? after, long? around) =>
+            Read(access, request, principal => operations.History(principal, Scope(principal, account), new ReaderAnchor(chat, message), after, around)))
+            .WithName("ReadCapturedHistory").WithSummary("Read retained revisions of an authorized message, optionally around a selected revision");
 
         chatReader.MapGet("/messages/{message:long}/retained", (HttpRequest request, long account, long chat, long message, long? observation) =>
             Read(access, request, principal => operations.Retained(principal, Scope(principal, account),

@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { mediaUrl } from "./media";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { loadHistory, loadRetained, type Anchor, type EmojiAssets, type GalleryItem, type History, type Media } from "./reader-api";
+import { loadHistory, loadRetained, type Anchor, type EmojiAssets, type GalleryItem, type History, type HistoryPosition, type Media } from "./reader-api";
 import { useDisplayTime } from "./display-time";
 import { plainTextPreview, RichText, type TagLink } from "./rich-text";
 import { GalleryThumbnail, InlineMedia, previewSize } from "./inline-media";
@@ -10,6 +10,7 @@ import { audioTrack, useArchiveAudio } from "./archive-audio";
 import { StickerPreview } from "./sticker-preview";
 import { MessageCard } from "./message-card";
 import { TranscriptDisclosure, type TranscriptAccess } from "./transcripts";
+import { readerRequests } from "./reader-requests";
 
 const mediaLabels: Record<Media["state"], string> = {
   pending: "Waiting to download",
@@ -174,39 +175,100 @@ export function RevisionComparison({ earlier, later, account, mediaReady, tagLin
   </div>;
 }
 
-export function ObservationHistory({ grant, account, anchor, highlighted, startAt, latestContent, mediaReady, lock, sequence, tagLink,
+type HistoryAction = "refresh" | "more";
+
+function appendObservationPage(current: History, page: History): History {
+  const rows = new Map(current.revisions.map(item => [item.id, item]));
+  for (const item of page.revisions) rows.set(item.id, item);
+  return { ...page, has_earlier: current.has_earlier,
+    next: page.next !== null && current.next !== null && page.next > current.next ? page.next : null,
+    emoji: { ...current.emoji, ...page.emoji }, revisions: [...rows.values()] };
+}
+
+export async function refreshObservationHistory(load: (position: HistoryPosition) => Promise<History>, start: HistoryPosition, depth: number) {
+  let page = await load(start);
+  while (page.next !== null && page.revisions.length < depth) {
+    const count = page.revisions.length;
+    page = appendObservationPage(page, await load({ after: page.next }));
+    if (page.revisions.length === count) break;
+  }
+  return page;
+}
+
+export function ObservationHistory({ grant, account, anchor, highlighted, latestContent, mediaReady, lock, sequence, tagLink,
   zoom, deletionObservedAt }: {
   grant: BrowserGrant; account: ChatScope["account"]; anchor: Anchor; highlighted?: number; latestContent?: boolean;
-  startAt?: number; mediaReady: boolean; lock: () => void; sequence?: number; tagLink?: TagLink;
+  mediaReady: boolean; lock: () => void; sequence?: number; tagLink?: TagLink;
   zoom?: (items: GalleryItem[], selected: number, trigger: HTMLButtonElement) => void;
   deletionObservedAt?: number | null;
 }) {
   const { dateTime } = useDisplayTime();
-  const [history, setHistory] = useState<History | null>(null);
-  const [start, setStart] = useState(startAt !== undefined && startAt > 1 ? startAt - 1 : null);
-  const [after, setAfter] = useState<number | null>(null);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
+  const [result, setResult] = useState<{ around: number | null; page: History } | null>(null);
+  const [fromBeginning, setFromBeginning] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<HistoryAction | null>(null);
   const [comparison, setComparison] = useState<number | null>(null);
+  const [requests] = useState(readerRequests);
+  const observedSequence = useRef(sequence);
+  const loaded = useRef(result);
+  const action = useRef<((kind: HistoryAction) => Promise<void>) | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const selected = useRef<HTMLLIElement>(null);
+  const positioned = useRef<number | null>(null);
+  const around = latestContent || fromBeginning ? null : highlighted ?? null;
+  const history = result?.around === around ? result.page : null;
 
   useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      setError("");
-      const page = latestContent
-        ? await loadRetained(grant, account, anchor, highlighted, controller.signal)
-        : await loadHistory(grant, account, anchor, after ?? start, controller.signal);
-      if (!controller.signal.aborted) setHistory(current => current && after !== null
-        ? { ...page, emoji: { ...current.emoji, ...page.emoji },
-          revisions: [...current.revisions.filter(row => !page.revisions.some(item => item.id === row.id)), ...page.revisions] }
-        : page);
-    })().catch((failure: unknown) => {
-      if (controller.signal.aborted) return;
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setError("Could not load captured history.");
-    });
-    return () => controller.abort();
-  }, [grant, account, anchor.chat, anchor.message, highlighted, latestContent, lock, sequence, start, after, retry]);
+    async function read(kind: HistoryAction) {
+      const previous = loaded.current?.around === around ? loaded.current.page : null;
+      if (kind === "more" && previous?.next == null) return;
+      const signal = requests.tryBegin();
+      if (!signal) return;
+      const load = (position: HistoryPosition) => {
+        signal.throwIfAborted();
+        return loadHistory(grant, account, anchor, position, signal);
+      };
+      setBusy(true);
+      setError(null);
+      try {
+        const page = latestContent ? await loadRetained(grant, account, anchor, highlighted, signal)
+          : kind === "more" && previous?.next != null ? appendObservationPage(previous, await load({ after: previous.next }))
+            : await refreshObservationHistory(load, around === null ? null : { around }, previous?.revisions.length ?? 0);
+        if (signal.aborted) return;
+        loaded.current = { around, page };
+        setResult(loaded.current);
+      } catch (failure) {
+        if (signal.aborted) return;
+        if (failure instanceof HttpError && failure.status === 401) lock();
+        else setError(kind);
+      } finally {
+        if (requests.finish(signal)) {
+          if (requests.takeRefresh()) void read("refresh");
+          else setBusy(false);
+        }
+      }
+    }
+
+    action.current = read;
+    void read("refresh");
+    return () => { action.current = null; requests.close(); };
+  }, [grant, account, anchor.chat, anchor.message, around, highlighted, latestContent, lock, requests]);
+
+  useEffect(() => {
+    if (observedSequence.current !== sequence) {
+      observedSequence.current = sequence;
+      requests.queueRefresh();
+    }
+    if (action.current && requests.takeRefresh()) void action.current("refresh");
+  }, [sequence, requests]);
+
+  useLayoutEffect(() => {
+    const row = selected.current;
+    if (around === null || positioned.current === around || !row) return;
+    positioned.current = around;
+    if (row.closest(".reader-context")?.querySelector("h2") === document.activeElement) row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
+  }, [around, history]);
 
   const previous = new Map<number, Revision>();
   let preceding: Revision | undefined;
@@ -223,22 +285,29 @@ export function ObservationHistory({ grant, account, anchor, highlighted, startA
     zoom(retainedPreviewItems(anchor, item, deletedAt), media.id, trigger));
 
   return <>
-    {error && <p className="error" role="alert">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry history</button></p>}
+    {error && <p className="error" role="alert">Could not load captured history. <button className="quiet" type="button"
+      onClick={() => void action.current?.(error)}>Retry history</button></p>}
     {!history && !error && <p role="status">Loading captured history…</p>}
     {history?.revisions.length === 0 && <p className="note">No retained content is available.</p>}
     {history && !latestContent && <p className="note history-coverage">
       {history.first_seen_edited && "This message was already edited when first captured. "}
       Only captured observations appear here. Earlier or intermediate changes may be missing.
     </p>}
-    {start !== null && <button className="quiet" type="button" onClick={() => { setStart(null); setAfter(null); }}>
+    {history?.has_earlier && <button className="quiet" type="button" onClick={() => {
+      list.current?.focus();
+      setComparison(null);
+      setFromBeginning(true);
+    }}>
       Show history from the beginning
     </button>}
-    <ol className="revision-list" aria-label={latestContent ? "Latest retained content" : "Captured observations"}>
+    <ol ref={list} className="revision-list" tabIndex={-1} aria-busy={busy}
+      aria-label={latestContent ? "Latest retained content" : "Captured observations"}>
       {history?.revisions.map(item => {
         const earlier = previous.get(item.id);
         const changes = earlier && capturedChanges(earlier, item);
         const comparing = comparison === item.id && earlier;
-        return <li key={item.id} data-highlight={highlighted === item.id}>
+        const chosen = highlighted === item.id;
+        return <li key={item.id} data-highlight={chosen} ref={chosen ? selected : undefined} tabIndex={chosen ? -1 : undefined}>
         <p><strong>{item.deleted ? "Deleted in Telegram" : provenance[item.provenance]}</strong>
           {history.current_observation === item.id && " · Current archived state"}
           {item.resolution === "unresolved" && " · Order uncertain"}
@@ -260,6 +329,7 @@ export function ObservationHistory({ grant, account, anchor, highlighted, startA
           : <RevisionBody item={item} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={history.emoji} preview={preview} />}
       </li>; })}
     </ol>
-    {history?.next != null && <button className="quiet" onClick={() => setAfter(history.next)}>More observations</button>}
+    {history?.next != null && <button className="quiet" type="button" aria-disabled={busy}
+      onClick={() => void action.current?.("more")}>More observations</button>}
   </>;
 }

@@ -133,8 +133,8 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderMessageInformation MessageInformation(Principal principal, AccountArchive scope, ReaderAnchor anchor) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadMessageInformation(scope, anchor, principal.ApplicationUser));
 
-    internal ReaderHistory History(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderHistory(scope, anchor, after));
+    internal ReaderHistory History(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderHistory(scope, anchor, after, around));
 
     internal ReaderHistory Retained(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? observation) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadRetainedObservation(scope, anchor, observation));

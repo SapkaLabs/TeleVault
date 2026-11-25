@@ -52,7 +52,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query, long? applicationUser = null);
     ReaderCalendar ReadReaderCalendar(AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic);
     ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone, int? topic);
-    ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after);
+    ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null);
     ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation);
     ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter);
     ReaderPinPage ReadPins(AccountArchive scope, long chat, bool current, long? before);

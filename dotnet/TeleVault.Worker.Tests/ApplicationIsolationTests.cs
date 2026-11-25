@@ -88,6 +88,19 @@ public sealed class ApplicationIsolationTests
         using var information = JsonDocument.Parse(info.Body);
         Assert.IsTrue(JsonElement.DeepEquals(counts.RootElement, information.RootElement.GetProperty("history_counts")));
 
+        var edit = fixture.Reader.EditedMessages(PrincipalFixture.Local(WorkspaceA), fixture.First.Scope, chat, "archive", null).Messages.Single();
+        string historyPath = $"{own}/messages/{edit.Anchor.Message}/history";
+        Assert.AreEqual(StatusCodes.Status400BadRequest,
+            (await RequestAsync(HttpMethods.Get, $"{historyPath}?after=1&around={edit.Observation}", grant: grant)).Status);
+        Assert.AreEqual(StatusCodes.Status404NotFound,
+            (await RequestAsync(HttpMethods.Get, $"{own}/messages/{Message}/history?around={edit.Observation}", grant: grant)).Status);
+        var history = await RequestAsync(HttpMethods.Get, $"{historyPath}?around={edit.Observation}", grant: grant);
+        Assert.AreEqual(StatusCodes.Status200OK, history.Status);
+        using var versions = JsonDocument.Parse(history.Body);
+        Assert.IsFalse(versions.RootElement.GetProperty("has_earlier").GetBoolean());
+        CollectionAssert.AreEqual(new[] { "Reply from A", "Reply from archive" }, versions.RootElement.GetProperty("revisions")
+            .EnumerateArray().Select(row => row.GetProperty("text").GetString()).ToArray());
+
         var denied = await RequestAsync(HttpMethods.Post, Timeline(unshared.Scope.AccountId, unsharedChat), Anchor(unsharedChat), grant);
         Assert.AreEqual((StatusCodes.Status404NotFound, ""), denied);
         Assert.AreEqual(denied, await RequestAsync(HttpMethods.Post, Timeline(999, chat), Anchor(chat), grant));
@@ -105,7 +118,9 @@ public sealed class ApplicationIsolationTests
             context.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
             context.Features.Get<IHttpRequestFeature>()!.RawTarget = path;
             context.Request.Method = method;
-            context.Request.Path = path;
+            int querySeparator = path.IndexOf('?');
+            context.Request.Path = querySeparator < 0 ? path : path[..querySeparator];
+            context.Request.QueryString = querySeparator < 0 ? QueryString.Empty : new(path[querySeparator..]);
             context.Request.Host = new(binding.Host);
             context.Request.Headers.Origin = binding.Origin;
             if (grant is not null)
@@ -2037,6 +2052,42 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(new ReaderHistoryCounts(edits.Count, deleted.Count), fixture.Reader.HistoryCounts(principal, scope, fixture.FirstChat));
         var other = PrincipalFixture.Local(WorkspaceB);
         Assert.AreEqual(new ReaderHistoryCounts(0, 0), fixture.Reader.HistoryCounts(other, fixture.Second.Scope, fixture.SecondChat));
+    }
+
+    [TestMethod]
+    public void SelectedRevisionOpensWithChronologicalContextAndScopedContinuations()
+    {
+        using var fixture = new ArchiveFixture();
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        fixture.CommitFixtures(Enumerable.Range(1, 60).Select(index => (CaptureInput)new MessageObservation(peer, 18,
+            new SourceTransition(0, index + 2), [(byte)(index + 25)],
+            new PresentMessage($"Synthetic revision {index}", [], EditedAt: 1_700_000_000 + index))).ToArray());
+        var reader = fixture.Reader;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var anchor = new ReaderAnchor(fixture.FirstChat, 18);
+        var oldest = reader.History(owner, scope, anchor, null);
+        Assert.HasCount(32, oldest.Revisions);
+        Assert.IsFalse(oldest.HasEarlier);
+        var remaining = reader.History(owner, scope, anchor, oldest.Next);
+        var all = oldest.Revisions.Concat(remaining.Revisions).ToArray();
+        Assert.HasCount(60, all);
+        var selected = all[36];
+
+        var around = reader.History(owner, scope, anchor, null, selected.Id);
+        Assert.IsTrue(around.HasEarlier);
+        Assert.IsTrue(around.FirstSeenEdited);
+        Assert.AreEqual(all[^1].Id, around.CurrentObservation);
+        Assert.AreEqual(selected.Id, around.Revisions[16].Id);
+        Assert.AreEqual(all[35].Id, around.Revisions[15].Id);
+        var tail = reader.History(owner, scope, anchor, around.Next);
+        Assert.IsNull(tail.Next);
+        CollectionAssert.AreEqual(all.Skip(20).Select(row => row.Id).ToArray(),
+            around.Revisions.Concat(tail.Revisions).Select(row => row.Id).ToArray());
+
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reader.History(owner, scope, new(fixture.FirstChat, Message), null, selected.Id));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reader.History(PrincipalFixture.Local(WorkspaceB), fixture.Second.Scope,
+            new(fixture.SecondChat, Message), null, selected.Id));
     }
 
     [TestMethod]

@@ -477,7 +477,7 @@ export function Conversation({
       selectInfo(event.key === "ArrowUp" ? previousInfo : nextInfo);
     }}>
       {context.kind !== "history" && resize}
-      <button className="quiet" onClick={close}>Back to conversation</button>
+      <button className="quiet context-back" onClick={close}>Back to conversation</button>
       <h2 tabIndex={-1} ref={contextTitle} data-page-heading={gallery || undefined}>{context.kind === "history" ? "Captured history"
         : context.kind === "media" ? "Shared media" : context.kind === "message" ? "Message details"
           : context.kind === "actor" ? "Sender details" : context.kind === "transcript" ? "Recording transcript"
@@ -510,7 +510,7 @@ export function Conversation({
         account={scope.account} recording={context.recording} summary={sequence}
         renderRecording={item => <MediaList items={[item]} account={scope.account} ready={mediaReady} />} />}
       {active && context.kind === "history" && <ObservationHistory key={keyOf(context.key)} grant={grant} sequence={sequence}
-        account={scope.account} anchor={context.key} highlighted={context.observation} startAt={observation} mediaReady={mediaReady} lock={lock}
+        account={scope.account} anchor={context.key} highlighted={context.observation} mediaReady={mediaReady} lock={lock}
         tagLink={tagLink} zoom={zoom} deletionObservedAt={historySubject && (historySubject.deleted ? historySubject.observed_at : null)} />}
     </aside>}
     {active && mediaReady && lightbox && <MediaLightbox account={scope.account} selection={lightbox}

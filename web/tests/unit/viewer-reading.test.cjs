@@ -37,7 +37,7 @@ const logic = build({
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
       export * from "./archive-audio";
-      export { loadChangeFeed, loadProfilePhotos, mediaPreview } from "./reader-api";
+      export { loadChangeFeed, loadHistory, loadProfilePhotos, mediaPreview } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
       export * from "./peer-information";
@@ -791,6 +791,33 @@ test("Captured revisions compare text, formatting, and attachments independently
   assert.match(markup, /<ins>Later<\/ins>/);
   assert.match(markup, /Original was not captured/);
   assert.doesNotMatch(markup, /<img|Save original/);
+});
+
+test("A targeted history refreshes the loaded depth using the selected revision and fresh cursors", async t => {
+  const { loadHistory, refreshObservationHistory } = await logic;
+  const anchor = { chat: 92, message: 17 };
+  const selected = { around: 42 };
+  const path = "/api/v1/reader/accounts/2/chats/92/messages/17/history";
+  const media = { id: 8, name: "proof.jpg", preview: null, kind: "photo", state: "available", length: 750 };
+  const revision = (id, attachments = []) => ({ id, text: `Proof ${id}`, sent_at: 1700000000, edited_at: 1700000001,
+    seen_at: 1700000004, sender: null, provenance: "live", resolution: "confirmed", deleted: false, media: attachments });
+  const data = (revisions, next, has_earlier = false) => ({ account: 2, anchor, revisions, next, has_earlier,
+    current_observation: 45, first_seen_edited: true });
+  const head = data([revision(40, [media]), revision(42), revision(43)], 43, true);
+  const tail = data([revision(44), revision(45)], null);
+  const signal = new AbortController().signal;
+  const fetch = t.mock.method(globalThis, "fetch", async url => Response.json(url === `${path}?around=42` ? head : tail));
+  const result = await refreshObservationHistory(position => loadHistory("synthetic", 2, anchor, position, signal), selected, 4);
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [`${path}?around=42`, `${path}?after=43`]);
+  assert.ok(fetch.mock.calls.every(call => call.arguments[1].headers.Authorization === "Bearer synthetic"));
+  assert.deepEqual(result.revisions.map(row => row.id), [40, 42, 43, 44, 45]);
+  assert.equal(result.revisions[0].media[0].state, "available");
+  assert.equal(result.has_earlier, true);
+  assert.equal(result.first_seen_edited, true);
+  assert.equal(result.current_observation, 45);
+  assert.equal(result.next, null);
+  fetch.mock.mockImplementation(async () => Response.json({ ...tail, anchor: { ...anchor, chat: 93 } }));
+  await assert.rejects(loadHistory("synthetic", 2, anchor, selected, signal), /Unexpected history scope/);
 });
 
 test("Live pins refresh the loaded pages and keep the selected pin by identity", async () => {

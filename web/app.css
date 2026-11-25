@@ -399,6 +399,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .viewer-layout .conversation-space[data-context="true"] { grid-template-columns: minmax(0, 1fr) var(--viewer-details, 384px); }
 .viewer-layout .conversation-space[data-history="true"] { grid-template-columns: minmax(22.5rem, 1fr) minmax(0, 1.65fr); }
 .viewer-layout .reader-context { position: relative; }
+.conversation-space[data-history="true"] .context-back { position: sticky; inset-block-start: 0; z-index: 1; background: var(--paper); }
 .pane-resize { position: absolute; inset-block: 0; width: .625rem; z-index: 1; cursor: col-resize; touch-action: none; }
 .pane-resize:hover, .pane-resize:focus-visible { background: var(--selection); }
 .pane-resize-chats { inset-inline-end: -.3125rem; }

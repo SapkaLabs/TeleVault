@@ -586,8 +586,8 @@ internal sealed partial class ArchiveOperations
             : rows.Where(row => row.PeerId == key.Chat && row.SourceId > key.Message || first && row.PeerId != route.First);
     }
 
-    public ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after) =>
-        History(scope, anchor, after, false, null);
+    public ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null) =>
+        History(scope, anchor, after, false, null, around);
 
     public ReaderPollHistory ReadReaderPollHistory(AccountArchive scope, ReaderAnchor anchor, ReaderPollCursor? after)
     {
@@ -719,9 +719,9 @@ internal sealed partial class ArchiveOperations
     public ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation) =>
         History(scope, anchor, null, true, observation);
 
-    private ReaderHistory History(AccountArchive scope, ReaderAnchor anchor, long? after, bool retained, long? observation)
+    private ReaderHistory History(AccountArchive scope, ReaderAnchor anchor, long? after, bool retained, long? observation, long? around = null)
     {
-        if (anchor.Message <= 0 || after is <= 0 || observation is <= 0)
+        if (anchor.Message <= 0 || after is <= 0 || observation is <= 0 || around is <= 0 || (after is not null && around is not null))
             throw new ArgumentException("Invalid message history position.");
         return _database.Read(db =>
         {
@@ -748,10 +748,20 @@ internal sealed partial class ArchiveOperations
                 }
             }
 
-            var start = new ObservationId(after ?? 0);
+            var observations = db.InAccount<MessageObservationRow>(scope).Where(row => row.Message.PeerId == chat &&
+                row.Message.SourceId == source);
+            ObservationId? earlier = null;
+            if (around is { } target)
+            {
+                var selected = new ObservationId(target);
+                if (!observations.Any(row => row.Id == selected))
+                    throw MissingTarget();
+                earlier = observations.Where(row => row.Id < selected).OrderByDescending(row => row.Id)
+                    .Skip(HistorySize / 2).Select(row => (ObservationId?)row.Id).FirstOrDefault();
+            }
+            var start = earlier ?? new ObservationId(after ?? 0);
             var requested = new ObservationId(observation ?? 0);
-            var query = db.InAccount<MessageObservationRow>(scope).Where(row => row.Message.PeerId == chat &&
-                row.Message.SourceId == source && row.Id > start);
+            var query = observations.Where(row => row.Id > start);
             if (observation.HasValue)
                 query = query.Where(row => row.Id == requested && !row.Deleted && row.Disposition == ObservationDisposition.Current);
 
@@ -763,8 +773,7 @@ internal sealed partial class ArchiveOperations
             var media = ReaderMediaFor(db, scope, rows.Take(HistorySize).Select(row => row.Id).ToArray(), compare: !retained);
             var current = retained ? null : db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == chat && row.SourceId == source)
                 .Select(row => (ObservationId?)row.ObservationId).SingleOrDefault()?.Value;
-            bool firstSeenEdited = !retained && db.InAccount<MessageObservationRow>(scope)
-                .Where(row => row.Message.PeerId == chat && row.Message.SourceId == source && !row.Deleted)
+            bool firstSeenEdited = !retained && observations.Where(row => !row.Deleted)
                 .OrderBy(row => row.Id).Select(row => row.EditedAt.HasValue).FirstOrDefault();
             var revisions = rows.Take(HistorySize).Select(row => new ReaderRevision(
                 row.Id.Value, row.Body, row.SentAt, row.EditedAt, row.ObservedAt, row.SenderDisplay, row.Origin,
@@ -776,7 +785,7 @@ internal sealed partial class ArchiveOperations
                 }, row.Deleted, media.GetValueOrDefault(row.Id, []), ReadTextEntities(row.TextEntities), ArchivedDetailJson.Read(row.Detail),
                 retained ? null : MediaSignature(scope, media.GetValueOrDefault(row.Id, [])))).ToArray();
             return new ReaderHistory(scope.AccountId, anchor, revisions, rows.Count > HistorySize ? rows[HistorySize - 1].Id.Value : null,
-                current, firstSeenEdited, ReadCustomEmoji(db, scope, revisions.SelectMany(row => EmojiInText(row.Entities))));
+                current, firstSeenEdited, ReadCustomEmoji(db, scope, revisions.SelectMany(row => EmojiInText(row.Entities))), earlier is not null);
         });
     }
 

@@ -88,7 +88,8 @@ internal sealed record ReaderRevision(long Id, string? Text, long? SentAt, long?
     ReaderProvenance Provenance, ReaderResolution Resolution, bool Deleted, IReadOnlyList<ReaderMedia> Media,
     IReadOnlyList<ArchivedTextEntity>? Entities = null, ArchivedMessageDetail? Detail = null, string? MediaSignature = null);
 internal sealed record ReaderHistory(long Account, ReaderAnchor Anchor, IReadOnlyList<ReaderRevision> Revisions, long? Next,
-    long? CurrentObservation = null, bool FirstSeenEdited = false, IReadOnlyDictionary<string, ReaderCustomEmoji>? Emoji = null);
+    long? CurrentObservation = null, bool FirstSeenEdited = false, IReadOnlyDictionary<string, ReaderCustomEmoji>? Emoji = null,
+    bool HasEarlier = false);
 internal sealed record ReaderPollCursor(long Batch, int Ordinal);
 internal sealed record ReaderPollObservation(ReaderPollCursor Cursor, long ObservedAt, ArchivedMessageDetail Detail);
 internal sealed record ReaderPollHistory(IReadOnlyList<ReaderPollObservation> Observations, ReaderPollCursor? Next);

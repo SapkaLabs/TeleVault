@@ -138,7 +138,7 @@ const revision = z.object({
 const history = z.object({
   account: accountId, anchor, revisions: z.array(revision), next: z.nullable(z.int()),
   current_observation: z.optional(z.nullable(z.int())), first_seen_edited: z.optional(z.boolean()),
-  emoji: emojiAssets,
+  emoji: emojiAssets, has_earlier: z.optional(z.boolean()),
 });
 const editPreview = z.object({ previous: z.nullable(z.object({ text, observed_at: timestamp })) });
 const historyCounts = z.object({ edited: z.int().check(z.gte(0)), deleted: z.int().check(z.gte(0)) });
@@ -486,11 +486,23 @@ export const loadTranscript = (grant: BrowserGrant, account: ChatScope["account"
     `${chatPath({ account, chat: key.chat })}/messages/${key.message}/recordings/${recording}/transcript${after === null ? "" : `?after=${after}`}`,
     signal);
 
-export const loadHistory = (grant: BrowserGrant, account: ChatScope["account"], key: Anchor, after: number | null, signal: AbortSignal) =>
-  load(history, grant, `${chatPath({ account, chat: key.chat })}/messages/${key.message}/history${after === null ? "" : `?after=${after}`}`, signal);
+export type HistoryPosition = { after: number } | { around: number } | null;
 
-export const loadRetained = (grant: BrowserGrant, account: ChatScope["account"], key: Anchor, observation: number | undefined, signal: AbortSignal) =>
-  load(history, grant, `${chatPath({ account, chat: key.chat })}/messages/${key.message}/retained${observation === undefined ? "" : `?observation=${observation}`}`, signal);
+export function loadHistory(grant: BrowserGrant, account: ChatScope["account"], key: Anchor, position: HistoryPosition, signal: AbortSignal) {
+  const query = position === null ? "" : "around" in position ? `?around=${position.around}` : `?after=${position.after}`;
+  return loadObservationPage(grant, account, key, `/history${query}`, signal);
+}
+
+export function loadRetained(grant: BrowserGrant, account: ChatScope["account"], key: Anchor, observation: number | undefined, signal: AbortSignal) {
+  const query = observation === undefined ? "" : `?observation=${observation}`;
+  return loadObservationPage(grant, account, key, `/retained${query}`, signal);
+}
+
+async function loadObservationPage(grant: BrowserGrant, account: ChatScope["account"], key: Anchor, path: string, signal: AbortSignal) {
+  const page = await load(history, grant, `${chatPath({ account, chat: key.chat })}/messages/${key.message}${path}`, signal);
+  if (page.account !== account || keyOf(page.anchor) !== keyOf(key)) throw new Error("Unexpected history scope.");
+  return page;
+}
 
 export function loadPollHistory(grant: BrowserGrant, account: ChatScope["account"], key: Anchor, cursor: PollHistoryPage["next"], signal: AbortSignal) {
   const search = cursor ? `?batch=${cursor.batch}&ordinal=${cursor.ordinal}` : "";
