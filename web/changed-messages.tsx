@@ -3,7 +3,7 @@ import { Follow, type Navigate } from "./dashboard";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { keyOf, loadChanged, loadHistoryCounts, type ChangedPage, type HistoryCounts } from "./reader-api";
-import { changedMessagesPath, viewerPath, type ChatFolder } from "./reader-route";
+import { changedMessagesPath, viewerMessagePath, type ChatFolder } from "./reader-route";
 import { ObservationHistory } from "./reader-context";
 import { coalescedReaderRead, readerRequests } from "./reader-requests";
 import { viewerKey } from "./viewer-keys";
@@ -160,7 +160,7 @@ export function ChangedMessageResults({ rows, account, grant, kind, folder, lock
             else next.add(key);
             return next;
           })}>{expanded ? "Hide retained content" : "Show retained content"}</button>}
-          <Follow to={viewerPath(account, row.anchor.chat, { kind: "messages", id: row.anchor.message }, folder)}
+          <Follow to={viewerMessagePath(account, row.anchor, folder, row.topic ?? undefined)}
             navigate={navigate} focusKey={`changed-${key}`}>Show in chat</Follow>
         </div>
         {expanded && active && <ObservationHistory grant={grant} account={account} anchor={row.anchor}

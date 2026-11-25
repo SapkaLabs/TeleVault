@@ -2537,6 +2537,9 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(reply.Reply, fixture.Reader.MessageInformation(owner, scope, reply.Anchor).Reply);
         var original = fixture.Reader.Timeline(owner, scope, forum, new(ReaderTimelinePage.Around, reply.Reply.Anchor, Topic: reply.Reply.Topic));
         Assert.IsTrue(original.Rows.Single(row => row.Anchor == reply.Reply.Anchor).Deleted);
+        var deleted = fixture.Reader.DeletedMessages(owner, scope, forum, null, null).Messages
+            .Single(row => row.Anchor == reply.Reply.Anchor);
+        Assert.AreEqual(reply.Reply.Topic, deleted.Topic);
 
         var forward = fixture.Reader.Timeline(owner, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest))
             .Rows.Single(row => row.Anchor.Message == 18);
@@ -2562,6 +2565,9 @@ public sealed class ApplicationIsolationTests
         fixture.ObserveForumEditWithoutTopic();
         var topic = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest, Topic: 71));
         Assert.AreEqual("Updated proof", topic.Rows.Single(row => row.Anchor.Message == 20).Text);
+        var edited = fixture.Reader.EditedMessages(owner, scope, chat, "updated", null).Messages.Single();
+        Assert.AreEqual(new ReaderAnchor(chat, 20), edited.Anchor);
+        Assert.AreEqual(71, edited.Topic);
         Assert.AreEqual(20L, fixture.Reader.Search(owner, scope, new("updated", chat, Topic: 71)).Messages.Single().Anchor.Message);
         Assert.IsEmpty(fixture.Reader.Search(owner, scope, new("updated", chat, Topic: 1)).Messages);
         fixture.Metadata.RebuildProjections(scope);

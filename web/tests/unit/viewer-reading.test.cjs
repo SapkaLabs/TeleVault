@@ -44,7 +44,7 @@ const logic = build({
       export * from "./reader-notifications";
       export { createPreferenceRead } from "./reader-personal-settings";
       export * from "./archive-audio";
-      export { issueArchivedMessageLink, jumpInCalendar, loadCalendar, loadChangeFeed, loadChatGroups, loadHistory, loadMessageInformation, loadPins, loadProfilePhotos, loadSharedMedia,
+      export { issueArchivedMessageLink, jumpInCalendar, loadCalendar, loadChangeFeed, loadChatGroups, loadHistory, loadMessageInformation, loadPins, loadPreviousEdit, loadProfilePhotos, loadSharedMedia,
         mediaPreview, resolveArchivedMessageLink, resolveTelegramLink, searchArchive } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
@@ -196,6 +196,11 @@ test("Deleted-only rows can open retained content in place while keeping a scope
   assert.match(deleted, /href="\/2\/92\/messages\/17\?folder=archived"[^>]*>Show in chat/);
   const edited = renderToStaticMarkup(createElement(ChangedMessageResults, { ...props, kind: "edited" }));
   assert.doesNotMatch(edited, /Show retained content/);
+  for (const kind of ["deleted", "edited"]) {
+    const rows = [{ ...props.rows[0], topic: 71 }];
+    const forum = renderToStaticMarkup(createElement(ChangedMessageResults, { ...props, rows, kind }));
+    assert.match(forum, /href="\/2\/92\/messages\/17\?folder=archived&amp;topic=71"[^>]*>Show in chat/);
+  }
 });
 
 test("Refreshing paged changes keeps the latest account marker and uses the head's filters for older pages", async () => {
@@ -2290,6 +2295,20 @@ test("A crossing or linked spoiler stays out of the rendered text until the read
   const later = { ...original, id: 11, text: "New caption", entities: [] };
   const comparison = renderToStaticMarkup(createElement(RevisionComparison, { earlier: original, later, account: 2, mediaReady: false }));
   assert.doesNotMatch(comparison, /secret-proof|hidden-target/);
+});
+
+test("An edit marker names its source time and requests the preceding text from the same captured message", async t => {
+  const { EditMarker, loadPreviousEdit } = await logic;
+  const anchor = { chat: 91, message: 17 };
+  const row = { anchor, observation: 310, edited_at: 1700000100, revisions: 2 };
+  const markup = renderToStaticMarkup(createElement(EditMarker, { grant: "synthetic", account: 2, row, lock() {}, history() {} }));
+  assert.match(markup, /aria-label="Edited [^"]+\. 2 captured observations\. Open history\."/);
+  assert.doesNotMatch(markup, /role="tooltip"/);
+  const earlier = { text: "Earlier synthetic proof", observed_at: 1700000000 };
+  const request = t.mock.method(globalThis, "fetch", async () => Response.json({ previous: earlier }));
+  const signal = new AbortController().signal;
+  assert.deepEqual(await loadPreviousEdit("synthetic", 2, anchor, row.observation, signal), { previous: earlier });
+  assert.equal(request.mock.calls[0].arguments[0], "/api/v1/reader/accounts/2/chats/91/messages/17/previous-edit?current=310");
 });
 
 test("Editing one of two repeated words marks exactly one removal and keeps the original spacing", async () => {

@@ -745,6 +745,7 @@ internal sealed partial class ArchiveOperations
         {
             RequireChat(db, scope, chat);
             var edited = ChangedConversation(db, ReadRoute(db, scope, chat)).Where(row => !row.Observation.Deleted);
+            var forums = ReaderForums(db, scope);
             if (!string.IsNullOrEmpty(filter))
                 edited = edited.Where(row => row.Observation.Body != null && row.Observation.Body.ToLower().Contains(filter));
             int count = edited.Count();
@@ -756,9 +757,11 @@ internal sealed partial class ArchiveOperations
             }
             var rows = edited.OrderByDescending(row => row.Observation.EditedAt).ThenByDescending(row => row.ObservationId)
                 .Take(pageSize + 1).Select(row => new { row.PeerId, row.SourceId, row.ObservationId,
-                    row.Observation.Body, row.Observation.TextEntities, row.Observation.EditedAt })
+                    row.Observation.Body, row.Observation.TextEntities, row.Observation.EditedAt,
+                    Topic = row.TopicId ?? (forums.Any(forum => forum.Id == row.PeerId) ? CapturedForumTopic.GeneralId : (int?)null) })
                 .AsEnumerable().Select(row => new ReaderEditedMessage(new(row.PeerId.Value, row.SourceId.Value),
-                    row.ObservationId.Value, TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.TextEntities)), row.EditedAt!.Value)).ToArray();
+                    row.ObservationId.Value, TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.TextEntities)),
+                    row.EditedAt!.Value, row.Topic)).ToArray();
             var last = rows.Length > pageSize ? rows[pageSize - 1] : null;
             return new ReaderEditedPage(count, rows.Take(pageSize).ToArray(), last is null ? null : new(last.EditedAt, last.Observation));
         });
@@ -775,11 +778,12 @@ internal sealed partial class ArchiveOperations
             RequireChat(db, scope, chat);
             var retained = db.InAccount<SearchDocument>(scope);
             var observations = db.InAccount<MessageObservationRow>(scope);
+            var forums = ReaderForums(db, scope);
             var deleted = from row in ChangedConversation(db, ReadRoute(db, scope, chat))
                           where row.Observation.Deleted
                           join document in retained on row.MessageId equals document.MessageId into documents
                           from document in documents.DefaultIfEmpty()
-                          select new { row.PeerId, row.SourceId, row.ObservationId, row.Observation.Batch.ObservedAt, document.Body,
+                          select new { row.PeerId, row.SourceId, row.ObservationId, row.TopicId, row.Observation.Batch.ObservedAt, document.Body,
                               RetainedObservation = (ObservationId?)document.ObservationId };
             if (!string.IsNullOrEmpty(filter))
                 deleted = deleted.Where(row => row.Body != null && row.Body.ToLower().Contains(filter));
@@ -792,10 +796,12 @@ internal sealed partial class ArchiveOperations
             }
             var rows = deleted.OrderByDescending(row => row.ObservedAt).ThenByDescending(row => row.ObservationId).Take(pageSize + 1)
                 .Select(row => new { row.PeerId, row.SourceId, row.ObservationId, row.ObservedAt, row.Body,
+                    Topic = row.TopicId ?? (forums.Any(forum => forum.Id == row.PeerId) ? CapturedForumTopic.GeneralId : (int?)null),
                     Entities = observations.Where(item => (ObservationId?)item.Id == row.RetainedObservation)
                         .Select(item => item.TextEntities).FirstOrDefault() })
                 .AsEnumerable().Select(row => new ReaderDeletedMessage(new(row.PeerId.Value, row.SourceId.Value),
-                    row.ObservationId.Value, TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.Entities)), row.ObservedAt)).ToArray();
+                    row.ObservationId.Value, TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.Entities)),
+                    row.ObservedAt, row.Topic)).ToArray();
             var last = rows.Length > pageSize ? rows[pageSize - 1] : null;
             return new ReaderDeletedPage(count, rows.Take(pageSize).ToArray(), last is null ? null : new(last.ObservedAt, last.Observation));
         });

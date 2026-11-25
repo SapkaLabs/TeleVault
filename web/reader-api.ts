@@ -160,13 +160,13 @@ const historyCounts = z.object({ edited: z.int().check(z.gte(0)), deleted: z.int
 const editedCursor = z.object({ edited_at: z.int(), observation: z.int() });
 const editedPage = z.object({
   count: z.int(),
-  messages: z.array(z.object({ anchor, observation: z.int(), text, edited_at: z.int() })),
+  messages: z.array(z.object({ anchor, observation: z.int(), text, edited_at: z.int(), topic: sourceTopic })),
   next: z.nullable(editedCursor),
 });
 const deletedCursor = z.object({ observed_at: z.int(), observation: z.int() });
 const deletedPage = z.object({
   count: z.int(),
-  messages: z.array(z.object({ anchor, observation: z.int(), text, observed_at: z.int() })),
+  messages: z.array(z.object({ anchor, observation: z.int(), text, observed_at: z.int(), topic: sourceTopic })),
   next: z.nullable(deletedCursor),
 });
 const hit = z.object({
@@ -253,7 +253,7 @@ export type PollHistoryPage = z.infer<typeof pollHistory>;
 type ChangeCursor = { time: number; observation: number };
 export type ChangedPage = {
   count: number;
-  messages: { anchor: Anchor; observation: number; text: string | null; time: number }[];
+  messages: { anchor: Anchor; observation: number; text: string | null; time: number; topic?: number | null }[];
   next: ChangeCursor | null;
 };
 export type SharedMedia = z.infer<typeof sharedMedia>;
