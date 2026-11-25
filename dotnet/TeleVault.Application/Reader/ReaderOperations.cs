@@ -108,8 +108,8 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
             return message is null ? profile with { Counts = archive.ReadReaderArchiveCounts(scope, chat, profile.Topic) } : profile;
         });
 
-    internal ReaderProfilePhotos ProfilePhotos(Principal principal, AccountArchive scope, long chat, long? message, long? before) =>
-        AccessAdmission.InAccount(principal, scope, () => archive.ReadPeerPhotos(scope, chat, message, before));
+    internal ReaderProfilePhotos ProfilePhotos(Principal principal, AccountArchive scope, long chat, long? message, long? before,
+        long? snapshot = null) => AccessAdmission.InAccount(principal, scope, () => archive.ReadPeerPhotos(scope, chat, message, before, snapshot));
 
     internal ReaderMessageInformation MessageInformation(Principal principal, AccountArchive scope, ReaderAnchor anchor) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadMessageInformation(scope, anchor, principal.ApplicationUser));

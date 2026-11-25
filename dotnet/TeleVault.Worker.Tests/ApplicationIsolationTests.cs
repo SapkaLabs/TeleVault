@@ -1129,6 +1129,42 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ProfilePhotoPagesKeepTheirOrderAndCountWhenAnOlderAvatarReturns()
+    {
+        using var fixture = new ArchiveFixture();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        long chat = fixture.FirstChat;
+        for (int photo = 1; photo <= 26; photo++)
+            fixture.ObserveProfilePhoto(photo, second: photo);
+
+        var first = fixture.Reader.ProfilePhotos(owner, scope, chat, null, null);
+        Assert.AreEqual(26, first.Total);
+        Assert.HasCount(24, first.Photos);
+        Assert.IsTrue(first.Photos[0].Current);
+        Assert.IsNotNull(first.Next);
+        Assert.IsNotNull(first.Snapshot);
+
+        fixture.ObserveProfilePhoto(27, second: 27);
+        byte[] thumbnail = [0xff, 0xd8, 0xff, 0xe0, 1, 2, 0xff, 0xd9];
+        fixture.ObserveProfilePhoto(1, second: 28, thumbnail);
+
+        var older = fixture.Reader.ProfilePhotos(owner, scope, chat, null, first.Next, first.Snapshot);
+        Assert.AreEqual(first.Snapshot, older.Snapshot);
+        Assert.AreEqual(26, older.Total);
+        CollectionAssert.AreEqual(new[] { 2, 1 }.Select(second => fixture.DashboardTime.AddSeconds(second).ToUnixTimeSeconds()).ToArray(),
+            older.Photos.Select(photo => photo.ObservedAt).ToArray());
+        Assert.IsTrue(older.Photos.All(photo => !photo.Current && photo.Thumbnail is null));
+        Assert.IsNull(older.Next);
+
+        var reopened = fixture.Reader.ProfilePhotos(owner, scope, chat, null, null);
+        Assert.AreEqual(27, reopened.Total);
+        Assert.IsTrue(reopened.Photos[0].Current);
+        CollectionAssert.AreEqual(thumbnail, reopened.Photos[0].Thumbnail);
+        Assert.AreEqual(fixture.DashboardTime.AddSeconds(28).ToUnixTimeSeconds(), reopened.Photos[0].ObservedAt);
+    }
+
+    [TestMethod]
     public void ForumTopicsScopeReadingSearchAndDatesWhileOldTopicsFallBackToTheWholeChat()
     {
         using var fixture = new ArchiveFixture();
@@ -2156,6 +2192,13 @@ public sealed class ApplicationIsolationTests
                      Sender: actor, SenderDisplay: "Captured editor")),
                  new MessageObservation(group, 18, new(0, 4), [9], new DeletedMessage())])));
             return jpeg;
+        }
+
+        internal void ObserveProfilePhoto(long photo, int second, byte[]? thumbnail = null)
+        {
+            _captureClock.UtcNow = DashboardTime.AddSeconds(second);
+            var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [new(peer, "Synthetic photo history", Photo: new(photo, thumbnail))]));
         }
 
         internal void CaptureMessageInformation()

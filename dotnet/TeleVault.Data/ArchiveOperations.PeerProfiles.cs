@@ -32,10 +32,10 @@ internal sealed partial class ArchiveOperations
             TopicTitle: topicTitle);
     });
 
-    public ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before)
+    public ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot)
     {
         const int size = 24;
-        if (before is <= 0)
+        if (before is <= 0 || snapshot is <= 0 || snapshot is { } bound && (before is not { } cursor || cursor >= bound))
             throw new ArgumentException("Invalid profile photo position.");
         return _database.Read(db =>
         {
@@ -44,15 +44,20 @@ internal sealed partial class ArchiveOperations
             if (peer is null)
                 return new ReaderProfilePhotos(0, [], null);
             var rows = db.InAccount<ArchivedPeerPhoto>(scope).Where(row => row.PeerId == peer.Id);
+            if (snapshot is { } through)
+                rows = rows.Where(row => row.Id <= through);
             long head = rows.OrderByDescending(row => row.Id).Select(row => row.Id).FirstOrDefault();
+            if (head == 0)
+                return new ReaderProfilePhotos(0, [], null);
             var current = rows.Where(row => row.SourcePhoto > 0 &&
                 !rows.Any(newer => newer.SourcePhoto == row.SourcePhoto && newer.Id > row.Id));
             int total = current.Count();
-            if (before is { } cursor)
-                current = current.Where(row => row.Id < cursor);
+            if (before is { } position)
+                current = current.Where(row => row.Id < position);
             var page = current.OrderByDescending(row => row.Id).Take(size + 1)
                 .Select(row => new ReaderProfilePhoto(row.Id, row.ObservedAt, row.Thumbnail, row.Id == head)).ToArray();
-            return new ReaderProfilePhotos(total, page.Take(size).ToArray(), page.Length > size ? page[size - 1].Id : null);
+            return new ReaderProfilePhotos(total, page.Take(size).ToArray(), page.Length > size ? page[size - 1].Id : null,
+                head);
         });
     }
 

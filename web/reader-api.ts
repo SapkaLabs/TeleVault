@@ -187,7 +187,7 @@ const peerInformation = z.object({
     telegram_id: text, username: text, bio: text, participants: timestamp, avatar: imageBytes, has_photos: z.boolean() }),
 });
 const profilePhoto = z.object({ id: z.int(), observed_at: z.int(), thumbnail: imageBytes, current: z.boolean() });
-const profilePhotos = z.object({ total: z.int(), photos: z.array(profilePhoto), next: timestamp });
+const profilePhotos = z.object({ total: z.int(), photos: z.array(profilePhoto), next: timestamp, snapshot: timestamp });
 const messageInformation = z.object({
   anchor, account: z.string(), chat: z.string(), sender: text, source_chat: z.string(), source_sender: text,
   sent_at: timestamp, edited_at: timestamp, deleted_at: timestamp, observed_at: z.int(),
@@ -252,6 +252,7 @@ export type Statistics = z.infer<typeof statistics>;
 export type PeerInformation = z.infer<typeof peerInformation>;
 export type ProfilePhoto = z.infer<typeof profilePhoto>;
 export type ProfilePhotos = z.infer<typeof profilePhotos>;
+export type ProfilePhotoContinuation = { before: number; snapshot: number };
 export type MessageInformation = z.infer<typeof messageInformation>;
 type PreferenceChange =
   | { kind: "location"; account: ChatScope["account"]; chat: ChatScope["chat"] | null }
@@ -379,10 +380,14 @@ export function loadPeerInformation(grant: BrowserGrant, scope: ChatScope, signa
   return load(peerInformation, grant, `${chatPath(scope)}/information?${query}`, signal);
 }
 
-export function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal, message: number | undefined, before: number | null) {
+export function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal, message: number | undefined,
+  continuation: ProfilePhotoContinuation | null) {
   const query = new URLSearchParams();
   if (message !== undefined) query.set("message", String(message));
-  if (before !== null) query.set("before", String(before));
+  if (continuation) {
+    query.set("before", String(continuation.before));
+    query.set("snapshot", String(continuation.snapshot));
+  }
   return load(profilePhotos, grant, `${chatPath(scope)}/profile-photos?${query}`, signal);
 }
 

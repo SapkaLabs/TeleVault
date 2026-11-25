@@ -5,4 +5,4 @@ internal sealed record ReaderPeerIdentity(string Name, ReaderPeerKind? Kind, str
 internal sealed record ReaderPeerInfo(string Account, ReaderPeerIdentity Peer, ReaderAnchor? Oldest, int? Topic,
     ReaderArchiveCounts? Counts = null, string? TopicTitle = null);
 internal sealed record ReaderProfilePhoto(long Id, long ObservedAt, byte[]? Thumbnail, bool Current);
-internal sealed record ReaderProfilePhotos(int Total, IReadOnlyList<ReaderProfilePhoto> Photos, long? Next);
+internal sealed record ReaderProfilePhotos(int Total, IReadOnlyList<ReaderProfilePhoto> Photos, long? Next, long? Snapshot = null);

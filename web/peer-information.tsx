@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { formattedBytes } from "./archive-statistics";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { loadPeerInformation, loadProfilePhotos, type Anchor, type PeerInformation, type ProfilePhoto, type ProfilePhotos } from "./reader-api";
+import { loadPeerInformation, loadProfilePhotos, type Anchor, type PeerInformation, type ProfilePhoto,
+  type ProfilePhotoContinuation, type ProfilePhotos } from "./reader-api";
 import { ReaderSettingsDialog } from "./reader-settings";
 import { peerKind } from "./timeline-groups";
 
@@ -99,7 +100,7 @@ export function chooseProfilePhoto(index: number, by: -1 | 1, loaded: number, mo
 
 function ProfilePhotoHistory({ grant, scope, message, lock, name }: ProfileScope & { name: string }) {
   const [page, setPage] = useState<ProfilePhotos | null>(null);
-  const [after, setAfter] = useState<number | null>(null);
+  const [continuation, setContinuation] = useState<ProfilePhotoContinuation | null>(null);
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -108,25 +109,25 @@ function ProfilePhotoHistory({ grant, scope, message, lock, name }: ProfileScope
     const operation = new AbortController();
     setLoading(true);
     setFailed(false);
-    void loadProfilePhotos(grant, scope, operation.signal, message, after).then(result => {
+    void loadProfilePhotos(grant, scope, operation.signal, message, continuation).then(result => {
       if (operation.signal.aborted) return;
-      setPage(current => !current || after === null ? result : { ...result, photos: [...current.photos, ...result.photos] });
+      setPage(current => !current || continuation === null ? result : { ...result, photos: [...current.photos, ...result.photos] });
     }).catch((failure: unknown) => {
       if (operation.signal.aborted) return;
       if (failure instanceof HttpError && failure.status === 401) lock();
       else setFailed(true);
     }).finally(() => { if (!operation.signal.aborted) setLoading(false); });
     return () => operation.abort();
-  }, [grant, scope.account, scope.chat, message, lock, after, retry]);
+  }, [grant, scope.account, scope.chat, message, lock, continuation, retry]);
 
   const shown = Math.min(index, Math.max(0, (page?.photos.length ?? 1) - 1));
   const photo = page?.photos[shown];
-  const next = page?.next ?? null;
+  const next = page?.next != null && page.snapshot !== null ? { before: page.next, snapshot: page.snapshot } : null;
   function move(by: -1 | 1) {
     if (loading || !page) return;
     const destination = chooseProfilePhoto(shown, by, page.photos.length, next !== null);
     setIndex(destination.index);
-    if (destination.load) setAfter(next);
+    if (destination.load) setContinuation(next);
   }
   return <div className="photo-history" onKeyDown={event => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;

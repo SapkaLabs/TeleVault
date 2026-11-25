@@ -29,7 +29,7 @@ const logic = build({
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
       export * from "./archive-audio";
-      export { mediaPreview } from "./reader-api";
+      export { loadProfilePhotos, mediaPreview } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
       export * from "./peer-information";
@@ -258,6 +258,30 @@ test("Forum topics show General, counts, status and the whole-chat fallback", as
   const fallback = renderToStaticMarkup(createElement(ForumTopicList, { ...callbacks, forum: null, selected: 901, resolved: null }));
   assert.match(fallback, /Showing all messages/);
   assert.match(fallback, /View all messages/);
+});
+
+test("Profile photo pagination sends the original snapshot within the same chat and sender", async t => {
+  const { loadProfilePhotos } = await logic;
+  const grant = "a".repeat(64);
+  const scope = { account: 7, chat: 18 };
+  const signal = new AbortController().signal;
+  const first = { total: 3, photos: [
+    { id: 42, observed_at: 1700000000, thumbnail: null, current: true },
+    { id: 40, observed_at: 1695000000, thumbnail: null, current: false },
+  ], next: 40, snapshot: 42 };
+  const older = { total: 3, photos: [{ id: 39, observed_at: 1690000000, thumbnail: null, current: false }], next: null, snapshot: 42 };
+  const pages = [first, older];
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(pages.shift()));
+
+  const page = await loadProfilePhotos(grant, scope, signal, 12, null);
+  assert.deepEqual(page, first);
+  const next = await loadProfilePhotos(grant, scope, signal, 12, { before: page.next, snapshot: page.snapshot });
+  assert.deepEqual(next, older);
+  const path = "/api/v1/reader/accounts/7/chats/18/profile-photos";
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [
+    `${path}?message=12`, `${path}?message=12&before=40&snapshot=42`,
+  ]);
+  assert.ok(fetch.mock.calls.every(call => call.arguments[1].headers.Authorization === `Bearer ${grant}`));
 });
 
 test("Peer information shows retained scope and photo history labels missing bytes", async () => {
