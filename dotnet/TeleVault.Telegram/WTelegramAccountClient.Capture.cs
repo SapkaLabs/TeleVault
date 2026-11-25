@@ -88,8 +88,19 @@ internal sealed partial class WTelegramAccountClient
         if (_diagnostics is { } diagnostics)
             TelegramReplyDiagnostics.History(diagnostics, result);
         var history = new TelegramHistory(new TelegramObservationMapper(_session.ProtectCaptureRecord)).Map(request, result);
-        return request.Before == 0 && input is not InputPeerChannel
-            ? history with { Profile = await ReadProfileAsync(input) } : history;
+        if (request.Before != 0)
+            return history;
+
+        Peer peer = request.Peer.Kind switch
+        {
+            TelegramPeerKind.User => new PeerUser { user_id = request.Peer.Id },
+            TelegramPeerKind.Group => new PeerChat { chat_id = request.Peer.Id },
+            TelegramPeerKind.Channel => new PeerChannel { channel_id = request.Peer.Id },
+            _ => throw new InvalidDataException("Invalid Telegram history peer."),
+        };
+        var avatar = result.UserOrChat(peer) is IPeerInfo entity ? await ReadEmbeddedAvatarAsync(entity) : null;
+        var profile = input is InputPeerChannel ? null : await ReadProfileAsync(input);
+        return history with { Profile = profile, Avatar = avatar };
     }
 
     private async Task<CapturedPeerProfile?> ReadProfileAsync(InputPeer peer)

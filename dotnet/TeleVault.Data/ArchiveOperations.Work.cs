@@ -203,16 +203,18 @@ internal sealed partial class ArchiveOperations
                 ? page.Inputs.Insert(0, new PeerProfileObservation(page.Request.Peer, profile)) : page.Inputs;
             if (!page.Topics.IsDefaultOrEmpty)
                 inputs = inputs.InsertRange(0, page.Topics.Select(topic => new ForumTopicObservation(page.Request.Peer, topic)));
+            long now = CaptureTime;
+            bool archiveChanged = page.Avatar is { } avatar && RecordPeerPhoto(db, scope, job.PeerId, avatar, now);
             if (!inputs.IsEmpty)
             {
-                long now = CaptureTime;
                 var record = RecordBatch(db, claim.Authority, new(Guid.NewGuid()), null, now,
                     claim.Backfill ? ReaderProvenance.Backfill : ReaderProvenance.Reconciliation, inputs);
                 if (record.Ambiguous)
                     RecordCoverage(db, scope, record.Id, CaptureCoverage.Ambiguous, now);
-                if (record.Changed || record.Ambiguous)
-                    Notify(db, scope, ArchiveResource.Archive);
+                archiveChanged |= record.Changed || record.Ambiguous;
             }
+            if (archiveChanged)
+                Notify(db, scope, ArchiveResource.Archive);
 
             var cursor = JobCursor(db, job) ?? db.Add(new BackfillCursor
             {
@@ -357,6 +359,7 @@ internal sealed partial class ArchiveOperations
             page.NextBefore < 0 || page.NextBefore > page.UpperBound ||
             (page.NextBefore == 0) != page.Inputs.IsEmpty ||
             page.Profile is { } profile && (expected.Before != 0 || !profile.IsValid) ||
+            page.Avatar is { } avatar && (expected.Before != 0 || !ValidPeerPhoto(avatar)) ||
             !page.Topics.IsDefaultOrEmpty && (expected.Peer.Kind != TelegramPeerKind.Channel ||
                 page.Topics.Length > TelegramHistoryLimits.PageSize || page.Topics.Any(topic => !topic.IsValid)) ||
             page.NextBefore != 0 && expected.Before != 0 && page.NextBefore >= expected.Before)

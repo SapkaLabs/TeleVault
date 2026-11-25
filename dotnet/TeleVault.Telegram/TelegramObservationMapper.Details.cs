@@ -100,7 +100,14 @@ internal sealed partial class TelegramObservationMapper
             MessageActionChannelMigrateFrom { chat_id: > 0 } moved => moved.chat_id.ToString(CultureInfo.InvariantCulture),
             _ => null,
         };
-        var state = new PresentMessage(text, [], sent, Sender: sender,
+        ImmutableArray<CapturedMedia> media = [];
+        if (message.action is MessageActionChatEditPhoto photo)
+        {
+            var attachments = new List<Attachment>(1);
+            AddPhoto(photo.photo, attachments);
+            media = [.. attachments.Select(attachment => attachment.Media)];
+        }
+        var state = new PresentMessage(text, media, sent, Sender: sender,
             SenderDisplay: message.from_id is { } actor ? display(actor) : null, Detail: new ArchivedMessageDetail.Service(kind, title, related),
             Topic: topic, TopicDetails: topicDetails, CustomEmoji: EmojiOriginals([], null, topicDetails?.Emoji));
         var identity = JsonSerializer.SerializeToUtf8Bytes(new

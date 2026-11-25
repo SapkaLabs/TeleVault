@@ -358,9 +358,9 @@ public sealed class ApplicationIsolationTests
         var source = new FixtureTelegramMaps(mapFile);
         var store = fixture.CreateBinaryStore();
 
-        Assert.IsFalse(await fixture.DownloadOriginalAsync(fixture.SetMapSelection(false), source, store));
+        Assert.IsFalse(await fixture.DownloadOriginalAsync(fixture.SetFixtureChatSelection(false), source, store));
         Assert.IsEmpty(source.RequestedCoordinates);
-        var approved = fixture.SetMapSelection(true);
+        var approved = fixture.SetFixtureChatSelection(true);
         int steps = 0;
         while (steps < 20 && await fixture.DownloadOriginalAsync(approved, source, store))
             steps++;
@@ -1165,6 +1165,87 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void HistoryCaptureRetainsTheLatestProfilePhotoEvenWithoutNewMessages()
+    {
+        using var fixture = new ArchiveFixture();
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        long chat = fixture.FirstChat;
+        fixture.ObserveProfilePhoto(51, second: 10);
+        byte[] thumbnail = [0xff, 0xd8, 0xff, 0xe0, 1, 2, 0xff, 0xd9];
+
+        fixture.ObserveProfilePhotoFromHistory(52, second: 20, thumbnail);
+
+        var photos = fixture.Reader.ProfilePhotos(principal, scope, chat, null, null);
+        Assert.AreEqual(2, photos.Total);
+        Assert.IsTrue(photos.Photos[0].Current);
+        Assert.AreEqual(fixture.DashboardTime.AddSeconds(20).ToUnixTimeSeconds(), photos.Photos[0].ObservedAt);
+        CollectionAssert.AreEqual(thumbnail, photos.Photos[0].Thumbnail);
+        Assert.IsFalse(photos.Photos[1].Current);
+        Assert.IsNull(photos.Photos[1].Thumbnail);
+        CollectionAssert.AreEqual(thumbnail, fixture.Reader.PeerInformation(principal, scope, chat, null, null).Peer.Avatar);
+        var foreign = PrincipalFixture.Local(WorkspaceB);
+        Assert.AreEqual(0, fixture.Reader.ProfilePhotos(foreign, fixture.Second.Scope, fixture.SecondChat, null, null).Total);
+    }
+
+    [TestMethod]
+    public async Task ChatPhotoChangeKeepsItsOriginalInTheScopedTimelineAndGallery()
+    {
+        using var fixture = new ArchiveFixture();
+        var mapper = new TelegramObservationMapper((_, bytes) => ImmutableArray.Create(bytes));
+        var peer = new TL.PeerChat { chat_id = 99 };
+        byte[] jpeg = [0xff, 0xd8, 0xff, 0xe0, 1, 2, 0xff, 0xd9];
+        var service = new TL.MessageService
+        {
+            id = 19, peer_id = peer, date = fixture.DashboardTime.UtcDateTime,
+            action = new TL.MessageActionChatEditPhoto
+            {
+                photo = new TL.Photo { id = 97, access_hash = 1, dc_id = 2, file_reference = [3],
+                    sizes = [new TL.PhotoSize { type = "x", w = 640, h = 360, size = jpeg.Length }] },
+            },
+        };
+        fixture.CommitFixtures([mapper.MapMessage(service, new SourceTransition(0, 3), _ => null)]);
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        long chat = fixture.FirstChat;
+        var timeline = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest));
+        var row = timeline.Rows.Single(item => item.Anchor.Message == 19);
+        Assert.AreEqual(ArchivedServiceKind.PhotoChanged, ((ArchivedMessageDetail.Service)row.Detail!).Event);
+        var attachment = row.Media.Single();
+        Assert.AreEqual(ArchivedMediaKind.Photo, attachment.Kind);
+        Assert.AreEqual(640, attachment.Width);
+        Assert.AreEqual(360, attachment.Height);
+        var store = fixture.CreateBinaryStore();
+        var source = new FixtureChatPhoto(jpeg);
+        Assert.IsFalse(await fixture.DownloadOriginalAsync(fixture.SetFixtureChatSelection(false), source, store));
+        var selected = fixture.SetFixtureChatSelection(true);
+        int transfers = 0;
+        while (transfers < 6 && await fixture.DownloadOriginalAsync(selected, source, store))
+            transfers++;
+
+        var gallery = fixture.Reader.Media(owner, scope, chat, null, ReaderMediaCategory.Visual, null);
+        var original = gallery.Items.Single(item => item.Anchor.Message == 19).Media;
+        Assert.AreEqual(attachment.Id, original.Id);
+        Assert.AreEqual(ReaderMediaAvailability.Available, original.State);
+        Assert.IsNotNull(fixture.MapOriginals(store).Locate(owner, scope, new(original.Id)));
+        var foreign = PrincipalFixture.Local(WorkspaceB);
+        Assert.IsEmpty(fixture.Reader.Media(foreign, fixture.Second.Scope, fixture.SecondChat, null, ReaderMediaCategory.Visual, null).Items);
+    }
+
+    private sealed class FixtureChatPhoto(byte[] jpeg) : ITelegramOriginalSource
+    {
+        public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
+        {
+            Assert.AreEqual(0L, offset);
+            Assert.AreEqual(CapturedMediaKind.Photo, request.Kind);
+            var location = TelegramOriginalLocation.Read(request.ProtectedReference.ToArray());
+            Assert.IsInstanceOfType<TL.InputPhotoFileLocation>(location.Location);
+            Assert.AreEqual(97L, ((TL.InputPhotoFileLocation)location.Location).id);
+            return Task.FromResult(new TelegramOriginalChunk(jpeg, true, request.ProtectedReference));
+        }
+    }
+
+    [TestMethod]
     public void ForumTopicsScopeReadingSearchAndDatesWhileOldTopicsFallBackToTheWholeChat()
     {
         using var fixture = new ArchiveFixture();
@@ -1848,7 +1929,7 @@ public sealed class ApplicationIsolationTests
         internal void CommitFixtures(IReadOnlyList<CaptureInput> observations, LiveCaptureAuthority? authority = null) =>
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority ?? First, 1, Guid.NewGuid(), null, [.. observations])));
 
-        internal LiveCaptureAuthority SetMapSelection(bool selected)
+        internal LiveCaptureAuthority SetFixtureChatSelection(bool selected)
         {
             var policy = _archive.ReadTelegramCatalog(First.Scope, 0, string.Empty).Revisions;
             Assert.IsNotNull(_archive.TrySetTelegramSelection(First.Scope, policy.Desired, [new(FirstChat, selected)]));
@@ -2199,6 +2280,15 @@ public sealed class ApplicationIsolationTests
             _captureClock.UtcNow = DashboardTime.AddSeconds(second);
             var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
             Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [new(peer, "Synthetic photo history", Photo: new(photo, thumbnail))]));
+        }
+
+        internal void ObserveProfilePhotoFromHistory(long photo, int second, byte[]? thumbnail)
+        {
+            _captureClock.UtcNow = DashboardTime.AddSeconds(second);
+            var claim = _archive.TryClaimTelegramHistory(First);
+            Assert.IsNotNull(claim);
+            Assert.AreEqual(new TelegramHistoryRequest(new(TelegramPeerKind.Group, 99), 0, 0), claim.Request);
+            Assert.IsTrue(_archive.TryCommitTelegramHistory(claim, new(claim.Request, 0, 0, [], Avatar: new(photo, thumbnail))));
         }
 
         internal void CaptureMessageInformation()
