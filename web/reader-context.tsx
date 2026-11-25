@@ -3,7 +3,7 @@ import { mediaUrl } from "./media";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadHistory, loadRetained, type Anchor, type EmojiAssets, type GalleryItem, type History, type Media } from "./reader-api";
 import { useDisplayTime } from "./display-time";
-import { RichText, type TagLink } from "./rich-text";
+import { plainTextPreview, RichText, type TagLink } from "./rich-text";
 import { GalleryThumbnail, InlineMedia } from "./inline-media";
 import { canOpenLightbox } from "./media-lightbox";
 import { audioTrack, useArchiveAudio } from "./archive-audio";
@@ -144,7 +144,8 @@ export function RevisionComparison({ earlier, later, account, mediaReady, tagLin
 }) {
   const { dateTime } = useDisplayTime();
   const changes = capturedChanges(earlier, later);
-  const diff = changes.text ? changedText(earlier.text ?? "", later.text ?? "") : null;
+  const diff = changes.text ? changedText(plainTextPreview(earlier.text ?? "", earlier.entities),
+    plainTextPreview(later.text ?? "", later.entities)) : null;
   return <div className="revision-comparison">
     <section aria-label="Earlier captured version">
       <h3>Earlier capture</h3>

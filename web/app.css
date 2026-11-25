@@ -630,7 +630,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
   .album-tiles[data-size="5"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .spoiler button { padding: .05rem .2rem; border: 0; border-radius: .2rem; background: var(--selection); color: var(--pine); }
-.spoiler button[aria-expanded="false"] { color: transparent; user-select: none; }
+.spoiler button[aria-expanded="false"] { user-select: none; }
 .spoiler button[aria-expanded="false"]:focus-visible { outline-offset: 2px; }
 @media (min-width: 69rem) {
   .messages { padding-inline-start: 2.8rem; }

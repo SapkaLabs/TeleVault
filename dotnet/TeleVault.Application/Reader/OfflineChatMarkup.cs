@@ -102,34 +102,63 @@ internal sealed class OfflineChatMarkup(TextWriter writer, TimeZoneInfo zone)
         if (string.IsNullOrEmpty(value))
             return;
         writer.Write("<div class=\"text\">");
-        int cursor = 0;
-        var opened = new Stack<(int End, string Tag)>();
-        foreach (var item in (entities ?? []).Where(span => Within(value, span))
-                     .OrderBy(span => span.Offset).ThenByDescending(span => span.Length))
+        var spans = (entities ?? []).Where(span => Within(value, span))
+            .OrderBy(span => span.Offset).ThenByDescending(span => span.Length).ToArray();
+        var styles = spans.Where(span => span.Kind != ArchivedTextKind.Spoiler).ToArray();
+        var spoilers = new List<(int Start, int End)>();
+        foreach (var span in spans.Where(span => span.Kind == ArchivedTextKind.Spoiler))
         {
-            if (Tags(item.Kind) is not { } tags)
-                continue;
-            while (opened.TryPeek(out var next) && next.End <= item.Offset)
-                CloseSpan();
-            int end = item.Offset + item.Length;
-            if (item.Offset < cursor || opened.TryPeek(out var parent) && end > parent.End)
-                continue;
-            Text(value[cursor..item.Offset]);
-            writer.Write(tags.Start);
-            opened.Push((end, tags.End));
-            cursor = item.Offset;
+            int end = span.Offset + span.Length;
+            if (spoilers.Count > 0 && span.Offset < spoilers[^1].End)
+                spoilers[^1] = (spoilers[^1].Start, Math.Max(spoilers[^1].End, end));
+            else
+                spoilers.Add((span.Offset, end));
         }
-        while (opened.Count > 0)
-            CloseSpan();
-        Text(value[cursor..]);
+
+        int position = 0;
+        foreach (var (start, end) in spoilers)
+        {
+            WriteSection(position, start);
+            writer.Write("<details><summary>Spoiler</summary>");
+            WriteSection(start, end);
+            writer.Write("</details>");
+            position = end;
+        }
+        WriteSection(position, value.Length);
         writer.Write("</div>");
 
-        void CloseSpan()
+        void WriteSection(int start, int end)
         {
-            var span = opened.Pop();
-            Text(value[cursor..span.End]);
-            writer.Write(span.Tag);
-            cursor = span.End;
+            if (start == end)
+                return;
+            int cursor = start;
+            var opened = new Stack<(int End, string Tag)>();
+            foreach (var item in styles)
+            {
+                int from = Math.Max(start, item.Offset);
+                int to = Math.Min(end, item.Offset + item.Length);
+                if (from >= to || Tags(item.Kind) is not { } tags)
+                    continue;
+                while (opened.TryPeek(out var next) && next.End <= from)
+                    CloseSpan();
+                if (from < cursor || opened.TryPeek(out var parent) && to > parent.End)
+                    continue;
+                Text(value[cursor..from]);
+                writer.Write(tags.Start);
+                opened.Push((to, tags.End));
+                cursor = from;
+            }
+            while (opened.Count > 0)
+                CloseSpan();
+            Text(value[cursor..end]);
+
+            void CloseSpan()
+            {
+                var span = opened.Pop();
+                Text(value[cursor..span.End]);
+                writer.Write(span.Tag);
+                cursor = span.End;
+            }
         }
     }
 
@@ -146,7 +175,6 @@ internal sealed class OfflineChatMarkup(TextWriter writer, TimeZoneInfo zone)
         ArchivedTextKind.Strike => ("<s>", "</s>"),
         ArchivedTextKind.Code or ArchivedTextKind.Pre => ("<code>", "</code>"),
         ArchivedTextKind.Quote => ("<blockquote>", "</blockquote>"),
-        ArchivedTextKind.Spoiler => ("<details><summary>Spoiler</summary>", "</details>"),
         _ => null,
     };
 

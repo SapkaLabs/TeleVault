@@ -410,6 +410,23 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void OfflineExportKeepsCrossingSpoilerTextInsideItsDisclosure()
+    {
+        using var fixture = new ArchiveFixture();
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var message = new MessageObservation(peer, 18, new SourceTransition(0, 3), [2],
+            new PresentMessage("Before secret-proof after", [], Entities: [new(ArchivedTextKind.Bold, 0, 12), new(ArchivedTextKind.Spoiler, 7, 12)]));
+        fixture.CommitFixtures([message]);
+        using var output = new MemoryStream();
+        fixture.ExportWriter(originals: fixture.CreateBinaryStore()).Write(PrincipalFixture.Local(WorkspaceA), fixture.First.Scope, fixture.FirstChat,
+            new(ChatExportFormat.HtmlZip, null, null, "UTC"), output, CancellationToken.None, fixture.Root);
+        using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+
+        StringAssert.Contains(ReadZipText(zip, "page-0001.html"),
+            "<strong>Before </strong><details><summary>Spoiler</summary><strong>secre</strong>t-proof</details> after");
+    }
+
+    [TestMethod]
     public void OfflineExportReadsTheVerifiedOriginalFromTheGenerationSnapshot()
     {
         using var fixture = new ArchiveFixture();
@@ -1952,15 +1969,21 @@ public sealed class ApplicationIsolationTests
         var rows = fixture.Reader.Timeline(principal, fixture.First.Scope, fixture.FirstChat, query).Rows;
         var retained = rows.Single(row => row.Anchor.Message == 19);
         Assert.AreEqual(new ArchivedTextEntity(ArchivedTextKind.Bold, 0, 5), retained.Entities!.Single());
-        Assert.AreEqual(new ReaderReply(new(fixture.FirstChat, 18), "Synthetic sender", "Retained original", true), retained.Reply);
+        Assert.AreEqual(new ReaderReply(new(fixture.FirstChat, 18), "Synthetic sender", "Contains hidden text", true), retained.Reply);
         Assert.IsNull(rows.Single(row => row.Anchor.Message == 20).Reply);
         var original = fixture.Reader.History(principal, fixture.First.Scope, new(fixture.FirstChat, 18), null);
         Assert.AreEqual(new ArchivedTextEntity(ArchivedTextKind.Spoiler, 0, 8), original.Revisions[0].Entities!.Single());
         Assert.IsTrue(original.Revisions[1].Deleted);
         var deleted = fixture.Reader.DeletedMessages(principal, fixture.First.Scope, fixture.FirstChat, "retained", null);
         Assert.AreEqual(1, deleted.Count);
-        Assert.AreEqual("Retained original", deleted.Messages.Single().Text);
+        Assert.AreEqual("Contains hidden text", deleted.Messages.Single().Text);
         Assert.AreEqual(0, fixture.Reader.DeletedMessages(principal, fixture.First.Scope, fixture.FirstChat, "unmatched", null).Count);
+        var hit = fixture.Reader.Search(principal, fixture.First.Scope, new ReaderSearchQuery("retained")).Messages.Single();
+        Assert.IsTrue(hit.Deleted);
+        Assert.AreEqual("Contains hidden text", hit.Text);
+        var changes = fixture.Reader.Changes(principal, fixture.First.Scope, new(fixture.FirstChat));
+        Assert.AreEqual("Contains hidden text", changes.Items.Single(item => item.Cursor.Kind == ReaderChangeKind.Deletion).Preview);
+        Assert.AreEqual("Contains hidden text", changes.Items.Single(item => item.Anchor.Message == 21).Preview);
     }
 
     [TestMethod]
@@ -1977,9 +2000,16 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(19L, present.Anchor.Message);
         Assert.AreEqual("Reply from A", fixture.Reader.PreviousEdit(principal, scope, present.Anchor, present.Observation)?.Text);
         var firstSeen = edits.Messages[0];
+        Assert.AreEqual("Contains hidden text", firstSeen.Text);
+        Assert.AreEqual("Contains hidden text", fixture.Reader.Roster(principal, scope, null).Chats.Single().Preview);
         Assert.IsNull(fixture.Reader.PreviousEdit(principal, scope, firstSeen.Anchor, firstSeen.Observation));
         Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.PreviousEdit(principal, scope,
             new(fixture.FirstChat, Message), present.Observation));
+        var revised = new MessageObservation(new TelegramPeer(TelegramPeerKind.Group, 99), 21, new SourceTransition(0, 9), [8],
+            new PresentMessage("Updated safe caption", [], EditedAt: 1_700_000_012));
+        fixture.CommitFixtures([revised], previousReceipt: 2);
+        var latest = fixture.Reader.EditedMessages(principal, scope, fixture.FirstChat, "updated", null).Messages.Single();
+        Assert.AreEqual("Contains hidden text", fixture.Reader.PreviousEdit(principal, scope, latest.Anchor, latest.Observation)?.Text);
     }
 
     [TestMethod]
@@ -2731,7 +2761,8 @@ public sealed class ApplicationIsolationTests
                 new PresentMessage("Reply from archive", [], EditedAt: 1_700_000_010, ReplyTo: 18,
                     Entities: [new(ArchivedTextKind.Bold, 0, 5)]));
             var firstSeenEdited = new MessageObservation(peer, 21, new SourceTransition(0, 8), [7],
-                new PresentMessage("First seen edited", [], EditedAt: 1_700_000_011));
+                new PresentMessage("First seen edited", [], EditedAt: 1_700_000_011,
+                    Entities: [new(ArchivedTextKind.Spoiler, 0, 5)]));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(First, 1, Guid.NewGuid(), null,
                 [original, removal, reply, missingReply, edited, firstSeenEdited])));
         }

@@ -73,7 +73,10 @@ internal sealed partial class SqliteArchiveDatabase
                     AND ($topic IS NULL OR TopicId = $topic)
             )
             SELECT document.Id, document.PeerId, document.SourceId, document.ObservationId, peer.Name,
-                snippet(SearchDocumentIndex, 0, '', '', ' … ', 16), document.SentAt, document.Deleted
+                snippet(SearchDocumentIndex, 0, '', '', ' … ', 16), document.SentAt, document.Deleted,
+                (SELECT original.TextEntities FROM MessageObservationRow AS original
+                    WHERE original.WorkspaceId = document.WorkspaceId AND original.AccountId = document.AccountId
+                        AND original.Id = document.ObservationId)
             {matches}
                 AND ($after IS NULL OR (COALESCE(document.SentAt, -9223372036854775808), document.Id) <
                     ((SELECT SentAt FROM boundary), $after))
@@ -83,7 +86,8 @@ internal sealed partial class SqliteArchiveDatabase
         using var reader = command.ExecuteReader();
         while (reader.Read())
             rows.Add(new(reader.GetInt64(0), new(reader.GetInt64(1), reader.GetInt64(2)), reader.GetInt64(3),
-                reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetInt64(6), reader.GetBoolean(7)));
+                reader.GetString(4), ArchivedTextPreview.Conceal(reader.GetString(5), reader.IsDBNull(8) ? null : reader.GetString(8))!,
+                reader.IsDBNull(6) ? null : reader.GetInt64(6), reader.GetBoolean(7)));
         return (rows.Take(MessagePageSize).ToArray(), count, rows.Count > MessagePageSize ? rows[MessagePageSize - 1].Key : null);
     }
 

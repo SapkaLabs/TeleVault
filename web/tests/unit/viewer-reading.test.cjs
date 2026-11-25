@@ -1003,6 +1003,25 @@ test("Rich text keeps nested ranges, omits malformed ranges, and only makes perm
   assert.equal(safeTextLink({ kind: "text_url", value: "https://example.test@invalid.test/" }, "click"), null);
 });
 
+test("A crossing or linked spoiler stays out of the rendered text until the reader reveals it", async () => {
+  const { RichText, RevisionComparison } = await logic;
+  const text = "Before secret-proof after";
+  const entities = [
+    { kind: "bold", offset: 0, length: 12 },
+    { kind: "spoiler", offset: 7, length: 12 },
+    { kind: "text_url", offset: 0, length: text.length, value: "https://example.test/hidden-target" },
+  ];
+  const markup = renderToStaticMarkup(createElement(RichText, { text, entities }));
+  assert.match(markup, /<strong>Before <\/strong>/);
+  assert.match(markup, /aria-label="Reveal spoiler">Spoiler<\/button>/);
+  assert.match(markup, / after/);
+  assert.doesNotMatch(markup, /secret-proof|hidden-target/);
+  const original = { id: 10, text, entities, seen_at: 1700000000, media: [] };
+  const later = { ...original, id: 11, text: "New caption", entities: [] };
+  const comparison = renderToStaticMarkup(createElement(RevisionComparison, { earlier: original, later, account: 2, mediaReady: false }));
+  assert.doesNotMatch(comparison, /secret-proof|hidden-target/);
+});
+
 test("Editing one of two repeated words marks exactly one removal and keeps the original spacing", async () => {
   const { removedWords } = await logic;
   const parts = removedWords("Proof   proof proof ready", "Proof proof ready");

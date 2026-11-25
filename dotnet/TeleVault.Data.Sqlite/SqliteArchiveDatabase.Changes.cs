@@ -12,14 +12,15 @@ internal sealed partial class SqliteArchiveDatabase
             SELECT batch.ObservedAt AS At, observation.Id AS CommitId, 0 AS Ordinal,
                 CASE WHEN observation.Deleted THEN 2 ELSE 1 END AS Kind,
                 peer.Id AS Chat, message.SourceId AS Message, peer.Name AS ChatName,
-                substr(CASE WHEN observation.Deleted THEN (
-                    SELECT prior.Body FROM MessageObservationRow AS prior
+                NULL AS Preview,
+                observation.Id AS Observation, NULL AS Recording, batch.Origin AS Provenance, NULL AS Source,
+                CASE WHEN observation.Deleted THEN (
+                    SELECT prior.Id FROM MessageObservationRow AS prior
                     WHERE prior.WorkspaceId = observation.WorkspaceId AND prior.AccountId = observation.AccountId
                         AND prior.MessageId = observation.MessageId AND prior.Id < observation.Id
                         AND prior.Deleted = 0 AND prior.Disposition = 1
                     ORDER BY prior.Id DESC LIMIT 1
-                ) ELSE observation.Body END, 1, 160) AS Preview,
-                observation.Id AS Observation, NULL AS Recording, batch.Origin AS Provenance, NULL AS Source
+                ) ELSE observation.Id END AS PreviewObservation
             FROM CaptureBatch AS batch
             JOIN MessageObservationRow AS observation ON observation.WorkspaceId = batch.WorkspaceId
                 AND observation.AccountId = batch.AccountId AND observation.BatchId = batch.Id
@@ -39,7 +40,7 @@ internal sealed partial class SqliteArchiveDatabase
                 ), observation.Disposition) IN (1,2)
             UNION ALL
             SELECT transcript.ObservedAt, transcript.Id, 0, 3, peer.Id, message.SourceId, peer.Name,
-                substr(transcript.Body, 1, 160), observation.Id, media.Id, batch.Origin, transcript.Source
+                substr(transcript.Body, 1, 160), observation.Id, media.Id, batch.Origin, transcript.Source, NULL
             FROM ArchivedTranscript AS transcript
             JOIN MediaRevision AS media ON media.WorkspaceId = transcript.WorkspaceId AND media.AccountId = transcript.AccountId
                 AND media.Id = transcript.MediaId
@@ -56,7 +57,7 @@ internal sealed partial class SqliteArchiveDatabase
                 AND ($since IS NULL OR transcript.ObservedAt >= $since) AND ($before IS NULL OR transcript.ObservedAt <= $before)
             UNION ALL
             SELECT batch.ObservedAt, reaction.BatchId, reaction.Ordinal, 4, peer.Id, reaction.SourceId, peer.Name,
-                substr(document.Body, 1, 160), document.ObservationId, NULL, batch.Origin, NULL
+                NULL, document.ObservationId, NULL, batch.Origin, NULL, document.ObservationId
             FROM CaptureBatch AS batch
             JOIN ArchivedReactionSnapshot AS reaction ON reaction.WorkspaceId = batch.WorkspaceId
                 AND reaction.AccountId = batch.AccountId AND reaction.BatchId = batch.Id
@@ -101,17 +102,25 @@ internal sealed partial class SqliteArchiveDatabase
         command.Parameters.AddWithValue("$limit", ChangePageSize + 1);
         command.CommandText = ChangeQuery + """
 
-            SELECT At, CommitId, Ordinal, Kind, Chat, Message, ChatName, Preview, Observation, Recording, Provenance, Source
-            FROM changes
-            WHERE $before IS NULL OR (At, CommitId, Ordinal, Kind) < ($before, $commit, $ordinal, $beforeKind)
-            ORDER BY At DESC, CommitId DESC, Ordinal DESC, Kind DESC LIMIT $limit
+            SELECT page.At, page.CommitId, page.Ordinal, page.Kind, page.Chat, page.Message, page.ChatName,
+                COALESCE(page.Preview, substr(content.Body, 1, 160)), page.Observation, page.Recording, page.Provenance, page.Source,
+                content.TextEntities
+            FROM (
+                SELECT * FROM changes
+                WHERE $before IS NULL OR (At, CommitId, Ordinal, Kind) < ($before, $commit, $ordinal, $beforeKind)
+                ORDER BY At DESC, CommitId DESC, Ordinal DESC, Kind DESC LIMIT $limit
+            ) AS page
+            LEFT JOIN MessageObservationRow AS content ON content.WorkspaceId = $workspace AND content.AccountId = $account
+                AND content.Id = page.PreviewObservation
+            ORDER BY page.At DESC, page.CommitId DESC, page.Ordinal DESC, page.Kind DESC
             """;
         var rows = new List<ReaderChangeItem>(ChangePageSize + 1);
         using (var reader = command.ExecuteReader())
         {
             while (reader.Read())
                 rows.Add(new(new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt32(2), (ReaderChangeKind)reader.GetInt32(3)),
-                    new(reader.GetInt64(4), reader.GetInt64(5)), reader.GetString(6), MaybeText(7), MaybeId(8), MaybeId(9),
+                    new(reader.GetInt64(4), reader.GetInt64(5)), reader.GetString(6), ArchivedTextPreview.Conceal(MaybeText(7), MaybeText(12)),
+                    MaybeId(8), MaybeId(9),
                     (ReaderProvenance)reader.GetInt32(10), MaybeText(11)));
 
             string? MaybeText(int index) => reader.IsDBNull(index) ? null : reader.GetString(index);

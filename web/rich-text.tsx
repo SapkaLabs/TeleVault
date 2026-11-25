@@ -8,17 +8,22 @@ export type TagLink = { path: (token: string) => string; navigate: Navigate };
 
 type Span = { entity: TextEntity; end: number; children: Span[] };
 
-export function textSpans(text: string, entities: readonly TextEntity[]) {
-  const roots: Span[] = [];
-  const stack: Span[] = [];
+function validEntities(text: string, entities: readonly TextEntity[]) {
   const splitsSurrogate = (index: number) => {
     const next = text.charCodeAt(index);
     return next >= 0xdc00 && next <= 0xdfff;
   };
-  const ordered = entities.slice(0, 256).filter(({ offset, length }) =>
+  return entities.slice(0, 256).filter(({ offset, length }) =>
     offset >= 0 && length > 0 && offset + length <= text.length &&
-    !splitsSurrogate(offset) && !splitsSurrogate(offset + length))
-    .sort((left, right) => left.offset - right.offset || right.length - left.length);
+    !splitsSurrogate(offset) && !splitsSurrogate(offset + length));
+}
+
+export const textSpans = (text: string, entities: readonly TextEntity[]) => spanTree(validEntities(text, entities));
+
+function spanTree(entities: TextEntity[]) {
+  const roots: Span[] = [];
+  const stack: Span[] = [];
+  const ordered = entities.sort((left, right) => left.offset - right.offset || right.length - left.length);
   for (const entity of ordered) {
     while (stack.length && entity.offset >= (stack.at(-1)?.end ?? 0)) stack.pop();
     const parent = stack.at(-1);
@@ -44,12 +49,12 @@ export function safeTextLink(entity: TextEntity, text: string): string | null {
   } catch { return null; }
 }
 
-function Spoiler({ text, children }: { text: string; children: ReactNode }) {
+function Spoiler({ children }: { children: ReactNode }) {
   const [show, setShow] = useState(false);
   return <span className="spoiler">
     <button type="button" aria-expanded={show} aria-label={show ? "Hide spoiler" : "Reveal spoiler"}
       onClick={() => setShow(previous => !previous)}>
-      {show ? "Hide spoiler" : <span aria-hidden="true">{text}</span>}
+      {show ? "Hide spoiler" : "Spoiler"}
     </button>
     {show && children}
   </span>;
@@ -76,7 +81,6 @@ function renderSpans(text: string, from: number, to: number, spans: Span[], insi
       case "code": content = <code>{children}</code>; break;
       case "pre": content = <pre><code>{value}</code></pre>; break;
       case "quote": content = <blockquote>{children}</blockquote>; break;
-      case "spoiler": content = insideLink ? value : <Spoiler text={value}>{children}</Spoiler>; break;
       case "email":
       case "url":
       case "text_url": content = href ? <a href={href} rel="noreferrer" target="_blank">{children}</a> : children; break;
@@ -93,10 +97,54 @@ function renderSpans(text: string, from: number, to: number, spans: Span[], insi
   return parts;
 }
 
+const clippableStyles = new Set<TextEntity["kind"]>(["bold", "italic", "underline", "strike", "code", "pre", "quote", "mention"]);
+
+function spoilerRanges(entities: readonly TextEntity[]) {
+  const ranges: { from: number; to: number }[] = [];
+  for (const item of entities.filter(entity => entity.kind === "spoiler").sort((left, right) => left.offset - right.offset)) {
+    const range = { from: item.offset, to: item.offset + item.length };
+    const previous = ranges.at(-1);
+    if (previous && range.from < previous.to) previous.to = Math.max(previous.to, range.to);
+    else ranges.push(range);
+  }
+  return ranges;
+}
+
+export function plainTextPreview(text: string, entities: readonly TextEntity[] | null | undefined) {
+  return entities?.some(entity => entity.kind === "spoiler") ? "Contains hidden text" : text;
+}
+
+function renderText(text: string, entities: TextEntity[], tagLink?: TagLink, emoji?: EmojiDisplay) {
+  const hidden = spoilerRanges(entities);
+  if (!hidden.length) return renderSpans(text, 0, text.length, spanTree(entities), false, tagLink, emoji);
+  const styles = entities.filter(entity => entity.kind !== "spoiler");
+  function section(start: number, end: number) {
+    const spans: TextEntity[] = [];
+    for (const entity of styles) {
+      const from = Math.max(start, entity.offset);
+      const to = Math.min(end, entity.offset + entity.length);
+      if (from >= to) continue;
+      if (from === entity.offset && to === entity.offset + entity.length) spans.push(entity);
+      else if (clippableStyles.has(entity.kind)) spans.push({ ...entity, offset: from, length: to - from });
+    }
+    return renderSpans(text, start, end, spanTree(spans), false, tagLink, emoji);
+  }
+
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const { from, to } of hidden) {
+    if (cursor < from) parts.push(...section(cursor, from));
+    parts.push(<Spoiler key={`${from}:${to}:${text.slice(from, to)}`}>{section(from, to)}</Spoiler>);
+    cursor = to;
+  }
+  if (cursor < text.length) parts.push(...section(cursor, text.length));
+  return parts;
+}
+
 export function RichText({ text, entities, tagLink, emoji }: {
   text: string; entities?: readonly TextEntity[] | null; tagLink?: TagLink; emoji?: EmojiDisplay;
 }) {
   return <div className="message-body" onCopy={copyEmojiAsText}>{entities?.length
-    ? renderSpans(text, 0, text.length, textSpans(text, entities), false, tagLink, emoji)
+    ? renderText(text, validEntities(text, entities), tagLink, emoji)
     : text}</div>;
 }

@@ -41,8 +41,7 @@ internal sealed partial class ArchiveOperations
                 query = query.Where(row => row.Id < position);
             var rows = query.OrderByDescending(row => row.Id).Take(size + 1).ToArray();
             var page = rows.Take(size).Select(row => new ReaderPin(row.Id, new(chat, row.SourceId.Value), row.ObservedAt, row.Active,
-                row.Available, row.Deleted, ReadTextEntities(row.Entities)?.Any(entity => entity.Kind == ArchivedTextKind.Spoiler) == true
-                    ? "Contains hidden text" : TruncatePreview(row.Body), row.Kind)).ToArray();
+                row.Available, row.Deleted, TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.Entities)), row.Kind)).ToArray();
             return new ReaderPinPage(total, active, page, rows.Length > size ? rows[size - 1].Id : null);
         });
     }

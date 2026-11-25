@@ -174,7 +174,7 @@ internal sealed partial class ArchiveOperations
                         {
                             row.Peer.Id, row.Peer.Name, row.Peer.Selected, row.Peer.Kind, row.Time,
                             row.Peer.TelegramUsername, row.Peer.TelegramParticipants,
-                            observed.Body, observed.Outgoing, observed.SenderDisplay, observed.Detail,
+                            observed.Body, observed.TextEntities, observed.Outgoing, observed.SenderDisplay, observed.Detail,
                             MediaType = media.Where(item => (ObservationId?)item.ObservationId == row.Latest)
                                 .OrderBy(item => item.Position).Select(item => (CapturedMediaKind?)item.Kind).FirstOrDefault(),
                             DisplayKind = media.Where(item => (ObservationId?)item.ObservationId == row.Latest)
@@ -182,7 +182,7 @@ internal sealed partial class ArchiveOperations
                         }).AsEnumerable().Select(row =>
             {
                 var kind = (ReaderPeerKind)row.Kind;
-                var preview = ChatPreview(row.Body, row.Outgoing, row.SenderDisplay, row.MediaType,
+                var preview = ChatPreview(ArchivedTextPreview.Conceal(row.Body, row.TextEntities), row.Outgoing, row.SenderDisplay, row.MediaType,
                     row.DisplayKind, kind, row.Detail) ?? ChatRosterFallback(kind, row.TelegramUsername, row.TelegramParticipants);
                 return new ReaderRosterChat(scope.AccountId, account.Name, row.Id.Value, row.Name, row.Selected,
                     policy.Desired.Value, policy.Applied.Value, kind, preview, row.Time);
@@ -466,10 +466,13 @@ internal sealed partial class ArchiveOperations
                 {
                     current.PeerId, current.SourceId, current.Observation.Deleted,
                     Body = current.Observation.Body ?? document.Body,
+                    Entities = current.Observation.Body != null ? current.Observation.TextEntities : observations.Where(row => row.Id == document.ObservationId)
+                        .Select(row => row.TextEntities).FirstOrDefault(),
                     Sender = current.Observation.SenderDisplay ?? observations.Where(row => row.Id == document.ObservationId)
                         .Select(row => row.SenderDisplay).FirstOrDefault(),
                 }).AsEnumerable()
-            .Select(row => new ReaderReply(new(row.PeerId.Value, row.SourceId.Value), row.Sender, TruncatePreview(row.Body), row.Deleted))
+            .Select(row => new ReaderReply(new(row.PeerId.Value, row.SourceId.Value), row.Sender,
+                TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.Entities)), row.Deleted))
             .Where(reply => targets.Contains(reply.Anchor)).ToDictionary(reply => reply.Anchor);
     }
 
@@ -598,7 +601,8 @@ internal sealed partial class ArchiveOperations
         if (!versions.Any(row => row.Id == observation && row.EditedAt != null))
             throw MissingTarget();
         return versions.Where(row => row.Id < observation).OrderByDescending(row => row.Id)
-            .Select(row => new ReaderEditPreview(row.Body, row.Batch.ObservedAt)).FirstOrDefault();
+            .Select(row => new { row.Body, row.TextEntities, row.Batch.ObservedAt }).Take(1).AsEnumerable()
+            .Select(row => new ReaderEditPreview(ArchivedTextPreview.Conceal(row.Body, row.TextEntities), row.ObservedAt)).FirstOrDefault();
     });
 
     public ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after)
@@ -622,9 +626,10 @@ internal sealed partial class ArchiveOperations
                     row.Observation.EditedAt == cursor.EditedAt && row.ObservationId < observation);
             }
             var rows = edited.OrderByDescending(row => row.Observation.EditedAt).ThenByDescending(row => row.ObservationId)
-                .Take(pageSize + 1).Select(row => new { row.PeerId, row.SourceId, row.ObservationId, row.Observation.Body, row.Observation.EditedAt })
+                .Take(pageSize + 1).Select(row => new { row.PeerId, row.SourceId, row.ObservationId,
+                    row.Observation.Body, row.Observation.TextEntities, row.Observation.EditedAt })
                 .AsEnumerable().Select(row => new ReaderEditedMessage(new(row.PeerId.Value, row.SourceId.Value),
-                    row.ObservationId.Value, TruncatePreview(row.Body), row.EditedAt!.Value)).ToArray();
+                    row.ObservationId.Value, TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.TextEntities)), row.EditedAt!.Value)).ToArray();
             var last = rows.Length > pageSize ? rows[pageSize - 1] : null;
             return new ReaderEditedPage(count, rows.Take(pageSize).ToArray(), last is null ? null : new(last.EditedAt, last.Observation));
         });
@@ -641,11 +646,13 @@ internal sealed partial class ArchiveOperations
             RequireChat(db, scope, chat);
             var route = ReadRoute(db, scope, chat);
             var retained = db.InAccount<SearchDocument>(scope);
+            var observations = db.InAccount<MessageObservationRow>(scope);
             var deleted = from row in Conversation(db, route)
                           where row.Observation.Deleted
                           join document in retained on row.MessageId equals document.MessageId into documents
                           from document in documents.DefaultIfEmpty()
-                          select new { row.PeerId, row.SourceId, row.ObservationId, row.Observation.Batch.ObservedAt, document.Body };
+                          select new { row.PeerId, row.SourceId, row.ObservationId, row.Observation.Batch.ObservedAt, document.Body,
+                              RetainedObservation = (ObservationId?)document.ObservationId };
             if (!string.IsNullOrEmpty(filter))
                 deleted = deleted.Where(row => row.Body != null && row.Body.ToLower().Contains(filter));
             int count = deleted.Count();
@@ -656,8 +663,11 @@ internal sealed partial class ArchiveOperations
                     row.ObservedAt == cursor.ObservedAt && row.ObservationId < observation);
             }
             var rows = deleted.OrderByDescending(row => row.ObservedAt).ThenByDescending(row => row.ObservationId).Take(pageSize + 1)
+                .Select(row => new { row.PeerId, row.SourceId, row.ObservationId, row.ObservedAt, row.Body,
+                    Entities = observations.Where(item => (ObservationId?)item.Id == row.RetainedObservation)
+                        .Select(item => item.TextEntities).FirstOrDefault() })
                 .AsEnumerable().Select(row => new ReaderDeletedMessage(new(row.PeerId.Value, row.SourceId.Value),
-                    row.ObservationId.Value, TruncatePreview(row.Body), row.ObservedAt)).ToArray();
+                    row.ObservationId.Value, TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.Entities)), row.ObservedAt)).ToArray();
             var last = rows.Length > pageSize ? rows[pageSize - 1] : null;
             return new ReaderDeletedPage(count, rows.Take(pageSize).ToArray(), last is null ? null : new(last.ObservedAt, last.Observation));
         });
