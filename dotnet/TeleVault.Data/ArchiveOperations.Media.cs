@@ -305,9 +305,15 @@ internal sealed partial class ArchiveOperations
         return manifest;
     }
 
-    public void MarkOriginalDamaged(AccountArchive scope, MediaRevisionId revision, bool originalMissing = false) => Write(db =>
+    public void MarkOriginalDamaged(AccountArchive scope, MediaRevisionId revision, bool originalMissing = false, ReaderOriginal? expected = null) => Write(db =>
     {
-        var original = Available(db, scope, revision).SingleOrDefault();
+        var originals = Available(db, scope, revision);
+        if (expected is not null)
+        {
+            var digest = expected.Digest.ToArray();
+            originals = originals.Where(row => row.Blob.StorageKey == expected.Key && row.Digest == digest && row.Received == expected.Length);
+        }
+        var original = originals.SingleOrDefault();
         if (original is null)
             return;
         original.Damaged = true;
@@ -318,7 +324,10 @@ internal sealed partial class ArchiveOperations
         Notify(db, scope, ArchiveResource.Work);
     });
 
-    public ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) => _database.Read(db =>
+    public ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) =>
+        _database.Read(db => ReadReaderOriginal(db, scope, revision, attachment));
+
+    private static ReaderOriginal? ReadReaderOriginal(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null)
     {
         var originals = Available(db, scope, revision);
         var row = (from original in originals
@@ -327,7 +336,7 @@ internal sealed partial class ArchiveOperations
             .SingleOrDefault();
         return row is null ? null : new ReaderOriginal(row.StorageKey, row.Received,
             ImmutableArray.Create(row.Digest), row.Preview, row.FileName);
-    });
+    }
 
     private static IQueryable<MediaRevision> InAttachment(ArchiveDbContext db, AccountArchive scope, ReaderAnchor? attachment)
     {
@@ -379,17 +388,20 @@ internal sealed partial class ArchiveOperations
         });
 
     public MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset) =>
-        _database.Read(db =>
-        {
-            var digest = original.Digest.ToArray();
-            var originals = Available(db, scope, revision).Where(row => row.Blob.StorageKey == original.Key && row.Digest == digest);
-            var row = (from chunk in db.InAccount<VerifiedChunk>(scope)
-                       join saved in originals on chunk.BlobId equals saved.BlobId
-                       where chunk.Offset <= offset
-                       orderby chunk.Offset descending
-                       select chunk).FirstOrDefault();
-            if (row is null || row.Length > original.Length - row.Offset || offset - row.Offset >= row.Length)
-                throw new InvalidDataException("The original's expected chunk does not cover the requested range.");
-            return row.ToChunk();
-        });
+        _database.Read(db => ReadReaderOriginalChunk(db, scope, revision, original, offset));
+
+    private static MediaChunk ReadReaderOriginalChunk(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision,
+        ReaderOriginal original, long offset)
+    {
+        var digest = original.Digest.ToArray();
+        var originals = Available(db, scope, revision).Where(row => row.Blob.StorageKey == original.Key && row.Digest == digest);
+        var row = (from chunk in db.InAccount<VerifiedChunk>(scope)
+                   join saved in originals on chunk.BlobId equals saved.BlobId
+                   where chunk.Offset <= offset
+                   orderby chunk.Offset descending
+                   select chunk).FirstOrDefault();
+        if (row is null || row.Length > original.Length - row.Offset || offset - row.Offset >= row.Length)
+            throw new InvalidDataException("The original's expected chunk does not cover the requested range.");
+        return row.ToChunk();
+    }
 }

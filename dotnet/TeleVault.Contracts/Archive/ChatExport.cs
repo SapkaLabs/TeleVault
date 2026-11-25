@@ -29,6 +29,8 @@ internal sealed record ExportRecoveredDetail(long ObservedAt, ArchivedMessageDet
 internal sealed record ExportObservationFacts(long Id, long ObservedAt, ReaderProvenance Provenance, ReaderResolution Resolution,
     string? Text, long? SentAt, long? EditedAt, bool Deleted, string? Sender, bool? Outgoing, long? ReplyTo,
     string? Album, ReaderForwardSource? Forward, IReadOnlyList<ArchivedTextEntity>? Entities, ArchivedMessageDetail? Detail);
-internal sealed record ChatExportRecording(ReaderMedia Media, IEnumerable<ReaderTranscriptRevision> Transcripts);
+internal sealed record ChatExportRecording(ReaderMedia Media, IEnumerable<ReaderTranscriptRevision> Transcripts,
+    Func<ChatExportOriginal?>? ReadOriginal = null);
+internal sealed record ChatExportOriginal(ReaderOriginal Metadata, Func<long, MediaChunk> ReadChunk);
 internal sealed class ChatExportLimitException(string message) : InvalidOperationException(message);
 internal sealed record ChatExportReceipt(Guid Id, string FileName, long Length, ChatExportFormat Format = ChatExportFormat.Json);

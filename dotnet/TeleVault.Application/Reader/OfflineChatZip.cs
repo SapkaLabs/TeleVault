@@ -105,7 +105,7 @@ internal sealed class OfflineChatZip : IDisposable
             }
             foreach (var recording in revision.Media)
             {
-                var media = IncludeMedia(recording.Media);
+                var media = IncludeMedia(recording);
                 html.Recording(recording.Media, media.Path, media.Mime, media.Reason, _selection.EmbedPlayback);
                 foreach (var transcript in recording.Transcripts)
                     html.Transcript(transcript);
@@ -122,17 +122,18 @@ internal sealed class OfflineChatZip : IDisposable
         html.EndMessage();
     }
 
-    private (string? Path, string? Mime, string? Reason) IncludeMedia(ReaderMedia media)
+    private (string? Path, string? Mime, string? Reason) IncludeMedia(ChatExportRecording recording)
     {
         _cancellation.ThrowIfCancellationRequested();
+        var media = recording.Media;
         if (_selection.Media is { } categories && !categories.Contains(Category(media.Kind)))
             return (null, null, "Media category excluded");
         if (media.State != ReaderMediaAvailability.Available)
             return (null, null, Availability(media));
-        var reference = _originals.Locate(_grant, _scope, new(media.Id));
-        if (reference is null)
+        var original = recording.ReadOriginal?.Invoke();
+        if (original is null)
             return (null, null, "Verified archive copy is missing");
-        if (_selection.MaxFileBytes is { } limit && reference.Original.Length > limit)
+        if (_selection.MaxFileBytes is { } limit && original.Metadata.Length > limit)
             return (null, null, "Exceeds the selected per-file size limit");
 
         _mediaFile.SetLength(0);
@@ -141,8 +142,8 @@ internal sealed class OfflineChatZip : IDisposable
         try
         {
             // Verify a complete copy before creating a ZIP entry, so a missing block leaves no partial member.
-            using var source = _originals.Open(_grant, reference);
-            for (long offset = 0; offset < reference.Original.Length;)
+            using var source = _originals.OpenForExport(_grant, _scope, new(media.Id), original);
+            for (long offset = 0; offset < original.Metadata.Length;)
             {
                 _cancellation.ThrowIfCancellationRequested();
                 var block = source.ReadBlock(_grant, offset, buffer);
@@ -169,7 +170,7 @@ internal sealed class OfflineChatZip : IDisposable
         }
         finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
 
-        var mime = reference.Original.Preview?.Mime();
+        var mime = original.Metadata.Preview?.Mime();
         string path = FormattableString.Invariant($"media/{media.Id}.{Extension(mime)}");
         _mediaFile.Position = 0;
         using var entry = _zip.CreateEntry(path, CompressionLevel.Fastest).Open();

@@ -66,7 +66,8 @@ internal sealed partial class ArchiveOperations
                     cancellation.ThrowIfCancellationRequested();
                     var anchor = new ReaderAnchor(row.PeerId.Value, row.SourceId.Value);
                     message(new(new(anchor, row.ObservationId.Value, row.SentAt, row.Created, row.Modified, row.Deleted),
-                        ExportRevisions(db, scope, row.MessageId, cancellation), ExportReactions(db, scope, row.PeerId, row.SourceId, cancellation),
+                        ExportRevisions(db, scope, row.MessageId, selection.Format == ChatExportFormat.HtmlZip, cancellation),
+                        ExportReactions(db, scope, row.PeerId, row.SourceId, cancellation),
                         row.HasPoll ? ExportPolls(db, scope, row.MessageId, cancellation) : []));
                 }
                 if (batch.Length < 32)
@@ -78,7 +79,7 @@ internal sealed partial class ArchiveOperations
     }
 
     private static IEnumerable<ChatExportRevision> ExportRevisions(ArchiveDbContext db, AccountArchive scope, MessageId message,
-        CancellationToken cancellation)
+        bool includeOriginals, CancellationToken cancellation)
     {
         var history = db.InAccount<MessageObservationRow>(scope).Where(row => row.MessageId == message);
         var resolutions = db.InAccount<ObservationResolution>(scope);
@@ -117,7 +118,8 @@ internal sealed partial class ArchiveOperations
                     row.Forwarded ? new(row.ForwardKind, row.ForwardPeer?.Value, row.ForwardPost?.Value) : null,
                     ReadTextEntities(row.TextEntities), ArchivedDetailJson.Read(row.Detail)),
                     media.GetValueOrDefault(row.Id, []).Select(item => new ChatExportRecording(item,
-                        ExportTranscripts(db, scope, item, cancellation))),
+                        ExportTranscripts(db, scope, item, cancellation),
+                        includeOriginals ? () => ReadExportOriginal(db, scope, new(item.Id)) : null)),
                     row.SupplementAt is { } recoveredAt && ArchivedDetailJson.Read(row.Supplement) is { } detail
                         ? new(recoveredAt, detail) : null);
             }
@@ -126,6 +128,10 @@ internal sealed partial class ArchiveOperations
             after = rows[^1].Id;
         }
     }
+
+    private static ChatExportOriginal? ReadExportOriginal(ArchiveDbContext db, AccountArchive scope, MediaRevisionId recording) =>
+        ReadReaderOriginal(db, scope, recording) is { } original
+            ? new(original, offset => ReadReaderOriginalChunk(db, scope, recording, original, offset)) : null;
 
     private static IEnumerable<ReaderTranscriptRevision> ExportTranscripts(ArchiveDbContext db, AccountArchive scope, ReaderMedia media,
         CancellationToken cancellation)

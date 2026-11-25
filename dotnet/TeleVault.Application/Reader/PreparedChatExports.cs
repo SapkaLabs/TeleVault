@@ -59,7 +59,7 @@ internal sealed class PreparedChatExports : IDisposable
             lock (_gate)
             {
                 interrupted.Token.ThrowIfCancellationRequested();
-                prepared = new OpenChatExport(scope, chat, grant, lease, staged, receipt, _clock.GetUtcNow() + Lifetime, _slots);
+                prepared = new OpenChatExport(scope, chat, grant, lease, staged, receipt, _clock.GetUtcNow() + Lifetime, _slots, _stopping);
                 _ready.Add(id, prepared);
                 transferred = true;
             }
@@ -165,11 +165,12 @@ internal sealed class PreparedChatExports : IDisposable
         private readonly FileStream _file;
         private readonly PrincipalStreamLease _lease;
         private readonly SemaphoreSlim _slots;
+        private readonly CancellationToken _stopping;
         private readonly CancellationTokenSource _closed = new();
         private int _disposed;
 
         internal OpenChatExport(AccountArchive scope, long chat, Principal creator, PrincipalStreamLease lease,
-            FileStream file, ChatExportReceipt receipt, DateTimeOffset expires, SemaphoreSlim slots)
+            FileStream file, ChatExportReceipt receipt, DateTimeOffset expires, SemaphoreSlim slots, CancellationToken stopping)
         {
             Scope = scope;
             Chat = chat;
@@ -179,6 +180,7 @@ internal sealed class PreparedChatExports : IDisposable
             Receipt = receipt;
             Expires = expires;
             _slots = slots;
+            _stopping = stopping;
             Closed = _closed.Token;
         }
 
@@ -194,7 +196,7 @@ internal sealed class PreparedChatExports : IDisposable
         internal async Task DeliverAsync(Principal grant, Stream output, CancellationToken cancellation)
         {
             using var download = grant.OpenStream();
-            using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellation, Revoked, download.Revoked);
+            using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellation, Revoked, download.Revoked, _stopping);
             byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
             try
             {

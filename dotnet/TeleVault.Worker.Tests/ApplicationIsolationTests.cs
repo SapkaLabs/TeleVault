@@ -366,6 +366,36 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void OfflineExportReadsTheVerifiedOriginalFromTheGenerationSnapshot()
+    {
+        using var fixture = new ArchiveFixture();
+        var file = fixture.CaptureOfflineExportFixture();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var writer = fixture.ExportWriter(originals: file.Store);
+        var selection = new ChatExportSelection(ChatExportFormat.HtmlZip, null, null, "UTC");
+        string member = $"media/{file.Recording.Value}.png";
+        using var frozen = new OnWriteStream(() => fixture.MarkOriginalDamaged(file.Recording));
+
+        writer.Write(owner, scope, fixture.FirstChat, selection, frozen, CancellationToken.None, fixture.Root);
+
+        using (var first = new ZipArchive(frozen, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            var attachment = first.GetEntry(member);
+            Assert.IsNotNull(attachment);
+            using var source = attachment.Open();
+            using var bytes = new MemoryStream();
+            source.CopyTo(bytes);
+            CollectionAssert.AreEqual(file.Bytes, bytes.ToArray());
+        }
+        using var current = new MemoryStream();
+        writer.Write(owner, scope, fixture.FirstChat, selection, current, CancellationToken.None, fixture.Root);
+        using var next = new ZipArchive(current, ZipArchiveMode.Read);
+        Assert.IsNull(next.GetEntry(member));
+        StringAssert.Contains(ReadZipText(next, "page-0001.html"), "Archive copy needs integrity repair");
+    }
+
+    [TestMethod]
     public void OfflineExportReportsOmissionsAndDoesNotPublishOversizedOrCanceledFiles()
     {
         using var fixture = new ArchiveFixture();
@@ -1052,6 +1082,44 @@ public sealed class ApplicationIsolationTests
         static JsonElement Revisions(JsonDocument export) => export.RootElement.GetProperty("messages").EnumerateArray()
             .Single(item => item.GetProperty("message").GetProperty("anchor").GetProperty("message").GetInt32() == 19)
             .GetProperty("revisions").EnumerateArray().Single();
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task PreparedExportInterruptsActiveDeliveryAndDiscardsThePartialFile(bool workerStops)
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        long chat = fixture.FirstChat;
+        var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime));
+        string token = PrincipalFixture.Authorize(access);
+        var grant = access.ResolvePrincipal(token);
+        using var exports = new PreparedChatExports(fixture.ExportWriter(), fixture.Root);
+        var receipt = exports.Stage(grant, scope, chat, new(ChatExportFormat.Json, null, null, "UTC"), CancellationToken.None);
+        using var stream = new InterruptExportWrite(() =>
+        {
+            if (workerStops) exports.Dispose();
+            else access.Revoke(token);
+        });
+
+        using (var taken = exports.Take(grant, scope, chat, receipt.Id))
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => taken.DeliverAsync(grant, stream, CancellationToken.None));
+
+        Assert.AreEqual(0L, stream.Length);
+        Assert.IsEmpty(Directory.GetFiles(Path.Combine(fixture.Root, "viewer-exports")));
+    }
+
+    private sealed class InterruptExportWrite(Action interrupt) : MemoryStream
+    {
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = cancellationToken.Register(() => canceled.TrySetResult());
+            interrupt();
+            await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            cancellationToken.ThrowIfCancellationRequested();
+        }
     }
 
     [TestMethod]
@@ -2108,6 +2176,8 @@ public sealed class ApplicationIsolationTests
 
         internal OriginalRepairOperations RepairOperations(IBinaryStore store) => new(_archive, store);
 
+        internal void MarkOriginalDamaged(MediaRevisionId revision) => _archive.MarkOriginalDamaged(First.Scope, revision);
+
         internal void CommitFixtures(IReadOnlyList<CaptureInput> observations, LiveCaptureAuthority? authority = null, long previousReceipt = 1) =>
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority ?? First, previousReceipt, Guid.NewGuid(), null, [.. observations])));
 
@@ -2736,7 +2806,8 @@ public sealed class ApplicationIsolationTests
                 case "Original.Locate": _originals.Locate(principal, scope, revision); break;
                 case "Original.Open": _originals.Open(principal, reference).Dispose(); break;
                 case "Original.ReadBlock":
-                    new OriginalOperations.OpenOriginal(null!, reference, _archive).ReadBlock(principal, 0, []);
+                    new OriginalOperations.OpenOriginal(null!, reference, _archive,
+                        offset => _archive.ReadReaderOriginalChunk(scope, revision, reference.Original, offset)).ReadBlock(principal, 0, []);
                     break;
                 case "Telegram.Setup": _telegram.Setup(principal, workspace); break;
                 case "Telegram.Register": _telegram.Register(principal, workspace, 1, "0123456789abcdef0123456789abcdef"); break;

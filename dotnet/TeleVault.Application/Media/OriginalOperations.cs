@@ -10,12 +10,18 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
             ? new OriginalReference(scope, revision, original)
             : null);
 
-    internal OpenOriginal Open(Principal principal, OriginalReference reference)
+    internal OpenOriginal Open(Principal principal, OriginalReference reference) =>
+        Open(principal, reference, offset => archive.ReadReaderOriginalChunk(reference.Scope, reference.Revision, reference.Original, offset));
+
+    internal OpenOriginal OpenForExport(Principal principal, AccountArchive scope, MediaRevisionId recording, ChatExportOriginal snapshot) =>
+        Open(principal, new(scope, recording, snapshot.Metadata), snapshot.ReadChunk);
+
+    private OpenOriginal Open(Principal principal, OriginalReference reference, Func<long, MediaChunk> readChunk)
     {
         AccessAdmission.InAccount(principal, reference.Scope, () => true);
         try
         {
-            return new OpenOriginal(store.OpenPublishedOriginal(reference.Original.Key, reference.Original.Length), reference, archive);
+            return new OpenOriginal(store.OpenPublishedOriginal(reference.Original.Key, reference.Original.Length), reference, archive, readChunk);
         }
         catch (Exception error) when (error is DirectoryNotFoundException or DriveNotFoundException)
         {
@@ -28,7 +34,7 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
             bool missing = error is FileNotFoundException;
             AccessAdmission.InAccount(principal, reference.Scope, () =>
             {
-                archive.MarkOriginalDamaged(reference.Scope, reference.Revision, missing);
+                archive.MarkOriginalDamaged(reference.Scope, reference.Revision, missing, reference.Original);
                 return true;
             });
             throw new OriginalIntegrityException(missing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair);
@@ -46,7 +52,8 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
 
     internal sealed record OriginalReference(AccountArchive Scope, MediaRevisionId Revision, ReaderOriginal Original);
 
-    internal sealed class OpenOriginal(IPublishedOriginal file, OriginalReference reference, IArchiveMetadata archive) : IDisposable
+    internal sealed class OpenOriginal(IPublishedOriginal file, OriginalReference reference, IArchiveMetadata archive,
+        Func<long, MediaChunk> readChunk) : IDisposable
     {
         internal string? ManagedPath => (file as ILocalPublishedOriginal)?.ManagedPath;
 
@@ -54,8 +61,7 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
         {
             try
             {
-                var chunk = AccessAdmission.InAccount(principal, reference.Scope,
-                    () => archive.ReadReaderOriginalChunk(reference.Scope, reference.Revision, reference.Original, offset));
+                var chunk = AccessAdmission.InAccount(principal, reference.Scope, () => readChunk(offset));
                 file.ReadVerified(chunk, buffer);
                 AccessAdmission.InAccount(principal, reference.Scope, () => true);
                 return chunk;
@@ -64,7 +70,7 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
             {
                 AccessAdmission.InAccount(principal, reference.Scope, () =>
                 {
-                    archive.MarkOriginalDamaged(reference.Scope, reference.Revision);
+                    archive.MarkOriginalDamaged(reference.Scope, reference.Revision, expected: reference.Original);
                     return true;
                 });
                 throw new OriginalIntegrityException();
