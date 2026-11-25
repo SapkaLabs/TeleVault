@@ -58,7 +58,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null);
     ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation);
     ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter, int? topic);
-    ReaderPinPage ReadPins(AccountArchive scope, long chat, bool current, long? before);
+    ReaderPinPage ReadPins(AccountArchive scope, long chat, bool current, long? before, int? topic);
     ReaderForum ReadForum(AccountArchive scope, long chat);
     ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic);
     ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot);

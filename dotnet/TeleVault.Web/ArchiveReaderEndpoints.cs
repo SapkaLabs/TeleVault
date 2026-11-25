@@ -166,9 +166,9 @@ internal static class ArchiveReaderEndpoints
             }))
             .WithName("ReadConversationMedia").WithSummary("List media revisions in the selected conversation or captured forum topic");
 
-        chatReader.MapGet("/pins", (HttpRequest request, long account, long chat, bool? current, long? before) =>
-            Read(access, request, principal => operations.Pins(principal, Scope(principal, account), chat, current == true, before)))
-            .WithName("ReadCapturedPins").WithSummary("Read current and older captured pins for an authorized chat");
+        chatReader.MapGet("/pins", (HttpRequest request, long account, long chat, bool? current, long? before, int? topic) =>
+            Read(access, request, principal => operations.Pins(principal, Scope(principal, account), chat, current == true, before, topic)))
+            .WithName("ReadCapturedPins").WithSummary("Read current and older captured pins for an authorized chat or forum topic");
 
         chatReader.MapGet("/topics", (HttpRequest request, long account, long chat) =>
             Read(access, request, principal => operations.Forum(principal, Scope(principal, account), chat)))

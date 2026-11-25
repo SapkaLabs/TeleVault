@@ -7,7 +7,8 @@ import { ReaderSettingsDialog } from "./reader-settings";
 import { readerRequests } from "./reader-requests";
 
 type Props = {
-  grant: BrowserGrant; scope: ChatScope; revision?: number; lock: () => void; jump: (anchor: Anchor) => void;
+  grant: BrowserGrant; scope: ChatScope; topic?: number; revision?: number; lock: () => void;
+  jump: (anchor: Anchor, sourceTopic?: number) => void;
 };
 type PageAction = "refresh" | "more";
 
@@ -29,7 +30,7 @@ export async function refreshPinPages(load: (before: number | null) => Promise<P
   return page;
 }
 
-function usePinPages({ grant, scope, revision, lock }: Props, current: boolean) {
+function usePinPages({ grant, scope, topic, revision, lock }: Props, current: boolean) {
   const [page, setPage] = useState<PinPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<PageAction | null>(null);
@@ -46,7 +47,7 @@ function usePinPages({ grant, scope, revision, lock }: Props, current: boolean) 
       if (!signal) return;
       const load = (before: number | null) => {
         signal.throwIfAborted();
-        return loadPins(grant, scope, current, before, signal);
+        return loadPins(grant, scope, current, before, signal, topic);
       };
       setLoading(true);
       setError(null);
@@ -70,7 +71,7 @@ function usePinPages({ grant, scope, revision, lock }: Props, current: boolean) 
     action.current = read;
     void read("refresh");
     return () => { action.current = null; requests.close(); };
-  }, [grant, scope.account, scope.chat, lock, current, requests]);
+  }, [grant, scope.account, scope.chat, topic, lock, current, requests]);
 
   useEffect(() => {
     if (observedRevision.current !== revision) {
@@ -119,7 +120,8 @@ export function PinStrip(props: Props) {
     });
   }
   return <section className="pin-strip" aria-label="Captured pins">
-    {pin && <button type="button" className="pin-preview" disabled={!pin.available} onClick={() => props.jump(pin.anchor)}>
+    {pin && <button type="button" className="pin-preview" disabled={!pin.available}
+      data-route-focus="pinned-message" onClick={() => props.jump(pin.anchor, pin.topic ?? undefined)}>
       <strong>{current > 1 ? `Pinned message ${index + 1} of ${current}` : "Pinned message"}</strong>
       <span>{pinLabel(pin)}</span>
     </button>}
@@ -128,12 +130,12 @@ export function PinStrip(props: Props) {
       <button type="button" className="quiet" aria-disabled={loading} aria-label="Previous pinned message" onClick={() => move(-1)}>‹</button>
       <button type="button" className="quiet" aria-disabled={loading} aria-label="Next pinned message" onClick={() => move(1)}>›</button>
     </>}
-    {Boolean(page?.total) && <button type="button" className="quiet" ref={listTrigger} onClick={() => setOpen(true)}>
+    {Boolean(page?.total) && <button type="button" className="quiet" data-route-focus="all-pins" ref={listTrigger} onClick={() => setOpen(true)}>
       All pins
     </button>}
     {error && <button className="quiet" onClick={retry}>Retry pins</button>}
     {open && <ReaderSettingsDialog title="Pinned messages" trigger={listTrigger.current} close={() => setOpen(false)}>
-      <PinnedMessages {...props} jump={anchor => { setOpen(false); props.jump(anchor); }} />
+      <PinnedMessages {...props} jump={(anchor, sourceTopic) => { setOpen(false); props.jump(anchor, sourceTopic); }} />
     </ReaderSettingsDialog>}
   </section>;
 }
@@ -150,7 +152,7 @@ function PinnedMessages(props: Props) {
   </>;
 }
 
-export function PinnedList({ page, jump }: { page: PinPage; jump: (anchor: Anchor) => void }) {
+export function PinnedList({ page, jump }: { page: PinPage; jump: Props["jump"] }) {
   const { dateTime } = useDisplayTime();
   return <>
     <p className="note">{page.current} current · {page.total} captured</p>
@@ -158,7 +160,8 @@ export function PinnedList({ page, jump }: { page: PinPage; jump: (anchor: Ancho
       <strong>{pinLabel(pin)}</strong>
       <p className="note">{pin.deleted ? "Deleted in Telegram" : pin.active ? "Currently pinned" : "Previously pinned"}
         {pin.available ? "" : " · Content unavailable"} · {dateTime(pin.observed_at)}</p>
-      {pin.available && <button type="button" className="quiet" onClick={() => jump(pin.anchor)}>Show in chat</button>}
+      {pin.available && <button type="button" className="quiet" data-route-focus="all-pins"
+        onClick={() => jump(pin.anchor, pin.topic ?? undefined)}>Show in chat</button>}
     </li>)}</ol>
   </>;
 }

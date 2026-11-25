@@ -458,7 +458,7 @@ export function Conversation({
       </header>
       {active && <ForumTopics grant={grant} scope={scope} selected={topic} resolved={state ? state.topic ?? null : undefined}
         revision={sequence} mediaReady={mediaReady} lock={lock} open={openTopic} all={openAllMessages} />}
-      {active && <PinStrip grant={grant} scope={scope} revision={sequence} lock={lock} jump={showInChat} />}
+      {active && <PinStrip grant={grant} scope={scope} topic={topic} revision={sequence} lock={lock} jump={showInChat} />}
       {failure && <p className="error" role="alert">{failure.message} <button className="quiet" onClick={() => {
         if (failure.mode === "refresh") action.current?.refresh();
         else action.current?.read(failure.page, failure.mode);

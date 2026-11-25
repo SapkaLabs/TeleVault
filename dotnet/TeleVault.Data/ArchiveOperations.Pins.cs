@@ -4,7 +4,7 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
-    public ReaderPinPage ReadPins(AccountArchive scope, long chat, bool current, long? before)
+    public ReaderPinPage ReadPins(AccountArchive scope, long chat, bool current, long? before, int? topic)
     {
         const int size = 20;
         if (before is <= 0)
@@ -13,17 +13,25 @@ internal sealed partial class ArchiveOperations
         {
             RequireChat(db, scope, chat);
             var peer = new PeerId(chat);
+            var selectedTopic = ResolveTopic(db, scope, chat, topic);
+            var messages = InTopic(db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer), chat, selectedTopic);
+            var forums = ReaderForums(db, scope);
             var pins = db.InAccount<ArchivedPin>(scope).Where(row => row.PeerId == peer);
             var documents = db.InAccount<SearchDocument>(scope).Where(row => row.PeerId == peer);
             var observations = db.InAccount<MessageObservationRow>(scope);
             var media = ReaderAttachments(db, scope);
             var history = from pin in pins
                           where pin.Pinned && pin.Changed && !pins.Any(row => row.SourceId == pin.SourceId && row.Id > pin.Id && row.Pinned && row.Changed)
+                          join message in messages on pin.SourceId equals message.SourceId into targets
+                          from message in targets.DefaultIfEmpty()
+                          where selectedTopic == null || message != null
                           join document in documents on pin.SourceId equals document.SourceId into matches
                           from document in matches.DefaultIfEmpty()
                           select new
                           {
                               pin.Id, pin.SourceId, pin.Batch.ObservedAt,
+                              Topic = message == null ? null : message.TopicId ??
+                                  (forums.Any(forum => forum.Id == peer) ? CapturedForumTopic.GeneralId : (int?)null),
                               Active = (document == null || !document.Deleted) && !pins.Any(row => row.SourceId == pin.SourceId && row.Id > pin.Id && row.Changed),
                               Available = document != null, Deleted = document != null && document.Deleted,
                               Body = document == null ? null : document.Body,
@@ -41,7 +49,7 @@ internal sealed partial class ArchiveOperations
                 query = query.Where(row => row.Id < position);
             var rows = query.OrderByDescending(row => row.Id).Take(size + 1).ToArray();
             var page = rows.Take(size).Select(row => new ReaderPin(row.Id, new(chat, row.SourceId.Value), row.ObservedAt, row.Active,
-                row.Available, row.Deleted, TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.Entities)), row.Kind)).ToArray();
+                row.Available, row.Deleted, TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.Entities)), row.Kind, row.Topic)).ToArray();
             return new ReaderPinPage(total, active, page, rows.Length > size ? rows[size - 1].Id : null);
         });
     }

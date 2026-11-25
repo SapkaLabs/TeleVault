@@ -112,6 +112,28 @@ test("A copied message link resolves in the same history entry and keeps later n
   assert.deepEqual(routes.current(), resolved);
 });
 
+test("Following a forum pin restores the prior reading position and pin opener on Back", async () => {
+  const { viewerPath, viewerMessagePath, readerEntries, readerNavigation } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  let entry = 0;
+  const positions = readerEntries(browser.history, () => String(++entry));
+  positions.attach(browser.history.state);
+  const topic = viewerPath(2, 91, { kind: "topics", id: 71 }, "archived");
+  const origin = routes.open(topic, positions.next("/"));
+  const reading = { focus: "all-pins", anchor: { chat: 91, message: 210, offset: 16 } };
+  positions.remember(reading);
+  const pinPath = viewerMessagePath(2, { chat: 91, message: 19 }, "archived", 71);
+  const pin = routes.open(pinPath, positions.next(topic));
+  assert.deepEqual(pin.target, { kind: "messages", id: 19 });
+  assert.equal(pin.topic, 71);
+  browser.move(-1);
+  assert.deepEqual(routes.current(), origin);
+  assert.deepEqual(positions.attach(browser.history.state), reading);
+  browser.move(1);
+  assert.deepEqual(routes.current(), pin);
+});
+
 test("A changed-message filter preserves its message, folder, topic and observation on Back and Forward", async () => {
   const { changedMessagesPath, messageInTopic, observationPath, readerNavigation } = await contract;
   const browser = memoryHistory();

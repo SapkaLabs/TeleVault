@@ -41,7 +41,7 @@ const logic = build({
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
       export * from "./archive-audio";
-      export { issueArchivedMessageLink, loadChangeFeed, loadHistory, loadMessageInformation, loadProfilePhotos, loadSharedMedia,
+      export { issueArchivedMessageLink, loadChangeFeed, loadHistory, loadMessageInformation, loadPins, loadProfilePhotos, loadSharedMedia,
         mediaPreview, resolveArchivedMessageLink, resolveTelegramLink } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
@@ -798,6 +798,21 @@ test("Pin navigation cycles or pages and the full view labels unavailable and ol
   assert.match(view, /Content unavailable/);
   assert.equal(view.match(/>Show in chat</g).length, 2);
   assert.equal(viewerPath(2, old.anchor.chat, { kind: "messages", id: old.anchor.message }), "/2/91/messages/3");
+});
+
+test("Pin requests keep the forum topic on current and older pages", async t => {
+  const { loadPins, viewerMessagePath } = await logic;
+  const pin = { id: 801, anchor: { chat: 91, message: 19 }, active: false, available: true,
+    deleted: true, preview: null, media_kind: "photo", observed_at: 1_900_000_000, topic: 71 };
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ total: 1, current: 0, pins: [pin], next: null }));
+  const signal = new AbortController().signal;
+  await loadPins("synthetic", { account: 2, chat: 91 }, true, null, signal, 71);
+  const older = await loadPins("synthetic", { account: 2, chat: 91 }, false, 803, signal, 71);
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [
+    "/api/v1/reader/accounts/2/chats/91/pins?current=true&topic=71",
+    "/api/v1/reader/accounts/2/chats/91/pins?current=false&before=803&topic=71",
+  ]);
+  assert.equal(viewerMessagePath(2, older.pins[0].anchor, "archived", older.pins[0].topic), "/2/91/messages/19?folder=archived&topic=71");
 });
 
 test("Forum topics show General, counts, status and the whole-chat fallback", async () => {

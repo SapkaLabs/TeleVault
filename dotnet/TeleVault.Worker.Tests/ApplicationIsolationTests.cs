@@ -159,6 +159,7 @@ public sealed class ApplicationIsolationTests
         fixture.CaptureRichReplies();
         fixture.CaptureChatGroups();
         long forum = fixture.CaptureForum(captureBeforeDiscovery: true);
+        fixture.CaptureForumPins();
         var originStore = new ViewerOriginStore(fixture.Root, fixture.Metadata.Identity, new FixtureViewerProtector(),
             new FixtureArchiveFiles(), new ArchiveFixture.FixedClock(fixture.DashboardTime));
         if (stable)
@@ -239,6 +240,13 @@ public sealed class ApplicationIsolationTests
         await AssertGallery("?topic=901", "visual", (19L, 71));
         await AssertGallery("?category=audio", "audio", (18L, 1));
         Assert.AreEqual(StatusCodes.Status400BadRequest, (await RequestAsync(HttpMethods.Get, $"{galleryPath}?topic=0", grant: grant)).Status);
+        string pinPath = $"{Timeline(account, forum)}/pins";
+        await AssertPins("?topic=71&current=true", 2, 1, [(20L, 71)]);
+        await AssertPins("?topic=71&current=false", 2, 1, [(20L, 71), (19L, 71)]);
+        await AssertPins("?topic=1&current=false", 1, 1, [(18L, 1)]);
+        await AssertPins("?topic=73&current=false", 0, 0, []);
+        await AssertPins("?topic=901&current=false", 5, 4, [(999L, null), (21L, 72), (20L, 71), (19L, 71), (18L, 1)]);
+        Assert.AreEqual(StatusCodes.Status400BadRequest, (await RequestAsync(HttpMethods.Get, $"{pinPath}?topic=0", grant: grant)).Status);
         string workPath = $"/api/v1/work?account={account}&after=0&includeFinished=false";
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, workPath));
         var work = await RequestAsync(HttpMethods.Get, workPath, grant: grant);
@@ -317,6 +325,7 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(denied, await RequestAsync(HttpMethods.Post, Timeline(999, chat), Anchor(chat), grant));
         Assert.AreEqual(denied, await RequestAsync(HttpMethods.Get, $"{Timeline(unshared.Scope.AccountId, unsharedChat)}/history-counts", grant: grant));
         Assert.AreEqual(denied, await RequestAsync(HttpMethods.Get, $"{Timeline(unshared.Scope.AccountId, unsharedChat)}/media?topic=71", grant: grant));
+        Assert.AreEqual(denied, await RequestAsync(HttpMethods.Get, $"{Timeline(unshared.Scope.AccountId, unsharedChat)}/pins?topic=71", grant: grant));
         Assert.AreEqual((StatusCodes.Status204NoContent, ""), await RequestAsync(HttpMethods.Delete, "/api/v1/access", grant: grant));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Post, own, Anchor(chat), grant));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, $"{own}/history-counts", grant: grant));
@@ -361,6 +370,28 @@ public sealed class ApplicationIsolationTests
                 (item.GetProperty("anchor").GetProperty("message").GetInt64(), item.GetProperty("topic").GetInt32())).ToArray());
             if (expected.Any(item => item.Message == 19))
                 Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), items[0].GetProperty("deleted_at").GetInt64());
+        }
+
+        async Task AssertPins(string query, int total, int active, (long Message, int? Topic)[] expected)
+        {
+            var response = await RequestAsync(HttpMethods.Get, pinPath + query, grant: grant);
+            Assert.AreEqual(StatusCodes.Status200OK, response.Status);
+            using var json = JsonDocument.Parse(response.Body);
+            var result = json.RootElement;
+            Assert.AreEqual(total, result.GetProperty("total").GetInt32());
+            Assert.AreEqual(active, result.GetProperty("current").GetInt32());
+            var items = result.GetProperty("pins").EnumerateArray().ToArray();
+            CollectionAssert.AreEqual(expected, items.Select(item =>
+            {
+                var topic = item.GetProperty("topic");
+                return (item.GetProperty("anchor").GetProperty("message").GetInt64(), topic.ValueKind == JsonValueKind.Null ? (int?)null : topic.GetInt32());
+            }).ToArray());
+            foreach (var item in items)
+            {
+                long message = item.GetProperty("anchor").GetProperty("message").GetInt64();
+                Assert.AreEqual(message == 19, item.GetProperty("deleted").GetBoolean());
+                Assert.AreEqual(message != 999, item.GetProperty("available").GetBoolean());
+            }
         }
 
         async Task<(int Status, string Body)> RequestAsync(string method, string path, string? json = null, string? grant = null,
@@ -3469,6 +3500,17 @@ public sealed class ApplicationIsolationTests
                     [new(71, "Stale title", Pinned: false), new(73, "Retained notes", Closed: true)])));
             }
             return chat;
+        }
+
+        internal void CaptureForumPins()
+        {
+            var channel = new TelegramPeer(TelegramPeerKind.Channel, 411);
+            var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+            long receipt = _archive.ReadLiveResume(First.Scope).Receipt;
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, receipt, Guid.NewGuid(), null,
+                [new PinObservation(channel, 18, true, 24), new PinObservation(channel, 19, true, 25),
+                 new PinObservation(channel, 20, true, 26), new PinObservation(channel, 21, true, 27),
+                 new PinObservation(channel, 999, true, 28)])));
         }
 
         internal void ObserveForumEditWithoutTopic()

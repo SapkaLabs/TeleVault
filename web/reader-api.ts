@@ -72,8 +72,9 @@ const textEntity = z.object({
 });
 const archivedEntities = z.optional(z.nullable(z.array(textEntity)));
 const mediaKind = z.enum(["photo", "video", "animation", "round_video", "sticker", "voice", "audio", "file", "other"]);
+const sourceTopic = z.optional(z.nullable(z.int().check(z.positive())));
 const pinned = z.object({ id: z.int(), anchor, observed_at: z.int(), active: z.boolean(), available: z.boolean(),
-  deleted: z.boolean(), preview: text, media_kind: z.nullable(mediaKind) });
+  deleted: z.boolean(), preview: text, media_kind: z.nullable(mediaKind), topic: sourceTopic });
 const pins = z.object({ total: z.int(), current: z.int(), pins: z.array(pinned), next: z.nullable(z.int()) });
 const transcriptSummary = z.object({
   id: z.int(), state: z.enum(["processing", "available", "unavailable"]), source: z.string(), observed_at: z.int(), language: text,
@@ -95,7 +96,6 @@ const media = z.object({
 });
 const transcriptRevision = z.object({ summary: transcriptSummary, text });
 const transcriptPage = z.object({ recording: media, revisions: z.array(transcriptRevision), next: z.nullable(z.int()) });
-const sourceTopic = z.optional(z.nullable(z.int().check(z.positive())));
 const archivedLinkTarget = z.extend(anchor, { account: accountId, topic: sourceTopic });
 const issuedMessageLink = z.object({ handle: messageLinkHandle });
 const replySource = z.object({ anchor: z.nullable(anchor), sender: text, excerpt: text, deleted: z.boolean(), topic: sourceTopic });
@@ -501,9 +501,10 @@ export function loadSharedMedia(grant: BrowserGrant, scope: ChatScope, category:
   return load(sharedMedia, grant, `${chatPath(scope)}/media?${params}`, signal);
 }
 
-export function loadPins(grant: BrowserGrant, scope: ChatScope, current: boolean, before: number | null, signal: AbortSignal) {
+export function loadPins(grant: BrowserGrant, scope: ChatScope, current: boolean, before: number | null, signal: AbortSignal, topic?: number) {
   const query = new URLSearchParams({ current: String(current) });
   if (before !== null) query.set("before", String(before));
+  if (topic !== undefined) query.set("topic", String(topic));
   return load(pins, grant, `${chatPath(scope)}/pins?${query}`, signal);
 }
 
