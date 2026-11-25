@@ -67,7 +67,8 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
     const openLightbox = canOpenLightbox(item) ? zoom : undefined;
     const round = item.kind === "round_video";
     const roundSource = gallery && round ? openRoundVideo : undefined;
-    const label = item.name ?? contentLabel(item.kind);
+    const kind = contentLabel(item.kind);
+    const label = item.name ?? kind;
     return <div key={item.id} className="media-item" data-state={item.state}>
       {sticker && available && <StickerPreview item={item} label={label} source={source} />}
       {playable && <InlineMedia item={item} label={label} source={source} />}
@@ -83,8 +84,8 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
         </div>)}
       {retainedThumbnail && <RetainedThumbnail account={account} media={item.id} label={label} />}
       {!playable && <span className="media-name">{label}</span>}
-      <span className="note">{gallery && `${contentLabel(item.kind)} · `}{item.condition ? conditionLabels[item.condition] : mediaLabels[item.state]}
-        {item.state === "available" && (!administrator ? " · Read-only attachment" : !ready && " · Preview and download unavailable in this tab")}
+      <span className="note">{item.name && `${kind} · `}{item.condition ? conditionLabels[item.condition] : mediaLabels[item.state]}
+        {item.state === "available" && (!administrator ? " · Original downloads disabled" : !ready && " · Preview and download unavailable in this tab")}
         {item.length != null && ` · ${item.length.toLocaleString()} bytes`}
         {gallery && item.width != null && item.height != null && ` · ${item.width} × ${item.height}`}
         {gallery && item.duration_seconds != null && ` · ${Math.round(item.duration_seconds)} sec`}</span>

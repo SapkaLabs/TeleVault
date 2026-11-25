@@ -251,6 +251,7 @@ test("A named reader can open retained attachment thumbnails without loading ori
   const click = element => act(async () => element.click());
   assert.equal(fetch.mock.callCount(), 0);
   assert.equal(control("Older recording"), undefined);
+  assert.match(document.body.textContent, /Video · Verified original · Original downloads disabled/);
   assert.doesNotMatch(document.body.textContent, /Save original|Open full preview|Play audio/);
   assert.equal(document.querySelector("video, audio"), null);
 
@@ -317,18 +318,20 @@ test("The read-only poll card shows current, earlier, and unavailable results at
   assert.deepEqual([...current.querySelectorAll("button")].map(item => item.textContent), ["Hide poll observations"]);
 });
 
-test("Inline archive previews reserve their dimensions and gate GIF playback by visibility and reduced motion", async t => {
+test("Inline previews reserve their dimensions and respect motion and sound controls", async t => {
   const { MediaList } = await components;
   const { document, window, render } = mount(t);
   Object.defineProperty(document, "hidden", { value: false });
-  const motion = { matches: true, addEventListener() {}, removeEventListener() {} };
-  let intersection;
+  const preferenceChanges = new Set();
+  const motion = { matches: true, addEventListener(_, listener) { preferenceChanges.add(listener); },
+    removeEventListener(_, listener) { preferenceChanges.delete(listener); } };
+  const intersections = new Map();
   const original = { matchMedia: globalThis.matchMedia, IntersectionObserver: globalThis.IntersectionObserver };
   globalThis.matchMedia = () => motion;
   globalThis.IntersectionObserver = class {
-    constructor(callback) { intersection = callback; }
-    observe() {}
-    disconnect() { intersection = undefined; }
+    constructor(callback) { this.callback = callback; }
+    observe(frame) { this.frame = frame; intersections.set(frame, this.callback); }
+    disconnect() { intersections.delete(this.frame); }
   };
   t.after(() => {
     for (const [key, value] of Object.entries(original)) {
@@ -336,16 +339,23 @@ test("Inline archive previews reserve their dimensions and gate GIF playback by 
       else globalThis[key] = value;
     }
   });
-  t.mock.method(window.HTMLMediaElement.prototype, "pause", () => {});
+  const pause = t.mock.method(window.HTMLMediaElement.prototype, "pause", () => {});
   t.mock.method(window.HTMLMediaElement.prototype, "load", () => {});
+  let playable = true;
+  const playback = [];
+  t.mock.method(window.HTMLMediaElement.prototype, "play", async function () {
+    if (!playable) throw new Error("Unsupported format");
+    playback.push(this.muted);
+  });
   const items = [
     { id: 51, name: "Panorama", kind: "photo", preview: "image/jpeg", state: "available", width: 480, height: 120 },
     { id: 52, name: "Archived clip", kind: "video", preview: "video/mp4", state: "available" },
     { id: 53, name: "Archive animation", kind: "animation", preview: "image/gif", state: "available", width: 200, height: 100 },
     { id: 54, name: "Missing photo", kind: "photo", preview: "image/jpeg", state: "unavailable" },
+    { id: 55, name: "Recorded note", kind: "round_video", preview: "video/mp4", state: "available" },
   ];
   await render(createElement(MediaList, { account: 7, inline: true, ready: true, items }));
-  const [panorama, clip, animation, missing] = [...document.querySelectorAll(".media-item")];
+  const [panorama, clip, animation, missing, round] = [...document.querySelectorAll(".media-item")];
   const ratio = item => {
     const [width, height = 1] = item.querySelector(".inline-media").style.aspectRatio.split("/").map(Number);
     return width / height;
@@ -361,16 +371,49 @@ test("Inline archive previews reserve their dimensions and gate GIF playback by 
   assert.equal(missing.querySelector("img, video, a"), null);
   assert.match(missing.textContent, /Original was not captured/);
 
-  const visibility = visible => act(async () => intersection([{ isIntersecting: visible, intersectionRatio: visible ? 0.8 : 0 }]));
+  const visibility = (item, visible) => act(async () => intersections.get(item.querySelector(".inline-media"))([
+    { isIntersecting: visible, intersectionRatio: visible ? 0.8 : 0 },
+  ]));
   assert.equal(ratio(animation), 2);
   assert.equal(animation.querySelector("img"), null);
-  await visibility(true);
+  await visibility(animation, true);
   assert.equal(animation.querySelector("img"), null);
   await act(async () => animation.querySelector(".inline-media button").click());
   assert.equal(animation.querySelector("img").getAttribute("src"), "/api/v1/accounts/7/media/53?preview=1");
-  await visibility(false);
-  await visibility(true);
+  await visibility(animation, false);
+  await visibility(animation, true);
   assert.equal(animation.querySelector("img"), null);
+
+  await visibility(round, true);
+  assert.equal(ratio(round), 1);
+  assert.equal(round.querySelector(".inline-media").dataset.round, "true");
+  assert.equal(round.querySelector(".round-play").textContent, "Play round video");
+  assert.deepEqual(playback, []);
+  await act(async () => {
+    motion.matches = false;
+    preferenceChanges.forEach(notify => notify());
+  });
+  assert.deepEqual(playback, [true]);
+  const sound = round.querySelector('[aria-label="Unmute round video"]');
+  await act(async () => {
+    sound.focus();
+    sound.dispatchEvent(new window.MouseEvent("click", { detail: 0, bubbles: true }));
+  });
+  assert.equal(document.activeElement, sound);
+  assert.equal(round.querySelector("video").muted, false);
+  assert.equal(sound.getAttribute("aria-label"), "Mute round video");
+  await visibility(round, false);
+  assert.equal(round.querySelector("video"), null);
+  assert.ok(pause.mock.callCount() > 0);
+  playable = false;
+  await visibility(round, true);
+  assert.match(round.textContent, /could not be previewed/);
+  const openRoundVideo = t.mock.fn();
+  await render(createElement(MediaList, { account: 7, inline: true, gallery: true, ready: false,
+    items: [items.at(-1)], openRoundVideo }));
+  await act(async () => document.querySelector(".gallery-round-source").click());
+  assert.equal(openRoundVideo.mock.callCount(), 1);
+  assert.equal(document.querySelector("video"), null);
 });
 
 test("Conversation albums render representative sizes, preserve attachments and captions, and fold a deleted member", async t => {
@@ -623,4 +666,45 @@ test("Archived text renders formatting, gives spoilers a native activation contr
   assert.deepEqual([...copied.keys()], ["text/plain"]);
   assert.match(copied.get("text/plain"), /🧪 <img src=x>/);
   assert.doesNotMatch(copied.get("text/plain"), /Hidden <proof>/);
+});
+
+test("Archived location and contact cards only provide explicit map and telephone actions", async t => {
+  const { MessageCard } = await components;
+  const { document, render } = mount(t);
+  const destination = [];
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { async writeText(value) { destination.push(value); } } });
+  t.after(() => {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else delete navigator.clipboard;
+  });
+  const fetch = t.mock.method(globalThis, "fetch", () => assert.fail("Archived cards fetched remote content"));
+  const observed = Date.parse("2025-11-25T12:00:00Z") / 1000;
+  const location = { kind: "location", live: true, latitude: 48.5, longitude: 30.3, accuracy_meters: 25,
+    expires_at: observed + 60, venue: "Synthetic venue", address: "10 Example Walk", map_position: 0 };
+  const contact = { kind: "contact", first: "Synthetic", last: "Contact", phone: "+1 (555) 010-0042", vcard: "FN:Synthetic Contact" };
+  const props = { account: 7, ready: true, media: [] };
+  await render(createElement("section", null,
+    createElement(MessageCard, { ...props, detail: location, observed, latestLocation: true, now: () => (observed + 120) * 1000 }),
+    createElement(MessageCard, { ...props, detail: { ...location, live: false, latitude: null, longitude: null, map_position: null } }),
+    createElement(MessageCard, { ...props, detail: contact })));
+
+  const [map, unavailable, person] = [...document.querySelectorAll(".message-card")];
+  assert.match(map.textContent, /Synthetic venue.*10 Example Walk.*Accuracy 25 m/);
+  assert.match(map.textContent, /Last observed .*Expired .*Map preview unavailable/);
+  assert.match(unavailable.textContent, /Coordinates unavailable/);
+  assert.equal(unavailable.querySelector("a, img"), null);
+  const href = new URL(map.querySelector("a").getAttribute("href"));
+  assert.equal(href.hostname, "www.openstreetmap.org");
+  assert.equal(href.searchParams.get("mlat"), "48.5");
+  assert.equal(href.searchParams.get("mlon"), "30.3");
+  assert.equal(person.querySelector("a").getAttribute("href"), "tel:+15550100042");
+  assert.equal(person.querySelector("pre").textContent, contact.vcard);
+  assert.equal(document.querySelector("img, iframe"), null);
+  await act(async () => map.querySelector("button").click());
+  await act(async () => person.querySelector("button").click());
+  assert.deepEqual(destination, ["48.5, 30.3", contact.phone]);
+  assert.match(map.textContent, /Copied/);
+  assert.match(person.textContent, /Copied/);
+  assert.equal(fetch.mock.callCount(), 0);
 });

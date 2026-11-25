@@ -2432,6 +2432,7 @@ test("Unavailable media explains its reason without offering a download", async 
   for (const [state, condition, reason] of reasons) {
     const html = view(state, condition);
     assert.ok(html.includes(reason), state);
+    assert.match(html, /Photo · /);
     assert.match(html, /aspect-ratio:1\.333/);
     assert.match(html, /128 bytes/);
     assert.doesNotMatch(html, /Save original|<img/);
