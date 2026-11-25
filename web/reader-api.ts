@@ -169,10 +169,10 @@ const deletedPage = z.object({
   next: z.nullable(deletedCursor),
 });
 const hit = z.object({
-  key: z.int(), anchor, observation: z.int(), chat_name: z.string(), text: z.string(), sent_at: timestamp, deleted: z.boolean(),
+  key: z.int(), anchor, observation: z.int(), chat_name: z.string(), text: z.string(), sent_at: timestamp, deleted: z.boolean(), topic: sourceTopic,
 });
 const transcriptHit = z.object({
-  key: z.int(), anchor, recording: z.int(), chat_name: z.string(), excerpt: z.string(), source: z.string(), observed_at: z.int(),
+  key: z.int(), anchor, recording: z.int(), chat_name: z.string(), excerpt: z.string(), source: z.string(), observed_at: z.int(), topic: sourceTopic,
 });
 const searchResult = z.object({
   account: accountId, chats: z.array(z.object({ id: chatId, name: z.string() })),
@@ -338,7 +338,7 @@ const changeCursor = z.object({ observed_at: z.int(), commit: z.int(), ordinal: 
 const changeItem = z.object({
   cursor: changeCursor, anchor, chat_name: z.string(), preview: z.nullable(z.string()),
   observation: z.nullable(z.int()), recording: z.nullable(z.int()), source: z.nullable(z.string()),
-  provenance: z.enum(["live", "backfill", "reconciliation", "legacy"]),
+  provenance: z.enum(["live", "backfill", "reconciliation", "legacy"]), topic: sourceTopic,
 });
 const changePage = z.object({
   account: accountId, chat: z.nullable(chatId), chat_name: z.nullable(z.string()),

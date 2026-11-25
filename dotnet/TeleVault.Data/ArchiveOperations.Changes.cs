@@ -31,7 +31,9 @@ internal sealed partial class ArchiveOperations
             long through = query.Chat is null ? ChangeMarker(db, scope) : 0;
             var page = _database.ReadChangeRows(db, scope, query.Chat, filters.Kind, since, query.Before,
                 query.Chat is null && query.Before is null ? settings?.SeenThrough ?? 0 : null);
-            return new ReaderChangePage(scope.AccountId, query.Chat, chatName, filters, page.Items, page.Next, through, page.Unseen);
+            var topics = ReadSourceTopics(db, scope, page.Items.Select(item => item.Anchor));
+            var items = page.Items.Select(item => item with { Topic = topics.GetValueOrDefault(item.Anchor) }).ToArray();
+            return new ReaderChangePage(scope.AccountId, query.Chat, chatName, filters, items, page.Next, through, page.Unseen);
         });
     }
 

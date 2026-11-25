@@ -39,6 +39,25 @@ internal sealed partial class ArchiveOperations
             messages.Any(row => row.PeerId == peer.Id && row.TopicId != null));
     }
 
+    private static Dictionary<ReaderAnchor, int?> ReadSourceTopics(ArchiveDbContext db, AccountArchive scope, IEnumerable<ReaderAnchor> anchors)
+    {
+        var requested = anchors.ToHashSet();
+        if (requested.Count == 0)
+            return [];
+        var peers = requested.Select(anchor => new PeerId(anchor.Chat)).Distinct().ToArray();
+        var messages = requested.Select(anchor => new SourceMessageId(anchor.Message)).Distinct().ToArray();
+        var forums = ReaderForums(db, scope);
+        return db.InAccount<CurrentConversation>(scope).Where(row => peers.Contains(row.PeerId) && messages.Contains(row.SourceId))
+            .Select(row => new
+            {
+                row.PeerId, row.SourceId,
+                Topic = row.TopicId ?? (forums.Any(forum => forum.Id == row.PeerId) ? CapturedForumTopic.GeneralId : (int?)null),
+            }).AsEnumerable()
+            .Select(row => (Anchor: new ReaderAnchor(row.PeerId.Value, row.SourceId.Value), row.Topic))
+            .Where(row => requested.Contains(row.Anchor))
+            .ToDictionary(row => row.Anchor, row => row.Topic);
+    }
+
     private static int? ResolveTopic(ArchiveDbContext db, AccountArchive scope, long chat, int? requested)
     {
         if (requested is <= 0)

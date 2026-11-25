@@ -3,7 +3,7 @@ import { Follow, type Navigate } from "./dashboard";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { changeKind, changePeriod, loadChangeFeed, writeChangeFeed, type ChangeFeedCursor, type ChangeFilters, type ChangeItem, type ChangePage } from "./reader-api";
-import { changeFeedPath, observationPath, recordingPath, viewerPath, type ChatFolder } from "./reader-route";
+import { changeFeedPath, messageInTopic, observationPath, recordingPath, viewerPath, type ChatFolder } from "./reader-route";
 import { readerRequests } from "./reader-requests";
 
 const kinds: Record<ChangeFilters["kind"], string> = {
@@ -53,7 +53,7 @@ export function groupChanges(items: ChangeItem[], day: (seconds: number) => stri
   return groups;
 }
 
-function ChangeList({ items, account, folder, navigate }: {
+export function ChangeList({ items, account, folder, navigate }: {
   items: ChangeItem[]; account: ChatScope["account"]; folder: ChatFolder; navigate: Navigate;
 }) {
   const { dateTime, day, label } = useDisplayTime();
@@ -64,9 +64,9 @@ function ChangeList({ items, account, folder, navigate }: {
       const title = kinds[item.cursor.kind];
       const { recording, observation } = item;
       const history = item.cursor.kind === "reaction_withdrawal" ? null : observation;
-      const path = recording !== null ? recordingPath(account, chat, message, recording, folder)
+      const path = messageInTopic(recording !== null ? recordingPath(account, chat, message, recording, folder)
         : history !== null ? observationPath(account, chat, message, history, folder)
-          : viewerPath(account, chat, { kind: "messages", id: message }, folder);
+          : viewerPath(account, chat, { kind: "messages", id: message }, folder), item.topic ?? undefined);
       return <li className="change-event" key={eventKey(item)}>
         <div className="change-event-title"><strong>{title}</strong><time dateTime={new Date(item.cursor.observed_at * 1000).toISOString()}>
           {dateTime(item.cursor.observed_at)}</time></div>

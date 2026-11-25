@@ -20,4 +20,4 @@ internal sealed record ReaderTranscriptSummary(long Id, TranscriptState State, s
 internal sealed record ReaderTranscriptRevision(ReaderTranscriptSummary Summary, string? Text);
 internal sealed record ReaderTranscriptPage(ReaderMedia Recording, IReadOnlyList<ReaderTranscriptRevision> Revisions, long? Next);
 internal sealed record ReaderTranscriptHit(long Key, ReaderAnchor Anchor, long Recording, string ChatName,
-    string Excerpt, string Source, long ObservedAt);
+    string Excerpt, string Source, long ObservedAt, int? Topic = null);

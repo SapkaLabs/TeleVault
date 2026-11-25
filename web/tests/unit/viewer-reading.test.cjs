@@ -42,7 +42,7 @@ const logic = build({
       export * from "./reader-notifications";
       export * from "./archive-audio";
       export { issueArchivedMessageLink, loadChangeFeed, loadHistory, loadMessageInformation, loadPins, loadProfilePhotos, loadSharedMedia,
-        mediaPreview, resolveArchivedMessageLink, resolveTelegramLink } from "./reader-api";
+        mediaPreview, resolveArchivedMessageLink, resolveTelegramLink, searchArchive } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
       export * from "./peer-information";
@@ -319,6 +319,35 @@ test("Change feed groups by display day while preserving capture order and chat 
   }));
   assert.deepEqual(groupChanges(rows, display.day).map(group => [group.day, group.items.map(row => row.anchor.chat)]),
     [["2024-03-10", [91, 92]], ["2024-03-09", [91]]]);
+});
+
+test("Search and change pages retain source topics on message and recording results", async t => {
+  const { searchArchive, loadChangeFeed, viewerMessagePath, messageInTopic, recordingPath, ChangeList } = await logic;
+  const message = { key: 101, anchor: { chat: 91, message: 19 }, observation: 99,
+    chat_name: "Synthetic forum", text: "Synthetic retained proof", sent_at: 1000, deleted: true, topic: 71 };
+  const transcript = { key: 102, anchor: { chat: 91, message: 18 }, recording: 85, chat_name: "Synthetic forum",
+    excerpt: "Synthetic recording", source: "Synthetic connector", observed_at: 2000, topic: 1 };
+  const filters = { kind: "all", period: "week" };
+  const change = { cursor: { observed_at: 2000, commit: 42, ordinal: 0, kind: "transcript" },
+    anchor: transcript.anchor, chat_name: transcript.chat_name, preview: transcript.excerpt, observation: null,
+    recording: transcript.recording, source: transcript.source, provenance: "live", topic: 1 };
+  const deleted = { ...change, cursor: { ...change.cursor, ordinal: 1, kind: "deletion" },
+    anchor: message.anchor, observation: message.observation, recording: null, source: null, topic: message.topic };
+  t.mock.method(globalThis, "fetch", async path => Response.json(path.endsWith("/search")
+    ? { account: 2, chats: [], messages: [message], message_count: 1, chat_count: 0, chat_next: null, next: null,
+      transcripts: [transcript], transcript_count: 1, transcript_next: null }
+    : { account: 2, chat: null, chat_name: null, filters, items: [change, deleted], next: null, through_commit: 42, unseen: 2 }));
+  const signal = new AbortController().signal;
+  const search = await searchArchive("synthetic", 2, "proof", null, null, null, signal);
+  assert.equal(viewerMessagePath(2, search.messages[0].anchor, null, search.messages[0].topic), "/2/91/messages/19?topic=71");
+  const voice = search.transcripts[0];
+  const destination = messageInTopic(recordingPath(2, voice.anchor.chat, voice.anchor.message, voice.recording), voice.topic);
+  assert.equal(destination, "/2/91/messages/18?recording=85&topic=1");
+  const changes = await loadChangeFeed("synthetic", 2, null, filters, null, signal);
+  assert.equal(changes.items[0].topic, 1);
+  const markup = renderToStaticMarkup(createElement(ChangeList, { items: changes.items, account: 2, folder: "archived", navigate() {} }));
+  assert.match(markup, /href="\/2\/91\/messages\/18\?folder=archived&amp;recording=85&amp;topic=1"/);
+  assert.match(markup, /href="\/2\/91\/messages\/19\?folder=archived&amp;history=99&amp;topic=71"/);
 });
 
 test("A live delivery keeps the anchor if the reader leaves the bottom while it is in flight", async () => {

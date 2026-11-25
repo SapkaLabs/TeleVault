@@ -968,9 +968,16 @@ internal sealed partial class ArchiveOperations
             }
             else
                 RequireReaderAccount(db, scope);
-            return terms.Length == 0
-                ? new ReaderSearchResult(scope.AccountId, [], [], 0, 0, null, null)
-                : _database.Search(db, scope, effective, terms);
+            if (terms.Length == 0)
+                return new ReaderSearchResult(scope.AccountId, [], [], 0, 0, null, null);
+            var results = _database.Search(db, scope, effective, terms);
+            var topics = ReadSourceTopics(db, scope,
+                results.Messages.Select(item => item.Anchor).Concat(results.Transcripts?.Select(item => item.Anchor) ?? []));
+            return results with
+            {
+                Messages = results.Messages.Select(item => item with { Topic = topics.GetValueOrDefault(item.Anchor) }).ToArray(),
+                Transcripts = results.Transcripts?.Select(item => item with { Topic = topics.GetValueOrDefault(item.Anchor) }).ToArray(),
+            };
         });
     }
 

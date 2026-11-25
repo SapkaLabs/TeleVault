@@ -1830,6 +1830,7 @@ public sealed class ApplicationIsolationTests
         var hit = hits.Transcripts!.Single();
         Assert.AreEqual(anchor, hit.Anchor);
         Assert.AreEqual(recording.Value, hit.Recording);
+        Assert.IsNull(hit.Topic);
         Assert.AreEqual(0, fixture.Reader.Search(principal, scope, new("workshop")).TranscriptCount);
         Assert.AreEqual(0, fixture.Reader.Search(foreign, fixture.Second.Scope, new("acoustic")).TranscriptCount);
         Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.Transcript(foreign, scope, anchor, recording, null));
@@ -2140,6 +2141,12 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(2, search.MessageCount);
         Assert.AreEqual(0, search.ChatCount);
         Assert.IsTrue(search.Messages.Any(hit => hit.Deleted && hit.Anchor.Message == 19));
+        var acrossAccount = fixture.Reader.Search(owner, scope, new("proof"));
+        var named = acrossAccount.Messages.Single(hit => hit.Anchor == new ReaderAnchor(chat, 19));
+        Assert.IsTrue(named.Deleted);
+        Assert.AreEqual(71, named.Topic);
+        var generalHit = acrossAccount.Messages.Single(hit => hit.Anchor == new ReaderAnchor(chat, 18));
+        Assert.AreEqual(1, generalHit.Topic);
         Assert.AreEqual(1, fixture.Reader.Search(owner, scope, new("proof", chat, Topic: 1)).MessageCount);
         var general = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest, Topic: 1));
         Assert.AreEqual(1, general.Topic);
@@ -2154,6 +2161,17 @@ public sealed class ApplicationIsolationTests
             capture, recording, Guid.NewGuid(), null, transcript));
         Assert.AreEqual(1, fixture.Reader.Search(owner, scope, new("forum audio", chat, Topic: 1)).TranscriptCount);
         Assert.AreEqual(0, fixture.Reader.Search(owner, scope, new("forum audio", chat, Topic: 71)).TranscriptCount);
+        var transcriptHit = fixture.Reader.Search(owner, scope, new("forum audio")).Transcripts!.Single();
+        Assert.AreEqual(recording.Value, transcriptHit.Recording);
+        Assert.AreEqual(1, transcriptHit.Topic);
+        foreach (long? filter in new long?[] { null, chat })
+        {
+            var changes = fixture.Reader.Changes(owner, scope, new(filter));
+            var removed = changes.Items.Single(item => item.Cursor.Kind == ReaderChangeKind.Deletion);
+            var published = changes.Items.Single(item => item.Cursor.Kind == ReaderChangeKind.Transcript);
+            Assert.AreEqual(71, removed.Topic);
+            Assert.AreEqual(1, published.Topic);
+        }
         CollectionAssert.AreEqual(new[] { 3 }, fixture.Reader.Calendar(owner, scope, chat, new(2030, 3, 1), TimeZoneInfo.Utc, 1).ActiveDays.ToArray());
         Assert.AreEqual(new ReaderTelegramLinkTarget(chat, 18, 1), fixture.Reader.ResolveMessageLink(owner, scope,
             new TelegramMessageLink.Channel(411, 18), chat, 1));

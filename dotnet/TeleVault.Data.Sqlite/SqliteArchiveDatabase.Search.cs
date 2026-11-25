@@ -140,13 +140,13 @@ internal sealed partial class SqliteArchiveDatabase
                 AND observation.AccountId = media.AccountId AND observation.Id = media.ObservationId
             JOIN Message AS message ON message.WorkspaceId = observation.WorkspaceId
                 AND message.AccountId = observation.AccountId AND message.Id = observation.MessageId
-            LEFT JOIN CurrentConversation AS current ON $topic IS NOT NULL AND observation.TopicId IS NULL
+            LEFT JOIN CurrentConversation AS current ON $topic IS NOT NULL
                 AND current.WorkspaceId = message.WorkspaceId
                 AND current.AccountId = message.AccountId AND current.MessageId = message.Id
             JOIN Peer AS peer ON peer.WorkspaceId = message.WorkspaceId AND peer.AccountId = message.AccountId AND peer.Id = message.PeerId
             WHERE ArchivedTranscriptIndex MATCH $term AND transcript.WorkspaceId = $workspace AND transcript.AccountId = $account
                 AND ($peer IS NULL OR peer.Id = $peer)
-                AND ($topic IS NULL OR COALESCE(observation.TopicId, current.TopicId, $general) = $topic)
+                AND ($topic IS NULL OR COALESCE(current.TopicId, observation.TopicId, $general) = $topic)
                 AND NOT EXISTS (SELECT 1 FROM ArchivedTranscript AS newer WHERE newer.WorkspaceId = transcript.WorkspaceId
                     AND newer.AccountId = transcript.AccountId AND newer.MediaId = transcript.MediaId AND newer.Id > transcript.Id)
             """;
