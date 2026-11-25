@@ -2,35 +2,6 @@ import { keyOf, type Anchor, type Timeline, type TimelinePage } from "./reader-a
 
 export type TimelineLoadMode = "replace" | "before" | "after" | "refresh";
 
-export function timelineRequests() {
-  let active: AbortController | null = null;
-  let refreshQueued = false;
-
-  return {
-    begin() {
-      active?.abort();
-      active = new AbortController();
-      return active.signal;
-    },
-    finish(signal: AbortSignal) {
-      if (active?.signal !== signal) return false;
-      active = null;
-      return true;
-    },
-    queueRefresh() { refreshQueued = true; },
-    takeRefresh() {
-      if (active || !refreshQueued) return false;
-      refreshQueued = false;
-      return true;
-    },
-    close() {
-      active?.abort();
-      active = null;
-      refreshQueued = false;
-    },
-  };
-}
-
 type Viewport = Pick<HTMLElement, "clientHeight" | "scrollHeight" | "scrollTop">;
 
 export function atTimelineBottom(viewport: Viewport) {

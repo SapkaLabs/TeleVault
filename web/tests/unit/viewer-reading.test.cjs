@@ -14,6 +14,8 @@ const logic = build({
       export * from "./display-time";
       export * from "./timeline-groups";
       export * from "./timeline-delivery";
+      export * from "./reader-requests";
+      export * from "./search-results";
       export * from "./message-link";
       export * from "./reader-route";
       export * from "./rich-text";
@@ -107,8 +109,8 @@ test("An older page still admits that new arrivals are waiting beyond the loaded
 });
 
 test("Live commits wait for a selected timeline jump and coalesce into one refresh", async () => {
-  const { timelineRequests } = await logic;
-  const requests = timelineRequests();
+  const { readerRequests } = await logic;
+  const requests = readerRequests();
   const jump = requests.begin();
   for (let event = 0; event < 3; event++) {
     requests.queueRefresh();
@@ -128,8 +130,8 @@ test("Live commits wait for a selected timeline jump and coalesce into one refre
 });
 
 test("A newer intentional request supersedes an old one and closing clears queued updates", async () => {
-  const { timelineRequests } = await logic;
-  const requests = timelineRequests();
+  const { readerRequests } = await logic;
+  const requests = readerRequests();
   const old = requests.begin();
   requests.queueRefresh();
   const selected = requests.begin();
@@ -145,6 +147,32 @@ test("A newer intentional request supersedes an old one and closing clears queue
   const reopened = requests.begin();
   assert.equal(reopened.aborted, false);
   assert.equal(requests.finish(reopened), true);
+});
+
+test("Refreshing a paged search rebuilds the loaded sections from the first results and their new cursors", async () => {
+  const { refreshSearchResults } = await logic;
+  const message = (key, text) => ({ key, text });
+  const transcript = (key, excerpt) => ({ key, excerpt });
+  const page = (options = {}) => ({ account: 2, chats: [], chat_count: 0, chat_next: null, messages: [], message_count: 0, next: null,
+    transcripts: [], transcript_count: 0, transcript_next: null, ...options });
+  const previous = page({ messages: [message(9, "Old match"), message(8, "Older"), message(6, "Still matches")],
+    chats: [{ id: 2, name: "Original name" }], transcripts: [transcript(61, "Previous"), transcript(60, "Stale")] });
+  const first = page({ messages: [message(10, "New match"), message(8, "Updated")], message_count: 3, next: 8,
+    chats: [{ id: 2, name: "Renamed" }], chat_count: 1, transcripts: [transcript(62, "New text")], transcript_count: 2, transcript_next: 62 });
+  const requests = [];
+  const result = await refreshSearchResults(async request => {
+    requests.push(request);
+    if (request.kind === "first") return first;
+    if (request.kind === "messages") return page({ ...first, messages: [message(6, "Still matches")], next: null });
+    return page({ ...first, transcripts: [transcript(61, "Previous")], transcript_next: null });
+  }, previous);
+
+  assert.deepEqual(requests, [{ kind: "first" }, { kind: "messages", after: 8 }, { kind: "transcripts", after: 62 }]);
+  assert.deepEqual(result.messages, [message(10, "New match"), message(8, "Updated"), message(6, "Still matches")]);
+  assert.deepEqual(result.chats, [{ id: 2, name: "Renamed" }]);
+  assert.deepEqual(result.transcripts, [transcript(62, "New text"), transcript(61, "Previous")]);
+  assert.equal(result.next, null);
+  assert.equal(result.transcript_next, null);
 });
 
 test("A local wallpaper uses raster bytes, theme contrast, preview actions and a plain reset", async () => {

@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { resolveTelegramLink, searchArchive, type Anchor, type Hit, type SearchResult, type TranscriptHit } from "./reader-api";
 import { useDisplayTime } from "./display-time";
 import { isSearchTag, type TagScope, type TagSearch } from "./search-tag";
+import { readerRequests } from "./reader-requests";
+import { mergeSearchPage, refreshSearchResults, type SearchPage } from "./search-results";
 
 const matchCount = (count: number) => count > 1000 ? "1,000+" : count.toLocaleString();
 const looksLikeLink = (value: string) => /^(?:https?:\/\/)?(?:t\.me|telegram\.me)\//i.test(value);
 const tagScopes: ReadonlyArray<{ scope: TagScope; label: string }> = [
   { scope: "chat", label: "This chat" }, { scope: "mine", label: "My messages" }, { scope: "all", label: "All chats" },
 ];
-type Query = { text: string; chat: ChatScope["chat"] | null; after: number | null; chatAfter: ChatScope["chat"] | null; transcriptAfter?: number };
+type Query = { text: string; chat: ChatScope["chat"] | null };
 
 export function ArchiveSearch({ grant, account, chat, initialScope, tick, active, lock, open, openChat, openAnchor, openRecording, back, tag, openTag, topic }: {
   grant: BrowserGrant; account: ChatScope["account"]; chat: ChatScope["chat"] | null; initialScope: boolean;
@@ -24,15 +26,31 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
   const { dateTime } = useDisplayTime();
   const [text, setText] = useState("");
   const [query, setQuery] = useState<Query | null>(() => tag
-    ? { text: tag.token, chat: tag.scope === "chat" ? chat : null, after: null, chatAfter: null } : null);
+    ? { text: tag.token, chat: tag.scope === "chat" ? chat : null } : null);
   const [results, setResults] = useState<SearchResult | null>(null);
   const [linked, setLinked] = useState<Anchor | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [requests] = useState(readerRequests);
+  const [completed, setCompleted] = useState(0);
+  const observedTick = useRef(tick);
+  const currentResults = useRef<SearchResult | null>(null);
+  const action = useRef<((page: SearchPage, refresh?: boolean) => Promise<void>) | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const resultsPanel = useRef<HTMLElement>(null);
   const debounce = useRef<number | undefined>(undefined);
+  const publish = useCallback((value: SearchResult | null) => {
+    currentResults.current = value;
+    setResults(value);
+  }, []);
+
+  function clearResults() {
+    requests.close();
+    action.current = null;
+    publish(null);
+    setLinked(null);
+  }
   useEffect(() => { if (active) (input.current ?? heading.current)?.focus({ preventScroll: true }); }, [active]);
 
   useEffect(() => {
@@ -41,71 +59,74 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     const scope = initialScope ? chat : null;
     if (!term) {
       setQuery(null);
-      setResults(null);
+      publish(null);
       setError("");
       setBusy(false);
       return;
     }
     debounce.current = window.setTimeout(() => {
       setQuery(current => current?.text === term && current.chat === scope
-        ? current : { text: term, chat: scope, after: null, chatAfter: null });
+        ? current : { text: term, chat: scope });
     }, 250);
     return () => window.clearTimeout(debounce.current);
-  }, [active, chat, initialScope, text, tag]);
+  }, [active, chat, initialScope, text, tag, publish]);
 
   useEffect(() => {
     if (!query || !active) return;
-    const controller = new AbortController();
-    setBusy(true);
-    setError("");
-    setLinked(null);
-    if (looksLikeLink(query.text)) {
-      void resolveTelegramLink(grant, account, query.text, controller.signal, query.chat ?? undefined,
-        query.chat === null ? undefined : topic).then(anchor => {
-        if (controller.signal.aborted) return;
-        setLinked(anchor);
-      }).catch((failure: unknown) => {
-        if (controller.signal.aborted) return;
-        if (failure instanceof HttpError && failure.status === 401) lock();
-        else if (failure instanceof HttpError && failure.status === 400) setError("Enter a valid Telegram message link.");
-        else if (failure instanceof HttpError && failure.status === 404) setError("This message is unavailable in the current archive.");
-        else setError("Could not look up this Telegram link.");
-      }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
-      return () => controller.abort();
-    }
-    void searchArchive(grant, account, query.text, query.chat, query.after, query.chatAfter, controller.signal, tag?.scope,
-      query.transcriptAfter, query.chat === null ? undefined : topic).then(result => {
-      if (controller.signal.aborted || result.account !== account) return;
-      setResults(current => {
-        if (!current) return result;
-        if (query.after !== null) return {
-          ...result, chats: current.chats, chat_next: current.chat_next,
-          transcripts: current.transcripts, transcript_next: current.transcript_next,
-          messages: [...current.messages.filter(hit => !result.messages.some(item => item.key === hit.key)), ...result.messages],
-        };
-        if (query.chatAfter !== null) return {
-          ...result, messages: current.messages, next: current.next,
-          transcripts: current.transcripts, transcript_next: current.transcript_next,
-          chats: [...current.chats.filter(chat => !result.chats.some(item => item.id === chat.id)), ...result.chats],
-        };
-        if (query.transcriptAfter !== undefined) {
-          const next = result.transcripts ?? [];
-          const keys = new Set(next.map(item => item.key));
-          return {
-            ...result, messages: current.messages, next: current.next, chats: current.chats, chat_next: current.chat_next,
-            transcripts: [...(current.transcripts ?? []).filter(item => !keys.has(item.key)), ...next],
-          };
+    const { text: term, chat: filter } = query;
+    const inTopic = filter === null ? undefined : topic;
+    const link = looksLikeLink(term);
+    async function read(page: SearchPage, refresh = false) {
+      const signal = requests.begin();
+      setBusy(true);
+      setError("");
+      try {
+        if (link) {
+          const anchor = await resolveTelegramLink(grant, account, term, signal, filter ?? undefined, inTopic);
+          if (!signal.aborted) setLinked(anchor);
+          return;
         }
+        const previous = currentResults.current;
+        const result = refresh ? await refreshSearchResults(load, previous) : mergeSearchPage(previous, await load(page), page);
+        if (!signal.aborted) publish(result);
+      } catch (failure) {
+        if (signal.aborted) return;
+        if (failure instanceof HttpError && failure.status === 401) { lock(); return; }
+        if (link) {
+          setLinked(null);
+          setError(failure instanceof HttpError && failure.status === 400 ? "Enter a valid Telegram message link."
+            : failure instanceof HttpError && failure.status === 404 ? "This message is unavailable in the current archive."
+            : "Could not look up this Telegram link.");
+        } else setError(failure instanceof HttpError && failure.status === 503 ? "Archive search is currently unavailable." : "Search failed. Try again.");
+      } finally {
+        if (requests.finish(signal)) {
+          setBusy(false);
+          setCompleted(value => value + 1);
+        }
+      }
+
+      async function load(request: SearchPage) {
+        signal.throwIfAborted();
+        const result = await searchArchive(grant, account, term, filter,
+          request.kind === "messages" ? request.after : null, request.kind === "chats" ? request.after : null, signal,
+          tag?.scope, request.kind === "transcripts" ? request.after : undefined, inTopic);
+        if (result.account !== account) throw new Error("Unexpected archive search scope.");
         return result;
-      });
-    }).catch((failure: unknown) => {
-      if (controller.signal.aborted) return;
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else if (failure instanceof HttpError && failure.status === 503) setError("Archive search is currently unavailable.");
-      else setError("Search failed. Try again.");
-    }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
-    return () => controller.abort();
-  }, [account, grant, lock, query, tick, active, tag?.scope, topic]);
+      }
+    }
+
+    action.current = read;
+    void read({ kind: "first" }, currentResults.current !== null);
+    return () => { action.current = null; requests.close(); };
+  }, [account, grant, lock, query, active, tag?.scope, topic, publish, requests]);
+
+  useEffect(() => {
+    if (observedTick.current !== tick) {
+      observedTick.current = tick;
+      if (active && query) requests.queueRefresh();
+    }
+    if (active && action.current && requests.takeRefresh()) void action.current({ kind: "first" }, true);
+  }, [active, query, tick, completed, requests]);
 
   return <section className="search-panel" aria-label="Search results" ref={resultsPanel} onKeyDown={event => {
     if (event.key === "Escape") {
@@ -132,14 +153,13 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
       const term = text.trim();
       if (!term) return;
       window.clearTimeout(debounce.current);
-      setResults(null);
-      setQuery({ text: term, chat: initialScope ? chat : null, after: null, chatAfter: null });
+      clearResults();
+      setQuery({ text: term, chat: initialScope ? chat : null });
     }}>
       <label>Search words or paste a Telegram link<input ref={input} value={text} maxLength={512} onChange={event => {
         setText(event.currentTarget.value);
         setQuery(null);
-        setResults(null);
-        setLinked(null);
+        clearResults();
         setError("");
         setBusy(false);
       }} required /></label>
@@ -159,7 +179,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
             onClick={() => openChat(item.id)}>{item.name}</button>
         </li>)}</ul>
         {results.chat_next !== null && query && <button className="quiet" disabled={busy}
-          onClick={() => setQuery({ text: query.text, chat: query.chat, after: null, chatAfter: results.chat_next })}>More chat names</button>}
+          onClick={() => { if (results.chat_next !== null) void action.current?.({ kind: "chats", after: results.chat_next }); }}>More chat names</button>}
       </>}
       <h2>Messages <small>{matchCount(results.message_count)}</small></h2>
       {results.message_count === 0 && <p className="note">No matching messages.</p>}
@@ -172,7 +192,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
         </button>
       </li>)}</ul>
       {results.next !== null && query && <button className="quiet" disabled={busy}
-        onClick={() => setQuery({ text: query.text, chat: query.chat, after: results.next, chatAfter: null })}>More message results</button>}
+        onClick={() => { if (results.next !== null) void action.current?.({ kind: "messages", after: results.next }); }}>More message results</button>}
       {!tag && <>
         <h2>Transcripts <small>{matchCount(results.transcript_count ?? 0)}</small></h2>
         {!results.transcript_count && <p className="note">No matching transcripts.</p>}
@@ -182,9 +202,8 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
             <span>{item.excerpt}</span>
           </button>
         </li>)}</ul>
-        {query && results.transcript_next != null && <button className="quiet" disabled={busy} onClick={() => setQuery({
-          text: query.text, chat: query.chat, after: null, chatAfter: null, transcriptAfter: results.transcript_next ?? undefined,
-        })}>More transcript results</button>}
+        {query && results.transcript_next != null && <button className="quiet" disabled={busy}
+          onClick={() => { if (results.transcript_next != null) void action.current?.({ kind: "transcripts", after: results.transcript_next }); }}>More transcript results</button>}
       </>}
     </>}
   </section>;

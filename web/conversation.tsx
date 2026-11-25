@@ -9,7 +9,8 @@ import { ChatMedia } from "./shared-media";
 import { lightboxQueue, MediaLightbox, type LightboxSelection } from "./media-lightbox";
 import { useDisplayTime } from "./display-time";
 import { albumReactionRows, groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
-import { atTimelineBottom, canFollowNewest, deliverTimeline, timelineRequests, unseenLabel, type TimelineLoadMode } from "./timeline-delivery";
+import { atTimelineBottom, canFollowNewest, deliverTimeline, unseenLabel, type TimelineLoadMode } from "./timeline-delivery";
+import { readerRequests } from "./reader-requests";
 import { adjacentMessage, MessageInfoPanel } from "./message-information";
 import { RichText, type TagLink } from "./rich-text";
 import { EditMarker } from "./edit-marker";
@@ -88,7 +89,7 @@ export function Conversation({
   const [failure, setFailure] = useState<TimelineFailure | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(message === undefined ? [] : [keyOf({ chat: scope.chat, message })]));
-  const [requests] = useState(timelineRequests);
+  const [requests] = useState(readerRequests);
   const [completed, setCompleted] = useState(0);
   const stateRef = useRef<Timeline | null>(null);
   const observedSequence = useRef(sequence);
