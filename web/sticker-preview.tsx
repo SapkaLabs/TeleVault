@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type AnimationItem } from "lottie-web";
 import { type Media } from "./reader-api";
 import { animationBudget, decodeSticker, stickerFormat, wantsAnimation, type AnimationChoice } from "./sticker-animation";
+import { observeMediaVisibility, videoPlayback, type VideoPlaybackFailure } from "./media-playback";
 
 const stickers = animationBudget(4);
 
@@ -14,10 +15,13 @@ export function StickerPreview({ item, label, source }: { item: Media; label: st
   const [choice, setChoice] = useState<AnimationChoice>("system");
   const [reduced, setReduced] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [visibility, setVisibility] = useState({ onScreen: false, viewed: false });
-  const [error, setError] = useState(false);
+  const [assetError, setError] = useState(false);
+  const [failure, setFailure] = useState<VideoPlaybackFailure | null>(null);
+  const playback = useMemo(() => videoPlayback(setFailure), []);
+  const error = assetError || failure === "unavailable";
   const [animation, setAnimation] = useState<AnimationItem | null>(null);
   const moving = format === "tgs" || format === "video";
-  const eligible = moving && !error && wantsAnimation(visibility.onScreen, reduced, choice);
+  const eligible = moving && !error && failure !== "blocked" && wantsAnimation(visibility.onScreen, reduced, choice);
   const playing = useSyncExternalStore(stickers.subscribe, () => stickers.active(ticket), () => false);
 
   useEffect(() => {
@@ -26,18 +30,16 @@ export function StickerPreview({ item, label, source }: { item: Media; label: st
     const preference = matchMedia("(prefers-reduced-motion: reduce)");
     const update = () => setReduced(preference.matches);
     preference.addEventListener("change", update);
-    const observer = new IntersectionObserver(([entry]) => {
-      const onScreen = entry?.isIntersecting === true;
+    const disconnect = observeMediaVisibility(element, onScreen => {
       setVisibility(previous => ({ onScreen, viewed: previous.viewed || onScreen }));
-    }, { threshold: 0.2 });
-    observer.observe(element);
-    return () => { observer.disconnect(); preference.removeEventListener("change", update); };
+    });
+    return () => { disconnect(); preference.removeEventListener("change", update); };
   }, [moving]);
 
   useEffect(() => {
     stickers.update(ticket, eligible);
-    return () => stickers.update(ticket, false);
   }, [ticket, eligible]);
+  useEffect(() => () => stickers.update(ticket, false), [ticket]);
 
   useEffect(() => {
     if (format !== "tgs" || !visibility.viewed || !canvas.current || error) return;
@@ -62,20 +64,40 @@ export function StickerPreview({ item, label, source }: { item: Media; label: st
     return () => { operation.abort(); player?.destroy(); };
   }, [format, source, visibility.viewed, error]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const clip = video.current;
-    if (playing) {
+    if (playing && eligible) {
       animation?.play();
-      if (clip) void clip.play().catch((failure: unknown) => {
-        if (clip.isConnected && (!(failure instanceof DOMException) || failure.name !== "AbortError")) setError(true);
-      });
+      if (clip) void playback.play(clip);
     } else {
       animation?.pause();
-      clip?.pause();
+      playback.stop(clip);
     }
-  }, [playing, animation, visibility.viewed]);
+  }, [playing, eligible, animation, visibility.viewed, playback]);
 
-  const automatic = choice === "system" && !reduced || choice === "play";
+  useEffect(() => {
+    const clip = video.current;
+    return () => playback.stop(clip);
+  }, [playback, source]);
+
+  const automatic = failure !== "blocked" && (choice === "system" && !reduced || choice === "play");
+  function toggleAnimation() {
+    const clip = video.current;
+    if (automatic) {
+      setChoice("pause");
+      stickers.update(ticket, false);
+      animation?.pause();
+      playback.stop(clip);
+      return;
+    }
+    setChoice("play");
+    setFailure(null);
+    if (clip && visibility.onScreen) {
+      // Keep the play request inside the user's activation and acquire a slot first.
+      stickers.update(ticket, true);
+      if (stickers.active(ticket)) void playback.play(clip);
+    }
+  }
   return <div className="sticker-preview" ref={frame} role="group" aria-label={label}>
     {format === "unsupported" || error ? <p className="note" role="status">Sticker preview unavailable.</p>
       : format === "image" ? <img src={source} alt={label} loading="lazy" onError={() => setError(true)} />
@@ -83,7 +105,7 @@ export function StickerPreview({ item, label, source }: { item: Media; label: st
           ? <video ref={video} src={visibility.viewed ? source : undefined} aria-label={label} playsInline muted loop
             preload="metadata" onError={() => setError(true)} />
           : <div className="sticker-canvas" ref={canvas} role="img" aria-label={label} />}
-    {moving && !error && <button type="button" className="quiet" onClick={() => setChoice(automatic ? "pause" : "play")}>
+    {moving && !error && <button type="button" className="quiet" onClick={toggleAnimation}>
       {automatic ? "Pause sticker" : "Play sticker"}
     </button>}
   </div>;

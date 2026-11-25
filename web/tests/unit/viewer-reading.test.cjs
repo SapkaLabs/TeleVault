@@ -25,6 +25,7 @@ const logic = build({
       export * from "./rich-text";
       export * from "./edit-marker";
       export * from "./inline-media";
+      export * from "./media-playback";
       export * from "./message-card";
       export * from "./chat-calendar";
       export * from "./reader-context";
@@ -943,6 +944,63 @@ test("Message details keep deleted provenance and select adjacent scoped message
   assert.doesNotMatch(metadataOnly, /Show in folder|Copy archive path|Open on desktop/);
 });
 
+test("Animation visibility excludes hidden tabs and barely visible previews", async () => {
+  const { observeMediaVisibility } = await logic;
+  let visible, notify, disconnected = false;
+  const page = {
+    hidden: false,
+    addEventListener: (name, callback) => { assert.equal(name, "visibilitychange"); notify = callback; },
+    removeEventListener: (name, callback) => { assert.equal(name, "visibilitychange"); assert.equal(callback, notify); notify = undefined; },
+  };
+  const frame = { ownerDocument: page };
+  class Observer {
+    constructor(callback, options) { visible = callback; assert.equal(options.threshold, 0.2); }
+    observe(element) { assert.equal(element, frame); }
+    disconnect() { disconnected = true; }
+  }
+  const reports = [];
+  const stop = observeMediaVisibility(frame, state => reports.push(state), Observer);
+  visible([{ isIntersecting: true, intersectionRatio: 0.1 }]);
+  visible([{ isIntersecting: true, intersectionRatio: 0.5 }]);
+  page.hidden = true;
+  notify();
+  visible([{ isIntersecting: false, intersectionRatio: 0 }]);
+  page.hidden = false;
+  notify();
+  visible([{ isIntersecting: true, intersectionRatio: 0.8 }]);
+  stop();
+  visible([{ isIntersecting: false, intersectionRatio: 0 }]);
+  assert.deepEqual(reports, [false, true, false, false, false, true]);
+  assert.equal(disconnected, true);
+  assert.equal(notify, undefined);
+});
+
+test("Denied autoplay can be retried, while unsupported and stale video requests are handled separately", async () => {
+  const { videoPlayback } = await logic;
+  const reports = [];
+  const playback = videoPlayback(failure => reports.push(failure));
+  const clip = { paused: true, pause() { this.paused = true; },
+    async play() { throw new DOMException("Synthetic autoplay policy", "NotAllowedError"); } };
+  await playback.play(clip);
+  assert.deepEqual(reports, ["blocked"]);
+  clip.play = async () => { clip.paused = false; };
+  await playback.play(clip);
+  assert.deepEqual(reports, ["blocked", null]);
+  playback.stop(clip);
+  clip.play = async () => { throw new DOMException("Synthetic codec failure", "NotSupportedError"); };
+  await playback.play(clip);
+  assert.deepEqual(reports, ["blocked", null, "unavailable"]);
+  let reject;
+  clip.play = () => new Promise((_, fail) => { reject = fail; });
+  const stale = playback.play(clip);
+  playback.stop(clip);
+  reject(new DOMException("Synthetic late failure", "NotSupportedError"));
+  await stale;
+  clip.play = async () => { throw new DOMException("Synthetic cancellation", "AbortError"); };
+  await playback.play(clip);
+  assert.deepEqual(reports, ["blocked", null, "unavailable"]);
+});
+
 test("Sticker playback caps visible animations and validates bounded local TGS input", async () => {
   const { animationBudget, decodeSticker, inlineStickerAnimation, MediaList, stickerFormat, wantsAnimation } = await logic;
   const pool = animationBudget(4);
@@ -1541,7 +1599,7 @@ test("Round video releases playback out of view and restarts muted, with a fresh
   state = updateInlineMotion(state, { kind: "visibility", visible: true });
   assert.equal(inlineMediaShouldPlay(true, false, state), true);
   assert.equal(state.muted, true);
-  state = updateInlineMotion(state, { kind: "sound" });
+  state = updateInlineMotion(state, { kind: "mute", muted: false });
   assert.equal(state.muted, false);
   state = updateInlineMotion(state, { kind: "play" });
   assert.equal(inlineMediaShouldPlay(true, true, state), true);
