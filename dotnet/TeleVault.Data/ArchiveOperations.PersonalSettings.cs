@@ -22,11 +22,18 @@ internal sealed partial class ArchiveOperations
     public void WriteNotifications(long workspace, long user, bool enabled) => Write(db =>
         EnsurePersonalSettings(db, new(workspace), new(user)).Notifications = enabled);
 
-    public bool ReadStatisticsMenuHidden(long workspace, long user) => _database.Read(db =>
-        PersonalSettings(db, new(workspace), new(user)).Select(row => row.StatisticsMenuHidden).SingleOrDefault());
+    public ReaderStatisticsPreference ReadStatisticsPreference(long workspace, long user) => _database.Read(db =>
+        PersonalSettings(db, new(workspace), new(user))
+            .Select(row => new ReaderStatisticsPreference(row.StatisticsMenuHidden, row.StatisticsRefreshMinutes)).SingleOrDefault() ?? new());
 
-    public void WriteStatisticsMenuHidden(long workspace, long user, bool hidden) => Write(db =>
-        EnsurePersonalSettings(db, new(workspace), new(user)).StatisticsMenuHidden = hidden);
+    public void WriteStatisticsPreference(long workspace, long user, ReaderStatisticsPreferenceChange value) => Write(db =>
+    {
+        var row = EnsurePersonalSettings(db, new(workspace), new(user));
+        if (value.HideMenu is { } hidden)
+            row.StatisticsMenuHidden = hidden;
+        if (value.RefreshMinutes is { } minutes)
+            row.StatisticsRefreshMinutes = minutes;
+    });
 
     private static ReaderPersonalSettings EnsurePersonalSettings(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user) =>
         PersonalSettings(db, workspace, user).SingleOrDefault() ??

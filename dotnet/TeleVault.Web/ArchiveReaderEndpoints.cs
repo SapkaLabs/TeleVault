@@ -43,14 +43,14 @@ internal static class ArchiveReaderEndpoints
         }).WithName("SetReaderNotifications").WithSummary("Change opt-in for browser archive notifications");
 
         reader.MapGet("/statistics-preference", (HttpRequest request) => Read(access, request, operations.ReadStatisticsPreference))
-            .WithName("ReadStatisticsMenuPreference").WithSummary("Read personal visibility of the Viewer statistics menu");
+            .WithName("ReadStatisticsMenuPreference").WithSummary("Read personal menu visibility and refresh interval for Viewer statistics");
         reader.MapPut("/statistics-preference", async (HttpRequest request, CancellationToken cancellation) =>
         {
             var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
-            var value = await BrowserAccessEndpoints.ReadBodyAsync<ReaderStatisticsPreference>(request, cancellation);
+            var value = await BrowserAccessEndpoints.ReadBodyAsync<ReaderStatisticsPreferenceChange>(request, cancellation);
             operations.SetStatisticsPreference(principal, value);
             return TypedResults.NoContent();
-        }).WithName("SetStatisticsMenuPreference").WithSummary("Show or hide the Viewer statistics menu for this reader");
+        }).WithName("SetStatisticsMenuPreference").WithSummary("Set the Viewer statistics menu visibility or refresh interval for this reader");
 
         reader.MapGet("/dashboard", (HttpRequest request, CancellationToken cancellation) =>
         {

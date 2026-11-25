@@ -76,6 +76,34 @@ public sealed class SqliteArchiveMetadataTests
     }
 
     [TestMethod]
+    public void StatisticsRefreshMigrationPreservesExistingPersonalSettings()
+    {
+        using var temporary = new TemporaryArchive();
+        File.WriteAllText(Path.Combine(temporary.Root, "store.id"), temporary.Identity.Value);
+        using (var connection = OpenDatabase(temporary))
+        using (var db = SqliteArchiveDatabase.Context(connection))
+        {
+            db.GetService<IMigrator>().Migrate("20261124233503_StatisticsMenuPreference");
+            db.Add(new ArchiveStore { Identity = temporary.Identity });
+            db.SaveChanges();
+            db.Database.ExecuteSqlRaw("""
+                INSERT INTO ReaderPersonalSettings (WorkspaceId, UserId, Wallpaper, Notifications, StatisticsMenuHidden)
+                VALUES (1, 1, 0, 1, 1)
+                """);
+        }
+
+        using (var upgraded = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false))
+        {
+            Assert.AreEqual(new ReaderStatisticsPreference(true, 0), upgraded.ReadStatisticsPreference(1, 1));
+            Assert.IsTrue(upgraded.ReadNotifications(1, 1));
+            upgraded.WriteStatisticsPreference(1, 1, new(RefreshMinutes: 15));
+        }
+
+        using var reopened = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false);
+        Assert.AreEqual(new ReaderStatisticsPreference(true, 15), reopened.ReadStatisticsPreference(1, 1));
+    }
+
+    [TestMethod]
     public void RefusesFutureSchemaWithoutChangingDatabase()
     {
         using var temporary = new TemporaryArchive();

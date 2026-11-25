@@ -299,13 +299,19 @@ export const loadWallpaper = (grant: BrowserGrant, signal?: AbortSignal) =>
 export const loadNotifications = (grant: BrowserGrant, signal?: AbortSignal) =>
   load(notificationPreference, grant, `${base}/notifications`, signal);
 
-const statisticsPreference = z.object({ hide_menu: z.boolean() });
-export const loadStatisticsPreference = (grant: BrowserGrant, signal: AbortSignal) =>
-  load(statisticsPreference, grant, `${base}/statistics-preference`, signal);
+export const statisticsRefreshMinutes = z.union([z.literal(0), z.literal(5), z.literal(15), z.literal(30)]);
+export type StatisticsRefreshMinutes = z.infer<typeof statisticsRefreshMinutes>;
+const statisticsPreference = z.object({ hide_menu: z.boolean(), refresh_minutes: z.optional(statisticsRefreshMinutes) });
+export type StatisticsPreference = Required<z.infer<typeof statisticsPreference>>;
+
+export async function loadStatisticsPreference(grant: BrowserGrant, signal: AbortSignal): Promise<StatisticsPreference> {
+  const preference = await load(statisticsPreference, grant, `${base}/statistics-preference`, signal);
+  return { ...preference, refresh_minutes: preference.refresh_minutes ?? 0 };
+}
 
 export function writeReaderPersonalSetting(grant: BrowserGrant,
   change: { kind: "wallpaper"; value: Wallpaper } | { kind: "notifications"; value: NotificationPreference } |
-    { kind: "statistics-preference"; value: z.infer<typeof statisticsPreference> }) {
+    { kind: "statistics-preference"; value: Partial<StatisticsPreference> }) {
   return request(`${base}/${change.kind}`, {
     method: "PUT", headers: { ...auth(grant), "Content-Type": "application/json" }, body: JSON.stringify(change.value),
   });

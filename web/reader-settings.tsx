@@ -2,7 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { activateModal, cancelModal, handleModalKeys } from "./viewer-keys";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant } from "./protocol";
-import { loadPreferences, loadSqliteRuntime, loadStorage, savePreference, theme, writeReaderPersonalSetting, type Preferences, type SqliteRuntime, type Storage } from "./reader-api";
+import { loadPreferences, loadSqliteRuntime, loadStorage, savePreference, statisticsRefreshMinutes, theme, writeReaderPersonalSetting,
+  type Preferences, type SqliteRuntime, type StatisticsPreference, type Storage } from "./reader-api";
 import { formattedBytes } from "./format-bytes";
 
 export function ReaderSettingsDialog({ title, close, trigger, children }: {
@@ -60,8 +61,9 @@ export function ThemeControl({ grant, preferences, onPreference, lock }: {
 }
 
 
-export function ArchiveStorage({ grant, sequence, lock, hideStatistics, onStatisticsPreference }: {
-  grant: BrowserGrant; sequence?: number; lock: () => void; hideStatistics: boolean | null; onStatisticsPreference: (hidden: boolean) => void;
+export function ArchiveStorage({ grant, sequence, lock, statistics, onStatisticsPreference }: {
+  grant: BrowserGrant; sequence?: number; lock: () => void; statistics: StatisticsPreference;
+  onStatisticsPreference: (value: Partial<StatisticsPreference>) => void;
 }) {
   const { dateTime } = useDisplayTime();
   const [storage, setStorage] = useState<Storage | null>(null);
@@ -85,12 +87,12 @@ export function ArchiveStorage({ grant, sequence, lock, hideStatistics, onStatis
   const [preferenceSaving, setPreferenceSaving] = useState(false);
   const [preferenceError, setPreferenceError] = useState(false);
 
-  async function changeStatisticsPreference(hidden: boolean) {
+  async function changeStatisticsPreference(value: Partial<StatisticsPreference>) {
     setPreferenceError(false);
     setPreferenceSaving(true);
     try {
-      await writeReaderPersonalSetting(grant, { kind: "statistics-preference", value: { hide_menu: hidden } });
-      onStatisticsPreference(hidden);
+      await writeReaderPersonalSetting(grant, { kind: "statistics-preference", value });
+      onStatisticsPreference(value);
     } catch (failure: unknown) {
       if (failure instanceof HttpError && failure.status === 401) lock();
       else setPreferenceError(true);
@@ -128,8 +130,17 @@ export function ArchiveStorage({ grant, sequence, lock, hideStatistics, onStatis
       <p>TeleVault version {storage.version}</p>
     </> : !storageError && <p role="status">Checking archive storage…</p>}
     <div className="reader-options">
-      <label><input type="checkbox" checked={hideStatistics === true} disabled={preferenceSaving}
-        onChange={event => void changeStatisticsPreference(event.currentTarget.checked)} /> Hide statistics in Viewer menus</label>
+      <label><input type="checkbox" checked={statistics.hide_menu} disabled={preferenceSaving}
+        onChange={event => void changeStatisticsPreference({ hide_menu: event.currentTarget.checked })} /> Hide statistics in Viewer menus</label>
+      <label>Refresh an open Statistics page <select value={statistics.refresh_minutes} disabled={preferenceSaving} onChange={event => {
+        const minutes = statisticsRefreshMinutes.safeParse(Number(event.currentTarget.value));
+        if (minutes.success) void changeStatisticsPreference({ refresh_minutes: minutes.data });
+      }}>
+        <option value={0}>After capture or manually</option>
+        <option value={5}>Every 5 minutes</option>
+        <option value={15}>Every 15 minutes</option>
+        <option value={30}>Every 30 minutes</option>
+      </select></label>
       {preferenceError && <p className="error" role="alert">Could not save the statistics preference.</p>}
     </div>
     {storage?.folder != null && <details onToggle={event => setShowRuntime(event.currentTarget.open)}>

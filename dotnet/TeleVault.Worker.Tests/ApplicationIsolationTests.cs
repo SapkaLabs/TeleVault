@@ -68,6 +68,18 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(StatusCodes.Status200OK, login.Status);
         using var authorized = JsonDocument.Parse(login.Body);
         string grant = authorized.RootElement.GetProperty("bearer").GetString()!;
+        const string statisticsPreferencePath = "/api/v1/reader/statistics-preference";
+        Assert.AreEqual(StatusCodes.Status400BadRequest,
+            (await RequestAsync(HttpMethods.Put, statisticsPreferencePath, "{\"refresh_minutes\":7}", grant)).Status);
+        Assert.AreEqual(StatusCodes.Status204NoContent,
+            (await RequestAsync(HttpMethods.Put, statisticsPreferencePath, "{\"refresh_minutes\":15}", grant)).Status);
+        Assert.AreEqual(StatusCodes.Status204NoContent,
+            (await RequestAsync(HttpMethods.Put, statisticsPreferencePath, "{\"hide_menu\":true}", grant)).Status);
+        var preference = await RequestAsync(HttpMethods.Get, statisticsPreferencePath, grant: grant);
+        Assert.AreEqual(StatusCodes.Status200OK, preference.Status);
+        using var settings = JsonDocument.Parse(preference.Body);
+        Assert.AreEqual(15, settings.RootElement.GetProperty("refresh_minutes").GetInt32());
+        Assert.IsTrue(settings.RootElement.GetProperty("hide_menu").GetBoolean());
         foreach (var path in new[] { "/", $"/{account}", $"/{account}/{chat}", link })
             Assert.AreEqual((StatusCodes.Status200OK, shell), await RequestAsync(HttpMethods.Get, path, grant: grant));
         var timeline = await RequestAsync(HttpMethods.Post, own, Anchor(chat), grant);

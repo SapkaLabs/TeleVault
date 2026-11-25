@@ -107,4 +107,5 @@ internal sealed class ReaderPersonalSettings : IWorkspaceRow
     public byte[]? WallpaperImage { get; set; }
     public bool Notifications { get; set; }
     public bool StatisticsMenuHidden { get; set; }
+    public int StatisticsRefreshMinutes { get; set; }
 }

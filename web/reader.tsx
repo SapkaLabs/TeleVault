@@ -5,7 +5,8 @@ import { Discovery } from "./discovery";
 import { useMediaClient } from "./media";
 import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke, type BrowserGrant, type ChatScope, type ReplayCursor } from "./protocol";
 import { loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadStatisticsPreference, loadWallpaper, mediaCategory, writeReaderPersonalSetting,
-  type Anchor, type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor, type Wallpaper } from "./reader-api";
+  type Anchor, type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor,
+  type StatisticsPreference, type StatisticsRefreshMinutes, type Wallpaper } from "./reader-api";
 import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
@@ -130,7 +131,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const [error, setError] = useState("");
   const [wallpaper, setWallpaper] = useState<Wallpaper | null>(null);
   const [notifications, setNotifications] = useState<boolean | null>(null);
-  const [hideStatistics, setHideStatistics] = useState<boolean | null>(null);
+  const [statisticsPreference, setStatisticsPreference] = useState<StatisticsPreference>({ hide_menu: false, refresh_minutes: 0 });
   const [settings, setSettings] = useState<"wallpaper" | "notifications" | null>(null);
   const [settingsSave, setSettingsSave] = useState(false);
   const [settingsLoadError, setSettingsLoadError] = useState("");
@@ -143,7 +144,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   useEffect(() => {
     const operation = new AbortController();
     void loadStatisticsPreference(grant, operation.signal).then(value => {
-      if (!operation.signal.aborted) setHideStatistics(value.hide_menu);
+      if (!operation.signal.aborted) setStatisticsPreference(value);
     }).catch((failure: unknown) => {
       if (!operation.signal.aborted && failure instanceof HttpError && failure.status === 401) lock();
     });
@@ -343,7 +344,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
           <button type="button" role="menuitem" onClick={event => openSettings("wallpaper", event.currentTarget)}>Themes and wallpaper</button>
           <button type="button" role="menuitem" onClick={event => openSettings("notifications", event.currentTarget)}>Notifications</button>
           <Follow to="/" navigate={navigate} menu>Dashboard</Follow>
-          {hideStatistics !== true && <Follow to={viewerPath(account.id) + "?view=statistics"} navigate={navigate} menu>Statistics</Follow>}
+          {!statisticsPreference.hide_menu && <Follow to={viewerPath(account.id) + "?view=statistics"} navigate={navigate} menu>Statistics</Follow>}
           <Follow to={dashboardPath(account.id)} navigate={navigate} menu>Archive status</Follow>
           <Follow to="/configuration/telegram-accounts" navigate={navigate} menu>Configuration</Follow>
           <Follow to="/profile" navigate={navigate} menu>Profile</Follow>
@@ -380,7 +381,8 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
             </>}
             {route.section === "capture-policy" && <Discovery grant={grant} sequence={sequence} lock={lock} initialAccount={null} />}
             {route.section === "storage" && <ArchiveStorage grant={grant} sequence={sequence} lock={lock}
-              hideStatistics={hideStatistics} onStatisticsPreference={setHideStatistics} />}
+              statistics={statisticsPreference}
+              onStatisticsPreference={change => setStatisticsPreference(previous => ({ ...previous, ...change }))} />}
           </div>
         </div>
       </div>}
@@ -392,7 +394,8 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
     {viewer && (account
       ? <Viewer key={route.account} route={route} position={position} navigate={navigate} grant={grant} tick={viewerTick} lock={lock} zoneControl={zoneControl}
         wallpaper={wallpaper ?? plainWallpaper} mediaReady={mediaReady} mediaUnavailable={mediaClient === "unavailable"}
-        hideStatistics={hideStatistics === true} notice={error || notice} deletedExpansions={{ opened: openedDeletions, remember: rememberDeletion }} />
+        hideStatistics={statisticsPreference.hide_menu} statisticsRefresh={statisticsPreference.refresh_minutes}
+        notice={error || notice} deletedExpansions={{ opened: openedDeletions, remember: rememberDeletion }} />
       : <div className="unavailable-viewer">
         {dashboard ? <MissingArchive navigate={navigate} /> : dashboardError
           ? <p role="alert">{dashboardError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>
@@ -433,12 +436,12 @@ function MissingArchive({ navigate }: { navigate: Navigate }) {
   </section>;
 }
 
-function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl, wallpaper, hideStatistics,
+function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl, wallpaper, hideStatistics, statisticsRefresh,
   deletedExpansions }: {
   route: Extract<ReturnType<typeof readRoute>, { kind: "viewer" }>;
   position: EntryPosition | undefined;
   navigate: Navigate; grant: BrowserGrant; tick: number; lock: () => void; mediaReady: boolean; mediaUnavailable: boolean;
-  notice: string; zoneControl: ReactNode; wallpaper: Wallpaper; hideStatistics: boolean;
+  notice: string; zoneControl: ReactNode; wallpaper: Wallpaper; hideStatistics: boolean; statisticsRefresh: StatisticsRefreshMinutes;
   deletedExpansions: DeletedMessageExpansions;
 }) {
   const { dateTime } = useDisplayTime();
@@ -707,7 +710,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           clear={destination => { setLastFilter(null); navigate(destination); }} active={filterActive} mediaReady={mediaReady} />
       </div>}
       {!search && statistics && <ArchiveStatistics key={`${account}:${chat}`}
-        grant={grant} account={account} chat={chat} lock={lock} navigate={navigate} back={path} revision={tick} />}
+        grant={grant} account={account} chat={chat} lock={lock} navigate={navigate} back={path} revision={tick} refreshMinutes={statisticsRefresh} />}
       {[accountFeed, chatFeed].map(feed => feed && <div key={feed.chat ?? "account"} hidden={!changesActive || feed.chat !== chat}>
         <ArchiveChanges grant={grant} account={account} chat={feed.chat} folder={feed.folder} tick={tick} lock={lock}
           navigate={navigate} active={changesActive && feed.chat === chat} />

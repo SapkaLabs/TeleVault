@@ -31,6 +31,7 @@ const logic = build({
       export * from "./transcripts";
       export * from "./chat-export";
       export * from "./archive-changes";
+      export { scheduleStatisticsRefresh } from "./archive-statistics";
       export * from "./changed-messages";
       export * from "./media-lightbox";
       export * from "./shared-media";
@@ -217,6 +218,32 @@ test("The chat-scoped change feed has an All time filter and an explicit way to 
   assert.match(view, /href="\/2\?folder=archived&amp;view=changes"[^>]*><span class="visually-hidden">Remove chat filter for /);
   assert.match(view, /Time range <select[^>]+><option value="all" selected="">All time/);
   assert.doesNotMatch(view, /Mark account changes seen/);
+});
+
+test("Statistics refresh scheduling respects the chosen interval, hidden tabs, and cleanup", async () => {
+  const { scheduleStatisticsRefresh } = await logic;
+  const timers = new Map();
+  let serial = 0;
+  const scheduler = {
+    setInterval(callback, delay) { timers.set(++serial, { callback, delay }); return serial; },
+    clearInterval(timer) { timers.delete(timer); },
+  };
+  let visible = true;
+  let refreshes = 0;
+  const refresh = () => { refreshes++; };
+  const noSchedule = scheduleStatisticsRefresh(0, refresh, scheduler, () => visible);
+  assert.equal(noSchedule, undefined);
+  assert.equal(timers.size, 0);
+  const close = scheduleStatisticsRefresh(15, refresh, scheduler, () => visible);
+  const active = timers.get(1);
+  assert.equal(active.delay, 15 * 60_000);
+  active.callback();
+  assert.equal(refreshes, 1);
+  visible = false;
+  active.callback();
+  assert.equal(refreshes, 1);
+  close();
+  assert.equal(timers.size, 0);
 });
 
 test("Change feed continuations pin the requested filters and reject an echo from another account or chat", async t => {

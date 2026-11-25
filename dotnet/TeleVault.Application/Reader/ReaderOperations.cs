@@ -188,13 +188,14 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         });
 
     internal ReaderStatisticsPreference ReadStatisticsPreference(Principal principal) =>
-        AccessAdmission.InWorkspace(principal, principal.Workspace, () => new ReaderStatisticsPreference(
-            archive.ReadStatisticsMenuHidden(principal.Workspace, principal.ApplicationUser)));
+        AccessAdmission.InWorkspace(principal, principal.Workspace, () =>
+            archive.ReadStatisticsPreference(principal.Workspace, principal.ApplicationUser));
 
-    internal void SetStatisticsPreference(Principal principal, ReaderStatisticsPreference value) =>
+    internal void SetStatisticsPreference(Principal principal, ReaderStatisticsPreferenceChange value) =>
         AccessAdmission.InWorkspace(principal, principal.Workspace, () =>
         {
-            archive.WriteStatisticsMenuHidden(principal.Workspace, principal.ApplicationUser, value.HideMenu);
+            value.Validate();
+            archive.WriteStatisticsPreference(principal.Workspace, principal.ApplicationUser, value);
             return true;
         });
 

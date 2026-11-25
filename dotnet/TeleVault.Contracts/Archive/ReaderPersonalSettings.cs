@@ -30,4 +30,12 @@ internal sealed record ReaderWallpaper(ReaderWallpaperKind Kind, string? Mime, b
 }
 
 internal sealed record ReaderNotificationPreference(bool Enabled);
-internal sealed record ReaderStatisticsPreference(bool HideMenu);
+internal sealed record ReaderStatisticsPreference(bool HideMenu = false, int RefreshMinutes = 0);
+internal sealed record ReaderStatisticsPreferenceChange(bool? HideMenu = null, int? RefreshMinutes = null)
+{
+    internal void Validate()
+    {
+        if ((HideMenu is null && RefreshMinutes is null) || RefreshMinutes is not (null or 0 or 5 or 15 or 30))
+            throw new ArgumentException("Invalid statistics preference.");
+    }
+}

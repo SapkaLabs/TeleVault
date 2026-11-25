@@ -2,13 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { Follow, type Navigate } from "./dashboard";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { loadStatistics, type Statistics } from "./reader-api";
+import { loadStatistics, type Statistics, type StatisticsRefreshMinutes } from "./reader-api";
 import { viewerKey } from "./viewer-keys";
 import { formattedBytes } from "./format-bytes";
 
-export function ArchiveStatistics({ grant, account, chat, lock, navigate, back, revision }: {
+export function scheduleStatisticsRefresh(minutes: StatisticsRefreshMinutes, refresh: () => void,
+  scheduler: Pick<Window, "setInterval" | "clearInterval">, visible: () => boolean) {
+  if (minutes === 0) return;
+  const timer = scheduler.setInterval(() => { if (visible()) refresh(); }, minutes * 60_000);
+  return () => scheduler.clearInterval(timer);
+}
+
+export function ArchiveStatistics({ grant, account, chat, lock, navigate, back, revision, refreshMinutes }: {
   grant: BrowserGrant; account: ChatScope["account"]; chat: ChatScope["chat"] | null; lock: () => void;
-  navigate: Navigate; back: string; revision: number;
+  navigate: Navigate; back: string; revision: number; refreshMinutes: StatisticsRefreshMinutes;
 }) {
   const { dateTime, zone } = useDisplayTime();
   const [sample, setSample] = useState<Statistics | null>(null);
@@ -16,6 +23,7 @@ export function ArchiveStatistics({ grant, account, chat, lock, navigate, back, 
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
   const usedRefresh = useRef(0);
+  useEffect(() => scheduleStatisticsRefresh(refreshMinutes, () => setRefresh(value => value + 1), window, () => !document.hidden), [refreshMinutes]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
