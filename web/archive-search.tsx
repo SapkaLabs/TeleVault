@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { resolveTelegramLink, searchArchive, type Hit, type SearchResult, type TelegramLinkTarget, type TranscriptHit } from "./reader-api";
 import { useDisplayTime } from "./display-time";
@@ -13,6 +13,26 @@ const tagScopes: ReadonlyArray<{ scope: TagScope; label: string }> = [
   { scope: "chat", label: "This chat" }, { scope: "mine", label: "My messages" }, { scope: "all", label: "All chats" },
 ];
 type Query = { text: string; chat: ChatScope["chat"] | null };
+
+export function handleSearchKeys(event: KeyboardEvent<HTMLElement>, entry: HTMLElement | null, dismiss: () => void) {
+  if (!viewerKey(event)) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    dismiss();
+    return;
+  }
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-search-result]:not(:disabled)"));
+  const position = buttons.findIndex(button => button === event.target);
+  if (!buttons.length || position < 0 && event.target !== entry) return;
+  const down = event.key === "ArrowDown";
+  const next = position < 0 ? (down ? buttons[0] : buttons.at(-1)) : buttons[position + (down ? 1 : -1)] ?? entry;
+  if (!next) return;
+  event.preventDefault();
+  event.stopPropagation();
+  next.focus();
+}
 
 export function ArchiveSearch({ grant, account, chat, initialScope, tick, active, lock, open, openChat, openAnchor, openRecording, back, tag, openTag, topic }: {
   grant: BrowserGrant; account: ChatScope["account"]; chat: ChatScope["chat"] | null; initialScope: boolean;
@@ -39,7 +59,6 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
   const action = useRef<((page: SearchPage, refresh?: boolean) => Promise<void>) | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const resultsPanel = useRef<HTMLElement>(null);
   const debounce = useRef<number | undefined>(undefined);
   const publish = useCallback((value: SearchResult | null) => {
     currentResults.current = value;
@@ -52,7 +71,6 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     publish(null);
     setLinked(null);
   }
-  useEffect(() => { if (active) (input.current ?? heading.current)?.focus({ preventScroll: true }); }, [active]);
 
   useEffect(() => {
     if (!active || tag) return;
@@ -129,24 +147,11 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     if (active && action.current && requests.takeRefresh()) void action.current({ kind: "first" }, true);
   }, [active, query, tick, completed, requests]);
 
-  return <section className="search-panel" aria-label="Search results" ref={resultsPanel} onKeyDown={event => {
-    if (!viewerKey(event)) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      back();
-    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      const buttons = Array.from(resultsPanel.current?.querySelectorAll<HTMLButtonElement>("[data-search-result]") ?? []);
-      if (!buttons.length || !(event.target instanceof HTMLElement)) return;
-      if (event.target !== input.current && !event.target.hasAttribute("data-search-result")) return;
-      const index = buttons.findIndex(button => button === event.target);
-      const next = index === -1 ? event.key === "ArrowDown" ? buttons[0] : buttons.at(-1)
-        : buttons[index + (event.key === "ArrowDown" ? 1 : -1)] ?? input.current;
-      next?.focus();
-      event.preventDefault();
-    }
-  }}>
+  return <section className="search-panel" aria-label="Search results"
+    onKeyDown={event => handleSearchKeys(event, input.current ?? heading.current, back)}>
     <button className="quiet" onClick={back}>Close search</button>
-    <h1 ref={heading} tabIndex={-1} data-page-heading>{tag?.token ?? (initialScope ? topic ? "Search this topic" : "Search this chat" : "Search archive")}</h1>
+    <h1 ref={heading} tabIndex={-1} data-page-heading data-route-focus={tag ? "search-entry" : undefined}>
+      {tag?.token ?? (initialScope ? topic ? "Search this topic" : "Search this chat" : "Search archive")}</h1>
     {tag ? <div className="tag-scope" role="group" aria-label="Tag search scope">{tagScopes.map(({ scope, label }) =>
       <button key={scope} className="quiet" disabled={scope === "chat" && chat === null} aria-pressed={scope === tag.scope}
         onClick={() => openTag({ token: tag.token, scope })}>{scope === "chat" && topic ? "This topic" : label}</button>
@@ -158,7 +163,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
       clearResults();
       setQuery({ text: term, chat: initialScope ? chat : null });
     }}>
-      <label>Search words or paste a Telegram link<input ref={input} value={text} maxLength={512} onChange={event => {
+      <label>Search words or paste a Telegram link<input ref={input} data-route-focus="search-entry" value={text} maxLength={512} onChange={event => {
         setText(event.currentTarget.value);
         setQuery(null);
         clearResults();

@@ -78,6 +78,10 @@ export function tagSearchPath(viewer: string, search: TagSearch) {
   return viewer + (viewer.includes("?") ? "&" : "?") + query.toString();
 }
 
+export function viewerSearchPath(viewer: string, search: "account" | "chat") {
+  return viewer + (viewer.includes("?") ? "&" : "?") + "search=" + search;
+}
+
 export function recordingPath(account: Account, chat: Chat, message: number, recording: number, folder: ChatFolder = null) {
   const path = viewerPath(account, chat, { kind: "messages", id: message }, folder);
   return path + (folder === null ? "?" : "&") + "recording=" + recording;

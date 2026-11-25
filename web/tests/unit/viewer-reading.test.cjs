@@ -32,7 +32,7 @@ const logic = build({
       export * from "./chat-export";
       export * from "./archive-changes";
       export { scheduleStatisticsRefresh } from "./archive-statistics";
-      export { looksLikeTelegramMessageLink } from "./archive-search";
+      export { ArchiveSearch, handleSearchKeys, looksLikeTelegramMessageLink } from "./archive-search";
       export * from "./changed-messages";
       export * from "./media-lightbox";
       export * from "./shared-media";
@@ -650,6 +650,35 @@ test("Timeline keyboard selection starts at the visible message and leaves contr
   assert.equal(timelineKey(press("Enter", { tagName: "BUTTON" }), rows, -1), null);
   assert.equal(timelineKey(press("ArrowUp", { tagName: "INPUT" }), rows, -1), null);
   assert.equal(timelineKey(press("ArrowDown", rows[1], { shiftKey: true }), rows, -1), null);
+});
+
+test("Search keyboard traversal reaches hits from a tag heading and dismisses only the active search", async () => {
+  const { ArchiveSearch, handleSearchKeys } = await logic;
+  const view = { account: 2, chat: 91, topic: 71, initialScope: true, active: true, grant: "synthetic", tick: 0 };
+  assert.match(renderToStaticMarkup(createElement(ArchiveSearch, view)), /<input[^>]*data-route-focus="search-entry"/);
+  assert.match(renderToStaticMarkup(createElement(ArchiveSearch, { ...view, tag: { token: "#fixture", scope: "chat" } })),
+    /<h1[^>]*data-route-focus="search-entry">#fixture<\/h1>/);
+  const calls = [];
+  const heading = { focus: () => calls.push("heading") };
+  const hit = name => ({ focus: () => calls.push(name) });
+  const matches = [hit("first"), hit("last")];
+  const container = { querySelectorAll: () => matches };
+  const press = (key, target, options = {}) => ({ key, target, currentTarget: container, defaultPrevented: false,
+    nativeEvent: { isComposing: false }, preventDefault() { this.defaultPrevented = true; },
+    stopPropagation() { this.stopped = true; }, ...options });
+  const dismiss = () => calls.push("dismiss search");
+  const run = event => { handleSearchKeys(event, heading, dismiss); return event; };
+  assert.equal(run(press("ArrowDown", heading)).defaultPrevented, true);
+  run(press("ArrowDown", matches[0]));
+  run(press("ArrowDown", matches[1]));
+  assert.deepEqual(calls, ["first", "last", "heading"]);
+  assert.equal(run(press("ArrowUp", {})).defaultPrevented, false);
+  assert.equal(run(press("Enter", matches[0])).defaultPrevented, false);
+  assert.equal(run(press("Escape", heading, { nativeEvent: { isComposing: true } })).defaultPrevented, false);
+  const escape = run(press("Escape", matches[0]));
+  if (!escape.stopped) calls.push("dismiss outer surface");
+  assert.equal(escape.defaultPrevented, true);
+  assert.deepEqual(calls, ["first", "last", "heading", "dismiss search"]);
 });
 
 test("One audio queue keeps its original tracks, separates speeds, and releases media on scope change", async () => {

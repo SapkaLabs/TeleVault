@@ -2,12 +2,28 @@ import { z } from "zod/mini";
 
 const entryState = z.object({ teleVaultEntry: z.string().check(z.minLength(1), z.maxLength(64)) });
 
+function pathKey(path: string) {
+  const split = path.indexOf("?");
+  if (split < 0) return path;
+  const query = new URLSearchParams(path.slice(split + 1));
+  query.sort();
+  return `${path.slice(0, split)}?${query}`;
+}
+
 export function readerEntries<Position>(history: Pick<History, "replaceState">, allocate = () => crypto.randomUUID()) {
-  const positions = new Map<string, Position>();
+  const entries = new Map<string, { previousPath?: string; position?: Position }>();
   let active: string | null = null;
 
-  function next() {
+  function save(id: string, entry: { previousPath?: string; position?: Position }) {
+    entries.set(id, entry);
+    if (entries.size <= 100) return;
+    const oldest = entries.keys().next().value;
+    if (oldest !== undefined) entries.delete(oldest);
+  }
+
+  function next(previousPath?: string) {
     active = allocate();
+    save(active, { previousPath: previousPath === undefined ? undefined : pathKey(previousPath) });
     return { teleVaultEntry: active };
   }
 
@@ -20,16 +36,13 @@ export function readerEntries<Position>(history: Pick<History, "replaceState">, 
         return undefined;
       }
       active = parsed.data.teleVaultEntry;
-      return positions.get(active);
+      return entries.get(active)?.position;
     },
     remember(position: Position) {
       if (active === null) return;
-      positions.set(active, position);
-      if (positions.size > 100) {
-        const oldest = positions.keys().next().value;
-        if (oldest !== undefined) positions.delete(oldest);
-      }
+      save(active, { ...entries.get(active), position });
     },
+    canReturnTo(path: string) { return active !== null && entries.get(active)?.previousPath === pathKey(path); },
   };
 }
 
@@ -41,7 +54,8 @@ export function restoreReaderFocus(page: Document, preferred: string | undefined
     observer.observe(page.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "inert"] });
     return () => observer.disconnect();
   }) {
-  const visible = (element: HTMLElement) => !element.closest("[hidden], [inert], [aria-hidden='true']");
+  const visible = (element: HTMLElement) => element.getClientRects().length > 0 &&
+    !element.closest("[hidden], [inert], [aria-hidden='true']");
   let fallback: HTMLElement | undefined;
 
   function focus() {

@@ -11,7 +11,7 @@ import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
-import { changeFeedPath, changedMessagesPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath, sharedMediaPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
+import { changeFeedPath, changedMessagesPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath, sharedMediaPath, tagSearchPath, viewerPath, viewerSearchPath, type ChatFolder } from "./reader-route";
 import { readerEntries, restoreReaderFocus } from "./reader-history";
 import { type TagSearch } from "./search-tag";
 import { PaneResize } from "./pane-resize";
@@ -42,7 +42,8 @@ type ChangeFeedView = { chat: ChatScope["chat"] | null; folder: ChatFolder };
 function useNavigation() {
   const [navigation] = useState(() => readerNavigation(location, history));
   const [entries] = useState(() => readerEntries<EntryPosition>(history));
-  const [destination, setDestination] = useState<{ route: ReturnType<typeof readRoute>; position?: EntryPosition }>(
+  const returning = useRef(false);
+  const [destination, setDestination] = useState<{ route: ReturnType<typeof readRoute>; position?: EntryPosition; focus?: string }>(
     () => ({ route: navigation.current() }));
 
   const remember = useCallback(() => {
@@ -80,6 +81,7 @@ function useNavigation() {
     const scrollRestoration = history.scrollRestoration;
     history.scrollRestoration = "manual";
     const pop = (event: PopStateEvent) => {
+      returning.current = false;
       remember();
       setDestination({ route: navigation.current(), position: entries.attach(event.state) });
     };
@@ -90,19 +92,29 @@ function useNavigation() {
     };
   }, [entries, navigation, remember]);
 
-  const navigate = useCallback<Navigate>(path => {
-    if (location.pathname + location.search === path) return;
+  const navigate = useCallback((path: string, focus?: string) => {
+    const current = location.pathname + location.search;
+    if (current === path) return;
     remember();
-    setDestination({ route: navigation.open(path, entries.next()) });
+    setDestination({ route: navigation.open(path, entries.next(current)), focus });
   }, [entries, navigation, remember]);
+
+  const returnTo = useCallback((path: string, focus: string) => {
+    if (returning.current) return;
+    if (!entries.canReturnTo(path)) { navigate(path, focus); return; }
+    returning.current = true;
+    history.back();
+  }, [entries, navigate]);
 
   useEffect(() => {
     const body = document.querySelector(".workspace-body, .reader-body");
     if (body) body.scrollTop = destination.position?.scroll ?? 0;
-    return restoreReaderFocus(document, destination.position?.focus);
+    const route = destination.route;
+    const focus = destination.focus ?? destination.position?.focus ?? (route.kind === "viewer" && route.search ? "search-entry" : undefined);
+    return restoreReaderFocus(document, focus);
   }, [destination]);
 
-  return { route: destination.route, position: destination.position, navigate };
+  return { route: destination.route, position: destination.position, navigate, returnTo };
 }
 
 export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
@@ -112,7 +124,7 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
 function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock: () => void; zoneControl: ReactNode }) {
   const mediaClient = useMediaClient(grant);
   const mediaReady = mediaClient === "ready";
-  const { route, position, navigate } = useNavigation();
+  const { route, position, navigate, returnTo } = useNavigation();
   const [dashboard, setDashboard] = useState<DashboardSample | null>(null);
   const [dashboardError, setDashboardError] = useState("");
   const [dashboardHeartbeat, setDashboardHeartbeat] = useState(0);
@@ -392,7 +404,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
       {route.kind === "missing" && <MissingArchive navigate={navigate} />}
     </div>}
     {viewer && (account
-      ? <Viewer key={route.account} route={route} position={position} navigate={navigate} grant={grant} tick={viewerTick} lock={lock} zoneControl={zoneControl}
+      ? <Viewer key={route.account} route={route} position={position} navigate={navigate} returnTo={returnTo} grant={grant} tick={viewerTick} lock={lock} zoneControl={zoneControl}
         wallpaper={wallpaper ?? plainWallpaper} mediaReady={mediaReady} mediaUnavailable={mediaClient === "unavailable"}
         hideStatistics={statisticsPreference.hide_menu} statisticsRefresh={statisticsPreference.refresh_minutes}
         notice={error || notice} deletedExpansions={{ opened: openedDeletions, remember: rememberDeletion }} />
@@ -436,11 +448,12 @@ function MissingArchive({ navigate }: { navigate: Navigate }) {
   </section>;
 }
 
-function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl, wallpaper, hideStatistics, statisticsRefresh,
+function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl, wallpaper, hideStatistics, statisticsRefresh,
   deletedExpansions }: {
   route: Extract<ReturnType<typeof readRoute>, { kind: "viewer" }>;
   position: EntryPosition | undefined;
-  navigate: Navigate; grant: BrowserGrant; tick: number; lock: () => void; mediaReady: boolean; mediaUnavailable: boolean;
+  navigate: Navigate; returnTo: (path: string, focus: string) => void; grant: BrowserGrant; tick: number; lock: () => void;
+  mediaReady: boolean; mediaUnavailable: boolean;
   notice: string; zoneControl: ReactNode; wallpaper: Wallpaper; hideStatistics: boolean; statisticsRefresh: StatisticsRefreshMinutes;
   deletedExpansions: DeletedMessageExpansions;
 }) {
@@ -593,7 +606,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   const viewerQuery = (entry: string) => path + (path.includes("?") ? "&" : "?") + entry;
   const conversationPath = observation !== undefined ? viewerQuery("history=" + observation)
     : recording !== undefined ? viewerQuery("recording=" + recording) : path;
-  const searchPath = (kind: "account" | "chat") => viewerQuery("search=" + kind);
+  const searchPath = (kind: "account" | "chat") => viewerSearchPath(conversationPath, kind);
   const scope = chat === null ? null : { account, chat };
   const filterActive = filter !== null && chat !== null && !search && !statistics && !changes;
   useEffect(() => {
@@ -609,7 +622,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   const expandTranscripts = chat !== null && expandedTranscripts.has(chat);
   const openedSearch = search ? { chat, search } : searchOpened;
   const openedTag = openedSearch && typeof openedSearch.search === "object" ? openedSearch.search : undefined;
-  const openTagSearch = (value: TagSearch) => navigate(tagSearchPath(path, value));
+  const openTagSearch = (value: TagSearch) => navigate(tagSearchPath(conversationPath, value));
   const message = target?.kind === "messages" ? target.id : undefined;
   const hit = selectedHit && selectedHit.anchor.chat === chat && selectedHit.anchor.message === message ? selectedHit : undefined;
   return <div className="viewer-layout" ref={layout}>
@@ -697,7 +710,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           openHistoryFilter={kind => navigate(changedMessagesPath(conversationPath, kind))}
           openRecording={(anchor, id, keepTopic = true) => navigate(messageInTopic(recordingPath(account, anchor.chat, anchor.message, id, folder),
             keepTopic && anchor.chat === chat ? topic : undefined))}
-          tagLink={{ path: token => tagSearchPath(path, { token, scope: "chat" }), navigate }}
+          tagLink={{ path: token => tagSearchPath(conversationPath, { token, scope: "chat" }), navigate }}
           openMessage={(anchor, keepTopic) => navigate(messageInTopic(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder),
             keepTopic && anchor.chat === chat ? topic : undefined))} />
       </div>}
@@ -725,7 +738,10 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           chat={openedSearch.chat} initialScope={openedSearch.search === "chat"} tag={openedTag} openTag={openTagSearch}
           topic={topic}
           tick={tick} lock={lock} active={Boolean(search)}
-          openChat={id => navigate(viewerPath(account, id, undefined, folder))} back={() => { setSearchOpened(null); navigate(path); }}
+          openChat={id => navigate(viewerPath(account, id, undefined, folder))} back={() => {
+            setSearchOpened(null);
+            returnTo(conversationPath, openedSearch.search === "chat" || openedTag?.scope === "chat" ? "chat-search" : "archive-search");
+          }}
           openRecording={item => navigate(messageInTopic(recordingPath(account, item.anchor.chat, item.anchor.message, item.recording, folder),
             (openedSearch.search === "chat" || openedTag?.scope === "chat") && item.anchor.chat === chat ? topic : undefined))}
           openAnchor={anchor => navigate(messageInTopic(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder),

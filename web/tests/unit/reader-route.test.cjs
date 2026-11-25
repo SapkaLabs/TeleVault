@@ -130,6 +130,7 @@ test("Route focus reaches a delayed visible trigger while respecting intervening
   const body = {};
   const view = { body, activeElement: body };
   const element = (key, hidden = false) => ({ dataset: { routeFocus: key },
+    getClientRects: () => [{}],
     closest: () => hidden ? {} : null, focus: () => { view.activeElement = elementByKey.get(key); } });
   const heading = element("heading");
   const hiddenHeading = element("hidden", true);
@@ -220,6 +221,42 @@ test("Forum search and message links preserve the topic and folder through Back 
   assert.deepEqual(routes.current(), search);
   browser.move(1);
   assert.deepEqual(routes.current(), message);
+});
+
+test("Closing scoped search can return to the retained revision or recording and its opener", async () => {
+  const { messageInTopic, observationPath, readerEntries, readerNavigation, recordingPath, viewerSearchPath } = await contract;
+  for (const path of [observationPath(2, 91, 17, 401, "archived"), recordingPath(2, 91, 17, 801, "archived")]) {
+    const browser = memoryHistory();
+    const routes = readerNavigation(browser.location, browser.history);
+    let serial = 0;
+    const allocate = () => `entry-${++serial}`;
+    const entries = readerEntries(browser.history, allocate);
+    entries.attach(browser.history.state);
+    const origin = messageInTopic(path, 71);
+    const original = routes.open(origin, entries.next("/"));
+    const position = { focus: "chat-search", anchor: { chat: 91, message: 17, offset: 30 } };
+    entries.remember(position);
+    const searchPath = viewerSearchPath(origin, "chat");
+    const search = routes.open(searchPath, entries.next(origin));
+    assert.deepEqual(search, { ...original, search: "chat" });
+    assert.equal(entries.canReturnTo(origin), true);
+    const reordered = new URL(origin, browser.location.origin);
+    reordered.searchParams.sort();
+    assert.equal(entries.canReturnTo(reordered.pathname + reordered.search), true);
+    assert.equal(entries.canReturnTo("/2/92"), false);
+
+    browser.move(-1);
+    assert.deepEqual(routes.current(), original);
+    assert.deepEqual(entries.attach(browser.history.state), position);
+    browser.move(1);
+    entries.attach(browser.history.state);
+    assert.deepEqual(routes.current(), search);
+    assert.equal(entries.canReturnTo(origin), true);
+
+    const newSession = readerEntries(browser.history, allocate);
+    newSession.attach(browser.history.state);
+    assert.equal(newSession.canReturnTo(origin), false);
+  }
 });
 
 test("Tag scopes and message results use reversible account routes", async () => {
