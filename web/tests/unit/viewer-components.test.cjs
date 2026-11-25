@@ -14,6 +14,7 @@ const components = build({
       export { ChatActionsMenu, ViewerMenu } from "./viewer-menu";
       export { MediaList } from "./reader-context";
       export { MessageCard } from "./message-card";
+      export { PinStrip } from "./pinned-messages";
       export { RichText } from "./rich-text";
       export { ViewerAccess, ViewerThumbnailAccess } from "./viewer-access";
       export { readRoute, viewerMessagePath } from "./reader-route";
@@ -146,6 +147,128 @@ test("The conversation renders chronological sender runs and keeps the restored 
   assert.equal(restoredRow.getBoundingClientRect().top, 5);
   assert.equal(frame.querySelector(".page-messages"), null);
   assert.match(frame.querySelector(".timeline-boundary").textContent, /Earlier Telegram messages may be unavailable/);
+});
+
+test("Service events keep their source identity and only verified migrations provide navigation", async t => {
+  const { Conversation, DisplayTimeProvider, readRoute } = await components;
+  const { document, window, render } = mount(t);
+  timelineLayout(window);
+  const predecessor = 91;
+  const openedChats = [];
+  const actorRequests = [];
+  let verified = true;
+  const joined = { ...message(14, "2025-11-25T04:58:00Z", "Robin", "person:101"),
+    anchor: { chat: predecessor, message: 14 }, detail: { kind: "service", event: "joined", title: null } };
+  const deleted = { ...message(14, "2025-11-25T05:01:00Z", "Avery", "person:102"), deleted: true,
+    detail: { kind: "service", event: "title_changed", title: "Planning group" } };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.headers.Authorization, `Bearer ${grant}`);
+    if (url === `${chatEndpoint}/topics`) return Response.json({ forum: false, topics: [] });
+    if (url === `${chatEndpoint}/pins?current=true`) return Response.json({ total: 0, current: 0, pins: [], next: null });
+    if (url === "/api/v1/reader/accounts/7/chats/91/information?message=14") {
+      actorRequests.push(url);
+      return Response.json({ account: "Workshop archive", oldest: null, topic: null, topic_title: null,
+        counts: null, history_counts: null, peer: { name: "Robin", kind: "person", telegram_id: "101",
+          username: null, bio: null, participants: null, avatar: null, has_photos: false } });
+    }
+    if (url === `${chatEndpoint}/information?message=14`) {
+      actorRequests.push(url);
+      return new Response(null, { status: 404 });
+    }
+    assert.equal(url, chatEndpoint);
+    return Response.json({ ...scope, rows: verified ? [joined, deleted] : [deleted], older: false, newer: false,
+      newest: deleted.anchor, migration: { predecessor, predecessor_name: "Old planning group",
+        successor: verified ? scope.chat : null, successor_name: verified ? "Planning group" : null,
+        state: verified ? "verified" : "unverified" },
+      summary: { ...scope, account_name: "Workshop archive", name: "Planning group", peer_kind: "group",
+        selected: true, desired_revision: 1, applied_revision: 1 } });
+  });
+  const route = readRoute("/7/92");
+  const draw = key => render(createElement(DisplayTimeProvider, { children: () => createElement(Conversation, {
+    key, ...conversationProps(route, { openChat: chat => openedChats.push(chat) }),
+  }) }));
+  const click = element => act(async () => element.click());
+  const actor = (row, name) => [...row.querySelectorAll("button")].find(button => button.textContent === name);
+  await draw("verified");
+  const serviceRows = [...document.querySelectorAll('[data-service="true"]')];
+  assert.deepEqual(serviceRows.map(row => row.dataset.message), ["91:14", "92:14"]);
+  assert.match(serviceRows[0].textContent, /Member joined/);
+  assert.match(serviceRows[1].textContent, /Service event deleted in Telegram/);
+  const banner = document.querySelector(".migration");
+  assert.match(banner.textContent, /Old planning group moved to Planning group/);
+  await click(banner.querySelector("button"));
+  assert.deepEqual(openedChats, [predecessor]);
+
+  await click(actor(serviceRows[0], "Robin"));
+  assert.equal(document.querySelector(".peer-information h3").textContent, "Robin");
+  await click(actor(serviceRows[1], "Avery"));
+  assert.match(document.querySelector('[role="alert"]').textContent, /Could not load archived information/);
+  assert.equal(document.querySelector(".peer-information"), null);
+  assert.deepEqual([...new Set(actorRequests)], [
+    "/api/v1/reader/accounts/7/chats/91/information?message=14", `${chatEndpoint}/information?message=14`,
+  ]);
+
+  verified = false;
+  await draw("unverified");
+  assert.equal(document.querySelector(".migration"), null);
+  assert.deepEqual([...document.querySelectorAll('[data-service="true"]')].map(row => row.dataset.message), ["92:14"]);
+});
+
+test("The pin strip pages captured history and opens an older forum message in its source topic", async t => {
+  const { DisplayTimeProvider, PinStrip } = await components;
+  const { document, window, render } = mount(t);
+  Object.defineProperties(window.HTMLDialogElement.prototype, {
+    showModal: { value() { this.open = true; }, configurable: true },
+    close: { value() { this.open = false; }, configurable: true },
+  });
+  const observed_at = Date.parse("2025-11-25T05:03:00Z") / 1000;
+  const pin = (id, message, fields) => ({ id, anchor: { chat: scope.chat, message }, observed_at,
+    active: true, available: true, deleted: false, preview: null, media_kind: null, topic: 71, ...fields });
+  const photo = pin(302, 83, { media_kind: "photo" });
+  const current = pin(301, 77, { preview: "Workshop notes" });
+  const older = pin(300, 19, { preview: "First meeting", active: false });
+  const missing = pin(299, 10, { active: false, available: false });
+  const pages = new Map([
+    ["current=true&topic=71", { pins: [photo, current], next: null }],
+    ["current=false&topic=71", { pins: [photo, current], next: 301 }],
+    ["current=false&before=301&topic=71", { pins: [older, missing], next: null }],
+  ]);
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.ok(url.startsWith(`${chatEndpoint}/pins?`));
+    assert.equal(options.headers.Authorization, `Bearer ${grant}`);
+    const page = pages.get(url.split("?")[1]);
+    assert.ok(page, `Unexpected pins request ${url}`);
+    return Response.json({ total: 4, current: 2, ...page });
+  });
+  const jumps = [];
+  await render(createElement(DisplayTimeProvider, { children: () => createElement(PinStrip, {
+    grant, scope, topic: 71, lock: () => assert.fail("Unexpected lock"),
+    jump: (anchor, topic) => jumps.push({ anchor, topic }),
+  }) }));
+  const click = element => act(async () => element.click());
+  const button = label => [...document.querySelectorAll("button")].find(element => element.textContent === label);
+  const preview = document.querySelector(".pin-preview");
+  assert.match(preview.textContent, /Pinned message 1 of 2.*Photo/);
+  await click(document.querySelector('[aria-label="Next pinned message"]'));
+  assert.match(preview.textContent, /Pinned message 2 of 2.*Workshop notes/);
+  await click(document.querySelector('[aria-label="Previous pinned message"]'));
+  assert.match(preview.textContent, /Pinned message 1 of 2.*Photo/);
+
+  const allPins = button("All pins");
+  await click(allPins);
+  assert.equal(document.activeElement, button("Close"));
+  assert.equal(document.querySelectorAll(".pinned-list li").length, 2);
+  await click(button("Load older pins"));
+  assert.equal(button("Load older pins"), undefined);
+  const items = document.querySelectorAll(".pinned-list li");
+  assert.match(items[2].textContent, /First meeting.*Previously pinned/);
+  assert.match(items[3].textContent, /Message not captured.*Content unavailable/);
+  assert.equal(items[3].querySelector("button"), null);
+  await click(items[2].querySelector("button"));
+  assert.deepEqual(jumps, [{ anchor: { chat: scope.chat, message: 19 }, topic: 71 }]);
+  assert.equal(document.querySelector("dialog"), null);
+  assert.equal(document.activeElement, allPins);
+  assert.equal(fetch.mock.callCount(), 3);
 });
 
 test("Viewer and chat menus show actual grants and contextual routes and return focus when dismissed", async t => {
