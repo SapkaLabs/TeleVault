@@ -243,12 +243,18 @@ test("Forum topics show General, counts, status and the whole-chat fallback", as
     { id: 1, title: "General", icon_color: null, icon_emoji: null, pinned: false, closed: false, messages: 4 },
     { id: 71, title: "Design proofs", icon_color: 0xAABBCC, icon_emoji: "100", pinned: true, closed: true, messages: 2 },
   ] };
-  const callbacks = { open() {}, all() {} };
+  const callbacks = { open() {}, all() {}, account: 2, mediaReady: false };
   const markup = renderToStaticMarkup(createElement(ForumTopicList, { ...callbacks, forum: info, selected: 71, resolved: 71 }));
   assert.match(markup, /General/);
   assert.match(markup, /aria-current="page"/);
   assert.match(markup, /2 messages · Pinned · Closed/);
   assert.match(markup, /background-color:#aabbcc/);
+  const verified = { ...info, emoji: { 100: { media: 184, format: "image", fallback: "🧪" } } };
+  const icon = renderToStaticMarkup(createElement(ForumTopicList, { ...callbacks, forum: verified, mediaReady: true }));
+  assert.match(icon, /src="\/api\/v1\/accounts\/2\/media\/184\?preview=1"/);
+  const waiting = renderToStaticMarkup(createElement(ForumTopicList, { ...callbacks, forum: verified }));
+  assert.doesNotMatch(waiting, /\/media\/184/);
+  assert.match(waiting, /◆/);
   const fallback = renderToStaticMarkup(createElement(ForumTopicList, { ...callbacks, forum: null, selected: 901, resolved: null }));
   assert.match(fallback, /Showing all messages/);
   assert.match(fallback, /View all messages/);

@@ -1175,6 +1175,38 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    [DataRow(184L)]
+    [DataRow(-185L)]
+    public async Task ForumTopicIconsUseVerifiedOriginalsFromTheirArchiveAccount(long document)
+    {
+        using var fixture = new ArchiveFixture();
+        long chat = fixture.CaptureForum();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var authority = fixture.CaptureForumIcon(document);
+        string documentKey = document.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var before = fixture.Reader.Forum(owner, scope, chat);
+        Assert.AreEqual(documentKey, before.Topics.Single(topic => topic.Id == 74).IconEmoji);
+        Assert.IsTrue(before.Emoji is null or { Count: 0 });
+
+        var source = new FixtureTelegramEmoji();
+        var store = fixture.CreateBinaryStore();
+        int steps = 0;
+        while (steps < 10 && await fixture.DownloadOriginalAsync(authority, source, store))
+            steps++;
+
+        CollectionAssert.AreEqual(new[] { document }, source.Documents.ToArray());
+        var icons = fixture.Reader.Forum(owner, scope, chat).Emoji!;
+        var icon = icons[documentKey];
+        Assert.AreEqual(ReaderCustomEmojiFormat.Image, icon.Format);
+        Assert.IsFalse(icons.ContainsKey(long.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.IsNotNull(fixture.MapOriginals(store).Locate(owner, scope, new(icon.Media)));
+        var foreign = PrincipalFixture.Local(WorkspaceB);
+        Assert.IsNull(fixture.MapOriginals(store).Locate(foreign, fixture.Second.Scope, new(icon.Media)));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.Forum(foreign, scope, chat));
+    }
+
+    [TestMethod]
     public void ForumHistoryAddsUnknownMetadataAndPreservesLiveTitlesAndPins()
     {
         using var fixture = new ArchiveFixture();
@@ -2086,6 +2118,22 @@ public sealed class ApplicationIsolationTests
                     [new(71, "Stale title", Pinned: false), new(73, "Retained notes", Closed: true)])));
             }
             return chat;
+        }
+
+        internal LiveCaptureAuthority CaptureForumIcon(long document)
+        {
+            var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+            var channel = new TelegramPeer(TelegramPeerKind.Channel, 411);
+            var mapper = new TelegramObservationMapper((_, bytes) => ImmutableArray.Create(bytes));
+            var created = new TL.MessageService
+            {
+                peer_id = new TL.PeerChannel { channel_id = channel.Id }, id = 74,
+                date = DashboardTime.UtcDateTime,
+                action = new TL.MessageActionTopicCreate { title = "Proof queue", icon_color = 0xAABBCC, icon_emoji_id = document },
+            };
+            var observation = mapper.MapMessage(created, new(411, 24), _ => null);
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 3, Guid.NewGuid(), null, [observation])));
+            return authority;
         }
 
         internal byte[] CapturePeerInformation()

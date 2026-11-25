@@ -118,7 +118,7 @@ const timeline = z.object({
   emoji: emojiAssets,
 });
 const forum = z.object({ forum: z.boolean(), topics: z.array(z.object({ id: z.int(), title: z.string(), icon_color: timestamp,
-  icon_emoji: text, pinned: z.boolean(), closed: z.boolean(), messages: z.int() })) });
+  icon_emoji: text, pinned: z.boolean(), closed: z.boolean(), messages: z.int() })), emoji: emojiAssets });
 export const mediaCategory = z.enum(["visual", "audio", "files"]);
 const galleryItem = z.object({ anchor, sender: text, sent_at: timestamp, deleted_at: timestamp, caption: text,
   entities: archivedEntities, media });

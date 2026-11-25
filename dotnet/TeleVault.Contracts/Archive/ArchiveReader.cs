@@ -77,7 +77,7 @@ internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summar
     bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration, int Arrivals = 0, int? Topic = null,
     IReadOnlyDictionary<string, ReaderCustomEmoji>? Emoji = null);
 internal sealed record ReaderForumTopic(int Id, string Title, int? IconColor, string? IconEmoji, bool Pinned, bool Closed, int Messages);
-internal sealed record ReaderForum(bool Forum, IReadOnlyList<ReaderForumTopic> Topics);
+internal sealed record ReaderForum(bool Forum, IReadOnlyList<ReaderForumTopic> Topics, IReadOnlyDictionary<string, ReaderCustomEmoji>? Emoji = null);
 internal sealed record ReaderCalendar(IReadOnlyList<int> ActiveDays);
 internal sealed record ReaderCalendarJump(ReaderAnchor? Anchor, long? SentAt, bool FollowingDay);
 

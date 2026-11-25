@@ -156,7 +156,7 @@ internal static class ArchiveReaderEndpoints
 
         chatReader.MapGet("/topics", (HttpRequest request, long account, long chat) =>
             Read(access, request, principal => operations.Forum(principal, Scope(principal, account), chat)))
-            .WithName("ReadCapturedForumTopics").WithSummary("Read captured forum topics and message counts for an authorized chat");
+            .WithName("ReadCapturedForumTopics").WithSummary("Read captured forum topics, message counts and verified topic icons for an authorized chat");
 
         chatReader.MapGet("/information", (HttpRequest request, long account, long chat, long? message, int? topic) =>
             Read(access, request, principal => operations.PeerInformation(principal, Scope(principal, account), chat, message, topic)))

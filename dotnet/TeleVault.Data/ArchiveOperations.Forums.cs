@@ -22,11 +22,11 @@ internal sealed partial class ArchiveOperations
         {
             details.TryGetValue(id, out var item);
             return new ReaderForumTopic(id, item?.Title ?? (id == 1 ? "General" : $"Topic {id}"), item?.IconColor,
-                item?.Emoji is > 0 and { } emoji ? emoji.ToString(CultureInfo.InvariantCulture) : null,
+                item?.Emoji is not 0 and { } emoji ? emoji.ToString(CultureInfo.InvariantCulture) : null,
                 item?.Pinned == true, item?.Closed == true, counts.GetValueOrDefault(id));
         }).OrderByDescending(item => item.Id == 1).ThenByDescending(item => item.Pinned)
             .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.Id).ToArray();
-        return new ReaderForum(true, topics);
+        return new ReaderForum(true, topics, ReadCustomEmoji(db, scope, topics.Select(topic => topic.IconEmoji)));
     });
 
     private static bool IsForum(ArchiveDbContext db, AccountArchive scope, PeerId chat) =>

@@ -103,10 +103,12 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             ? reply.reply_to_top_id > 0 ? reply.reply_to_top_id : reply.reply_to_msg_id > 0 ? reply.reply_to_msg_id : null
             : null;
 
-    private ImmutableArray<CapturedEmojiOriginal> EmojiOriginals(ImmutableArray<ArchivedTextEntity> entities, ArchiveReactionSet? reactions) =>
+    private ImmutableArray<CapturedEmojiOriginal> EmojiOriginals(ImmutableArray<ArchivedTextEntity> entities,
+        ArchiveReactionSet? reactions, long? topicIcon = null) =>
         [.. entities.Where(item => item.Kind == ArchivedTextKind.CustomEmoji).Select(item => item.Value)
             .Concat(reactions?.Counts.Where(item => item.Kind == ArchivedReactionKind.CustomEmoji).Select(item => item.Value) ?? [])
-            .Select(CapturedEmojiOriginal.ReadId).OfType<long>().Distinct().Take(CapturedEmojiOriginal.PerObservation)
+            .Select(CapturedEmojiOriginal.ReadId).OfType<long>().Concat(topicIcon is not 0 and { } id ? [id] : [])
+            .Distinct().Take(CapturedEmojiOriginal.PerObservation)
             .Select(id => new CapturedEmojiOriginal(id, protect(TelegramCaptureSecret.OriginalReference,
                 Encode(new InputDocument { id = id, file_reference = [] }, TelegramOriginalLocation.DeferredEmojiCenter))))];
 

@@ -64,7 +64,7 @@ internal sealed partial class TelegramObservationMapper
         new(update.poll_id, ReadPeer(update.peer), update.msg_id > 0 ? update.msg_id : null,
             ReadPoll(update.poll, update.results));
 
-    private static MessageObservation ServiceObservation(MessageService message, TelegramPeer peer, SourceTransition? position,
+    private MessageObservation ServiceObservation(MessageService message, TelegramPeer peer, SourceTransition? position,
         Func<Peer, string?> display)
     {
         var (kind, title, text) = message.action switch
@@ -88,9 +88,9 @@ internal sealed partial class TelegramObservationMapper
         var topicDetails = (message.action, topic) switch
         {
             (MessageActionTopicCreate create, int id) => new CapturedForumTopic(id, Clip(create.title, 512),
-                create.icon_color is >= 0 and <= 0xFFFFFF ? create.icon_color : null, create.icon_emoji_id > 0 ? create.icon_emoji_id : null),
+                create.icon_color is >= 0 and <= 0xFFFFFF ? create.icon_color : null, create.icon_emoji_id != 0 ? create.icon_emoji_id : null),
             (MessageActionTopicEdit edit, int id) => new CapturedForumTopic(id, Clip(edit.title, 512),
-                Emoji: edit.flags.HasFlag(MessageActionTopicEdit.Flags.has_icon_emoji_id) ? Math.Max(0, edit.icon_emoji_id) : null,
+                Emoji: edit.flags.HasFlag(MessageActionTopicEdit.Flags.has_icon_emoji_id) ? edit.icon_emoji_id : null,
                 Closed: edit.flags.HasFlag(MessageActionTopicEdit.Flags.has_closed) ? edit.closed : null),
             _ => null,
         };
@@ -102,7 +102,7 @@ internal sealed partial class TelegramObservationMapper
         };
         var state = new PresentMessage(text, [], sent, Sender: sender,
             SenderDisplay: message.from_id is { } actor ? display(actor) : null, Detail: new ArchivedMessageDetail.Service(kind, title, related),
-            Topic: topic, TopicDetails: topicDetails);
+            Topic: topic, TopicDetails: topicDetails, CustomEmoji: EmojiOriginals([], null, topicDetails?.Emoji));
         var identity = JsonSerializer.SerializeToUtf8Bytes(new
         {
             sent, sender = sender?.Id, kind = sender?.Kind,

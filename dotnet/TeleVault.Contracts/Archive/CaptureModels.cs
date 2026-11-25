@@ -131,7 +131,7 @@ internal sealed record CapturedPeerProfile(string? Bio, int? Participants)
 internal sealed record CapturedForumTopic(int Id, string? Title = null, int? IconColor = null, long? Emoji = null,
     bool? Closed = null, bool? Pinned = null)
 {
-    internal bool IsValid => Id > 0 && Title?.Length is not > 512 && IconColor is not (< 0 or > 0xFFFFFF) && Emoji is not < 0;
+    internal bool IsValid => Id > 0 && Title?.Length is not > 512 && IconColor is not (< 0 or > 0xFFFFFF);
 }
 
 internal abstract record CapturedMessageState;

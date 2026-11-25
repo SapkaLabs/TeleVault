@@ -57,6 +57,6 @@ internal static class TelegramForumCatalog
     internal static CapturedForumTopic ReadTopic(ForumTopic topic) => new(topic.id,
         topic.title is { Length: > 512 } title ? title[..(char.IsHighSurrogate(title[511]) ? 511 : 512)] : topic.title,
         topic.icon_color is >= 0 and <= 0xFFFFFF ? topic.icon_color : null,
-        Math.Max(0, topic.icon_emoji_id), topic.flags.HasFlag(ForumTopic.Flags.closed),
+        topic.icon_emoji_id, topic.flags.HasFlag(ForumTopic.Flags.closed),
         topic.flags.HasFlag(ForumTopic.Flags.short_) ? null : topic.flags.HasFlag(ForumTopic.Flags.pinned));
 }

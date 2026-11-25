@@ -395,7 +395,7 @@ export function Conversation({
         </div>}
       </header>
       {active && <ForumTopics grant={grant} scope={scope} selected={topic} resolved={state ? state.topic ?? null : undefined}
-        revision={sequence} lock={lock} open={openTopic} all={openAllMessages} />}
+        revision={sequence} mediaReady={mediaReady} lock={lock} open={openTopic} all={openAllMessages} />}
       {active && <PinStrip grant={grant} scope={scope} revision={sequence} lock={lock} jump={showInChat} />}
       {error && <p className="error" role="alert">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry conversation</button></p>}
       {calendarNotice && <p className="note calendar-notice" role="status">{calendarNotice}</p>}
