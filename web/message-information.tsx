@@ -83,7 +83,7 @@ export function MessageFacts({ info, scope, ready, show, sender, history, local 
         : forwarded.source_name ?? "Forward source unavailable"}</dd></>}
       {transcriptSources.length > 0 && <><dt>Transcript source</dt><dd>{transcriptSources.join(", ")}</dd></>}
     </dl>
-    <CopyMessageLink scope={scope} message={info.anchor.message} />
+    {local && <CopyMessageLink grant={local.grant} lock={local.lock} scope={scope} message={info.anchor.message} />}
     <button type="button" className="quiet" onClick={() => history(info.observation)}>View captured history</button>
     <details>
       <summary>Technical IDs</summary>

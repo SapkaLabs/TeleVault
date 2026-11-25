@@ -38,7 +38,8 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
     {failed && <p role="alert" className="error">Could not load archived information.
       <button className="quiet" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
     {info && <PeerSummary info={info} open={info.peer.has_photos ? () => setPhotos(true) : undefined} trigger={photoTrigger}
-      first={first} media={media} edited={edited} deleted={deleted} sourceMessage={message === undefined ? undefined : { scope, message }} />}
+      first={first} media={media} edited={edited} deleted={deleted}
+      sourceMessage={message === undefined ? undefined : { grant, lock, scope, message }} />}
     {info && photos && <ProfilePhotoHistory key={`${scope.account}:${scope.chat}:${message ?? ""}`} close={() => setPhotos(false)}
       trigger={photoTrigger.current} grant={grant} scope={scope} message={message} lock={lock} name={info.peer.name} />}
   </>;
@@ -47,7 +48,7 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
 export function PeerSummary({ info, open, trigger, first, media, edited, deleted, sourceMessage }: {
   info: PeerInformation; open?: () => void; trigger?: React.Ref<HTMLButtonElement>;
   first?: (anchor: Anchor) => void; media?: (trigger: HTMLButtonElement) => void; edited?: () => void; deleted?: () => void;
-  sourceMessage?: { scope: ChatScope; message: number };
+  sourceMessage?: { grant: BrowserGrant; lock: () => void; scope: ChatScope; message: number };
 }) {
   const { peer, counts, oldest, history_counts } = info;
   return <div className="peer-information">

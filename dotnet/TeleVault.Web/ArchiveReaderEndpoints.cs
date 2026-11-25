@@ -23,6 +23,12 @@ internal static class ArchiveReaderEndpoints
             .WithName("SnapshotConversation").WithSummary("Read an authorized conversation and replay cursor");
 
         var reader = app.MapGroup("/api/v1/reader");
+        reader.MapGet("/message-links/{handle}", (HttpRequest request, string handle) => Read(access, request, principal =>
+        {
+            if (!Guid.TryParseExact(handle, "N", out var link) || link == Guid.Empty)
+                throw new KeyNotFoundException();
+            return operations.ResolveArchivedMessageLink(principal, link);
+        })).WithName("ResolveArchivedMessageLink").WithSummary("Resolve an opaque message link within the current archive grants");
         reader.MapGet("/wallpaper", (HttpRequest request) => Read(access, request, operations.ReadWallpaper))
             .WithName("ReadReaderWallpaper").WithSummary("Read the current reader’s conversation wallpaper");
         reader.MapPut("/wallpaper", async (HttpRequest request, CancellationToken cancellation) =>
@@ -125,6 +131,10 @@ internal static class ArchiveReaderEndpoints
         }).WithName("ResolveArchiveTelegramMessageLink").WithSummary("Resolve a Telegram message link against the granted archive");
 
         var chatReader = accountReader.MapGroup("/chats/{chat:long}");
+        chatReader.MapPost("/messages/{message:long:min(1)}/link", (HttpRequest request, long account, long chat, long message) =>
+            Read(access, request, principal => new { handle = operations.CreateArchivedMessageLink(principal,
+                Scope(principal, account), new ReaderAnchor(chat, message)).ToString("N") }))
+            .WithName("IssueArchivedMessageLink").WithSummary("Get the stable opaque handle for an authorized archived message");
         chatReader.MapPost("", async (HttpRequest request, long account, long chat, CancellationToken cancellation) =>
         {
             var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));

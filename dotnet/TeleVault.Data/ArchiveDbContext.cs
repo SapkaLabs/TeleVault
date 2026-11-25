@@ -161,6 +161,7 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         Scoped<Message>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
         model.Entity<Message>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
         model.Entity<Message>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SourceId }).IsUnique();
+        model.Entity<Message>().HasIndex(row => new { row.WorkspaceId, row.ReaderLink }).IsUnique().HasFilter("\"ReaderLink\" IS NOT NULL");
         Scoped<CaptureBatch>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
         model.Entity<CaptureBatch>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Delivery }).IsUnique();
         model.Entity<CaptureBatch>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Receipt }).IsUnique();

@@ -2,6 +2,7 @@ const mediaPath = /^\/api\/v1\/accounts\/[1-9]\d{0,18}\/media\/[1-9]\d{0,18}$/;
 const exportPath = /^\/api\/v1\/reader\/accounts\/[1-9]\d{0,18}\/chats\/[1-9]\d{0,18}\/exports\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const launchPath = /^\/open\/[a-f0-9]{32}$/;
 const viewerPath = /^\/[1-9]\d{0,18}(?:\/[1-9]\d{0,18}(?:\/(?:messages|topics)\/[1-9]\d{0,18})?)?\/?$/;
+const archivedLinkPath = /^\/message-links\/[a-f0-9]{32}\/?$/i;
 const shellEntries = new Set(["/", "/configuration/telegram-accounts", "/configuration/capture-policy", "/configuration/storage", "/profile"]);
 
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
@@ -13,7 +14,7 @@ self.addEventListener("fetch", event => {
   if (mediaPath.test(target.pathname) || exportPath.test(target.pathname)) {
     event.respondWith(authorize(event, target));
   } else if (event.request.mode === "navigate" && event.request.method === "GET" &&
-      (shellEntries.has(target.pathname) || viewerPath.test(target.pathname))) {
+      (shellEntries.has(target.pathname) || viewerPath.test(target.pathname) || archivedLinkPath.test(target.pathname))) {
     event.respondWith(navigate(event.request));
   }
 });

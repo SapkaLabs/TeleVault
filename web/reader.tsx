@@ -3,7 +3,8 @@ import { ArchiveSearch } from "./archive-search";
 import { Conversation } from "./conversation";
 import { Discovery } from "./discovery";
 import { useMediaClient } from "./media";
-import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke, type BrowserGrant, type ChatScope, type ReplayCursor } from "./protocol";
+import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke,
+  type BrowserGrant, type ChatScope, type MessageLinkHandle, type ReplayCursor } from "./protocol";
 import { loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadStatisticsPreference, loadWallpaper, mediaCategory, writeReaderPersonalSetting,
   type Anchor, type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor,
   type StatisticsPreference, type StatisticsRefreshMinutes, type Wallpaper } from "./reader-api";
@@ -32,6 +33,7 @@ import { ArchivedChatsEntry, ChatFolderTabs } from "./chat-folder-navigation";
 import { readerRequests } from "./reader-requests";
 import { rememberDeletedExpansion, type DeletedMessageExpansions } from "./deleted-message-expansion";
 import { type GalleryPosition } from "./shared-media";
+import { OpenMessageLink } from "./message-link";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
@@ -101,6 +103,12 @@ function useNavigation() {
     setDestination({ route: navigation.open(path, entries.next(current)), focus });
   }, [entries, navigation, remember]);
 
+  const openMessageLink = useCallback((handle: MessageLinkHandle, path: string) => {
+    const current = navigation.current();
+    if (current.kind !== "message-link" || current.handle !== handle) return;
+    setDestination({ route: navigation.replace(path, history.state) });
+  }, [navigation]);
+
   const returnTo = useCallback((path: string, focus: string) => {
     if (returning.current) return;
     if (!entries.canReturnTo(path)) { navigate(path, focus); return; }
@@ -116,7 +124,7 @@ function useNavigation() {
     return restoreReaderFocus(document, focus);
   }, [destination]);
 
-  return { route: destination.route, position: destination.position, navigate, returnTo };
+  return { route: destination.route, position: destination.position, navigate, returnTo, openMessageLink };
 }
 
 export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
@@ -126,7 +134,7 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
 function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock: () => void; zoneControl: ReactNode }) {
   const mediaClient = useMediaClient(grant);
   const mediaReady = mediaClient === "ready";
-  const { route, position, navigate, returnTo } = useNavigation();
+  const { route, position, navigate, returnTo, openMessageLink } = useNavigation();
   const [dashboard, setDashboard] = useState<DashboardSample | null>(null);
   const [dashboardError, setDashboardError] = useState("");
   const [dashboardHeartbeat, setDashboardHeartbeat] = useState(0);
@@ -405,6 +413,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
       {route.kind === "profile" && <div className="configuration">
         <AdministratorProfile grant={grant} lock={lock} />
       </div>}
+      {route.kind === "message-link" && <OpenMessageLink key={route.handle} grant={grant} handle={route.handle} lock={lock} open={openMessageLink} />}
       {route.kind === "missing" && <MissingArchive navigate={navigate} />}
     </div>}
     {viewer && (account

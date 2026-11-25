@@ -2,6 +2,8 @@ import { z } from "zod/mini";
 
 export const accountId = z.int().brand<"AccountId">();
 export const chatId = z.int().brand<"ChatId">();
+export const messageLinkHandle = z.string().check(z.regex(/^[a-f0-9]{32}$/i)).brand<"MessageLinkHandle">();
+export type MessageLinkHandle = z.infer<typeof messageLinkHandle>;
 const bearer = z.string().check(z.regex(/^[a-f0-9]{64}$/)).brand<"BrowserGrant">();
 export const chatView = z.object({
   account: accountId,

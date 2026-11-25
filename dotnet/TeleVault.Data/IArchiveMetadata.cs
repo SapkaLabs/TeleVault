@@ -28,6 +28,8 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     bool TryCommitMediaVerification(ArchiveMediaTransfer transfer);
     void DeferMediaTransfer(ArchiveMediaTransfer transfer, ArchiveJobCondition? condition, DateTimeOffset? retryAt = null);
     IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace, long applicationUser);
+    Guid GetOrCreateReaderMessageLink(AccountArchive scope, ReaderAnchor anchor);
+    ReaderArchivedLinkTarget ResolveReaderMessageLink(long workspace, long applicationUser, Guid handle);
     IReadOnlyList<DashboardAccount> ReadDashboardAccounts(long workspace, long applicationUser);
     ReaderSnapshot ReadReaderSnapshot(long workspace, long applicationUser, (long Account, long Chat)? conversation = null);
     ReaderRoster ReadReaderRoster(AccountArchive scope, ReaderRosterCursor? after, int? folder = null, bool archived = false);

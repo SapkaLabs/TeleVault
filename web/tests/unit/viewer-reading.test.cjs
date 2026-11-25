@@ -41,7 +41,8 @@ const logic = build({
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
       export * from "./archive-audio";
-      export { loadChangeFeed, loadHistory, loadMessageInformation, loadProfilePhotos, loadSharedMedia, mediaPreview, resolveTelegramLink } from "./reader-api";
+      export { issueArchivedMessageLink, loadChangeFeed, loadHistory, loadMessageInformation, loadProfilePhotos, loadSharedMedia,
+        mediaPreview, resolveArchivedMessageLink, resolveTelegramLink } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
       export * from "./peer-information";
@@ -862,7 +863,7 @@ test("Peer information shows retained scope and photo history labels missing byt
     /Deleted messages in chat \(0\)/]) assert.match(html, pattern);
   assert.doesNotMatch(html, /Copy message link/);
   const sender = renderToStaticMarkup(createElement(PeerSummary, { info: { ...info, topic: null, counts: null, history_counts: null },
-    sourceMessage: { scope: { account: 2, chat: 91 }, message: 17 } }));
+    sourceMessage: { grant: "synthetic", lock() {}, scope: { account: 2, chat: 91 }, message: 17 } }));
   assert.match(sender, />Copy message link</);
   assert.deepEqual(chooseProfilePhoto(0, -1, 3, true), { index: 0, load: false });
   assert.deepEqual(chooseProfilePhoto(2, 1, 3, true), { index: 3, load: true });
@@ -927,7 +928,8 @@ test("Message details keep deleted provenance and select adjacent scoped message
     media: [{ id: 8, kind: "voice", name: "clip.ogg", mime: "audio/ogg", length: 128,
       state: "available", duration_seconds: 19, preview: "audio/ogg", transcript: { source: "Synthetic captions" } }],
   };
-  const props = { info, scope: { account: 2, chat: 91 }, ready: false, sender() {}, show() {}, history() {} };
+  const props = { info, scope: { account: 2, chat: 91 }, local: { grant: "synthetic", lock() {} },
+    ready: false, sender() {}, show() {}, history() {} };
   let response = { ...info, media: [] };
   t.mock.method(globalThis, "fetch", async () => Response.json(response));
   const loaded = await loadMessageInformation("synthetic", props.scope, c.message, new AbortController().signal);
@@ -1509,13 +1511,23 @@ test("Link preview HTML uses only an authorized archive image and escapes stored
   assert.doesNotMatch(draw(false), /<img/);
 });
 
-test("A message link points to its account even when message numbers overlap, and clipboard denial returns selectable text", async () => {
-  const { archivedMessageLink, readRoute, copyArchiveLink } = await logic;
+test("A copied message link uses the signed-in issue and resolve endpoints and has a selectable clipboard fallback", async t => {
+  const { archivedMessageLink, readRoute, copyArchiveLink, issueArchivedMessageLink, resolveArchivedMessageLink } = await logic;
   const origin = "http://synthetic.localhost:41327";
-  const link = archivedMessageLink(origin, { account: 2, chat: 91 }, 17);
-  assert.equal(link, origin + "/2/91/messages/17");
-  assert.equal(readRoute(new URL(link).pathname).account, 2);
-  assert.notEqual(link, archivedMessageLink(origin, { account: 5, chat: 91 }, 17));
+  const opaque = "492f36ea98114e70ad08db185da69df0";
+  const target = { account: 2, chat: 91, message: 17, topic: 71 };
+  const fetch = t.mock.method(globalThis, "fetch", async (_url, options) =>
+    Response.json(options.method === "POST" ? { handle: opaque } : target));
+  const signal = new AbortController().signal;
+  const { handle } = await issueArchivedMessageLink("synthetic", target, target.message, signal);
+  const link = archivedMessageLink(origin, handle);
+  assert.equal(link, origin + "/message-links/" + opaque);
+  assert.deepEqual(readRoute(new URL(link).pathname), { kind: "message-link", handle: opaque });
+  assert.deepEqual(await resolveArchivedMessageLink("synthetic", handle, signal), target);
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [
+    "/api/v1/reader/accounts/2/chats/91/messages/17/link", "/api/v1/reader/message-links/" + opaque,
+  ]);
+  assert.ok(fetch.mock.calls.every(call => call.arguments[1].headers.Authorization === "Bearer synthetic"));
   const blocked = await copyArchiveLink(link, { async writeText() { throw new Error("denied"); } });
   assert.deepEqual(blocked, { kind: "select", link });
   let copied;

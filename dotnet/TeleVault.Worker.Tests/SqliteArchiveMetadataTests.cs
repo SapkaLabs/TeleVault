@@ -151,6 +151,7 @@ public sealed class SqliteArchiveMetadataTests
             db.Database.ExecuteSqlRaw("""
                 INSERT INTO TelegramAccount (WorkspaceId, AccountId, Name, SortName) VALUES (1, 11, 'Synthetic account', 'synthetic account');
                 INSERT INTO CapturePolicy (WorkspaceId, AccountId, Desired, Applied) VALUES (1, 11, 0, 0);
+                INSERT INTO TelegramAccountGrant (WorkspaceId, AccountId, UserId) VALUES (1, 11, 1);
                 INSERT INTO Peer (WorkspaceId, AccountId, Id, SearchId, Kind, SourceId, Name, SortName, Selected)
                 VALUES (1, 11, 21, 21, 2, 99, 'Synthetic chat', 'synthetic chat', 1);
                 INSERT INTO Message (WorkspaceId, AccountId, Id, PeerId, SourceId) VALUES (1, 11, 31, 21, 17), (1, 11, 32, 21, 18);
@@ -165,15 +166,22 @@ public sealed class SqliteArchiveMetadataTests
                 """);
         }
 
-        using var archive = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false);
         var scope = new AccountArchive(1, 11);
-        archive.RebuildProjections(scope);
-        var reply = archive.ReadReaderTimeline(scope, 21, new(ReaderTimelinePage.Latest)).Rows.Single(row => row.Anchor.Message == 18);
-        Assert.AreEqual(new ReaderReply(new(21, 17), "Synthetic sender", "Retained original", false), reply.Reply);
+        Guid handle;
+        using (var archive = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false))
+        {
+            archive.RebuildProjections(scope);
+            var reply = archive.ReadReaderTimeline(scope, 21, new(ReaderTimelinePage.Latest)).Rows.Single(row => row.Anchor.Message == 18);
+            Assert.AreEqual(new ReaderReply(new(21, 17), "Synthetic sender", "Retained original", false), reply.Reply);
+            handle = archive.GetOrCreateReaderMessageLink(scope, new(21, 17));
+        }
+        using var reopened = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false);
+        Assert.AreEqual(new ReaderArchivedLinkTarget(11, 21, 17, null), reopened.ResolveReaderMessageLink(1, 1, handle));
+        Assert.AreEqual(handle, reopened.GetOrCreateReaderMessageLink(scope, new(21, 17)));
         using var inspect = OpenDatabase(temporary);
         using var command = inspect.CreateCommand();
         command.CommandText = "PRAGMA user_version";
-        Assert.AreEqual(19L, command.ExecuteScalar());
+        Assert.AreEqual((long)SqliteArchiveDatabase.SchemaVersion, command.ExecuteScalar());
     }
 
     [TestMethod]

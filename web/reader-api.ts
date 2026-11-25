@@ -1,5 +1,6 @@
 import { z } from "zod/mini";
-import { accountId, auth, chatId, chatView, migrationView, request, type BrowserGrant, type ChatScope } from "./protocol";
+import { accountId, auth, chatId, chatView, messageLinkHandle, migrationView, request,
+  type BrowserGrant, type ChatScope, type MessageLinkHandle } from "./protocol";
 import { type ChatFolder } from "./reader-route";
 import { type TagScope } from "./search-tag";
 
@@ -95,6 +96,8 @@ const media = z.object({
 const transcriptRevision = z.object({ summary: transcriptSummary, text });
 const transcriptPage = z.object({ recording: media, revisions: z.array(transcriptRevision), next: z.nullable(z.int()) });
 const sourceTopic = z.optional(z.nullable(z.int().check(z.positive())));
+const archivedLinkTarget = z.extend(anchor, { account: accountId, topic: sourceTopic });
+const issuedMessageLink = z.object({ handle: messageLinkHandle });
 const replySource = z.object({ anchor: z.nullable(anchor), sender: text, excerpt: text, deleted: z.boolean(), topic: sourceTopic });
 const forwardSource = z.object({ source_name: text, anchor: z.nullable(anchor), topic: sourceTopic });
 const earlierLocationMap = z.object({ media: z.int().check(z.positive()), latitude: z.number().check(z.gte(-90), z.lte(90)),
@@ -425,6 +428,12 @@ export async function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, s
 
 export const loadMessageInformation = (grant: BrowserGrant, scope: ChatScope, message: number, signal: AbortSignal) =>
   load(messageInformation, grant, `${chatPath(scope)}/messages/${message}/information`, signal);
+
+export const issueArchivedMessageLink = (grant: BrowserGrant, scope: ChatScope, message: number, signal: AbortSignal) =>
+  load(issuedMessageLink, grant, `${chatPath(scope)}/messages/${message}/link`, signal, { method: "POST", data: {} });
+
+export const resolveArchivedMessageLink = (grant: BrowserGrant, handle: MessageLinkHandle, signal: AbortSignal) =>
+  load(archivedLinkTarget, grant, `${base}/message-links/${handle}`, signal);
 
 export const requestDesktopFileAction = (grant: BrowserGrant, scope: ChatScope, message: number, media: number,
   action: DesktopFileAction, signal: AbortSignal) =>

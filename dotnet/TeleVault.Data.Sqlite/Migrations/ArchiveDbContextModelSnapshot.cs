@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261125052303_CapturedReplyContext";
+    public override string LastMigrationId => "20261125054737_ReaderMessageLinks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -987,10 +987,17 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("PeerId")
                     .HasColumnType("INTEGER");
 
+                b.Property<Guid?>("ReaderLink")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("SourceId")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "ReaderLink")
+                    .IsUnique()
+                    .HasFilter("\"ReaderLink\" IS NOT NULL");
 
                 b.HasIndex("WorkspaceId", "AccountId", "PeerId", "SourceId")
                     .IsUnique();

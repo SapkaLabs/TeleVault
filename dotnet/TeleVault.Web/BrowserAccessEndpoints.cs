@@ -123,6 +123,7 @@ internal static class BrowserAccessEndpoints
         foreach (var path in new[]
         {
             "/", "/configuration/telegram-accounts", "/configuration/capture-policy", "/configuration/storage", "/profile",
+            "/message-links/{handle:length(32):guid}",
             "/{account:long:min(1)}", "/{account:long:min(1)}/{chat:long:min(1)}",
             "/{account:long:min(1)}/{chat:long:min(1)}/messages/{message:long:min(1)}",
             "/{account:long:min(1)}/{chat:long:min(1)}/topics/{topic:long:min(1)}",

@@ -93,6 +93,25 @@ test("A shared-media deep link reopens the scoped gallery when Back returns from
   assert.deepEqual(routes.current(), recording);
 });
 
+test("A copied message link resolves in the same history entry and keeps later navigation reversible", async () => {
+  const { archivedMessageLink, viewerMessagePath, readerNavigation } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  const handle = "492f36ea98114e70ad08db185da69df0";
+  const link = archivedMessageLink(browser.location.origin, handle);
+  assert.equal(link, `http://synthetic.localhost/message-links/${handle}`);
+  assert.deepEqual(routes.open(link, { teleVaultEntry: "entry-copy" }), { kind: "message-link", handle });
+  const path = viewerMessagePath(2, { chat: 91, message: 19 }, null, 71);
+  const resolved = routes.replace(path, browser.history.state);
+  assert.deepEqual(resolved.target, { kind: "messages", id: 19 });
+  assert.equal(resolved.topic, 71);
+  assert.deepEqual(browser.history.state, { teleVaultEntry: "entry-copy" });
+  browser.move(-1);
+  assert.equal(routes.current().kind, "dashboard");
+  browser.move(1);
+  assert.deepEqual(routes.current(), resolved);
+});
+
 test("A changed-message filter preserves its message, folder, topic and observation on Back and Forward", async () => {
   const { changedMessagesPath, messageInTopic, observationPath, readerNavigation } = await contract;
   const browser = memoryHistory();

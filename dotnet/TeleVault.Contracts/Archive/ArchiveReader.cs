@@ -115,6 +115,7 @@ internal sealed record ReaderDeletedMessage(ReaderAnchor Anchor, long Observatio
 internal sealed record ReaderDeletedPage(int Count, IReadOnlyList<ReaderDeletedMessage> Messages, ReaderDeletedCursor? Next);
 
 internal enum ReaderMediaCategory { Visual, Audio, Files }
+internal sealed record ReaderArchivedLinkTarget(long Account, long Chat, long Message, int? Topic);
 internal sealed record ReaderGalleryItem(ReaderAnchor Anchor, string? Sender, long? SentAt, long? DeletedAt, string? Caption,
     IReadOnlyList<ArchivedTextEntity>? Entities, ReaderMedia Media, int? Topic);
 internal sealed record ReaderSharedMedia(IReadOnlyList<ReaderMediaCategory> Categories, ReaderMediaCategory? Category,

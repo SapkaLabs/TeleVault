@@ -60,7 +60,8 @@ test("The media worker obtains the signed-in tab grant on all scoped Viewer rout
 });
 
 test("Installable Viewer navigates to sign-in online and uses only a public unavailable page offline", async () => {
-  for (const path of ["/", "/2", "/2/91", "/2/91/messages/17?folder=8", "/2/91/topics/13", "/configuration/telegram-accounts"]) {
+  for (const path of ["/", "/2", "/2/91", "/2/91/messages/17?folder=8", "/2/91/topics/13",
+    "/message-links/492f36ea98114e70ad08db185da69df0", "/configuration/telegram-accounts"]) {
     const online = worker(origin + path);
     assert.equal(await (await online.request(origin + path, "", "GET", "navigate")).text(), "synthetic sign-in shell");
     const offline = worker(origin + path, null, false);

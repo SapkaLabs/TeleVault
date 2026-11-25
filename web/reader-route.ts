@@ -1,4 +1,4 @@
-import { accountId, chatId, type ChatScope } from "./protocol";
+import { accountId, chatId, messageLinkHandle, type ChatScope, type MessageLinkHandle } from "./protocol";
 import { isSearchTag, type TagSearch } from "./search-tag";
 
 type Account = ChatScope["account"];
@@ -10,6 +10,7 @@ export type ReaderRoute =
   | { kind: "dashboard"; selected: Account | null }
   | { kind: "configuration"; section: "telegram-accounts" | "capture-policy" | "storage" }
   | { kind: "profile" }
+  | { kind: "message-link"; handle: MessageLinkHandle }
   | { kind: "viewer"; account: Account; chat: Chat | null; target: Target | null; search: "account" | "chat" | TagSearch | null;
       folder: ChatFolder; filter: "edited" | "deleted" | null; statistics: boolean; recording?: number;
       changes?: true; gallery?: true; observation?: number; topic?: number }
@@ -29,6 +30,10 @@ export function readRoute(path: string, query = ""): ReaderRoute {
   }
   const [first, second, third, fourth, ...rest] = path.replace(/\/$/, "").slice(1).split("/");
   if (first === "profile" && !second) return { kind: "profile" };
+  if (first === "message-links" && third === undefined) {
+    const handle = messageLinkHandle.safeParse(second);
+    return handle.success ? { kind: "message-link", handle: handle.data } : { kind: "missing" };
+  }
   if (first === "configuration" && !third &&
       (second === "telegram-accounts" || second === "capture-policy" || second === "storage")) {
     return { kind: "configuration", section: second };
@@ -116,20 +121,26 @@ export function dashboardPath(account: Account | null) {
   return account === null ? "/" : `/?account=${account}`;
 }
 
-export function archivedMessageLink(origin: string, scope: ChatScope, message: number) {
-  return new URL(viewerPath(scope.account, scope.chat, { kind: "messages", id: message }), origin).href;
+export function archivedMessageLink(origin: string, handle: MessageLinkHandle) {
+  return new URL(`/message-links/${handle}`, origin).href;
 }
 
-export function readerNavigation(location: Pick<Location, "pathname" | "search" | "origin">, history: Pick<History, "pushState">) {
+export function readerNavigation(location: Pick<Location, "pathname" | "search" | "origin">, history: Pick<History, "pushState" | "replaceState">) {
   const current = () => readRoute(location.pathname, location.search);
+  function localPath(path: string) {
+    const destination = new URL(path, location.origin);
+    if (destination.origin !== location.origin) throw new Error("Invalid archive destination");
+    return destination.pathname + destination.search;
+  }
   return {
     current,
     open(path: string, state: unknown = null) {
-      const destination = new URL(path, location.origin);
-      if (destination.origin !== location.origin) throw new Error("Invalid archive destination");
-      if (destination.pathname + destination.search !== location.pathname + location.search) {
-        history.pushState(state, "", destination.pathname + destination.search);
-      }
+      const destination = localPath(path);
+      if (destination !== location.pathname + location.search) history.pushState(state, "", destination);
+      return current();
+    },
+    replace(path: string, state: unknown) {
+      history.replaceState(state, "", localPath(path));
       return current();
     },
   };

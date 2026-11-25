@@ -104,6 +104,16 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderTelegramLinkTarget ResolveMessageLink(Principal principal, AccountArchive scope, TelegramMessageLink link, long? chat = null,
         int? topic = null) => AccessAdmission.InAccount(principal, scope, () => archive.ResolveTelegramMessageLink(scope, link, chat, topic));
 
+    internal Guid CreateArchivedMessageLink(Principal principal, AccountArchive scope, ReaderAnchor anchor) =>
+        AccessAdmission.InAccount(principal, scope, () => archive.GetOrCreateReaderMessageLink(scope, anchor));
+
+    internal ReaderArchivedLinkTarget ResolveArchivedMessageLink(Principal principal, Guid handle) =>
+        AccessAdmission.InWorkspace(principal, principal.Workspace, () =>
+        {
+            var target = archive.ResolveReaderMessageLink(principal.Workspace, principal.ApplicationUser, handle);
+            return AccessAdmission.InAccount(principal, new(principal.Workspace, target.Account), () => target);
+        });
+
     internal ReaderEditPreview? PreviousEdit(Principal principal, AccountArchive scope, ReaderAnchor anchor, long current) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadPreviousEdit(scope, anchor, current));
 

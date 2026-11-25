@@ -9,6 +9,7 @@ internal sealed class Message : IAccountRow
     public MessageId Id { get; init; }
     public PeerId PeerId { get; init; }
     public SourceMessageId SourceId { get; init; }
+    public Guid? ReaderLink { get; set; }
     public CurrentConversation? Current { get; set; }
 }
 

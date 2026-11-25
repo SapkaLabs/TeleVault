@@ -172,8 +172,9 @@ public sealed class ApplicationIsolationTests
         const string shell = "<!doctype html><title>Synthetic Viewer</title>";
         await File.WriteAllTextAsync(Path.Combine(fixture.Root, "index.html"), shell);
         await File.WriteAllTextAsync(Path.Combine(fixture.Root, "manifest.webmanifest"), "{}");
+        bool allowOther = false;
         var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime),
-            (_, _) => new WorkspaceAccess(WorkspaceRole.Owner, 1, [account]));
+            (_, _) => new WorkspaceAccess(WorkspaceRole.Owner, 1, allowOther ? [account, unshared.Scope.AccountId] : [account]));
         var administrator = fixture.ConfigureAdministrator(access);
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -209,6 +210,28 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(StatusCodes.Status200OK, login.Status);
         using var authorized = JsonDocument.Parse(login.Body);
         string grant = authorized.RootElement.GetProperty("bearer").GetString()!;
+        string copied = await IssueLink(own, Message);
+        Assert.AreEqual(copied, await IssueLink(own, Message));
+        string copiedShell = $"/message-links/{copied}";
+        string copiedApi = $"/api/v1/reader/message-links/{copied}";
+        Assert.AreEqual((StatusCodes.Status200OK, shell), await RequestAsync(HttpMethods.Get, copiedShell));
+        Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, copiedApi));
+        await AssertLink(copied, account, chat, Message, null);
+        await AssertLink(await IssueLink(Timeline(account, forum), 19), account, forum, 19, 71);
+        Assert.AreEqual((StatusCodes.Status404NotFound, ""),
+            await RequestAsync(HttpMethods.Post, $"{own}/messages/999/link", grant: grant));
+        string otherChat = Timeline(unshared.Scope.AccountId, unsharedChat);
+        allowOther = true;
+        string otherLink = await IssueLink(otherChat, Message);
+        Assert.AreNotEqual(copied, otherLink);
+        await AssertLink(otherLink, unshared.Scope.AccountId, unsharedChat, Message, null);
+        allowOther = false;
+        Assert.AreEqual((StatusCodes.Status404NotFound, ""),
+            await RequestAsync(HttpMethods.Post, $"{otherChat}/messages/{Message}/link", grant: grant));
+        Assert.AreEqual((StatusCodes.Status404NotFound, ""),
+            await RequestAsync(HttpMethods.Get, $"/api/v1/reader/message-links/{otherLink}", grant: grant));
+        Assert.AreEqual((StatusCodes.Status404NotFound, ""),
+            await RequestAsync(HttpMethods.Get, $"/api/v1/reader/message-links/{Guid.NewGuid():N}", grant: grant));
         string galleryPath = $"{Timeline(account, forum)}/media";
         await AssertGallery("?topic=71", "visual", (19L, 71));
         await AssertGallery("?topic=1&category=audio&filter=general.ogg", "audio", (18L, 1));
@@ -297,6 +320,34 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual((StatusCodes.Status204NoContent, ""), await RequestAsync(HttpMethods.Delete, "/api/v1/access", grant: grant));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Post, own, Anchor(chat), grant));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, $"{own}/history-counts", grant: grant));
+        Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, copiedApi, grant: grant));
+        var signedInAgain = await RequestAsync(HttpMethods.Post, signIn, credential);
+        Assert.AreEqual(StatusCodes.Status200OK, signedInAgain.Status);
+        using var reauthorized = JsonDocument.Parse(signedInAgain.Body);
+        grant = reauthorized.RootElement.GetProperty("bearer").GetString()!;
+        await AssertLink(copied, account, chat, Message, null);
+
+        async Task<string> IssueLink(string conversation, long message)
+        {
+            var result = await RequestAsync(HttpMethods.Post, $"{conversation}/messages/{message}/link", grant: grant);
+            Assert.AreEqual(StatusCodes.Status200OK, result.Status);
+            using var json = JsonDocument.Parse(result.Body);
+            string handle = json.RootElement.GetProperty("handle").GetString()!;
+            Assert.IsTrue(Guid.TryParseExact(handle, "N", out var parsed) && parsed != Guid.Empty);
+            return handle;
+        }
+
+        async Task AssertLink(string handle, long expectedAccount, long expectedChat, long message, int? topic)
+        {
+            var result = await RequestAsync(HttpMethods.Get, $"/api/v1/reader/message-links/{handle}", grant: grant);
+            Assert.AreEqual(StatusCodes.Status200OK, result.Status);
+            using var json = JsonDocument.Parse(result.Body);
+            var target = json.RootElement;
+            Assert.AreEqual(expectedAccount, target.GetProperty("account").GetInt64());
+            Assert.AreEqual(expectedChat, target.GetProperty("chat").GetInt64());
+            Assert.AreEqual(message, target.GetProperty("message").GetInt64());
+            Assert.AreEqual(topic, target.GetProperty("topic").ValueKind == JsonValueKind.Null ? null : target.GetProperty("topic").GetInt32());
+        }
 
         async Task AssertGallery(string query, string? category, params (long Message, int Topic)[] expected)
         {
