@@ -925,7 +925,7 @@ internal sealed partial class ArchiveOperations
                 row.Length, row.Width, row.Height, row.DurationSeconds, row.Condition, compare
                     ? JsonSerializer.Serialize(new { row.Position, row.Kind, row.Source, row.Mime, Length = row.CapturedLength,
                         Width = row.CapturedWidth, Height = row.CapturedHeight, row.DurationSeconds, row.FileName })
-                    : null, transcripts.GetValueOrDefault(row.Id), row.Mime, row.Phase == MediaRecoveryPhase.Available)).ToArray());
+                    : null, transcripts.GetValueOrDefault(row.Id), row.Mime, row.Phase == MediaRecoveryPhase.Available, row.Position)).ToArray());
     }
 
     private static string MediaSignature(AccountArchive scope, IReadOnlyList<ReaderMedia> media) => Convert.ToHexString(

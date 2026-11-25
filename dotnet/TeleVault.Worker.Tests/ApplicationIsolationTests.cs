@@ -753,19 +753,32 @@ public sealed class ApplicationIsolationTests
         Assert.ThrowsExactly<ArgumentException>(() => NativeChatExport.Parse([.. command, "--through", "2023-02-29"]));
         Assert.ThrowsExactly<ArgumentException>(() => NativeChatExport.Parse([.. command, "--link-playback"]));
         Assert.ThrowsExactly<ArgumentException>(() => NativeChatExport.Parse([.. command[..^1], zipPath]));
+        Assert.ThrowsExactly<ArgumentException>(() =>
+            NativeChatExport.Parse([.. command[..^1], Path.Combine(fixture.Root, "protected.txt:stream.json")]));
         using var cancellation = new CancellationTokenSource();
-        files.OpeningOutput = cancellation.Cancel;
+        files.OpeningOutput = _ => cancellation.Cancel();
         string canceledPath = Path.Combine(fixture.Root, "canceled.json");
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => fixture.RunNativeExport(json with { Output = canceledPath },
             media.Store, files, () => ArchiveFixture.ExportPassword, cancellation.Token));
         Assert.IsFalse(File.Exists(canceledPath));
         Assert.IsEmpty(Directory.GetFiles(fixture.Root, ".televault-export-*.partial"));
         Assert.IsEmpty(Directory.GetFiles(Path.Combine(fixture.Root, "viewer-exports"), "*.partial"));
+
+        string? conflictingFile = null;
+        files.OpeningOutput = path =>
+        {
+            conflictingFile = path;
+            File.WriteAllText(path, "Existing synthetic file");
+        };
+        await Assert.ThrowsExactlyAsync<IOException>(() => fixture.RunNativeExport(json with { Output = canceledPath },
+            media.Store, files, () => ArchiveFixture.ExportPassword, CancellationToken.None));
+        Assert.IsFalse(File.Exists(canceledPath));
+        Assert.AreEqual("Existing synthetic file", File.ReadAllText(conflictingFile!));
     }
 
     private sealed class FixtureArchiveFiles : IArchiveFiles
     {
-        internal Action? OpeningOutput { get; set; }
+        internal Action<string>? OpeningOutput { get; set; }
 
         public string LocalPath(string path) => Path.GetFullPath(path);
         public IDisposable PinFolder(string path, bool create) =>
@@ -775,7 +788,7 @@ public sealed class ApplicationIsolationTests
 
         public FileStream OpenFile(string path, FileAccess access, FileShare share, FileMode mode)
         {
-            OpeningOutput?.Invoke();
+            OpeningOutput?.Invoke(path);
             return new FileStream(path, mode, access, share);
         }
 
@@ -1058,7 +1071,8 @@ public sealed class ApplicationIsolationTests
         var history = fixture.Reader.History(principal, scope, anchor, null).Revisions;
         CollectionAssert.AreEqual(new[] { 12d, 13d, 14d },
             history.Select(row => ((ArchivedMessageDetail.Location)row.Detail!).Latitude!.Value).ToArray());
-        var media = history.Select(row => row.Media[((ArchivedMessageDetail.Location)row.Detail!).MapPosition!.Value]).ToArray();
+        var media = history.Select(row => row.Media.Single(asset =>
+            asset.Position == ((ArchivedMessageDetail.Location)row.Detail!).MapPosition)).ToArray();
         Assert.HasCount(3, media.Select(item => item.Id).Distinct().ToArray());
         Assert.AreEqual(ReaderMediaAvailability.Available, media[0].State);
         Assert.AreEqual(ReaderMediaAvailability.Available, media[1].State);
@@ -1066,7 +1080,7 @@ public sealed class ApplicationIsolationTests
         var latest = fixture.Reader.Timeline(principal, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest)).Rows.Single(row => row.Anchor == anchor);
         var point = (ArchivedMessageDetail.Location)latest.Detail!;
         Assert.AreEqual(14d, point.Latitude);
-        Assert.AreEqual(media[2].Id, latest.Media[point.MapPosition!.Value].Id);
+        Assert.AreEqual(media[2].Id, latest.Media.Single(asset => asset.Position == point.MapPosition).Id);
         Assert.IsNotNull(latest.EarlierMap);
         Assert.AreEqual(media[1].Id, latest.EarlierMap.Media);
         Assert.AreEqual(13d, latest.EarlierMap.Latitude);
@@ -1081,6 +1095,22 @@ public sealed class ApplicationIsolationTests
         byte[] retained = new byte[bytes.Length];
         file.ReadBlock(principal, 0, retained);
         CollectionAssert.AreEqual(bytes, retained);
+
+        var mapped = (MessageObservation)observations[^1];
+        var present = (PresentMessage)mapped.State;
+        fixture.CommitFixtures([mapped with
+        {
+            Transition = new(0, 6), SourceIdentity = [42],
+            State = present with
+            {
+                EditedAt = present.EditedAt + 1, Media = [],
+                Detail = point with { Latitude = null, Longitude = null, MapPosition = null, MapPositionAt = null },
+            },
+        }], approved, previousReceipt: 2);
+        var withoutMap = fixture.Reader.Timeline(principal, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest))
+            .Rows.Single(row => row.Anchor == anchor);
+        Assert.IsNull(((ArchivedMessageDetail.Location)withoutMap.Detail!).MapPosition);
+        Assert.AreEqual(latest.EarlierMap, withoutMap.EarlierMap);
     }
 
     private sealed class FixtureTelegramMaps(string mapFile) : ITelegramOriginalSource

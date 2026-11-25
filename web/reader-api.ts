@@ -83,7 +83,7 @@ const transcriptSummary = z.object({
 export const mediaPreview = z.enum(["image/jpeg", "image/png", "image/gif", "image/webp",
   "audio/wav", "audio/ogg", "audio/mpeg", "audio/mp4", "video/mp4", "video/webm"]);
 const media = z.object({
-  id: z.int(), name: text,
+  id: z.int(), name: text, position: z.optional(z.int().check(z.nonnegative())),
   preview: z.nullable(mediaPreview),
   state: z.enum(["pending", "downloading", "waiting", "paused", "repair", "unavailable", "available", "filtered", "retry_scheduled", "failed"]),
   kind: z.optional(z.nullable(mediaKind)),

@@ -147,7 +147,7 @@ export function MessageCard({ detail, observed, changed, media, account, ready, 
       const href = capturedMapLink(detail.latitude, detail.longitude);
       const coordinates = href ? `${detail.latitude}, ${detail.longitude}` : null;
       const expired = detail.expires_at !== null && detail.expires_at <= now() / 1000;
-      const map = detail.map_position == null ? undefined : media[detail.map_position];
+      const map = detail.map_position == null ? undefined : media.find(item => item.position === detail.map_position);
       const available = map?.state === "available" && ready && map.preview?.startsWith("image/");
       const latest = latestLocation && detail.live;
       const previous = latest && ready && !available ? earlierMap : undefined;

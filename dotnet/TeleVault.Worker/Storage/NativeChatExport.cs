@@ -60,6 +60,8 @@ public static class NativeChatExport
             options.TryGetValue("--max-file-mib", out var cap) ? ReadMiB(cap) : null, !link);
         selection.Validate();
         string output = Path.GetFullPath(Require("--out"));
+        if (Path.GetFileName(output).Contains(':'))
+            throw new ArgumentException("Give --out an ordinary file path.");
         string expectedExtension = format == ChatExportFormat.Json ? ".json" : ".zip";
         if (!string.Equals(Path.GetExtension(output), expectedExtension, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"Choose an output file ending in {expectedExtension}.");
@@ -90,9 +92,10 @@ public static class NativeChatExport
             var receipt = exports.Stage(grant, scope, command.Chat, command.Selection, cancellation);
             using var download = exports.Take(grant, scope, command.Chat, receipt.Id);
             string temporary = Path.Combine(directory, $".televault-export-{Guid.NewGuid():N}.partial");
+            var output = files.OpenFile(temporary, FileAccess.Write, FileShare.None, FileMode.CreateNew);
             try
             {
-                using (var output = files.OpenFile(temporary, FileAccess.Write, FileShare.None, FileMode.CreateNew))
+                using (output)
                 {
                     await download.DeliverAsync(grant, output, cancellation).ConfigureAwait(false);
                     output.Flush(flushToDisk: true);
@@ -103,7 +106,11 @@ public static class NativeChatExport
                     throw new IOException("The output path already exists or could not be published.");
                 return command.Output;
             }
-            finally { File.Delete(temporary); }
+            catch
+            {
+                File.Delete(temporary);
+                throw;
+            }
         }
         catch (BrowserAccessExpiredException)
         {

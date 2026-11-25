@@ -9,9 +9,10 @@ internal sealed partial class ArchiveOperations
     private static Dictionary<long, ReaderLocationMap> ReadEarlierLocationMaps(ArchiveDbContext db, AccountArchive scope,
         IReadOnlyList<ReaderMessage> rows, Dictionary<ObservationId, IReadOnlyList<ReaderMedia>> media)
     {
-        var requested = rows.Where(row => !row.Deleted && row.Detail is ArchivedMessageDetail.Location { Live: true, MapPosition: >= 0 } location &&
-            media.GetValueOrDefault(new(row.Observation))?.ElementAtOrDefault(location.MapPosition.Value) is not
-                { State: ReaderMediaAvailability.Available, Preview: "image/jpeg" or "image/png" or "image/webp" })
+        var requested = rows.Where(row => !row.Deleted && row.Detail is ArchivedMessageDetail.Location { Live: true } location &&
+            (location.MapPosition is not >= 0 || media.GetValueOrDefault(new(row.Observation))?.Any(asset =>
+                asset.Position == location.MapPosition && asset.State == ReaderMediaAvailability.Available &&
+                asset.Preview is "image/jpeg" or "image/png" or "image/webp") != true))
             .Select(row => row.Observation).Distinct().ToArray();
         if (requested.Length == 0)
             return [];
