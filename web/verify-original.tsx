@@ -12,6 +12,7 @@ const checkLabels: Record<OriginalCheck["state"], string> = {
   volume_unavailable: "The archive volume is unavailable.",
   integrity_failed: "The original failed its integrity check.",
   changed: "The original changed during verification. Try again.",
+  unreadable: "The original could not be read. Try again.",
 };
 
 export function VerifyOriginal({ access, media, label }: { access: OriginalVerificationAccess; media: number; label: string }) {
@@ -32,7 +33,7 @@ export function VerifyOriginal({ access, media, label }: { access: OriginalVerif
       if (operation.signal.aborted) return;
       const dimensions = checked.width && checked.height ? ` ${checked.width} × ${checked.height}.` : "";
       setStatus(checkLabels[checked.state] + dimensions);
-      if (checked.state !== "volume_unavailable" && checked.state !== "changed") onChecked?.();
+      if (checked.state === "verified" || checked.state === "missing_object" || checked.state === "integrity_failed") onChecked?.();
     } catch (failure: unknown) {
       if (operation.signal.aborted) return;
       if (failure instanceof HttpError && failure.status === 401) lock();

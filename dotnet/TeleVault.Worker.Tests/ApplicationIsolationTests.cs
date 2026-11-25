@@ -1118,7 +1118,10 @@ public sealed class ApplicationIsolationTests
         var edited = initial with { EditedAt = 120 };
         MessageObservation Capture(int id, PresentMessage value) =>
             new(peer, id, new SourceTransition(0, id - 16), [(byte)id], value);
-        fixture.CommitFixtures([Capture(19, initial), Capture(20, initial), Capture(21, initial), Capture(22, edited)]);
+        var described = placeholder with { DisplayKind = ArchivedMediaKind.Other, Width = 20, Height = 10 };
+        fixture.CommitFixtures([Capture(19, initial with { Media = [placeholder, described] }), Capture(20, initial),
+            Capture(21, initial), Capture(22, edited),
+            Capture(23, initial with { Media = [described] })]);
         var recovery = fixture.DetailRecovery();
         var historyBefore = fixture.Reader.History(principal, scope, new(chat, 19), null);
         var source = new FixtureDetailSource(peer,
@@ -1147,13 +1150,17 @@ public sealed class ApplicationIsolationTests
         var row = timeline.Rows.Single(row => row.Anchor.Message == 19);
         Assert.IsTrue(row.DetailRecovered);
         Assert.AreEqual("Recovered question", ((ArchivedMessageDetail.Poll)row.Detail!).Question);
-        Assert.IsEmpty(row.Media);
+        Assert.AreEqual(20, row.Media.Single().Width);
+        Assert.HasCount(1, timeline.Rows.Single(row => row.Anchor.Message == 23).Media);
         var gallery = fixture.Reader.Media(principal, scope, chat, null);
-        Assert.IsFalse(gallery.Items.Any(item => item.Anchor.Message == 19));
+        Assert.AreEqual(20, gallery.Items.Single(item => item.Anchor.Message == 19).Media.Width);
         Assert.IsTrue(gallery.Items.Any(item => item.Anchor.Message == 20));
         Assert.AreEqual(120L, timeline.Rows.Single(row => row.Anchor.Message == 22).EditedAt);
         var historyAfter = fixture.Reader.History(principal, scope, new(chat, 19), null);
         Assert.AreEqual(JsonSerializer.Serialize(historyBefore), JsonSerializer.Serialize(historyAfter));
+        Assert.AreEqual(3, recovery.Queue(principal, scope, chat, new()).Requested);
+        Assert.IsTrue(await recovery.ReceiveAsync(AccessAdmission.ResolveRuntime(fixture.First), fixture.First, source));
+        CollectionAssert.AreEqual(new[] { 22, 21, 20 }, source.Requested.ToArray());
     }
 
     [TestMethod]
@@ -1618,6 +1625,13 @@ public sealed class ApplicationIsolationTests
         await File.WriteAllBytesAsync(store.FixturePath, bytes);
         Assert.AreEqual(OriginalCheckState.Verified, (await Verify()).State);
         Assert.AreEqual(ReaderMediaAvailability.Available, ReadMedia().State);
+
+        store.OpenFailure = new IOException("Synthetic temporary access failure.");
+        Assert.AreEqual(OriginalCheckState.Unreadable, (await Verify()).State);
+        Assert.AreEqual(ReaderMediaAvailability.Available, ReadMedia().State);
+        store.OpenFailure = new DirectoryNotFoundException("Synthetic volume loss after the availability check.");
+        Assert.AreEqual(OriginalCheckState.VolumeUnavailable, (await Verify()).State);
+        Assert.AreEqual(ReaderMediaAvailability.Available, ReadMedia().State);
     }
 
     [TestMethod]
@@ -1711,10 +1725,13 @@ public sealed class ApplicationIsolationTests
         public string? ManagedPath { get; set; }
         public string? FixturePath { get; set; }
         public bool VolumeUnavailable { get; set; }
+        public IOException? OpenFailure { get; set; }
         public long AvailableBytes => VolumeUnavailable ? throw new DriveNotFoundException() : long.MaxValue;
 
         public IPublishedOriginal OpenPublishedOriginal(MediaObjectKey selected, long length)
         {
+            if (OpenFailure is { } failure)
+                throw failure;
             if (Missing || selected != key || length != bytes.Length)
                 throw new FileNotFoundException("Synthetic original is missing.");
             var content = FixturePath is { } file ? File.ReadAllBytes(file) : bytes;

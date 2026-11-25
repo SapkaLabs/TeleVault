@@ -55,12 +55,16 @@ internal sealed class OriginalRepairOperations(IArchiveMetadata archive, IBinary
         var state = OriginalCheckState.Verified;
         try { metadata = Inspect(manifest, token); }
         catch (FileNotFoundException) { state = OriginalCheckState.MissingObject; }
-        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
-        {
-            state = OriginalCheckState.IntegrityFailed;
-        }
+        catch (Exception error) when (error is DirectoryNotFoundException or DriveNotFoundException)
+        { return new(OriginalCheckState.VolumeUnavailable); }
+        catch (Exception error) when (error is InvalidDataException or EndOfStreamException)
+        { state = OriginalCheckState.IntegrityFailed; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { state = OriginalCheckState.Unreadable; }
         if (state != OriginalCheckState.Verified && !OriginalOperations.VolumeAvailable(store))
             return new(OriginalCheckState.VolumeUnavailable);
+        if (state == OriginalCheckState.Unreadable)
+            return new(state);
 
         token.ThrowIfCancellationRequested();
         if (!InAccount(() => archive.RecordOriginalCheck(scope, revision, manifest, metadata, state == OriginalCheckState.MissingObject)))

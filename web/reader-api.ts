@@ -472,7 +472,7 @@ export const requestDesktopFileAction = (grant: BrowserGrant, scope: ChatScope, 
     { method: "POST", data: { action } });
 
 const originalCheck = z.object({
-  state: z.enum(["verified", "missing_object", "volume_unavailable", "integrity_failed", "changed"]),
+  state: z.enum(["verified", "missing_object", "volume_unavailable", "integrity_failed", "changed", "unreadable"]),
   length: z.nullable(z.number()), width: z.nullable(z.number()), height: z.nullable(z.number()),
   preview: z.nullable(z.string()),
 });

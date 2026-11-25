@@ -32,14 +32,15 @@ internal sealed partial class ArchiveOperations
                 ArchiveJobStatus.Waiting or ArchiveJobStatus.RetryScheduled)
                 return RecoveryReport(db, scope, prior);
 
-            var media = db.InAccount<MediaRevision>(scope);
+            var placeholders = LegacyPlaceholderAttachments(db.InAccount<MediaRevision>(scope));
+            var recovered = RecoveredDetails(db, scope);
             var photos = LocatedPhotos(db, scope);
             // Use the archive serializer's field names to narrow candidates in SQLite.
             // The source response is compared with typed captured details before anything is saved.
             var messages = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer.Id && !row.Observation.Deleted)
                 .Where(row => row.Observation.EditedAt != null ||
-                    row.Observation.Detail == null && media.Any(item => item.ObservationId == row.ObservationId &&
-                        item.Kind == CapturedMediaKind.Other && item.SourceId == null) ||
+                    row.Observation.Detail == null && placeholders.Any(item => item.ObservationId == row.ObservationId) &&
+                        !recovered.Any(item => item.ObservationId == row.ObservationId) ||
                     row.Observation.Detail != null && (
                         row.Observation.Detail.StartsWith("{\"kind\":\"poll\"") &&
                             (row.Observation.Detail.Contains("\"question\":null") || row.Observation.Detail.Contains("\"choices\":[]")) ||

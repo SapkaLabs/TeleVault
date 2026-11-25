@@ -69,10 +69,16 @@ internal sealed partial class ArchiveOperations
         if (includeHistoricalPlaceholders)
             return attachments;
         var recovered = RecoveredDetails(db, scope);
-        return attachments.Where(item => item.Kind != CapturedMediaKind.Other || item.SourceId != null ||
-            item.Mime != null || item.FileName != null || item.Length != null || item.ProtectedLocator != null ||
-            item.ProtectedMetadata != null || !recovered.Any(row => row.ObservationId == item.ObservationId));
+        var obsolete = LegacyPlaceholderAttachments(attachments)
+            .Where(item => recovered.Any(row => row.ObservationId == item.ObservationId));
+        return attachments.Where(item => item.Kind != CapturedMediaKind.Other || !obsolete.Any(row => row.Id == item.Id));
     }
+
+    private static IQueryable<MediaRevision> LegacyPlaceholderAttachments(IQueryable<MediaRevision> attachments) =>
+        attachments.Where(item => item.Kind == CapturedMediaKind.Other && item.SourceId == null &&
+            item.Mime == null && item.FileName == null && item.Length == null && item.DisplayKind == null &&
+            item.Width == null && item.Height == null && item.DurationSeconds == null &&
+            item.ProtectedLocator == null && item.ProtectedMetadata == null && item.Acquisition == null);
 
     private static IEnumerable<string?> EmojiInText(IReadOnlyList<ArchivedTextEntity>? entities) =>
         entities?.Where(item => item.Kind == ArchivedTextKind.CustomEmoji).Select(item => item.Value) ?? [];
