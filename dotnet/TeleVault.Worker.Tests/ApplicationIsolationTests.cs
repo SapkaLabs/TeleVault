@@ -1995,15 +1995,18 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
-    public void ForumTopicsScopeReadingSearchAndDatesWhileOldTopicsFallBackToTheWholeChat()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ForumTopicsScopeReadingSearchAndDatesWhileOldTopicsFallBackToTheWholeChat(bool captureBeforeDiscovery)
     {
         using var fixture = new ArchiveFixture();
-        long chat = fixture.CaptureForum();
+        long chat = fixture.CaptureForum(captureBeforeDiscovery: captureBeforeDiscovery);
         var owner = PrincipalFixture.Local(WorkspaceA);
         var scope = fixture.First.Scope;
         var list = fixture.Reader.Forum(owner, scope, chat);
         Assert.IsTrue(list.Forum);
         Assert.AreEqual("General", list.Topics[0].Title);
+        Assert.AreEqual(1, list.Topics[0].Messages);
         var proofs = list.Topics[1];
         Assert.AreEqual(71, proofs.Id);
         Assert.IsTrue(proofs.Pinned);
@@ -2033,6 +2036,24 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(0, search.ChatCount);
         Assert.IsTrue(search.Messages.Any(hit => hit.Deleted && hit.Anchor.Message == 19));
         Assert.AreEqual(1, fixture.Reader.Search(owner, scope, new("proof", chat, Topic: 1)).MessageCount);
+        var general = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest, Topic: 1));
+        Assert.AreEqual(1, general.Topic);
+        Assert.AreEqual(18L, general.Rows.Single().Anchor.Message);
+        var generalCounts = fixture.Reader.PeerInformation(owner, scope, chat, null, 1).Counts!;
+        Assert.AreEqual(1L, generalCounts.Messages);
+        Assert.AreEqual(1L, generalCounts.Media);
+        var capture = fixture.Metadata.ReadTelegramLivePlan(scope)!.Authority;
+        var recording = new MediaRevisionId(general.Rows.Single().Media.Single().Id);
+        var transcript = new TranscriptResult(TranscriptState.Available, "Synthetic connector", "Captured forum audio");
+        Assert.IsNotNull(new RetainedTranscripts(fixture.Metadata).Admit(AccessAdmission.ResolveRuntime(capture),
+            capture, recording, Guid.NewGuid(), null, transcript));
+        Assert.AreEqual(1, fixture.Reader.Search(owner, scope, new("forum audio", chat, Topic: 1)).TranscriptCount);
+        Assert.AreEqual(0, fixture.Reader.Search(owner, scope, new("forum audio", chat, Topic: 71)).TranscriptCount);
+        CollectionAssert.AreEqual(new[] { 3 }, fixture.Reader.Calendar(owner, scope, chat, new(2030, 3, 1), TimeZoneInfo.Utc, 1).ActiveDays.ToArray());
+        Assert.AreEqual(new ReaderTelegramLinkTarget(chat, 18, 1), fixture.Reader.ResolveMessageLink(owner, scope,
+            new TelegramMessageLink.Channel(411, 18), chat, 1));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ResolveMessageLink(owner, scope,
+            TelegramMessageLink.Parse("t.me/c/411/71/18")!));
         var link = new TelegramMessageLink.Channel(411, 19);
         Assert.AreEqual(new ReaderTelegramLinkTarget(chat, 19, 71), fixture.Reader.ResolveMessageLink(owner, scope, link, chat, 71));
         Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ResolveMessageLink(owner, scope, link, chat, 72));
@@ -2045,6 +2066,22 @@ public sealed class ApplicationIsolationTests
             TelegramMessageLink.Parse("t.me/c/411/72/19")!));
         var foreign = PrincipalFixture.Local(WorkspaceB);
         Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.Forum(foreign, scope, chat));
+    }
+
+    [TestMethod]
+    public void SparseForumEditsPreserveCapturedTopicMembership()
+    {
+        using var fixture = new ArchiveFixture();
+        long chat = fixture.CaptureForum();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        fixture.ObserveForumEditWithoutTopic();
+        var topic = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest, Topic: 71));
+        Assert.AreEqual("Updated proof", topic.Rows.Single(row => row.Anchor.Message == 20).Text);
+        Assert.AreEqual(20L, fixture.Reader.Search(owner, scope, new("updated", chat, Topic: 71)).Messages.Single().Anchor.Message);
+        Assert.IsEmpty(fixture.Reader.Search(owner, scope, new("updated", chat, Topic: 1)).Messages);
+        fixture.Metadata.RebuildProjections(scope);
+        Assert.AreEqual(20L, fixture.Reader.Search(owner, scope, new("updated", chat, Topic: 71)).Messages.Single().Anchor.Message);
     }
 
     [TestMethod]
@@ -3237,10 +3274,10 @@ public sealed class ApplicationIsolationTests
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(Second, 1, Guid.NewGuid(), null, [other])));
         }
 
-        internal long CaptureForum(bool historyCatalog = false)
+        internal long CaptureForum(bool historyCatalog = false, bool captureBeforeDiscovery = false)
         {
             var channel = new TelegramPeer(TelegramPeerKind.Channel, 411);
-            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [new(channel, "Synthetic forum", Forum: true)]));
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [new(channel, "Synthetic forum", Forum: captureBeforeDiscovery ? null : true)]));
             var catalog = _archive.ReadTelegramCatalog(First.Scope, 0, "forum");
             long chat = catalog.Chats.Single().Id;
             TelegramSelectionEdit[] selection = historyCatalog ? [new(FirstChat, false), new(chat, true)] : [new(chat, true)];
@@ -3248,12 +3285,14 @@ public sealed class ApplicationIsolationTests
             var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
             long march2 = DashboardTime.AddDays(-2).ToUnixTimeSeconds();
             long march3 = DashboardTime.AddDays(-1).ToUnixTimeSeconds();
+            var voice = new CapturedMedia(CapturedMediaKind.Document, 87, "audio/ogg", "general.ogg", 128,
+                DisplayKind: ArchivedMediaKind.Voice);
             MessageObservation Post(int id, int? topic, long date) =>
-                new(channel, id, new(411, id), [(byte)id], new PresentMessage($"Proof {id}", [], SentAt: date, Topic: topic));
+                new(channel, id, new(411, id), [(byte)id], new PresentMessage($"Proof {id}", id == 18 ? [voice] : [], SentAt: date, Topic: topic));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 1, Guid.NewGuid(), null,
-                [new ForumTopicObservation(channel, new(71, "Proofs", 0xAABBCC, long.MaxValue)),
+                [Post(18, null, march3), new ForumTopicObservation(channel, new(71, "Proofs", 0xAABBCC, long.MaxValue)),
                  new ForumTopicObservation(channel, new(72, "Orders", Closed: true)),
-                 new ForumPinOrder(channel, [71]), Post(18, null, march3), Post(19, 71, march2), Post(20, 71, march2),
+                 new ForumPinOrder(channel, [71]), Post(19, 71, march2), Post(20, 71, march2),
                  Post(21, 72, march3), Post(22, 73, march3)])));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 2, Guid.NewGuid(), null,
                 [new MessageObservation(channel, 19, new(411, 23), [90], new DeletedMessage())])));
@@ -3266,6 +3305,16 @@ public sealed class ApplicationIsolationTests
                     [new(71, "Stale title", Pinned: false), new(73, "Retained notes", Closed: true)])));
             }
             return chat;
+        }
+
+        internal void ObserveForumEditWithoutTopic()
+        {
+            var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+            var channel = new TelegramPeer(TelegramPeerKind.Channel, 411);
+            long sent = DashboardTime.AddDays(-2).ToUnixTimeSeconds();
+            var edit = new MessageObservation(channel, 20, new(411, 24), [91],
+                new PresentMessage("Updated proof", [], SentAt: sent, EditedAt: sent + 1));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 3, Guid.NewGuid(), null, [edit])));
         }
 
         internal LiveCaptureAuthority CaptureForumIcon(long document)

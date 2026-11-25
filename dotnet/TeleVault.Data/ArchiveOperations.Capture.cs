@@ -309,7 +309,8 @@ internal sealed partial class ArchiveOperations
                 TextEntities = present is { } content && !content.Entities.IsDefaultOrEmpty ? JsonSerializer.Serialize(content.Entities) : null,
                 Detail = present?.Detail is { } detail ? ArchivedDetailJson.Write(detail) : null,
                 PollId = present?.PollId,
-                TopicId = present is null ? null : present.Topic ?? (chat.TelegramForum == true ? 1 : null),
+                TopicId = present is null ? null : present.Topic ?? message.Current?.TopicId ??
+                    (chat.TelegramForum == true ? CapturedForumTopic.GeneralId : null),
                 Album = present?.Album, Forwarded = present?.Forward is not null, ForwardKind = present?.Forward?.Peer?.Kind,
                 ForwardPeer = present?.Forward?.Peer is { } forward ? new(forward.Id) : null,
                 ForwardPost = present?.Forward?.Post is > 0 and { } post ? new(post) : null,

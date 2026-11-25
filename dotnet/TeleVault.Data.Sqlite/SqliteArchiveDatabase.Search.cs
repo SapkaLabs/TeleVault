@@ -40,7 +40,7 @@ internal sealed partial class SqliteArchiveDatabase
             JOIN Peer AS peer ON peer.WorkspaceId = document.WorkspaceId AND peer.AccountId = document.AccountId AND peer.Id = document.PeerId
             WHERE SearchDocumentIndex MATCH $term AND document.WorkspaceId = $workspace AND document.AccountId = $account
                 AND ($peer IS NULL OR document.PeerId = $peer)
-                AND ($topic IS NULL OR document.TopicId = $topic)
+                AND ($topic IS NULL OR document.TopicId = $topic OR ($topic = $general AND document.TopicId IS NULL))
             """;
         string matches = query.TagScope is null ? scoped : scoped + "\n AND reader_has_tag(document.Body, $tag)";
         if (query.TagScope == ReaderTagScope.Mine)
@@ -53,6 +53,7 @@ internal sealed partial class SqliteArchiveDatabase
                 """;
         using var command = SearchCommand(db, scope, query.Chat, term);
         command.Parameters.AddWithValue("$topic", (object?)query.Topic ?? DBNull.Value);
+        command.Parameters.AddWithValue("$general", CapturedForumTopic.GeneralId);
         if (query.TagScope is not null)
         {
             ((SqliteConnection)command.Connection!).CreateFunction<string, string, bool>("reader_has_tag", ReaderTag.Contains, isDeterministic: true);
@@ -70,7 +71,7 @@ internal sealed partial class SqliteArchiveDatabase
                 SELECT COALESCE(SentAt, -9223372036854775808) AS SentAt
                 FROM SearchDocument WHERE WorkspaceId = $workspace AND AccountId = $account AND Id = $after
                     AND ($peer IS NULL OR PeerId = $peer)
-                    AND ($topic IS NULL OR TopicId = $topic)
+                    AND ($topic IS NULL OR TopicId = $topic OR ($topic = $general AND TopicId IS NULL))
             )
             SELECT document.Id, document.PeerId, document.SourceId, document.ObservationId, peer.Name,
                 snippet(SearchDocumentIndex, 0, '', '', ' … ', 16), document.SentAt, document.Deleted,
@@ -139,15 +140,19 @@ internal sealed partial class SqliteArchiveDatabase
                 AND observation.AccountId = media.AccountId AND observation.Id = media.ObservationId
             JOIN Message AS message ON message.WorkspaceId = observation.WorkspaceId
                 AND message.AccountId = observation.AccountId AND message.Id = observation.MessageId
+            LEFT JOIN CurrentConversation AS current ON $topic IS NOT NULL AND observation.TopicId IS NULL
+                AND current.WorkspaceId = message.WorkspaceId
+                AND current.AccountId = message.AccountId AND current.MessageId = message.Id
             JOIN Peer AS peer ON peer.WorkspaceId = message.WorkspaceId AND peer.AccountId = message.AccountId AND peer.Id = message.PeerId
             WHERE ArchivedTranscriptIndex MATCH $term AND transcript.WorkspaceId = $workspace AND transcript.AccountId = $account
                 AND ($peer IS NULL OR peer.Id = $peer)
-                AND ($topic IS NULL OR observation.TopicId = $topic)
+                AND ($topic IS NULL OR COALESCE(observation.TopicId, current.TopicId, $general) = $topic)
                 AND NOT EXISTS (SELECT 1 FROM ArchivedTranscript AS newer WHERE newer.WorkspaceId = transcript.WorkspaceId
                     AND newer.AccountId = transcript.AccountId AND newer.MediaId = transcript.MediaId AND newer.Id > transcript.Id)
             """;
         using var command = SearchCommand(db, scope, query.Chat, term);
         command.Parameters.AddWithValue("$topic", (object?)query.Topic ?? DBNull.Value);
+        command.Parameters.AddWithValue("$general", CapturedForumTopic.GeneralId);
         command.Parameters.AddWithValue("$count_limit", CountLimit);
         command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 {matches} LIMIT $count_limit)";
         long count = (long)command.ExecuteScalar()!;

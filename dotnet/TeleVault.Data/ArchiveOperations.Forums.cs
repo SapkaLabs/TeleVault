@@ -12,19 +12,24 @@ internal sealed partial class ArchiveOperations
         var rows = db.InAccount<ArchivedForumTopic>(scope).Where(row => row.PeerId == peer);
         var details = rows.Where(row => !rows.Any(newer => newer.Topic == row.Topic && newer.Id > row.Id))
             .ToDictionary(row => row.Topic);
-        var counts = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer && row.TopicId != null)
-            .GroupBy(row => row.TopicId).Select(group => new { Topic = group.Key!.Value, Count = group.Count() })
-            .ToDictionary(row => row.Topic, row => row.Count);
-        if (!IsForum(db, scope, peer) && details.Count == 0 && counts.Count == 0)
+        bool known = details.Count != 0 || IsForum(db, scope, peer);
+        var messages = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer);
+        var captured = (known ? messages : messages.Where(row => row.TopicId != null))
+            .GroupBy(row => row.TopicId).Select(group => new { Topic = group.Key, Count = group.Count() }).ToArray();
+        if (!known && captured.Length == 0)
             return new ReaderForum(false, []);
 
-        var topics = counts.Keys.Concat(details.Keys).Append(1).Distinct().Select(id =>
+        const int general = CapturedForumTopic.GeneralId;
+        var counts = captured.GroupBy(row => row.Topic ?? general).ToDictionary(group => group.Key, group => group.Sum(row => row.Count));
+        if (!known)
+            counts[general] = counts.GetValueOrDefault(general) + messages.Count(row => row.TopicId == null);
+        var topics = counts.Keys.Concat(details.Keys).Append(general).Distinct().Select(id =>
         {
             details.TryGetValue(id, out var item);
-            return new ReaderForumTopic(id, item?.Title ?? (id == 1 ? "General" : $"Topic {id}"), item?.IconColor,
+            return new ReaderForumTopic(id, item?.Title ?? (id == general ? "General" : $"Topic {id}"), item?.IconColor,
                 item?.Emoji is not 0 and { } emoji ? emoji.ToString(CultureInfo.InvariantCulture) : null,
                 item?.Pinned == true, item?.Closed == true, counts.GetValueOrDefault(id));
-        }).OrderByDescending(item => item.Id == 1).ThenByDescending(item => item.Pinned)
+        }).OrderByDescending(item => item.Id == general).ThenByDescending(item => item.Pinned)
             .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.Id).ToArray();
         return new ReaderForum(true, topics, ReadCustomEmoji(db, scope, topics.Select(topic => topic.IconEmoji)));
     });
@@ -39,9 +44,12 @@ internal sealed partial class ArchiveOperations
         if (requested is not { } topic)
             return null;
         var peer = new PeerId(chat);
-        return db.InAccount<ArchivedForumTopic>(scope).Any(row => row.PeerId == peer && row.Topic == topic) ||
-            db.InAccount<CurrentConversation>(scope).Any(row => row.PeerId == peer && row.TopicId == topic) ||
-            topic == 1 && IsForum(db, scope, peer) ? topic : null;
+        var catalog = db.InAccount<ArchivedForumTopic>(scope).Where(row => row.PeerId == peer);
+        var messages = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer);
+        bool captured = topic == CapturedForumTopic.GeneralId
+            ? IsForum(db, scope, peer) || catalog.Any() || messages.Any(row => row.TopicId != null)
+            : catalog.Any(row => row.Topic == topic) || messages.Any(row => row.TopicId == topic);
+        return captured ? topic : null;
     }
 
     private static IQueryable<CurrentConversation> InTopic(IQueryable<CurrentConversation> messages, long chat, int? topic)
@@ -49,6 +57,9 @@ internal sealed partial class ArchiveOperations
         if (topic is null)
             return messages;
         var peer = new PeerId(chat);
-        return messages.Where(row => row.PeerId == peer && row.TopicId == topic);
+        // A confirmed forum can have General messages captured before the forum was discovered.
+        return topic == CapturedForumTopic.GeneralId
+            ? messages.Where(row => row.PeerId == peer && (row.TopicId == topic || row.TopicId == null))
+            : messages.Where(row => row.PeerId == peer && row.TopicId == topic);
     }
 }

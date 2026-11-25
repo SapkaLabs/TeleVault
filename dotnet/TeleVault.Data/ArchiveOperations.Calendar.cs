@@ -29,7 +29,8 @@ internal sealed partial class ArchiveOperations
                     SELECT 1 FROM CurrentConversation AS row
                     WHERE row.WorkspaceId = {scope.WorkspaceId} AND row.AccountId = {scope.AccountId}
                         AND row.PeerId IN ({chat}, {nearby})
-                        AND ({selected} IS NULL OR row.TopicId = {selected})
+                        AND ({selected} IS NULL OR row.TopicId = {selected} OR
+                            ({selected} = {CapturedForumTopic.GeneralId} AND row.TopicId IS NULL))
                         AND row.SentAt >= json_extract(day.value, '$[0]')
                         AND row.SentAt < json_extract(day.value, '$[1]'))
                 ORDER BY day.key

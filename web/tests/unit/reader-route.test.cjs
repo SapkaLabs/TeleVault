@@ -223,11 +223,26 @@ test("Archived chats can return to the saved all-chats list and remain reachable
 });
 
 test("Forum search and message links preserve the topic and folder through Back and Forward", async () => {
-  const { messageInTopic, readerNavigation, viewerPath } = await contract;
+  const { messageInTopic, readerEntries, readerNavigation, viewerPath } = await contract;
   const browser = memoryHistory();
   const routes = readerNavigation(browser.location, browser.history);
   const topicPath = viewerPath(2, 91, { kind: "topics", id: 71 }, 8);
-  const topic = routes.open(topicPath);
+  let serial = 0;
+  const entries = readerEntries(browser.history, () => `entry-${++serial}`);
+  entries.attach(browser.history.state);
+  const allPath = viewerPath(2, 91, undefined, 8);
+  const all = routes.open(allPath, entries.next("/"));
+  const reading = { anchor: { chat: 91, message: 18, offset: 22 } };
+  entries.remember(reading);
+
+  const topic = routes.open(topicPath, entries.next(allPath));
+  assert.equal(entries.canReturnTo(allPath), true);
+  browser.move(-1);
+  assert.deepEqual(routes.current(), all);
+  assert.deepEqual(entries.attach(browser.history.state), reading);
+  browser.move(1);
+  assert.deepEqual(routes.current(), topic);
+  entries.attach(browser.history.state);
   const search = routes.open(topicPath + "&search=chat");
   assert.deepEqual(topic.target, { kind: "topics", id: 71 });
   assert.equal(search.search, "chat");

@@ -698,7 +698,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
           openChanges={() => navigate(changeFeedPath(account, scope.chat, folder))}
           openGallery={() => navigate(sharedMediaPath(conversationPath))} closeGallery={() => navigate(conversationPath)}
           openTopic={id => navigate(viewerPath(account, scope.chat, { kind: "topics", id }, folder))}
-          openAllMessages={() => navigate(viewerPath(account, scope.chat, undefined, folder))}
+          openAllMessages={() => returnTo(viewerPath(account, scope.chat, undefined, folder), "chat-search")}
           openHistoryFilter={kind => navigate(changedMessagesPath(conversationPath, kind))}
           openRecording={(anchor, id, keepTopic = true) => navigate(messageInTopic(recordingPath(account, anchor.chat, anchor.message, id, folder),
             keepTopic && anchor.chat === chat ? topic : undefined))}

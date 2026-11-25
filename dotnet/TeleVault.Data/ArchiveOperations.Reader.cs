@@ -246,8 +246,9 @@ internal sealed partial class ArchiveOperations
             media = media.Where(row => row.Observation.Message.PeerId == peer);
             if (topic is { } selected)
             {
-                messages = messages.Where(row => row.TopicId == selected);
-                media = media.Where(row => row.Observation.TopicId == selected);
+                messages = InTopic(messages, key, selected);
+                media = media.Where(row => (row.Observation.TopicId ?? row.Observation.Message.Current!.TopicId ??
+                    CapturedForumTopic.GeneralId) == selected);
             }
         }
         var messageTotals = messages.GroupBy(_ => 1).Select(rows => new
@@ -283,13 +284,16 @@ internal sealed partial class ArchiveOperations
         if (matches.Length != 1 || chat.HasValue && matches[0].Value != chat)
             throw MissingTarget();
         var message = new SourceMessageId(link.Message);
-        int? selected = ResolveTopic(db, scope, matches[0].Value, topic);
-        var match = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == matches[0] && row.SourceId == message &&
-            (!selected.HasValue || row.TopicId == selected.Value)).Select(row => new { row.TopicId }).SingleOrDefault();
-        if (match is null || (link.Thread is { } thread && match.TopicId != thread &&
-            (match.TopicId.HasValue || IsForum(db, scope, matches[0]))))
+        var peer = matches[0];
+        int? selected = ResolveTopic(db, scope, peer.Value, topic);
+        var candidates = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer && row.SourceId == message);
+        var match = InTopic(candidates, peer.Value, selected).Select(row => new { row.TopicId }).SingleOrDefault();
+        if (match is null)
             throw MissingTarget();
-        return new ReaderTelegramLinkTarget(matches[0].Value, link.Message, match.TopicId);
+        int? resolved = match.TopicId ?? selected ?? ResolveTopic(db, scope, peer.Value, CapturedForumTopic.GeneralId);
+        if (link.Thread is { } thread && resolved.HasValue && resolved.Value != thread)
+            throw MissingTarget();
+        return new ReaderTelegramLinkTarget(peer.Value, link.Message, resolved);
     });
 
     private static string? ChatPreview(string? body, bool? outgoing, string? sender, CapturedMediaKind? media,
