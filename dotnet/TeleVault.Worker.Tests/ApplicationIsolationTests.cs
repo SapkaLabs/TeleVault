@@ -213,6 +213,17 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(StatusCodes.Status200OK, login.Status);
         using var authorized = JsonDocument.Parse(login.Body);
         string grant = authorized.RootElement.GetProperty("bearer").GetString()!;
+        const string themePath = "/api/v1/reader/preferences";
+        Assert.AreEqual(StatusCodes.Status401Unauthorized, (await RequestAsync(HttpMethods.Get, themePath)).Status);
+        AssertTheme(await RequestAsync(HttpMethods.Get, themePath, grant: grant), "system", 0);
+        string[] themes = ["dark", "light", "system", "dark"];
+        for (int revision = 0; revision < themes.Length; revision++)
+        {
+            string change = JsonSerializer.Serialize(new { kind = "theme", theme = themes[revision], expected_revision = revision });
+            AssertTheme(await RequestAsync(HttpMethods.Put, themePath, change, grant), themes[revision], revision + 1);
+        }
+        Assert.AreEqual(StatusCodes.Status409Conflict, (await RequestAsync(HttpMethods.Put, themePath,
+            """{"kind":"theme","theme":"light","expected_revision":1}""", grant)).Status);
         string copied = await IssueLink(own, Message);
         Assert.AreEqual(copied, await IssueLink(own, Message));
         string copiedShell = $"/message-links/{copied}";
@@ -357,7 +368,16 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(StatusCodes.Status200OK, signedInAgain.Status);
         using var reauthorized = JsonDocument.Parse(signedInAgain.Body);
         grant = reauthorized.RootElement.GetProperty("bearer").GetString()!;
+        AssertTheme(await RequestAsync(HttpMethods.Get, themePath, grant: grant), "dark", themes.Length);
         await AssertLink(copied, account, chat, Message, null);
+
+        static void AssertTheme((int Status, string Body) response, string mode, int revision)
+        {
+            Assert.AreEqual(StatusCodes.Status200OK, response.Status);
+            using var json = JsonDocument.Parse(response.Body);
+            Assert.AreEqual(mode, json.RootElement.GetProperty("theme").GetString());
+            Assert.AreEqual(revision, json.RootElement.GetProperty("theme_revision").GetInt32());
+        }
 
         async Task<string> PrepareExport()
         {

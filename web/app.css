@@ -149,6 +149,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
   --danger: #9d3049;
   --good: #186949;
   --warning: #835115;
+  color-scheme: light;
   background: var(--canvas);
   color: var(--ink);
   grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);

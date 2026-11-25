@@ -40,6 +40,7 @@ const logic = build({
       export * from "./media-lightbox";
       export * from "./shared-media";
       export * from "./reader-wallpaper";
+      export { ThemeControl } from "./reader-settings";
       export * from "./reader-notifications";
       export { createPreferenceRead } from "./reader-personal-settings";
       export * from "./archive-audio";
@@ -750,6 +751,35 @@ test("Refreshing a paged search rebuilds the loaded sections from the first resu
   assert.deepEqual(result.transcripts, [transcript(62, "New text"), transcript(61, "Previous")]);
   assert.equal(result.next, null);
   assert.equal(result.transcript_next, null);
+});
+
+test("The theme control reflects all saved modes and the shared palette follows system only when selected", async () => {
+  const { ThemeControl } = await logic;
+  const modes = ["system", "light", "dark"];
+  const render = preferences => renderToStaticMarkup(createElement(ThemeControl, {
+    grant: "synthetic", preferences, onPreference() {}, lock() {},
+  }));
+  for (const mode of modes) {
+    const control = render({ theme: mode, theme_revision: 8 });
+    assert.match(control, /<label>Theme <select>/);
+    assert.deepEqual([...control.matchAll(/<option value="([^"]+)"(?: selected="")?>/g)].map(option => option[1]), modes);
+    assert.match(control, new RegExp(`<option value="${mode}" selected=""`));
+  }
+  assert.match(render(null), /<select disabled="">/);
+
+  const css = readFileSync(path.join(__dirname, "../../app.css"), "utf8");
+  const light = css.match(/\.archive\s*\{([^}]*--canvas:[^}]*)\}/)[1];
+  const dark = css.match(/\.archive\[data-theme="dark"\]\s*\{([^}]*)\}/)[1];
+  const systemDark = css.match(/@media \(prefers-color-scheme: dark\)\s*\{\s*\.archive\[data-theme="system"\]\s*\{([^}]*)\}/)[1];
+  assert.match(light, /color-scheme: light/);
+  assert.match(dark, /color-scheme: dark/);
+  assert.deepEqual(systemDark.trim().split(/\s+/), dark.trim().split(/\s+/));
+  for (const role of ["canvas", "chat-canvas", "ink", "paper", "pine", "selection"]) {
+    const token = new RegExp(`--${role}: (#[0-9a-f]+)`);
+    assert.notEqual(light.match(token)[1], dark.match(token)[1]);
+  }
+  assert.match(css, /\.archive :is\(button, a, select, input, \[tabindex\]\):focus-visible\s*\{\s*outline: 2px solid var\(--pine\)/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.archive [^}]*scroll-behavior: auto/);
 });
 
 test("A local wallpaper uses raster bytes, theme contrast, preview actions and a plain reset", async () => {
