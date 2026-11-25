@@ -11,6 +11,7 @@ import { StickerPreview } from "./sticker-preview";
 import { MessageCard } from "./message-card";
 import { TranscriptDisclosure, type TranscriptAccess } from "./transcripts";
 import { readerRequests } from "./reader-requests";
+import { VerifyOriginal, type OriginalVerificationAccess } from "./verify-original";
 
 const mediaLabels: Record<Media["state"], string> = {
   pending: "Waiting to download",
@@ -37,10 +38,10 @@ const conditionLabels: Record<NonNullable<Media["condition"]>, string> = {
   original_missing: "Original missing from the archive volume",
 };
 
-export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts, playbackQueue, openRoundVideo }: {
+export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts, playbackQueue, openRoundVideo, verify }: {
   items: Media[]; account: ChatScope["account"]; ready: boolean; empty?: string; inline?: boolean; gallery?: boolean;
   zoom?: (item: Media, trigger: HTMLButtonElement) => void; transcripts?: TranscriptAccess; playbackQueue?: Media[];
-  openRoundVideo?: () => void;
+  openRoundVideo?: () => void; verify?: OriginalVerificationAccess;
 }) {
   const [preview, setPreview] = useState<Set<number>>(() => new Set());
   const player = useArchiveAudio();
@@ -90,6 +91,8 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
       }}>{open ? "Hide preview" : "Preview original"}</button>}
       {open && item.preview?.startsWith("image/") && <img src={source} alt={item.name ?? "Retained original"} className="original-preview" />}
       {open && item.preview?.startsWith("video/") && <video src={source} controls preload="metadata" className="original-preview" />}
+      {verify && item.has_retained_original && <VerifyOriginal key={`${verify.scope.account}:${verify.scope.chat}:${verify.message}`}
+        access={verify} media={item.id} label={label} />}
       {transcripts && item.transcript && <TranscriptDisclosure access={transcripts} account={account} recording={item.id} summary={item.transcript} />}
     </div>;
   })}</div>;
@@ -135,23 +138,23 @@ function changedText(oldText: string, newText: string) {
   };
 }
 
-function RevisionBody({ item, account, mediaReady, tagLink, assets, preview }: {
+function RevisionBody({ item, account, mediaReady, tagLink, assets, preview, verify }: {
   item: Revision; account: ChatScope["account"]; mediaReady: boolean; tagLink?: TagLink; assets?: EmojiAssets | null;
-  preview?: OpenRevisionPreview;
+  preview?: OpenRevisionPreview; verify?: OriginalVerificationAccess;
 }) {
   return <>
     {item.detail?.kind !== "service" && item.text && <RichText text={item.text} entities={item.entities} tagLink={tagLink}
       emoji={{ account, assets, ready: mediaReady, still: true }} />}
     {item.detail && <MessageCard detail={item.detail} observed={item.seen_at} media={item.media} account={account} ready={mediaReady} />}
-    <MediaList items={item.media} account={account} ready={mediaReady}
+    <MediaList items={item.media} account={account} ready={mediaReady} verify={verify}
       zoom={preview && ((media, trigger) => preview(item, media, trigger))} />
     {!item.text && !item.detail && !item.media.length && <p className="note">No content in this observation.</p>}
   </>;
 }
 
-export function RevisionComparison({ earlier, later, account, mediaReady, tagLink, assets, preview }: {
+export function RevisionComparison({ earlier, later, account, mediaReady, tagLink, assets, preview, verify }: {
   earlier: Revision; later: Revision; account: ChatScope["account"]; mediaReady: boolean; tagLink?: TagLink; assets?: EmojiAssets | null;
-  preview?: OpenRevisionPreview;
+  preview?: OpenRevisionPreview; verify?: OriginalVerificationAccess;
 }) {
   const { dateTime } = useDisplayTime();
   const changes = capturedChanges(earlier, later);
@@ -161,14 +164,14 @@ export function RevisionComparison({ earlier, later, account, mediaReady, tagLin
     <section aria-label="Earlier captured version">
       <h3>Earlier capture</h3>
       <p className="note">{dateTime(earlier.seen_at)}</p>
-      <RevisionBody item={earlier} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets} preview={preview} />
+      <RevisionBody item={earlier} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets} preview={preview} verify={verify} />
       {diff?.removed && <div className="revision-diff"><strong>Removed text</strong>
         <p>{diff.before}<del>{diff.removed}</del>{diff.after}</p></div>}
     </section>
     <section aria-label="Later captured version">
       <h3>Later capture</h3>
       <p className="note">{dateTime(later.seen_at)}</p>
-      <RevisionBody item={later} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets} preview={preview} />
+      <RevisionBody item={later} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets} preview={preview} verify={verify} />
       {diff?.added && <div className="revision-diff"><strong>Added text</strong>
         <p>{diff.before}<ins>{diff.added}</ins>{diff.after}</p></div>}
     </section>
@@ -283,6 +286,13 @@ export function ObservationHistory({ grant, account, anchor, highlighted, latest
     : deletionObservedAt;
   const preview: OpenRevisionPreview | undefined = zoom && ((item, media, trigger) =>
     zoom(retainedPreviewItems(anchor, item, deletedAt), media.id, trigger));
+  const verify: OriginalVerificationAccess | undefined = history?.can_verify_original ? {
+    grant, scope: { account, chat: anchor.chat }, message: anchor.message, lock,
+    onChecked() {
+      requests.queueRefresh();
+      if (action.current && requests.takeRefresh()) void action.current("refresh");
+    },
+  } : undefined;
 
   return <>
     {error && <p className="error" role="alert">Could not load captured history. <button className="quiet" type="button"
@@ -325,8 +335,8 @@ export function ObservationHistory({ grant, account, anchor, highlighted, latest
         </button>}
         {comparing
           ? <RevisionComparison earlier={comparing} later={item} account={account} mediaReady={mediaReady} tagLink={tagLink}
-            assets={history.emoji} preview={preview} />
-          : <RevisionBody item={item} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={history.emoji} preview={preview} />}
+            assets={history.emoji} preview={preview} verify={verify} />
+          : <RevisionBody item={item} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={history.emoji} preview={preview} verify={verify} />}
       </li>; })}
     </ol>
     {history?.next != null && <button className="quiet" type="button" aria-disabled={busy}

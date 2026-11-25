@@ -218,12 +218,25 @@ internal static class ArchiveReaderEndpoints
             .WithName("ReadRecordingTranscript").WithSummary("Read retained transcript revisions for an authorized recording");
 
         chatReader.MapGet("/messages/{message:long}/history", (HttpRequest request, long account, long chat, long message, long? after, long? around) =>
-            Read(access, request, principal => operations.History(principal, Scope(principal, account), new ReaderAnchor(chat, message), after, around)))
+            Read(access, request, principal =>
+            {
+                var scope = Scope(principal, account);
+                return operations.History(principal, scope, new(chat, message), after, around) with
+                {
+                    CanVerifyOriginal = repair?.Available(principal, scope) == true,
+                };
+            }))
             .WithName("ReadCapturedHistory").WithSummary("Read retained revisions of an authorized message, optionally around a selected revision");
 
         chatReader.MapGet("/messages/{message:long}/retained", (HttpRequest request, long account, long chat, long message, long? observation) =>
-            Read(access, request, principal => operations.Retained(principal, Scope(principal, account),
-                new ReaderAnchor(chat, message), observation)))
+            Read(access, request, principal =>
+            {
+                var scope = Scope(principal, account);
+                return operations.Retained(principal, scope, new(chat, message), observation) with
+                {
+                    CanVerifyOriginal = repair?.Available(principal, scope) == true,
+                };
+            }))
             .WithName("ReadRetainedObservation").WithSummary("Read an authorized retained message body");
 
         chatReader.MapGet("/messages/{message:long}/poll-history", (HttpRequest request, long account, long chat, long message,

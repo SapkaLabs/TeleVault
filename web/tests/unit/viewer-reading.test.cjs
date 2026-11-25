@@ -1087,6 +1087,17 @@ test("Deleted-message and revision previews use the selected retained attachment
   assert.equal([...comparison.matchAll(/>Open full preview</g)].length, 1);
   const unavailable = renderToStaticMarkup(createElement(RevisionComparison, { ...revisions, mediaReady: false }));
   assert.doesNotMatch(unavailable, /Open full preview|Save original/);
+  const historical = { ...earlier, media: [
+    { ...earlier.media[0], state: "repair", has_retained_original: true },
+    { ...earlier.media[1], state: "repair", condition: "integrity_repair" },
+  ] };
+  const owner = renderToStaticMarkup(createElement(RevisionComparison, { ...revisions, earlier: historical, mediaReady: false,
+    verify: { grant: "synthetic", scope: { account: 2, chat: anchor.chat }, message: anchor.message, lock() {} } }));
+  assert.equal([...owner.matchAll(/>Verify original</g)].length, 1);
+  assert.match(owner, /aria-label="Verify original paper.jpg"/);
+  assert.doesNotMatch(owner, /Save original/);
+  const reader = renderToStaticMarkup(createElement(RevisionComparison, { ...revisions, earlier: historical, mediaReady: true }));
+  assert.doesNotMatch(reader, /Verify original/);
   const markup = renderToStaticMarkup(createElement(MediaLightbox, { account: 2,
     selection: { ...queue, trigger: {} }, close() {}, show() {} }));
   assert.match(markup, /First &lt;sender&gt;/);

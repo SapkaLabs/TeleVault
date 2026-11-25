@@ -90,6 +90,7 @@ const media = z.object({
     "authorization", "historical_bytes", "integrity_repair", "original_missing"]))),
   transcript: z.optional(z.nullable(transcriptSummary)),
   mime: z.optional(text),
+  has_retained_original: z.optional(z.boolean()),
 });
 const transcriptRevision = z.object({ summary: transcriptSummary, text });
 const transcriptPage = z.object({ recording: media, revisions: z.array(transcriptRevision), next: z.nullable(z.int()) });
@@ -140,6 +141,7 @@ const history = z.object({
   account: accountId, anchor, revisions: z.array(revision), next: z.nullable(z.int()),
   current_observation: z.optional(z.nullable(z.int())), first_seen_edited: z.optional(z.boolean()),
   emoji: emojiAssets, has_earlier: z.optional(z.boolean()),
+  can_verify_original: z.optional(z.boolean()),
 });
 const editPreview = z.object({ previous: z.nullable(z.object({ text, observed_at: timestamp })) });
 const historyCounts = z.object({ edited: z.int().check(z.gte(0)), deleted: z.int().check(z.gte(0)) });

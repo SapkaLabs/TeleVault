@@ -961,11 +961,93 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(1, updated.Width);
         Assert.AreEqual(1, updated.Height);
         Assert.IsNotNull(updated.Preview);
+        var gallery = fixture.Reader.Media(principal, scope, anchor.Chat, null, ReaderMediaCategory.Visual, null);
+        Assert.AreEqual(updated, gallery.Items.Single(item => item.Media.Id == revision.Value).Media);
         var after = fixture.Reader.History(principal, scope, anchor, null);
         Assert.AreEqual(JsonSerializer.Serialize(before.Revisions.Select(row => row with { Media = [] })),
             JsonSerializer.Serialize(after.Revisions.Select(row => row with { Media = [] })));
         CollectionAssert.AreEqual(before.Revisions.SelectMany(row => row.Media).Select(media => media.ComparisonKey).ToArray(),
             after.Revisions.SelectMany(row => row.Media).Select(media => media.ComparisonKey).ToArray());
+    }
+
+    [TestMethod]
+    public async Task EarlierAttachmentsCanBeVerifiedThroughAuthorizedHistoryAfterAnEdit()
+    {
+        using var fixture = new ArchiveFixture();
+        var (store, revision, bytes) = fixture.CaptureOfflineExportFixture(unknownDisplay: true);
+        var scope = fixture.First.Scope;
+        const int message = 19;
+        var anchor = new ReaderAnchor(fixture.FirstChat, message);
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var earlier = fixture.Reader.History(principal, scope, anchor, null).Revisions.Single();
+        fixture.CommitFixtures([new MessageObservation(new(TelegramPeerKind.Group, 99), message,
+            new SourceTransition(0, 7), [5], new PresentMessage("Revised caption with no attachment", [], EditedAt: 1_700_000_001))], previousReceipt: 3);
+        Assert.IsEmpty(fixture.Reader.MessageInformation(principal, scope, anchor).Media);
+
+        using var binding = new OwnerLoopback();
+        var clock = new ArchiveFixture.FixedClock(fixture.DashboardTime);
+        var ownerAccess = new OwnerBrowserAccess(WorkspaceA, clock, (_, _) => new WorkspaceAccess(WorkspaceRole.Owner, 1, [scope.AccountId]));
+        var readerAccess = new OwnerBrowserAccess(WorkspaceA, clock, (_, _) => new WorkspaceAccess(WorkspaceRole.Reader, 1, [scope.AccountId]));
+        string ownerGrant = ownerAccess.IssueGrant();
+        string readerGrant = readerAccess.IssueGrant();
+
+        var (owner, check) = await ReadAndVerify(ownerAccess, ownerGrant);
+        Assert.IsTrue(owner.GetProperty("can_verify_original").GetBoolean());
+        var original = owner.GetProperty("revisions").EnumerateArray().Single(item => item.GetProperty("id").GetInt64() == earlier.Id)
+            .GetProperty("media").EnumerateArray().Single();
+        Assert.IsTrue(original.GetProperty("has_retained_original").GetBoolean());
+        Assert.AreEqual(revision.Value, original.GetProperty("id").GetInt64());
+        Assert.AreEqual(StatusCodes.Status200OK, check.Status);
+        using var verification = JsonDocument.Parse(check.Body);
+        Assert.AreEqual("verified", verification.RootElement.GetProperty("state").GetString());
+        Assert.AreEqual((long)bytes.Length, verification.RootElement.GetProperty("length").GetInt64());
+
+        var (reader, denied) = await ReadAndVerify(readerAccess, readerGrant);
+        Assert.IsFalse(reader.TryGetProperty("can_verify_original", out _));
+        Assert.AreEqual((StatusCodes.Status404NotFound, ""), denied);
+        var retained = fixture.Reader.History(principal, scope, anchor, null).Revisions.Single(item => item.Id == earlier.Id);
+        Assert.AreEqual(1, retained.Media.Single().Width);
+        Assert.AreEqual(earlier.Text, retained.Text);
+
+        async Task<(JsonElement History, (int Status, string Body) Verification)> ReadAndVerify(OwnerBrowserAccess access, string grant)
+        {
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.Logging.ClearProviders();
+            builder.Services.ConfigureHttpJsonOptions(options =>
+            {
+                options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+                options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false));
+            });
+            await using var app = builder.Build();
+            app.UseRouting();
+            app.MapBrowserAccess(access, new LocalAdministrator(fixture.Metadata, access, clock), binding, fixture.Root);
+            app.MapArchiveReader(access, fixture.Reader, repair: fixture.RepairOperations(store));
+            app.UseEndpoints(_ => { });
+            var send = ((IApplicationBuilder)app).Build();
+            string path = $"/api/v1/reader/accounts/{scope.AccountId}/chats/{anchor.Chat}/messages/{anchor.Message}";
+            var history = await Request(HttpMethods.Get, $"{path}/history");
+            Assert.AreEqual(StatusCodes.Status200OK, history.Status);
+            var response = await Request(HttpMethods.Post, $"{path}/media/{revision.Value}/verify");
+            using var parsed = JsonDocument.Parse(history.Body);
+            return (parsed.RootElement.Clone(), response);
+
+            async Task<(int Status, string Body)> Request(string method, string target)
+            {
+                using var services = app.Services.CreateScope();
+                using var body = new MemoryStream();
+                var context = new DefaultHttpContext { RequestServices = services.ServiceProvider };
+                context.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
+                context.Features.Get<IHttpRequestFeature>()!.RawTarget = target;
+                context.Request.Method = method;
+                context.Request.Path = target;
+                context.Request.Host = new(binding.Host);
+                context.Request.Headers.Origin = binding.Origin;
+                context.Request.Headers.Authorization = $"Bearer {grant}";
+                context.Response.Body = body;
+                await send(context);
+                return (context.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));
+            }
+        }
     }
 
     [TestMethod]
@@ -2494,6 +2576,7 @@ public sealed class ApplicationIsolationTests
         internal ArchiveCursor FirstCursor { get; }
         internal ReaderOperations Reader { get; }
         internal WorkOperations Work => _work;
+        internal IArchiveMetadata Metadata => _archive;
         internal string Root => _root.FullName;
         internal ArchiveWorkSnapshot ReadWork(Principal principal, long? account, bool includeFinished) =>
             _work.Snapshot(principal, WorkspaceA, account, 0, includeFinished);

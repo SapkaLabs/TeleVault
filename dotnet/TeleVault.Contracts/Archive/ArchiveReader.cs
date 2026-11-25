@@ -61,7 +61,8 @@ internal enum ReaderMediaAvailability { Pending, Downloading, Waiting, Paused, R
 internal sealed record ReaderMedia(long Id, string? Name, string? Preview, ReaderMediaAvailability State,
     ArchivedMediaKind? Kind = null, long? Length = null, int? Width = null, int? Height = null, double? DurationSeconds = null,
     ArchiveJobCondition? Condition = null, [property: JsonIgnore] string? ComparisonKey = null,
-    ReaderTranscriptSummary? Transcript = null, string? Mime = null);
+    ReaderTranscriptSummary? Transcript = null, string? Mime = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HasRetainedOriginal = false);
 internal sealed record ReaderReply(ReaderAnchor Anchor, string? Sender, string? Excerpt, bool Deleted);
 internal sealed record ReaderForward(string? SourceName, ReaderAnchor? Anchor);
 internal sealed record ReaderForwardSource(TelegramPeerKind? Kind, long? Peer, long? Post);
@@ -90,7 +91,7 @@ internal sealed record ReaderRevision(long Id, string? Text, long? SentAt, long?
     IReadOnlyList<ArchivedTextEntity>? Entities = null, ArchivedMessageDetail? Detail = null, string? MediaSignature = null);
 internal sealed record ReaderHistory(long Account, ReaderAnchor Anchor, IReadOnlyList<ReaderRevision> Revisions, long? Next,
     long? CurrentObservation = null, bool FirstSeenEdited = false, IReadOnlyDictionary<string, ReaderCustomEmoji>? Emoji = null,
-    bool HasEarlier = false);
+    bool HasEarlier = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanVerifyOriginal = false);
 internal sealed record ReaderPollCursor(long Batch, int Ordinal);
 internal sealed record ReaderPollObservation(ReaderPollCursor Cursor, long ObservedAt, ArchivedMessageDetail Detail);
 internal sealed record ReaderPollHistory(IReadOnlyList<ReaderPollObservation> Observations, ReaderPollCursor? Next);

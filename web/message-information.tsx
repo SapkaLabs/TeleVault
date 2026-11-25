@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useDisplayTime } from "./display-time";
 import { copyArchiveLink, CopyMessageLink } from "./message-link";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { keyOf, loadMessageInformation, requestDesktopFileAction, verifyOriginal, type Anchor, type DesktopFileAction, type Media, type Message, type MessageInformation, type OriginalCheck } from "./reader-api";
+import { keyOf, loadMessageInformation, requestDesktopFileAction, type Anchor, type DesktopFileAction, type Media, type Message, type MessageInformation } from "./reader-api";
 import { contentLabel, MediaList } from "./reader-context";
 import { AccountIdentity } from "./dashboard";
 
@@ -47,13 +47,13 @@ export function MessageInfoPanel({ grant, scope, message, revision, ready, lock,
     {!info && !error && <p role="status">Loading message details…</p>}
     {error && <p role="alert" className="error">{error} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
     {info && <MessageFacts info={info} scope={scope} ready={ready} show={show} sender={sender} history={history}
-      local={{ grant, lock }} />}
+      local={{ grant, lock, onChecked: () => setRetry(value => value + 1) }} />}
   </>;
 }
 
 export function MessageFacts({ info, scope, ready, show, sender, history, local }: {
   info: MessageInformation; scope: ChatScope; ready: boolean;
-  local?: { grant: BrowserGrant; lock: () => void };
+  local?: { grant: BrowserGrant; lock: () => void; onChecked?: () => void };
 } & Actions) {
   const { dateTime } = useDisplayTime();
   const transcriptSources = [...new Set(info.media.map(item => item.transcript?.source).filter(source => source !== undefined))];
@@ -96,59 +96,14 @@ export function MessageFacts({ info, scope, ready, show, sender, history, local 
     {info.media.length > 0 && <section aria-label="Message attachments">
       <h3>Attachments</h3>
       <ul className="message-information-files">{info.media.map(item => <li key={item.id}>
-        <MediaList items={[item]} account={scope.account} ready={ready} inline gallery playbackQueue={info.media} />
+        <MediaList items={[item]} account={scope.account} ready={ready} inline gallery playbackQueue={info.media}
+          verify={local && info.can_verify_original ? { ...local, scope, message: info.anchor.message } : undefined} />
         <small className="note">{item.mime ?? contentLabel(item.kind)}</small>
         <details><summary>File ID</summary><code>{item.id}</code></details>
         {local && info.local_file_actions && item.state === "available" &&
           <DesktopFileControls {...local} scope={scope} message={info.anchor.message} media={item} />}
-        {local && info.can_verify_original && (item.state === "available" || item.state === "repair") &&
-          <VerifyOriginal {...local} scope={scope} message={info.anchor.message} media={item.id} />}
       </li>)}</ul>
     </section>}
-  </div>;
-}
-
-const checkLabels: Record<OriginalCheck["state"], string> = {
-  verified: "Original verified.",
-  missing_object: "The original is missing from the archive volume.",
-  volume_unavailable: "The archive volume is unavailable.",
-  integrity_failed: "The original failed its integrity check.",
-  changed: "The original changed during verification. Try again.",
-};
-
-function VerifyOriginal({ grant, lock, scope, message, media }: {
-  grant: BrowserGrant; lock: () => void; scope: ChatScope; message: number; media: number;
-}) {
-  const [running, setRunning] = useState(false);
-  const [status, setStatus] = useState("");
-  const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
-
-  async function run() {
-    const operation = new AbortController();
-    active.current = operation;
-    setRunning(true);
-    setStatus("");
-    try {
-      const checked = await verifyOriginal(grant, scope, message, media, operation.signal);
-      if (!operation.signal.aborted) {
-        const dimensions = checked.width && checked.height ? ` ${checked.width} × ${checked.height}.` : "";
-        setStatus(checkLabels[checked.state] + dimensions);
-      }
-    } catch (failure: unknown) {
-      if (operation.signal.aborted) return;
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setStatus("Could not verify this original.");
-    } finally {
-      if (!operation.signal.aborted) setRunning(false);
-    }
-  }
-
-  return <div className="desktop-file-controls">
-    <button type="button" className="quiet" disabled={running} onClick={() => void run()}>
-      {running ? "Verifying original…" : "Verify original"}
-    </button>
-    {status && <p className="note" role="status">{status}</p>}
   </div>;
 }
 
