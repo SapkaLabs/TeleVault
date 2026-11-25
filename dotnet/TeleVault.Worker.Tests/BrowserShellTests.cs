@@ -10,9 +10,13 @@ namespace TeleVault.Worker.Tests;
 public sealed class BrowserShellTests
 {
     [TestMethod]
-    public async Task DirectViewerAndConfigurationPathsReturnTheSameSignInShell()
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task DirectViewerAndConfigurationPathsReturnTheSameVersionedSignInShell(bool installable)
     {
-        const string shell = "<!doctype html><title>Synthetic TeleVault shell</title>";
+        const string versionTag = "<meta name=\"televault-viewer-version\" content=\"__TELEVAULT_VIEWER_VERSION__\">";
+        const string manifestTag = "<link rel=\"manifest\" href=\"/manifest.webmanifest\">";
+        const string shell = "<!doctype html><title>Synthetic TeleVault shell</title>" + versionTag + manifestTag;
         var assets = Directory.CreateTempSubdirectory("TeleVault-shell-");
         try
         {
@@ -21,15 +25,22 @@ public sealed class BrowserShellTests
                 await File.WriteAllTextAsync(Path.Combine(assets.FullName, asset), "synthetic " + asset);
             await using var app = WebApplication.CreateSlimBuilder().Build();
             app.UseRouting();
-            app.MapBrowserShell(assets.FullName, installable: true);
+            app.MapBrowserShell(assets.FullName, installable);
             app.UseEndpoints(_ => { });
             var request = ((IApplicationBuilder)app).Build();
 
-            foreach (string path in new[] { "/", "/2", "/2/91", "/2/91/messages/17", "/2/91/topics/17", "/configuration/telegram-accounts" })
+            var (versionStatus, version) = await ReadAsync("/viewer-version");
+            Assert.AreEqual(StatusCodes.Status200OK, versionStatus);
+            Assert.MatchesRegex("^[0-9a-f]{64}$", version);
+            string expected = shell.Replace("__TELEVAULT_VIEWER_VERSION__", version, StringComparison.Ordinal);
+            if (!installable)
+                expected = expected.Replace(manifestTag, "", StringComparison.Ordinal);
+            foreach (string path in new[] { "/", "/2", "/2/91", "/2/91/messages/17", "/2/91/topics/17",
+                "/configuration/telegram-accounts", "/message-links/492f36ea98114e70ad08db185da69df0" })
             {
                 var (status, body) = await ReadAsync(path);
                 Assert.AreEqual(StatusCodes.Status200OK, status, path);
-                Assert.AreEqual(shell, body, path);
+                Assert.AreEqual(expected, body, path);
             }
 
             foreach (string path in new[] { "/2/0", "/2/91/messages/0", "/api/v1/unknown", "/configuration/unknown" })
@@ -38,11 +49,9 @@ public sealed class BrowserShellTests
                 Assert.AreEqual(StatusCodes.Status404NotFound, status, path);
             }
             var (manifestStatus, manifest) = await ReadAsync("/manifest.webmanifest");
-            Assert.AreEqual(StatusCodes.Status200OK, manifestStatus);
-            Assert.AreEqual("synthetic manifest.webmanifest", manifest);
-            var (versionStatus, version) = await ReadAsync("/viewer-version");
-            Assert.AreEqual(StatusCodes.Status200OK, versionStatus);
-            Assert.MatchesRegex("^[0-9a-f]{64}$", version);
+            Assert.AreEqual(installable ? StatusCodes.Status200OK : StatusCodes.Status404NotFound, manifestStatus);
+            if (installable)
+                Assert.AreEqual("synthetic manifest.webmanifest", manifest);
             Assert.AreEqual(version, (await ReadAsync("/viewer-version")).Body);
 
             async Task<(int Status, string Body)> ReadAsync(string path)

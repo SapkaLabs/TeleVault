@@ -50,7 +50,7 @@ const logic = build({
       export * from "./message-information";
       export * from "./sticker-animation";
       export * from "./detail-recovery";
-      export { viewerVersionChanged } from "./viewer-version";
+      export { observeViewerVersion, viewerVersionChanged } from "./viewer-version";
       export * from "./custom-emoji";
       export { handleActionMenuBlur, handleActionMenuKey, menuKey, MenuCommand } from "./action-menu";
       export { overlayForRoute } from "./viewer-overlays";
@@ -1785,6 +1785,42 @@ test("Viewer version refresh waits for a different verified shell revision", asy
   assert.equal(viewerVersionChanged(revision, revision), false);
   assert.equal(viewerVersionChanged(revision, "unavailable"), false);
   assert.equal(viewerVersionChanged(revision, "b".repeat(64)), true);
+});
+
+test("The first available version check compares against the shell already loaded", async () => {
+  const { observeViewerVersion } = await logic;
+  const loaded = "a".repeat(64);
+  const next = "b".repeat(64);
+  const pending = [];
+  let notifications = 0;
+  const check = observeViewerVersion(loaded, signal => new Promise(resolve => pending.push({ resolve, signal })),
+    () => { notifications++; }, () => new AbortController().signal);
+  check.refresh();
+  check.refresh();
+  check.refresh();
+  assert.equal(pending.length, 1);
+  pending[0].resolve(next);
+  await new Promise(setImmediate);
+  assert.equal(notifications, 1);
+  assert.equal(pending.length, 2);
+  check.close();
+  assert.equal(pending[1].signal.aborted, true);
+  pending[1].resolve("c".repeat(64));
+  await new Promise(setImmediate);
+  assert.equal(notifications, 1);
+});
+
+test("The mobile Back link returns to its account folder and prefers the originating chat", async () => {
+  const { ChatListBack } = await logic;
+  const destinations = [];
+  const props = { scope: { account: 2, chat: 91 }, folder: "archived",
+    returnTo: (path, focus) => destinations.push([path, focus]) };
+  const back = ChatListBack(props);
+  const markup = renderToStaticMarkup(back);
+  assert.match(markup, /href="\/2\?folder=archived"[^>]*class="quiet compact-back"/);
+  assert.match(markup, /data-route-focus="compact-chat-back">Back to chats/);
+  back.props.navigate(back.props.to);
+  assert.deepEqual(destinations, [["/2?folder=archived", "chat-91"]]);
 });
 
 test("Archived custom emoji read from the account and retain ordinary text for copying and fallback", async () => {

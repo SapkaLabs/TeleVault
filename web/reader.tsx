@@ -31,7 +31,7 @@ import { ChatExportDialog } from "./chat-export";
 import { plainWallpaper, WallpaperSettings } from "./reader-wallpaper";
 import { browserNotificationService, readerNotifications, requestReaderNotifications } from "./reader-notifications";
 import { appendChatRoster, refreshChatRoster } from "./chat-roster";
-import { ArchivedChatsEntry, ChatFolderTabs } from "./chat-folder-navigation";
+import { ArchivedChatsEntry, ChatFolderTabs, ChatListBack } from "./chat-folder-navigation";
 import { coalescedReaderRead, readerRequests } from "./reader-requests";
 import { rememberDeletedExpansion, type DeletedMessageExpansions } from "./deleted-message-expansion";
 import { captureGalleryPosition, type GalleryPosition } from "./shared-media";
@@ -660,7 +660,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
       {notice && <p className="note replay-notice" role="status">{notice}</p>}
       {scope && <div className="reader-conversation" hidden={search !== null || filter !== null || statistics || changes}>
         <div className="conversation-toolbar">
-          <Follow to={viewerPath(account, null, undefined, folder)} navigate={navigate} className="quiet compact-back">Back to chats</Follow>
+          <ChatListBack scope={scope} folder={folder} returnTo={returnTo} />
           <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">{topic ? "Search this topic" : "Search this chat"}</Follow>
           <ActionMenu key={scope.chat} label="More actions" route={route}>
             <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>

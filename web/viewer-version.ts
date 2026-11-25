@@ -1,37 +1,37 @@
 import { useEffect, useState } from "react";
+import { coalescedReaderRead } from "./reader-requests";
+
+const revisionHash = /^[0-9a-f]{64}$/;
 
 export function viewerVersionChanged(current: string | undefined, received: string) {
-  return /^[0-9a-f]{64}$/.test(received) && current !== undefined && current !== received;
+  return revisionHash.test(received) && current !== undefined && current !== received;
+}
+
+export function observeViewerVersion(initial: string | null, load: (signal: AbortSignal) => Promise<string>,
+  changed: () => void, deadline?: () => AbortSignal) {
+  let revision = initial && revisionHash.test(initial) ? initial : undefined;
+  return coalescedReaderRead(load, received => {
+    if (!revisionHash.test(received)) return;
+    if (viewerVersionChanged(revision, received)) changed();
+    revision ??= received;
+  }, () => { /* The entry and navigation show connection failures. */ }, deadline);
 }
 
 export function useViewerVersion() {
   const [available, setAvailable] = useState(false);
   useEffect(() => {
-    const controller = new AbortController();
-    let revision: string | undefined;
-    let checking = false;
-    async function check() {
-      if (checking) return;
-      checking = true;
-      try {
-        const response = await fetch("/viewer-version", {
-          cache: "no-store", credentials: "omit", redirect: "error", signal: controller.signal,
-        });
-        if (!response.ok) return;
-        const current = await response.text();
-        if (controller.signal.aborted || !/^[0-9a-f]{64}$/.test(current)) return;
-        if (viewerVersionChanged(revision, current)) setAvailable(true);
-        revision ??= current;
-      } catch { /* The regular entry and navigation handle connection failures. */ }
-      finally { checking = false; }
-    }
-    addEventListener("focus", check);
-    navigator.serviceWorker?.addEventListener("controllerchange", check);
-    void check();
+    const initial = document.querySelector<HTMLMetaElement>('meta[name="televault-viewer-version"]')?.content ?? null;
+    const observer = observeViewerVersion(initial, async signal => {
+      const response = await fetch("/viewer-version", { cache: "no-store", credentials: "omit", redirect: "error", signal });
+      return response.ok ? response.text() : "";
+    }, () => setAvailable(true));
+    addEventListener("focus", observer.refresh);
+    navigator.serviceWorker?.addEventListener("controllerchange", observer.refresh);
+    observer.refresh();
     return () => {
-      controller.abort();
-      removeEventListener("focus", check);
-      navigator.serviceWorker?.removeEventListener("controllerchange", check);
+      observer.close();
+      removeEventListener("focus", observer.refresh);
+      navigator.serviceWorker?.removeEventListener("controllerchange", observer.refresh);
     };
   }, []);
   return available;

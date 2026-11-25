@@ -120,25 +120,8 @@ internal static class BrowserAccessEndpoints
 
     internal static void MapBrowserShell(this WebApplication app, string assets, bool installable)
     {
-        foreach (var path in new[]
-        {
-            "/", "/configuration/telegram-accounts", "/configuration/capture-policy", "/configuration/storage", "/profile",
-            "/message-links/{handle:length(32):guid}",
-            "/{account:long:min(1)}", "/{account:long:min(1)}/{chat:long:min(1)}",
-            "/{account:long:min(1)}/{chat:long:min(1)}/messages/{message:long:min(1)}",
-            "/{account:long:min(1)}/{chat:long:min(1)}/topics/{topic:long:min(1)}",
-        })
-        {
-            app.MapGet(path, (CancellationToken _) => Asset(assets, "index.html", "text/html; charset=utf-8"))
-                .WithSummary("Get the local TeleVault browser shell");
-        }
-        app.MapGet("/app.js", (CancellationToken _) => Asset(assets, "app.js", "text/javascript; charset=utf-8"));
-        app.MapGet("/app.css", (CancellationToken _) => Asset(assets, "app.css", "text/css; charset=utf-8"));
-        app.MapGet("/media-worker.js", (CancellationToken _) => Asset(assets, "media-worker.js", "text/javascript; charset=utf-8"));
-        if (installable)
-            app.MapGet("/manifest.webmanifest", (CancellationToken _) => Asset(assets, "manifest.webmanifest", "application/manifest+json"));
-        app.MapGet("/viewer-192.png", (CancellationToken _) => Asset(assets, "viewer-192.png", "image/png"));
-        app.MapGet("/viewer-512.png", (CancellationToken _) => Asset(assets, "viewer-512.png", "image/png"));
+        const string versionPlaceholder = "__TELEVAULT_VIEWER_VERSION__";
+        const string manifestLink = """<link rel="manifest" href="/manifest.webmanifest">""";
         var revision = new Lazy<string>(() =>
         {
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -149,6 +132,33 @@ internal static class BrowserAccessEndpoints
             }
             return Convert.ToHexStringLower(hash.GetHashAndReset());
         });
+        var shell = new Lazy<string>(() =>
+        {
+            string html = File.ReadAllText(Path.Combine(assets, "index.html"));
+            if (html.Contains(versionPlaceholder, StringComparison.Ordinal))
+                html = html.Replace(versionPlaceholder, revision.Value, StringComparison.Ordinal);
+            return installable ? html : html.Replace(manifestLink, "", StringComparison.Ordinal);
+        });
+
+        foreach (var path in new[]
+        {
+            "/", "/configuration/telegram-accounts", "/configuration/capture-policy", "/configuration/storage", "/profile",
+            "/message-links/{handle:length(32):guid}",
+            "/{account:long:min(1)}", "/{account:long:min(1)}/{chat:long:min(1)}",
+            "/{account:long:min(1)}/{chat:long:min(1)}/messages/{message:long:min(1)}",
+            "/{account:long:min(1)}/{chat:long:min(1)}/topics/{topic:long:min(1)}",
+        })
+        {
+            app.MapGet(path, (CancellationToken _) => TypedResults.Text(shell.Value, "text/html; charset=utf-8"))
+                .WithSummary("Get the local TeleVault browser shell");
+        }
+        app.MapGet("/app.js", (CancellationToken _) => Asset(assets, "app.js", "text/javascript; charset=utf-8"));
+        app.MapGet("/app.css", (CancellationToken _) => Asset(assets, "app.css", "text/css; charset=utf-8"));
+        app.MapGet("/media-worker.js", (CancellationToken _) => Asset(assets, "media-worker.js", "text/javascript; charset=utf-8"));
+        if (installable)
+            app.MapGet("/manifest.webmanifest", (CancellationToken _) => Asset(assets, "manifest.webmanifest", "application/manifest+json"));
+        app.MapGet("/viewer-192.png", (CancellationToken _) => Asset(assets, "viewer-192.png", "image/png"));
+        app.MapGet("/viewer-512.png", (CancellationToken _) => Asset(assets, "viewer-512.png", "image/png"));
         app.MapGet("/viewer-version", () => TypedResults.Text(revision.Value, "text/plain"))
             .WithSummary("Read the public revision of the installed Viewer shell");
     }

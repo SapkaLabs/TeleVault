@@ -7,6 +7,13 @@ function chatCount(count: number) {
   return `${count.toLocaleString()} ${count === 1 ? "chat" : "chats"}`;
 }
 
+export function ChatListBack({ scope, folder, returnTo }: {
+  scope: ChatScope; folder: ChatFolder; returnTo: (path: string, focus: string) => void;
+}) {
+  return <Follow to={viewerPath(scope.account, null, undefined, folder)} className="quiet compact-back" focusKey="compact-chat-back"
+    navigate={path => returnTo(path, `chat-${scope.chat}`)}>Back to chats</Follow>;
+}
+
 export function ChatFolderTabs({ account, folder, groups, navigate, returnTo }: {
   account: ChatScope["account"]; folder: ChatFolder; groups: ChatGroups | null;
   navigate: Navigate; returnTo: (path: string, focus: string) => void;
