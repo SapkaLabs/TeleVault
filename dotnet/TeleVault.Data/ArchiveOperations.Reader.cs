@@ -1008,13 +1008,18 @@ internal sealed partial class ArchiveOperations
         });
     }
 
-    public ReaderPreferences ReadReaderPreferences(long workspace) => _database.Read(db =>
-        Preferences(Settings(db, WorkspaceKey(workspace))));
-
-    public ReaderPreferences SaveReaderPreferences(long workspace, ReaderPreferenceChange change) => _database.Write(db =>
+    public ReaderPreferences ReadReaderPreferences(long workspace, long applicationUser) => _database.Read(db =>
     {
         var key = WorkspaceKey(workspace);
-        var settings = Settings(db, key) ?? db.Add(new ReaderSettings { WorkspaceId = key, UserId = ArchiveDbContext.LocalUser }).Entity;
+        var user = new ApplicationUserId(applicationUser);
+        return Preferences(db, key, user, Settings(db, key, user));
+    });
+
+    public ReaderPreferences SaveReaderPreferences(long workspace, long applicationUser, ReaderPreferenceChange change) => _database.Write(db =>
+    {
+        var key = WorkspaceKey(workspace);
+        var user = new ApplicationUserId(applicationUser);
+        var settings = Settings(db, key, user) ?? db.Add(new ReaderSettings { WorkspaceId = key, UserId = user }).Entity;
         switch (change)
         {
             case ReaderPreferenceChange.Location location:
@@ -1037,14 +1042,18 @@ internal sealed partial class ArchiveOperations
             default:
                 throw new ArgumentException("Unknown reader preference.");
         }
-        return Preferences(settings);
+        return Preferences(db, key, user, settings);
     });
 
-    private static ReaderSettings? Settings(ArchiveDbContext db, WorkspaceId workspace) =>
-        db.InWorkspace<ReaderSettings>(workspace).SingleOrDefault(row => row.UserId == ArchiveDbContext.LocalUser);
+    private static ReaderSettings? Settings(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user) =>
+        db.InWorkspace<ReaderSettings>(workspace).SingleOrDefault(row => row.UserId == user);
 
-    private static ReaderPreferences Preferences(ReaderSettings? settings) =>
-        new(settings?.AccountId?.Value, settings?.PeerId?.Value, false, settings?.Theme ?? ReaderTheme.System, settings?.Revision ?? 0);
+    private static ReaderPreferences Preferences(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user, ReaderSettings? settings)
+    {
+        bool missingTarget = settings?.AccountId is { } account && !AccountGrants(db, workspace, user).Any(row => row.AccountId == account);
+        return new(missingTarget ? null : settings?.AccountId?.Value, missingTarget ? null : settings?.PeerId?.Value,
+            missingTarget, settings?.Theme ?? ReaderTheme.System, settings?.Revision ?? 0);
+    }
 
     private static TelegramAccount RequireReaderAccount(ArchiveDbContext db, AccountArchive scope) =>
         db.InAccount<TelegramAccount>(scope).SingleOrDefault() ?? throw MissingTarget();

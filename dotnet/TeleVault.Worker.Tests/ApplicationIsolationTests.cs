@@ -653,6 +653,31 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ViewerPreferencesFollowTheSignedInReaderAndHideARevokedLocation()
+    {
+        using var fixture = new ArchiveFixture();
+        var (reader, visible, chat, _) = fixture.PrepareScopedReader();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var operations = fixture.Reader;
+        var privateLocation = new ReaderPreferenceChange.Location(fixture.First.Scope.AccountId, fixture.FirstChat);
+        operations.SavePreferences(owner, WorkspaceA, privateLocation);
+        operations.SavePreferences(owner, WorkspaceA, new ReaderPreferenceChange.SetTheme(ReaderTheme.Dark, 0));
+
+        Assert.AreEqual(new ReaderPreferences(null, null, false, ReaderTheme.System, 0), operations.ReadPreferences(reader, WorkspaceA));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => operations.SavePreferences(reader, WorkspaceA, privateLocation));
+        operations.SavePreferences(reader, WorkspaceA, new ReaderPreferenceChange.Location(visible, chat));
+        Assert.AreEqual(new ReaderPreferences(visible, chat, false, ReaderTheme.Light, 1),
+            operations.SavePreferences(reader, WorkspaceA, new ReaderPreferenceChange.SetTheme(ReaderTheme.Light, 0)));
+        Assert.AreEqual(new ReaderPreferences(privateLocation.Account, privateLocation.Chat, false, ReaderTheme.Dark, 1),
+            operations.ReadPreferences(owner, WorkspaceA));
+
+        fixture.RemoveSyntheticGrant(new(WorkspaceA, visible), reader.ApplicationUser);
+        Assert.AreEqual(new ReaderPreferences(null, null, true, ReaderTheme.Light, 1), operations.ReadPreferences(reader, WorkspaceA));
+        Assert.AreEqual(new ReaderPreferences(null, null, true, ReaderTheme.System, 2),
+            operations.SavePreferences(reader, WorkspaceA, new ReaderPreferenceChange.SetTheme(ReaderTheme.System, 1)));
+    }
+
+    [TestMethod]
     public void CurrentWorkKeepsActionableJobsAndCompletedMediaStaysInAuthorizedHistory()
     {
         using var fixture = new ArchiveFixture();
@@ -3719,14 +3744,15 @@ public sealed class ApplicationIsolationTests
             return snapshot.Scope;
         }
 
-        internal void RemoveSyntheticGrant(AccountArchive scope)
+        internal void RemoveSyntheticGrant(AccountArchive scope, long user = 1)
         {
             using var connection = new SqliteConnection($"Data Source={Path.Combine(Root, "archive.sqlite3")};Pooling=False");
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM TelegramAccountGrant WHERE WorkspaceId = $workspace AND AccountId = $account;";
+            command.CommandText = "DELETE FROM TelegramAccountGrant WHERE WorkspaceId = $workspace AND AccountId = $account AND UserId = $user;";
             command.Parameters.AddWithValue("$workspace", scope.WorkspaceId);
             command.Parameters.AddWithValue("$account", scope.AccountId);
+            command.Parameters.AddWithValue("$user", user);
             Assert.AreEqual(1, command.ExecuteNonQuery());
         }
 

@@ -206,13 +206,13 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         });
 
     internal ReaderPreferences ReadPreferences(Principal principal, long workspace) =>
-        AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderPreferences(workspace));
+        AccessAdmission.InWorkspace(principal, workspace, () => archive.ReadReaderPreferences(workspace, principal.ApplicationUser));
 
     internal ReaderPreferences SavePreferences(Principal principal, long workspace, ReaderPreferenceChange change) =>
         change is ReaderPreferenceChange.Location location
             ? AccessAdmission.InAccount(principal, new AccountArchive(workspace, location.Account),
-                () => archive.SaveReaderPreferences(workspace, change))
-            : AccessAdmission.InWorkspace(principal, workspace, () => archive.SaveReaderPreferences(workspace, change));
+                () => archive.SaveReaderPreferences(workspace, principal.ApplicationUser, change))
+            : AccessAdmission.InWorkspace(principal, workspace, () => archive.SaveReaderPreferences(workspace, principal.ApplicationUser, change));
 
     internal ReaderStorage Storage(Principal principal, long workspace, bool details = false)
     {

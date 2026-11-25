@@ -77,8 +77,8 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
     ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query);
     void RebuildProjections(AccountArchive scope);
-    ReaderPreferences ReadReaderPreferences(long workspace);
-    ReaderPreferences SaveReaderPreferences(long workspace, ReaderPreferenceChange change);
+    ReaderPreferences ReadReaderPreferences(long workspace, long applicationUser);
+    ReaderPreferences SaveReaderPreferences(long workspace, long applicationUser, ReaderPreferenceChange change);
     ArchiveCursor ReadArchiveCursor(long workspace);
     ArchiveReplay ReadArchiveReplay(long workspace, ArchiveCursor after, long applicationUser);
     void MaintainBrowserReplay(long workspace);
