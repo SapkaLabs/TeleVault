@@ -5,7 +5,7 @@ namespace TeleVault.Worker.Storage;
 internal enum ChatExportFormat { Json, HtmlZip }
 internal enum ChatExportMediaCategory { Images, Video, Audio, Files }
 
-internal sealed record ChatExportSelection(ChatExportFormat Format, DateOnly? From, DateOnly? Through, string Zone,
+internal sealed record ChatExportSelection([property: JsonRequired] ChatExportFormat Format, DateOnly? From, DateOnly? Through, string Zone,
     IReadOnlyList<ChatExportMediaCategory>? Media = null, long? MaxFileBytes = null, bool EmbedPlayback = true)
 {
     internal TimeZoneInfo Validate()

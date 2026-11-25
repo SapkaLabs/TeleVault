@@ -33,7 +33,10 @@ internal static class ArchiveChatExportEndpoints
             {
                 return TypedResults.Problem(statusCode: StatusCodes.Status413PayloadTooLarge, detail: error.Message);
             }
-        }).WithName("PrepareChatExport").WithSummary("Prepare a complete authorized snapshot before making it available for download");
+        }).WithName("PrepareChatExport").WithSummary("Prepare a complete authorized snapshot before making it available for download")
+            .Produces<ChatExportReceipt>(StatusCodes.Status201Created).Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized).Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge).Produces(StatusCodes.Status429TooManyRequests);
 
         routes.MapMethods("/{id:guid}", [HttpMethods.Head], (HttpRequest request, long account, long chat, Guid id) =>
         {

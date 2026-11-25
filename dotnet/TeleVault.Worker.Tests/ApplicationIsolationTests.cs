@@ -189,6 +189,8 @@ public sealed class ApplicationIsolationTests
         app.MapBrowserAccess(access, administrator, binding, fixture.Root);
         app.MapArchiveReader(access, fixture.Reader);
         app.MapArchiveWork(access, fixture.Work);
+        using var exports = new PreparedChatExports(fixture.ExportWriter(), fixture.Root);
+        app.MapArchiveChatExports(access, exports);
         app.UseEndpoints(_ => { });
         var send = ((IApplicationBuilder)app).Build();
 
@@ -326,7 +328,28 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(denied, await RequestAsync(HttpMethods.Get, $"{Timeline(unshared.Scope.AccountId, unsharedChat)}/history-counts", grant: grant));
         Assert.AreEqual(denied, await RequestAsync(HttpMethods.Get, $"{Timeline(unshared.Scope.AccountId, unsharedChat)}/media?topic=71", grant: grant));
         Assert.AreEqual(denied, await RequestAsync(HttpMethods.Get, $"{Timeline(unshared.Scope.AccountId, unsharedChat)}/pins?topic=71", grant: grant));
+
+        string exportPath = $"{own}/exports";
+        const string jsonExport = "{\"format\":\"json\",\"zone\":\"UTC\"}";
+        Assert.AreEqual(StatusCodes.Status200OK, (await RequestAsync(HttpMethods.Get, exportPath, grant: grant)).Status);
+        Assert.AreEqual(StatusCodes.Status400BadRequest, (await RequestAsync(HttpMethods.Post, exportPath, "{\"zone\":\"UTC\"}", grant)).Status);
+        Assert.AreEqual(denied, await RequestAsync(HttpMethods.Post, $"{Timeline(unshared.Scope.AccountId, unsharedChat)}/exports", jsonExport, grant));
+        var ready = await PrepareExport();
+        Assert.AreEqual((StatusCodes.Status204NoContent, ""), await RequestAsync(HttpMethods.Head, ready, grant: grant));
+        var download = await RequestAsync(HttpMethods.Get, ready, grant: grant);
+        Assert.AreEqual(StatusCodes.Status200OK, download.Status);
+        using var exportJson = JsonDocument.Parse(download.Body);
+        Assert.AreEqual(1, exportJson.RootElement.GetProperty("schema_version").GetInt32());
+        Assert.AreEqual(account, exportJson.RootElement.GetProperty("archive").GetProperty("account").GetInt64());
+        Assert.AreEqual(denied, await RequestAsync(HttpMethods.Get, ready, grant: grant));
+        var abandoned = await PrepareExport();
+        Assert.AreEqual((StatusCodes.Status204NoContent, ""), await RequestAsync(HttpMethods.Delete, abandoned, grant: grant));
+        Assert.AreEqual(denied, await RequestAsync(HttpMethods.Head, abandoned, grant: grant));
+        var revokedExport = await PrepareExport();
+        Assert.AreEqual((StatusCodes.Status204NoContent, ""), await RequestAsync(HttpMethods.Head, revokedExport, grant: grant));
+
         Assert.AreEqual((StatusCodes.Status204NoContent, ""), await RequestAsync(HttpMethods.Delete, "/api/v1/access", grant: grant));
+        Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, revokedExport, grant: grant));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Post, own, Anchor(chat), grant));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, $"{own}/history-counts", grant: grant));
         Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Get, copiedApi, grant: grant));
@@ -335,6 +358,14 @@ public sealed class ApplicationIsolationTests
         using var reauthorized = JsonDocument.Parse(signedInAgain.Body);
         grant = reauthorized.RootElement.GetProperty("bearer").GetString()!;
         await AssertLink(copied, account, chat, Message, null);
+
+        async Task<string> PrepareExport()
+        {
+            var result = await RequestAsync(HttpMethods.Post, exportPath, jsonExport, grant);
+            Assert.AreEqual(StatusCodes.Status201Created, result.Status);
+            using var json = JsonDocument.Parse(result.Body);
+            return $"{exportPath}/{json.RootElement.GetProperty("id").GetGuid():D}";
+        }
 
         async Task<string> IssueLink(string conversation, long message)
         {

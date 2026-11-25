@@ -1373,6 +1373,59 @@ test("Export selections use display-zone dates and allow either end to be cleare
   assert.equal(chatExportPath({ account: 2, chat: 91 }), "/api/v1/reader/accounts/2/chats/91/exports");
 });
 
+test("Leaving an export dialog discards unused receipts and cancels in-flight work", async t => {
+  const { createChatExportWorkflow, HttpError } = await logic;
+  const scope = { account: 2, chat: 91 };
+  const root = "/api/v1/reader/accounts/2/chats/91/exports";
+  const receipt = { id: "12345678-1234-4234-8234-123456789abc", file_name: "chat-91.json", length: 180 };
+  const dates = { from: "2024-02-01", through: "" };
+  const path = root + "/" + receipt.id;
+  const calls = [];
+  let staged = () => Response.json(receipt);
+  let headStatus = 204;
+  t.mock.method(globalThis, "fetch", async (url, { method, headers, signal, body }) => {
+    assert.equal(headers.Authorization, "Bearer synthetic");
+    calls.push([method, url]);
+    if (method === "HEAD") return new Response(null, { status: headStatus });
+    if (method === "DELETE") return new Response(null, { status: 204 });
+    assert.deepEqual(JSON.parse(body), { format: "json", from: "2024-02-01", through: null, zone: "UTC" });
+    return staged(signal);
+  });
+  const workflow = createChatExportWorkflow("synthetic", scope);
+  const generate = (signal) => workflow.generate("json", dates, "UTC", signal);
+  let signal = workflow.begin();
+  assert.deepEqual(await generate(signal), receipt);
+  assert.equal(workflow.finish(signal), true);
+  workflow.close();
+  assert.deepEqual(calls.splice(0), [["POST", root], ["DELETE", path]]);
+
+  const late = Promise.withResolvers();
+  staged = () => late.promise;
+  signal = workflow.begin();
+  const outstanding = generate(signal);
+  workflow.close();
+  assert.equal(signal.aborted, true);
+  late.resolve(Response.json(receipt));
+  await assert.rejects(outstanding, { name: "AbortError" });
+  assert.deepEqual(calls.splice(0), [["POST", root], ["DELETE", path]]);
+
+  staged = () => Response.json(receipt);
+  signal = workflow.begin();
+  await generate(signal);
+  workflow.finish(signal);
+  headStatus = 401;
+  signal = workflow.begin();
+  await assert.rejects(workflow.checkDownload(receipt, signal), failure => failure instanceof HttpError && failure.status === 401);
+  workflow.finish(signal);
+  headStatus = 204;
+  signal = workflow.begin();
+  assert.equal(await workflow.checkDownload(receipt, signal), path);
+  workflow.handoff();
+  workflow.finish(signal);
+  workflow.close();
+  assert.deepEqual(calls, [["POST", root], ["HEAD", path], ["HEAD", path]]);
+});
+
 test("Retained transcript disclosure reports processing, expansion and escaped provenance", async () => {
   const { TranscriptDisclosure, TranscriptVersions } = await logic;
   const current = { id: 12, state: "available", source: "Synthetic connector", observed_at: 1_900_000_000, language: "en" };

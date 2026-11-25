@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { z } from "zod/mini";
 import { useDisplayTime } from "./display-time";
 import { auth, HttpError, request, type BrowserGrant, type ChatScope } from "./protocol";
+import { readerRequests } from "./reader-requests";
 import { activateModal, cancelModal, handleModalKeys } from "./viewer-keys";
 
 const formatType = z.enum(["json", "html_zip"]);
@@ -61,6 +62,42 @@ async function stageExport(grant: BrowserGrant, scope: ChatScope, format: Export
   return exportReceipt.parse(await response.json());
 }
 
+export function createChatExportWorkflow(grant: BrowserGrant, scope: ChatScope) {
+  const requests = readerRequests();
+  let held: ExportReceipt | null = null;
+
+  function release(receipt: ExportReceipt) {
+    void request(chatExportPath(scope, receipt.id), { method: "DELETE", headers: auth(grant) }).catch(() => {});
+  }
+
+  function discard() {
+    const receipt = held;
+    held = null;
+    if (receipt) release(receipt);
+  }
+
+  return {
+    begin: requests.tryBegin,
+    finish: requests.finish,
+    async generate(format: ExportFormat, dates: Dates, zone: string, signal: AbortSignal, zip?: ZipOptions) {
+      const receipt = await stageExport(grant, scope, format, dates, zone, signal, zip);
+      if (signal.aborted) release(receipt);
+      signal.throwIfAborted();
+      held = receipt;
+      return receipt;
+    },
+    async checkDownload(receipt: ExportReceipt, signal: AbortSignal) {
+      const path = chatExportPath(scope, receipt.id);
+      await request(path, { method: "HEAD", headers: auth(grant), signal });
+      signal.throwIfAborted();
+      return path;
+    },
+    handoff() { held = null; },
+    discard,
+    close() { requests.close(); discard(); },
+  };
+}
+
 export async function generationError(failure: unknown, format: ExportFormat) {
   if (failure instanceof HttpError && failure.status === 413) {
     const problem = await failure.response?.json().catch(() => null);
@@ -92,7 +129,8 @@ export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, trig
   const { zone, day } = useDisplayTime();
   const dialog = useRef<HTMLDialogElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
-  const operation = useRef<AbortController>(null);
+  const { account, chat } = scope;
+  const workflow = useMemo(() => createChatExportWorkflow(grant, { account, chat }), [grant, account, chat]);
   const [options, setOptions] = useState<Awaited<ReturnType<typeof loadOptions>> | null>(null);
   const [dates, setDates] = useState<Dates>(() => chatExportDefaults(null, now(), day));
   const [format, setFormat] = useState<ExportFormat>("json");
@@ -127,70 +165,67 @@ export function ChatExportDialog({ grant, scope, mediaReady, close, signIn, trig
     return () => controller.abort();
   }, [grant, scope.account, scope.chat, day, now, retry]);
 
-  useEffect(() => () => operation.current?.abort(), []);
+  useLayoutEffect(() => workflow.close, [workflow]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!valid || !validFileCap || pending || !options?.formats.includes(format)) return;
-    const controller = new AbortController();
-    operation.current = controller;
+    if (!valid || !validFileCap || receipt || pending || !options?.formats.includes(format)) return;
+    const signal = workflow.begin();
+    if (!signal) return;
     setPending(true);
-    setReceipt(null);
     setStatus("Generating export…");
     setError("");
     try {
-      const result = await stageExport(grant, scope, format, dates, zone, controller.signal,
+      const result = await workflow.generate(format, dates, zone, signal,
         format === "html_zip" ? { media, max_file_bytes: fileCap, embed_playback: embed } : undefined);
-      if (!controller.signal.aborted) {
+      if (!signal.aborted) {
         setReceipt(result);
         setStatus("Export ready to download.");
       }
     } catch (failure) {
       const message = await generationError(failure, format);
-      if (!controller.signal.aborted) {
+      if (!signal.aborted) {
         setStatus("");
         setError(message);
       }
-    } finally { if (!controller.signal.aborted) setPending(false); }
+    } finally { if (workflow.finish(signal)) setPending(false); }
   }
 
   async function download() {
     if (!receipt || !mediaReady || pending) return;
-    const controller = new AbortController();
-    operation.current = controller;
-    const path = chatExportPath(scope, receipt.id);
+    const signal = workflow.begin();
+    if (!signal) return;
     setPending(true);
     setError("");
     try {
-      await request(path, { method: "HEAD", headers: auth(grant), signal: controller.signal });
-      if (controller.signal.aborted) return;
+      const path = await workflow.checkDownload(receipt, signal);
+      if (signal.aborted) return;
       const link = document.createElement("a");
       link.href = path;
       link.download = receipt.file_name;
       document.body.append(link);
-      link.click();
-      link.remove();
+      try { link.click(); }
+      finally { link.remove(); }
+      workflow.handoff();
       setReceipt(null);
       setStatus("Download requested.");
     } catch (failure) {
-      if (!controller.signal.aborted) {
+      if (!signal.aborted) {
         setStatus("");
         setError(exportError(failure, "download"));
       }
-    } finally { if (!controller.signal.aborted) setPending(false); }
+    } finally { if (workflow.finish(signal)) setPending(false); }
   }
 
   function clearReceipt() {
-    if (receipt)
-      void request(chatExportPath(scope, receipt.id), { method: "DELETE", headers: auth(grant) }).catch(() => {});
+    workflow.discard();
     setReceipt(null);
     setStatus("");
     setError("");
   }
 
   function dismiss() {
-    operation.current?.abort();
-    clearReceipt();
+    workflow.close();
     close();
   }
 
