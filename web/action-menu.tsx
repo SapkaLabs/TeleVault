@@ -1,5 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEventHandler, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent, type MouseEventHandler, type ReactNode } from "react";
+import type { ReaderRoute } from "./reader-route";
 import { viewerKey } from "./viewer-keys";
+import { useRouteOverlay } from "./viewer-overlays";
 
 const enabledMenuItem = "[role='menuitem']:not(:disabled):not([aria-disabled='true'])";
 
@@ -43,8 +45,11 @@ export function MenuCommand({ children, onClick, opensDialog }: {
     onClick={onClick}>{children}</button>;
 }
 
-export function ActionMenu({ label, children, description }: { label: string; children: ReactNode; description?: string }) {
-  const [open, setOpen] = useState(false);
+export function ActionMenu({ label, children, description, route }: {
+  label: string; children: ReactNode; description?: string; route: ReaderRoute;
+}) {
+  const [opened, setOpen] = useRouteOverlay<true>(route);
+  const open = opened === true;
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -54,7 +59,7 @@ export function ActionMenu({ label, children, description }: { label: string; ch
   const descriptionId = `${id}-description`;
 
   function closeAndRestoreFocus() {
-    setOpen(false);
+    setOpen(null);
     button.current?.focus({ preventScroll: true });
   }
 
@@ -62,11 +67,11 @@ export function ActionMenu({ label, children, description }: { label: string; ch
     const document = root.current?.ownerDocument;
     if (!open || !document) return;
     const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(null);
     };
     document.addEventListener("pointerdown", dismiss);
     return () => document.removeEventListener("pointerdown", dismiss);
-  }, [open]);
+  }, [open, setOpen]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -75,13 +80,13 @@ export function ActionMenu({ label, children, description }: { label: string; ch
   }, [open]);
 
   return <div ref={root} className="action-menu" onBlur={event => {
-    if (open) handleActionMenuBlur(event, () => setOpen(false));
+    if (open) handleActionMenuBlur(event, () => setOpen(null));
   }} onKeyDown={event => {
     if (open) handleActionMenuKey(event, panel.current, closeAndRestoreFocus);
   }}>
     <button id={triggerId} ref={button} className="quiet" type="button" aria-haspopup="menu" aria-expanded={open}
       data-route-focus={label} aria-controls={open ? id : undefined}
-      onClick={() => { focusLast.current = false; setOpen(value => !value); }} onKeyDown={event => {
+      onClick={() => { focusLast.current = false; setOpen(open ? null : true); }} onKeyDown={event => {
         if (!open && viewerKey(event) && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
           event.preventDefault();
           event.stopPropagation();

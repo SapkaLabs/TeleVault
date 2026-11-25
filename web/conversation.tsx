@@ -27,6 +27,8 @@ import { copyEmojiAsText } from "./custom-emoji";
 import { AccountIdentity } from "./dashboard";
 import { deletedJumpTarget, deletedMessageKey, type DeletedMessageExpansions } from "./deleted-message-expansion";
 import { timelineKey, viewerKey } from "./viewer-keys";
+import type { ReaderRoute } from "./reader-route";
+import { useRouteOverlay } from "./viewer-overlays";
 
 type Context =
   | { kind: "details" }
@@ -50,13 +52,14 @@ function readingPosition(list: HTMLElement): Extract<Scroll, { kind: "keep" }> |
 }
 
 export function Conversation({
-  grant, scope, sequence, lock, mediaReady, active, hit, message, recording, observation, expandTranscripts, restore, restoringEntry, wallpaper, topic,
+  grant, scope, route, sequence, lock, mediaReady, active, hit, message, recording, observation, expandTranscripts, restore, restoringEntry, wallpaper, topic,
   deletedExpansions: { opened, remember },
   gallery, restoreGallery, openGallery, closeGallery,
   openMessage, openRecording, openChat, openExport, openChanges, openTopic, openAllMessages, openHistoryFilter, reportContext, resize, tagLink,
 }: {
   grant: BrowserGrant;
   scope: ChatScope;
+  route: ReaderRoute;
   sequence?: number;
   lock: () => void;
   mediaReady: boolean;
@@ -114,15 +117,15 @@ export function Conversation({
   const [unseen, setUnseen] = useState(0);
   const [away, setAway] = useState(false);
   const [visibleTime, setVisibleTime] = useState<number | null>(null);
-  const [calendar, setCalendar] = useState<{ day: string | null; trigger: HTMLElement } | null>(null);
+  const [calendar, setCalendar] = useRouteOverlay<{ day: string | null; trigger: HTMLElement }>(route);
   const [calendarNotice, setCalendarNotice] = useState<{ target: Anchor; text: string } | null>(null);
-  const [lightbox, setLightbox] = useState<LightboxSelection | null>(null);
+  const [lightbox, setLightbox] = useRouteOverlay<LightboxSelection>(route);
   const seen = useRef<Anchor | null>(null);
   const action = useRef<{ read: (page: TimelinePage, mode: TimelineLoadMode) => void; refresh: () => void } | null>(null);
 
   useEffect(() => {
     if (!active || !mediaReady) setLightbox(null);
-  }, [active, mediaReady]);
+  }, [active, mediaReady, setLightbox]);
 
   function zoom(items: GalleryItem[], selected: number, trigger: HTMLButtonElement) {
     const queue = mediaReady && lightboxQueue(items, selected);

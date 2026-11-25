@@ -5,7 +5,7 @@ import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { keyOf, loadChanged, loadHistoryCounts, type ChangedPage, type HistoryCounts } from "./reader-api";
 import { changedMessagesPath, viewerPath, type ChatFolder } from "./reader-route";
 import { ObservationHistory } from "./reader-context";
-import { readerRequests } from "./reader-requests";
+import { coalescedReaderRead, readerRequests } from "./reader-requests";
 import { viewerKey } from "./viewer-keys";
 
 type ResultOptions = {
@@ -23,17 +23,17 @@ export function ChangedMessageMenuLinks({ scope, back, grant, navigate, lock, se
 }) {
   const [counts, setCounts] = useState<HistoryCounts | null>(null);
   const { account, chat } = scope;
+  const refreshCounts = useRef<(() => void) | null>(null);
   useEffect(() => {
-    const request = new AbortController();
-    void loadHistoryCounts(grant, { account, chat }, request.signal).then(value => {
-      if (!request.signal.aborted) setCounts(value);
-    }).catch((failure: unknown) => {
-      if (request.signal.aborted) return;
+    setCounts(null);
+    const read = coalescedReaderRead(signal => loadHistoryCounts(grant, { account, chat }, signal), setCounts, failure => {
       setCounts(null);
       if (failure instanceof HttpError && failure.status === 401) lock();
     });
-    return () => request.abort();
-  }, [grant, account, chat, sequence, lock]);
+    refreshCounts.current = read.refresh;
+    return () => { refreshCounts.current = null; read.close(); };
+  }, [grant, account, chat, lock]);
+  useEffect(() => { refreshCounts.current?.(); }, [grant, account, chat, lock, sequence]);
 
   return <>
     <Follow to={changedMessagesPath(back, "edited")} navigate={navigate} menu>{historyFilterLabel("Edited messages", counts?.edited)}</Follow>

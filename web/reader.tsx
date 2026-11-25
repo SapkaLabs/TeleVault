@@ -22,6 +22,8 @@ import { DisplayTimeProvider, useDisplayTime } from "./display-time";
 import { peerKind } from "./timeline-groups";
 import { ChangedMessageMenuLinks, ChangedMessages } from "./changed-messages";
 import { ActionMenu, MenuCommand } from "./action-menu";
+import { ViewerMenuItems, type ViewerSetting } from "./viewer-menu";
+import { useRouteOverlay } from "./viewer-overlays";
 import { ArchiveStatistics } from "./archive-statistics";
 import { ArchiveAudio } from "./archive-audio";
 import { ArchiveChanges } from "./archive-changes";
@@ -150,14 +152,14 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const [wallpaper, setWallpaper] = useState<Wallpaper | null>(null);
   const [notifications, setNotifications] = useState<boolean | null>(null);
   const [statisticsPreference, setStatisticsPreference] = useState<StatisticsPreference>({ hide_menu: false, refresh_minutes: 0 });
-  const [settings, setSettings] = useState<"wallpaper" | "notifications" | null>(null);
+  const [openedSettings, setSettings] = useRouteOverlay<{ section: ViewerSetting; trigger: HTMLButtonElement | null }>(route);
+  const settings = openedSettings?.section;
   const [settingsSave, setSettingsSave] = useState(false);
   const [settingsLoadError, setSettingsLoadError] = useState("");
   const [settingsError, setSettingsError] = useState("");
   const [notificationUnavailable, setNotificationUnavailable] = useState(false);
   const [notificationService] = useState(browserNotificationService);
   const notificationDelivery = useMemo(() => readerNotifications(notificationService, () => setNotificationUnavailable(true)), [notificationService]);
-  const settingsTrigger = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const operation = new AbortController();
@@ -297,12 +299,10 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
     notificationDelivery.configure(notificationAccount, notifications === true && !notificationUnavailable);
     return () => notificationDelivery.configure(null, false);
   }, [notificationAccount, notificationDelivery, notifications, notificationUnavailable]);
-  useEffect(() => { if (!viewer) setSettings(null); }, [viewer]);
-
-  function openSettings(section: "wallpaper" | "notifications", item: HTMLButtonElement) {
-    settingsTrigger.current = item.closest(".action-menu")?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']") ?? null;
+  function openSettings(section: ViewerSetting, item: HTMLButtonElement) {
+    const trigger = item.closest(".action-menu")?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']") ?? null;
     setSettingsError("");
-    setSettings(section);
+    setSettings({ section, trigger });
   }
 
   async function saveWallpaper(value: Wallpaper) {
@@ -359,18 +359,11 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
             : <CaptureStatus account={account} />)}
         {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetry(value => value + 1)}>Refresh archive</button>}
         <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
-        {viewer && account ? <ActionMenu label="Viewer menu" description={`Local administrator · ${{
+        {viewer && account ? <ActionMenu label="Viewer menu" route={route} description={`Local administrator · ${{
           ready: "Original downloads allowed", connecting: "Preparing downloads", unavailable: "Downloads unavailable in this tab",
         }[mediaClient]}`}>
-          <Follow to={changeFeedPath(account.id)} navigate={navigate} menu>What changed</Follow>
-          <MenuCommand opensDialog onClick={event => openSettings("wallpaper", event.currentTarget)}>Themes and wallpaper</MenuCommand>
-          <MenuCommand opensDialog onClick={event => openSettings("notifications", event.currentTarget)}>Notifications</MenuCommand>
-          <Follow to="/" navigate={navigate} menu>Dashboard</Follow>
-          {!statisticsPreference.hide_menu && <Follow to={viewerPath(account.id) + "?view=statistics"} navigate={navigate} menu>Statistics</Follow>}
-          <Follow to={dashboardPath(account.id)} navigate={navigate} menu>Archive status</Follow>
-          <Follow to={configurationPath("telegram-accounts", account.id)} navigate={navigate} menu>Configuration</Follow>
-          <Follow to="/profile" navigate={navigate} menu>Profile</Follow>
-          <MenuCommand onClick={() => void lockTab()}>Sign out</MenuCommand>
+          <ViewerMenuItems account={account.id} navigate={navigate} hideStatistics={statisticsPreference.hide_menu}
+            settings={openSettings} signOut={() => void lockTab()} />
         </ActionMenu> : <>
           <Follow to="/profile" navigate={navigate} className="quiet">Profile</Follow>
           <button className="quiet" onClick={() => void lockTab()}>Sign out</button>
@@ -423,8 +416,8 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
           ? <p role="alert">{dashboardError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>
           : <p role="status">Opening account archive…</p>}
       </div>)}
-    {viewer && settings && <ReaderSettingsDialog title={settings === "wallpaper" ? "Themes and wallpaper" : "Notifications"}
-      trigger={settingsTrigger.current} close={() => setSettings(null)}>
+    {viewer && openedSettings && <ReaderSettingsDialog title={settings === "wallpaper" ? "Themes and wallpaper" : "Notifications"}
+      trigger={openedSettings.trigger} close={() => setSettings(null)}>
       {settingsLoadError && <p role="alert" className="error">{settingsLoadError}
         <button type="button" className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
       {settings === "wallpaper" && <>
@@ -486,8 +479,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
   const [visitedFeeds, setVisitedFeeds] = useState<{ account?: ChangeFeedView; chat?: ChangeFeedView }>({});
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const [expandedTranscripts, setExpandedTranscripts] = useState(new Set<ChatScope["chat"]>());
-  const [exportChat, setExportChat] = useState<{ chat: ChatScope["chat"]; trigger: HTMLButtonElement } | null>(null);
-  useEffect(() => { setExportChat(null); }, [chat]);
+  const [exportChat, setExportChat] = useRouteOverlay<HTMLButtonElement>(route);
   const list = useRef<HTMLElement>(null);
   const nextPage = useRef<HTMLButtonElement>(null);
   const layout = useRef<HTMLDivElement>(null);
@@ -670,14 +662,14 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
         <div className="conversation-toolbar">
           <Follow to={viewerPath(account, null, undefined, folder)} navigate={navigate} className="quiet compact-back">Back to chats</Follow>
           <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">{topic ? "Search this topic" : "Search this chat"}</Follow>
-          <ActionMenu key={scope.chat} label="More actions">
+          <ActionMenu key={scope.chat} label="More actions" route={route}>
             <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>
             <ChangedMessageMenuLinks scope={scope} back={conversationPath} grant={grant} navigate={navigate} lock={lock} sequence={tick} />
             {!hideStatistics && <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>}
             <MenuCommand opensDialog onClick={event => {
               const item = event.currentTarget;
               const trigger = item.closest(".action-menu")?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']") ?? item;
-              setExportChat({ chat: scope.chat, trigger });
+              setExportChat(trigger);
             }}>Export chat</MenuCommand>
             <MenuCommand onClick={() => setExpandedTranscripts(current => {
               const next = new Set(current);
@@ -692,7 +684,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
           <button className="quiet" onClick={() => location.reload()}>Reload and sign in</button>
         </p>}
         <Conversation key={`${chat}:${topic ?? ""}:${message ?? ""}:${recording ?? ""}:${observation ?? ""}`}
-          grant={grant} scope={scope} sequence={tick} active={!search && !filter && !statistics && !changes}
+          grant={grant} scope={scope} route={route} sequence={tick} active={!search && !filter && !statistics && !changes}
           lock={lock} mediaReady={mediaReady} wallpaper={wallpaper} message={message} recording={recording} observation={observation}
           topic={topic} expandTranscripts={expandTranscripts}
           hit={hit} restore={position?.anchor} restoringEntry={position !== undefined} deletedExpansions={deletedExpansions}
@@ -701,7 +693,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
           resize={<PaneResize pane="details" value={sizes.details} limits={paneLimits("details", available, sizes.chats)}
             resize={width => resize("details", width)} />}
           openChat={chatId => navigate(viewerPath(account, chatId, undefined, folder))}
-          openExport={trigger => setExportChat({ chat: scope.chat, trigger })}
+          openExport={setExportChat}
           openChanges={() => navigate(changeFeedPath(account, scope.chat, folder))}
           openGallery={() => navigate(sharedMediaPath(conversationPath))} closeGallery={() => navigate(conversationPath)}
           openTopic={id => navigate(viewerPath(account, scope.chat, { kind: "topics", id }, folder))}
@@ -712,8 +704,8 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
           tagLink={{ path: token => tagSearchPath(conversationPath, { token, scope: "chat" }), navigate }}
           openMessage={(anchor, sourceTopic) => navigate(viewerMessagePath(account, anchor, folder, sourceTopic))} />
       </div>}
-      {scope && exportChat?.chat === scope.chat && !search && !filter && !statistics && !changes &&
-        <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} trigger={exportChat.trigger}
+      {scope && exportChat && !search && !filter && !statistics && !changes &&
+        <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} trigger={exportChat}
           close={() => setExportChat(null)} />}
       {filterView && <div hidden={!filterActive}>
         <ChangedMessages key={`${filterView.chat}:${filterView.kind}`} grant={grant} scope={{ account, chat: filterView.chat }}

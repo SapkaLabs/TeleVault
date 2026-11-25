@@ -53,6 +53,8 @@ const logic = build({
       export { viewerVersionChanged } from "./viewer-version";
       export * from "./custom-emoji";
       export { handleActionMenuBlur, handleActionMenuKey, menuKey, MenuCommand } from "./action-menu";
+      export { overlayForRoute } from "./viewer-overlays";
+      export { ViewerMenuItems } from "./viewer-menu";
       export { Follow } from "./dashboard";
       export * from "./viewer-keys";
     `,
@@ -1792,6 +1794,47 @@ test("Viewer menu navigation wraps, closes on Escape, and leaves Tab and activat
   assert.deepEqual(menuKey("End", 0, 3), { kind: "focus", index: 2 });
   assert.deepEqual(menuKey("Escape", -1, 0), { kind: "close" });
   for (const key of ["Enter", "Tab", "ArrowLeft", "a"]) assert.equal(menuKey(key, 1, 3), null);
+});
+
+test("Viewer menus offer the admitted account's destinations and honor the hidden Statistics preference", async () => {
+  const { ViewerMenuItems } = await logic;
+  const render = hideStatistics => renderToStaticMarkup(createElement(ViewerMenuItems,
+    { account: 7, hideStatistics, navigate() {}, settings() {}, signOut() {} }));
+  const shown = render(false);
+  assert.match(shown, /href="\/7\?view=changes"[^>]*>What changed/);
+  assert.match(shown, /href="\/7\?view=statistics"[^>]*>Statistics/);
+  assert.match(shown, /href="\/\?account=7"[^>]*>Archive status/);
+  assert.match(shown, /href="\/configuration\/telegram-accounts\?account=7"[^>]*>Configuration/);
+  assert.match(shown, /href="\/"[^>]*>Dashboard/);
+  assert.match(shown, /aria-haspopup="dialog">Themes and wallpaper/);
+  assert.match(shown, /aria-haspopup="dialog">Notifications/);
+  assert.match(shown, /role="menuitem"[^>]*>Sign out/);
+  assert.doesNotMatch(render(true), /view=statistics/);
+});
+
+test("A transient overlay stays on its opening route and never returns with Back or Forward", async () => {
+  const { overlayForRoute, readerNavigation } = await logic;
+  const location = new URL("https://synthetic.localhost/7/91");
+  const entries = [location.pathname];
+  let index = 0;
+  const navigation = readerNavigation(location, {
+    pushState(_state, _title, path) {
+      entries.splice(++index, entries.length, path);
+      location.href = new URL(path, location.origin);
+    },
+  });
+  const route = navigation.current();
+  const opener = { label: "Viewer menu" };
+  const overlay = { route, value: { section: "wallpaper", opener } };
+  assert.equal(overlayForRoute(route, overlay), overlay.value);
+  const next = navigation.open("/7/92");
+  assert.equal(overlayForRoute(next, overlay), null);
+  location.href = new URL(entries[--index], location.origin);
+  const back = navigation.current();
+  assert.deepEqual(back, route);
+  assert.equal(overlayForRoute(back, overlay), null);
+  location.href = new URL(entries[++index], location.origin);
+  assert.equal(overlayForRoute(navigation.current(), overlay), null);
 });
 
 test("Viewer menu items use arrow focus, exit on Tab, and activate links with Space", async () => {
