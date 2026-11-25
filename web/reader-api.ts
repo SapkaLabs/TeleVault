@@ -175,6 +175,7 @@ const storage = z.object({
   process_bytes: z.optional(z.int()),
   sampled_at: z.optional(z.string()),
   database_bytes: z.optional(timestamp), verified_media_bytes: z.optional(timestamp),
+  details_sampled_at: z.optional(text),
 });
 const archiveCounts = z.object({ chats: z.int(), messages: z.int(), media: z.int(), originals: z.int(), original_bytes: z.int(), oldest_sent_at: timestamp });
 const statistics = z.object({

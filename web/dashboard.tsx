@@ -4,6 +4,7 @@ import { changeFeedPath, dashboardPath, viewerPath } from "./reader-route";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { WorkPanel } from "./work";
 import { useDisplayTime } from "./display-time";
+import { formattedBytes } from "./format-bytes";
 
 export type Navigate = (path: string) => void;
 type Filter = "all" | "active" | "attention";
@@ -35,34 +36,57 @@ export function Follow({ to, navigate, children, className, current, focusKey, m
     data-route-focus={focusKey}>{children}</a>;
 }
 
-function WorkerFootprint({ grant, sequence, stale, lock }: {
-  grant: BrowserGrant; sequence: number | undefined; stale: boolean; lock: () => void;
+function WorkerFootprint({ grant, stale, lock, navigate }: {
+  grant: BrowserGrant; stale: boolean; lock: () => void; navigate: Navigate;
 }) {
-  const { dateTime } = useDisplayTime();
-  const [sample, setSample] = useState<Storage | null>(null);
+  const [result, setResult] = useState<{ grant: BrowserGrant; sample: Storage } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    void loadStorage(grant, controller.signal).then(result => {
-      if (!controller.signal.aborted) { setSample(result); setFailed(false); }
-    }).catch((failure: unknown) => {
-      if (controller.signal.aborted) return;
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setFailed(true);
-    });
-    return () => controller.abort();
-  }, [grant, sequence, lock]);
+    let timer: number | undefined;
+    async function read() {
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+        const sample = await loadStorage(grant, signal, true);
+        if (!controller.signal.aborted) { setResult({ grant, sample }); setFailed(false); }
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        if (failure instanceof HttpError && failure.status === 401) lock();
+        else setFailed(true);
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(read, 10_000);
+      }
+    }
+    void read();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [grant, lock]);
+  return <WorkerResourceSample sample={result?.grant === grant ? result.sample : null} stale={stale} failed={failed} navigate={navigate} />;
+}
+
+export function WorkerResourceSample({ sample, stale, failed, navigate }: {
+  sample: Storage | null; stale: boolean; failed: boolean; navigate: Navigate;
+}) {
+  const { dateTime } = useDisplayTime();
+  const ownerDetails = sample?.folder != null;
   return <section className="dashboard-panel worker-footprint" aria-label="Shared archive worker">
     <div className="panel-heading"><h2>Archive worker</h2><span className="note">Shared across accounts</span></div>
     {!sample && <p className="panel-empty note">{failed ? "Resource sample unavailable" : "Loading resource sample…"}</p>}
     {sample && <dl className="worker-metrics">
       <div><dt>Process memory</dt><dd>{sample.process_bytes === undefined ? "Unknown" : `${(sample.process_bytes / 2 ** 20).toFixed(0)} MiB`}</dd></div>
       <div><dt>Free space on archive volume</dt><dd>{sample.free_bytes === null ? "Unknown" : `${(sample.free_bytes / 2 ** 30).toFixed(1)} GiB`}</dd></div>
+      {ownerDetails && <>
+        <div><dt>Database and journal</dt><dd>{sample.database_bytes == null ? "Unknown" : formattedBytes(sample.database_bytes)}</dd></div>
+        <div><dt>Verified media</dt><dd>{sample.verified_media_bytes == null ? "Unknown" : formattedBytes(sample.verified_media_bytes)}</dd></div>
+      </>}
     </dl>}
     {sample && (stale || failed) && <p className="panel-empty note">{sample.sampled_at
       ? `Showing the resource sample from ${dateTime(Date.parse(sample.sampled_at) / 1000)}.`
       : "Showing the last resource sample."}</p>}
     {sample?.sampled_at && !stale && !failed && <p className="panel-empty note">Sampled {dateTime(Date.parse(sample.sampled_at) / 1000)}</p>}
+    {sample && ownerDetails && <div className="panel-empty">
+      {sample.details_sampled_at && <p className="note">Storage totals sampled {dateTime(Date.parse(sample.details_sampled_at) / 1000)}</p>}
+      <Follow to="/configuration/storage" navigate={navigate}>Storage details</Follow>
+    </div>}
     {sample?.low_space && <p className="panel-empty error">Original downloads may wait for free space.</p>}
   </section>;
 }
@@ -171,7 +195,7 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
             </tr>)}</tbody>
           </table></div>}
       </section>
-      <WorkerFootprint grant={grant} sequence={sequence} stale={stale} lock={lock} />
+      <WorkerFootprint grant={grant} stale={stale} lock={lock} navigate={navigate} />
       <section className="dashboard-panel" aria-labelledby="activity-heading">
         <div className="panel-heading"><h2 id="activity-heading">Recent capture</h2></div>
         {recent.length === 0 ? <p className="note panel-empty">No capture recorded.</p>

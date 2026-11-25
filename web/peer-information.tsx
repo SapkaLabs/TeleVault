@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formattedBytes } from "./archive-statistics";
+import { formattedBytes } from "./format-bytes";
 import { historyFilterLabel } from "./changed-messages";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";

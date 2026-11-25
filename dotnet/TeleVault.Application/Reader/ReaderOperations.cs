@@ -7,9 +7,12 @@ namespace TeleVault.Application;
 internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore store, string version, string dataFolder,
     TimeProvider? clock = null, CaptureLiveness? captureLiveness = null)
 {
+    private static readonly TimeSpan StorageDetailsLifetime = TimeSpan.FromSeconds(30);
     private readonly Lock _statisticsLock = new();
     private readonly Dictionary<(AccountArchive, long?),
         (ArchiveCursor Cursor, ReaderArchiveStatistics Sample, ReaderArchiveStatistics OwnerSample)> _statistics = [];
+    private readonly Lock _storageDetailsLock = new();
+    private readonly Dictionary<long, ArchiveStorageDetails> _storageDetails = [];
 
     internal ReaderDashboard Dashboard(Principal principal, long workspace) =>
         AccessAdmission.InWorkspace(principal, workspace, () =>
@@ -198,12 +201,31 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         long? free;
         try { free = store.AvailableBytes; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { free = null; }
-        return AccessAdmission.InWorkspace(principal, workspace,
-            () => details && CanSeeStorage(principal, workspace)
-                ? new ReaderStorage(dataFolder, free, free is < ArchiveStorageFacts.VolumeReserve, version, Environment.WorkingSet, Now,
-                    DatabaseFileBytes(), archive.ReadVerifiedMediaBytes(workspace))
-                : new ReaderStorage(null, free, free is < ArchiveStorageFacts.VolumeReserve, version, Environment.WorkingSet, Now));
+        return AccessAdmission.InWorkspace(principal, workspace, () =>
+        {
+            var now = Now;
+            var sample = new ReaderStorage(null, free, free is < ArchiveStorageFacts.VolumeReserve, version, Environment.WorkingSet, now);
+            if (!details || !CanSeeStorage(principal, workspace)) return sample;
+            var sizes = ReadStorageDetails(workspace);
+            return sample with { Folder = dataFolder, DatabaseBytes = sizes.DatabaseBytes, VerifiedMediaBytes = sizes.VerifiedMediaBytes,
+                DetailsSampledAt = sizes.SampledAt };
+        });
     }
+
+    private ArchiveStorageDetails ReadStorageDetails(long workspace)
+    {
+        lock (_storageDetailsLock)
+        {
+            var now = Now;
+            if (_storageDetails.TryGetValue(workspace, out var cached) && now >= cached.SampledAt && now - cached.SampledAt < StorageDetailsLifetime)
+                return cached;
+            var sample = new ArchiveStorageDetails(DatabaseFileBytes(), archive.ReadVerifiedMediaBytes(workspace), now);
+            _storageDetails[workspace] = sample;
+            return sample;
+        }
+    }
+
+    private sealed record ArchiveStorageDetails(long? DatabaseBytes, long VerifiedMediaBytes, DateTimeOffset SampledAt);
 
     private static bool CanSeeStorage(Principal principal, long workspace)
     {
@@ -231,4 +253,4 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
 }
 
 internal sealed record ReaderStorage(string? Folder, long? FreeBytes, bool LowSpace, string Version, long ProcessBytes,
-    DateTimeOffset SampledAt, long? DatabaseBytes = null, long? VerifiedMediaBytes = null);
+    DateTimeOffset SampledAt, long? DatabaseBytes = null, long? VerifiedMediaBytes = null, DateTimeOffset? DetailsSampledAt = null);

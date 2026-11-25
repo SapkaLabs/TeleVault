@@ -1,8 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { activateModal, cancelModal, handleModalKeys } from "./viewer-keys";
+import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant } from "./protocol";
 import { loadPreferences, loadSqliteRuntime, loadStorage, savePreference, theme, writeReaderPersonalSetting, type Preferences, type SqliteRuntime, type Storage } from "./reader-api";
-import { formattedBytes } from "./archive-statistics";
+import { formattedBytes } from "./format-bytes";
 
 export function ReaderSettingsDialog({ title, close, trigger, children }: {
   title: string; close: () => void; trigger: HTMLButtonElement | null; children: ReactNode;
@@ -62,6 +63,7 @@ export function ThemeControl({ grant, preferences, onPreference, lock }: {
 export function ArchiveStorage({ grant, sequence, lock, hideStatistics, onStatisticsPreference }: {
   grant: BrowserGrant; sequence?: number; lock: () => void; hideStatistics: boolean | null; onStatisticsPreference: (hidden: boolean) => void;
 }) {
+  const { dateTime } = useDisplayTime();
   const [storage, setStorage] = useState<Storage | null>(null);
   const [storageError, setStorageError] = useState("");
 
@@ -120,6 +122,7 @@ export function ArchiveStorage({ grant, sequence, lock, hideStatistics, onStatis
       {storage.folder !== null && <>
         <p>SQLite database and journal {storage.database_bytes == null ? "Unknown" : formattedBytes(storage.database_bytes)}</p>
         <p>Verified media {storage.verified_media_bytes == null ? "Unknown" : formattedBytes(storage.verified_media_bytes)}</p>
+        {storage.details_sampled_at && <p className="note">Storage totals sampled {dateTime(Date.parse(storage.details_sampled_at) / 1000)}</p>}
         <p>To move your data, exit TeleVault, move the entire folder, then start TeleVault with <code>--data-dir</code> and its new path.</p>
       </>}
       <p>TeleVault version {storage.version}</p>

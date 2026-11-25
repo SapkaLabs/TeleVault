@@ -993,6 +993,7 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual((long)original.Bytes.Length, reader.Storage(owner, WorkspaceA, details: true).VerifiedMediaBytes);
         Assert.IsNull(reader.Storage(limited, WorkspaceA, details: true).Folder);
         Assert.IsNull(reader.Storage(limited, WorkspaceA, details: true).VerifiedMediaBytes);
+        Assert.IsNull(reader.Storage(limited, WorkspaceA, details: true).DetailsSampledAt);
         Assert.ThrowsExactly<KeyNotFoundException>(() => reader.ReadRuntime(limited, WorkspaceA));
         var dashboard = reader.Dashboard(owner, WorkspaceA);
         var account = dashboard.Accounts.Single();
@@ -1000,6 +1001,32 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(ReaderProvenance.Live, account.LastCaptureKind);
         Assert.AreEqual(new DashboardMediaWork(0, 0, 1, 0, 0), account.Media);
         Assert.IsFalse(dashboard.TranscriptConnectorReady);
+    }
+
+    [TestMethod]
+    public void DetailedWorkerStorageSamplesAreReusedAndExpireIndependentlyOfLiveMetrics()
+    {
+        using var fixture = new ArchiveFixture();
+        var (store, recording, bytes) = fixture.CaptureOfflineExportFixture();
+        var clock = new ArchiveFixture.FixedClock(fixture.DashboardTime);
+        var reader = fixture.ReaderWithStorage(store, clock);
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var initial = reader.Storage(owner, WorkspaceA, details: true);
+        Assert.AreEqual((long)bytes.Length, initial.VerifiedMediaBytes);
+        Assert.AreEqual(clock.UtcNow, initial.DetailsSampledAt);
+        Assert.AreEqual(0L, reader.Storage(PrincipalFixture.Local(WorkspaceB), WorkspaceB, details: true).VerifiedMediaBytes);
+
+        fixture.MarkOriginalDamaged(recording);
+        clock.UtcNow = fixture.DashboardTime.AddSeconds(20);
+        var cached = reader.Storage(owner, WorkspaceA, details: true);
+        Assert.AreEqual(clock.UtcNow, cached.SampledAt);
+        Assert.AreEqual(initial.DetailsSampledAt, cached.DetailsSampledAt);
+        Assert.AreEqual(initial.VerifiedMediaBytes, cached.VerifiedMediaBytes);
+
+        clock.UtcNow = fixture.DashboardTime.AddSeconds(31);
+        var refreshed = reader.Storage(owner, WorkspaceA, details: true);
+        Assert.AreEqual(0L, refreshed.VerifiedMediaBytes);
+        Assert.AreEqual(clock.UtcNow, refreshed.DetailsSampledAt);
     }
 
     [TestMethod]
@@ -2402,7 +2429,8 @@ public sealed class ApplicationIsolationTests
 
         internal DetailRecoveryOperations DetailRecovery() => new(_archive, _captureClock);
 
-        internal ReaderOperations ReaderWithStorage(IBinaryStore store) => new(_archive, store, "1.0.0", Root, _captureClock);
+        internal ReaderOperations ReaderWithStorage(IBinaryStore store, TimeProvider? clock = null) =>
+            new(_archive, store, "1.0.0", Root, clock ?? _captureClock);
 
         internal ReaderOperations ReaderWithCaptureChecks(TimeProvider clock, CaptureLiveness liveness) =>
             new(_archive, null!, "1.0.0", Root, clock, liveness);

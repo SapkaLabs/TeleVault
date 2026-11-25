@@ -4,13 +4,7 @@ import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadStatistics, type Statistics } from "./reader-api";
 import { viewerKey } from "./viewer-keys";
-
-export function formattedBytes(value: number) {
-  if (value < 1_000) return `${value.toLocaleString()} B`;
-  const [scale, unit] = value >= 10 ** 9 ? [10 ** 9, "gigabyte"]
-    : value >= 10 ** 6 ? [10 ** 6, "megabyte"] : [10 ** 3, "kilobyte"];
-  return new Intl.NumberFormat("en", { maximumFractionDigits: 1, style: "unit", unit }).format(value / scale);
-}
+import { formattedBytes } from "./format-bytes";
 
 export function ArchiveStatistics({ grant, account, chat, lock, navigate, back, revision }: {
   grant: BrowserGrant; account: ChatScope["account"]; chat: ChatScope["chat"] | null; lock: () => void;
