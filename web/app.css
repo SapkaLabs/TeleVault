@@ -387,11 +387,6 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .archive-audio-controls button[aria-disabled="true"] { color: var(--muted); }
 .archive-audio-speed-compact { display: none; }
 .archive:has(> .archive-audio) :is(.timeline, .reader-context, .chat-roster, .search-panel) { padding-bottom: 9.5rem; }
-@media (max-width: 40rem) {
-  .archive-audio-speed { display: none; }
-  .archive-audio-speed-compact { display: block; }
-}
-
 .workspace-shell { grid-template-columns: 13.5rem minmax(0, 1fr); }
 .viewer-shell { grid-template-columns: minmax(0, 1fr); }
 .viewer-layout { display: grid; min-height: 0; min-width: 0; grid-template-columns: var(--viewer-chats, 388px) minmax(0, 1fr); }
@@ -639,6 +634,8 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 48rem), (orientation: landscape) and (max-height: 30rem) and (pointer: coarse) {
+  .archive-audio-speed { display: none; }
+  .archive-audio-speed-compact { display: block; }
   .workspace-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
   .workspace-nav { flex-direction: row; flex-wrap: wrap; align-items: center; padding: .45rem .8rem; border-bottom: 1px solid var(--line); }
   .workspace-nav .connection { margin: 0 0 0 auto; }

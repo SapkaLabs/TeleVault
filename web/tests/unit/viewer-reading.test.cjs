@@ -696,6 +696,47 @@ test("One audio queue keeps its original tracks, separates speeds, and releases 
   assert.doesNotMatch(noAccess, /<audio|Save original/);
 });
 
+test("Queued audio checks the scoped recording before reusing the media clock", async t => {
+  const { loadAudioSource } = await logic;
+  const audio = { src: "", playbackRate: 1 };
+  const grant = "synthetic signed-in tab";
+  const voice = { id: 10, kind: "voice" };
+  const music = { id: 12, kind: "audio" };
+  const url = id => `/api/v1/accounts/2/media/${id}?preview=1`;
+  const controller = new AbortController();
+  let rate = 1.5;
+  const load = (track, signal = controller.signal) =>
+    loadAudioSource(audio, { account: 2, track, grant, signal, rate: () => rate });
+  const preview = contentType => new Response(null, { headers: { "Content-Type": contentType } });
+  const responses = [preview("audio/ogg"), new Response(null, { status: 401 }),
+    preview("application/octet-stream"), preview("video/mp4")];
+  const fetch = t.mock.method(globalThis, "fetch", async () => responses.shift());
+
+  await load(voice);
+  const [path, options] = fetch.mock.calls[0].arguments;
+  assert.equal(path, url(10));
+  assert.equal(options.method, "HEAD");
+  assert.equal(options.headers.Authorization, `Bearer ${grant}`);
+  assert.equal(options.signal, controller.signal);
+  assert.deepEqual(audio, { src: url(10), playbackRate: 1.5 });
+
+  audio.src = "";
+  rate = 0.5;
+  await assert.rejects(load(music), { status: 401 });
+  await assert.rejects(load(music));
+  assert.deepEqual(audio, { src: "", playbackRate: 1.5 });
+  await load(music);
+  assert.deepEqual(audio, { src: url(12), playbackRate: 0.5 });
+
+  let finish;
+  fetch.mock.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const pending = load(voice);
+  controller.abort();
+  finish(preview("audio/ogg"));
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.deepEqual(audio, { src: url(12), playbackRate: 0.5 });
+});
+
 test("Pin navigation cycles or pages and the full view labels unavailable and older items", async () => {
   const { movePin, PinnedList, viewerPath } = await logic;
   assert.deepEqual(movePin(0, -1, 3, false), { index: 2, load: false });
