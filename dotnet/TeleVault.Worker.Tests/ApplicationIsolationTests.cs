@@ -1,9 +1,16 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using TeleVault.Application;
 using TeleVault.Contracts;
 using TeleVault.Platform;
@@ -20,6 +27,86 @@ public sealed class ApplicationIsolationTests
     private const long WorkspaceB = 2;
     private const long MissingWorkspace = 999;
     private const long Message = 17;
+
+    [TestMethod]
+    public async Task DirectViewerLinkSurvivesSignInAndRequiresTheRightAccountGrant()
+    {
+        using var fixture = new ArchiveFixture();
+        using var binding = new OwnerLoopback();
+        var account = fixture.First.Scope.AccountId;
+        long chat = fixture.FirstChat;
+        var (unshared, unsharedChat) = fixture.Seed(WorkspaceA, 103, "Unshared Viewer");
+        string link = $"/{account}/{chat}/messages/{Message}";
+        const string shell = "<!doctype html><title>Synthetic Viewer</title>";
+        await File.WriteAllTextAsync(Path.Combine(fixture.Root, "index.html"), shell);
+        var access = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime),
+            (_, _) => new WorkspaceAccess(WorkspaceRole.Owner, 1, [account]));
+        var administrator = fixture.ConfigureAdministrator(access);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.ConfigureHttpJsonOptions(options =>
+        {
+            options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+            options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false));
+        });
+        await using var app = builder.Build();
+        app.UseRouting();
+        app.MapBrowserAccess(access, administrator, binding, fixture.Root);
+        app.MapArchiveReader(access, fixture.Reader);
+        app.UseEndpoints(_ => { });
+        var send = ((IApplicationBuilder)app).Build();
+
+        string Timeline(long accountId, long chatId) => $"/api/v1/reader/accounts/{accountId}/chats/{chatId}";
+        string Anchor(long chatId) => JsonSerializer.Serialize(new { page = "around", anchor = new { chat = chatId, message = Message } });
+        string own = Timeline(account, chat);
+        Assert.AreEqual((StatusCodes.Status200OK, shell), await RequestAsync(HttpMethods.Get, link));
+        Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Post, own, Anchor(chat)));
+
+        var login = await RequestAsync(HttpMethods.Post, "/api/v1/access/login", JsonSerializer.Serialize(new { password = ArchiveFixture.ExportPassword }));
+        Assert.AreEqual(StatusCodes.Status200OK, login.Status);
+        using var authorized = JsonDocument.Parse(login.Body);
+        string grant = authorized.RootElement.GetProperty("bearer").GetString()!;
+        foreach (var path in new[] { "/", $"/{account}", $"/{account}/{chat}", link })
+            Assert.AreEqual((StatusCodes.Status200OK, shell), await RequestAsync(HttpMethods.Get, path, grant: grant));
+        var timeline = await RequestAsync(HttpMethods.Post, own, Anchor(chat), grant);
+        Assert.AreEqual(StatusCodes.Status200OK, timeline.Status);
+        using var data = JsonDocument.Parse(timeline.Body);
+        Assert.AreEqual(account, data.RootElement.GetProperty("account").GetInt64());
+        Assert.AreEqual(chat, data.RootElement.GetProperty("chat").GetInt64());
+        Assert.IsTrue(data.RootElement.GetProperty("rows").EnumerateArray().Any(row =>
+            row.GetProperty("anchor").GetProperty("message").GetInt64() == Message));
+
+        var denied = await RequestAsync(HttpMethods.Post, Timeline(unshared.Scope.AccountId, unsharedChat), Anchor(unsharedChat), grant);
+        Assert.AreEqual((StatusCodes.Status404NotFound, ""), denied);
+        Assert.AreEqual(denied, await RequestAsync(HttpMethods.Post, Timeline(999, chat), Anchor(chat), grant));
+        Assert.AreEqual((StatusCodes.Status204NoContent, ""), await RequestAsync(HttpMethods.Delete, "/api/v1/access", grant: grant));
+        Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Post, own, Anchor(chat), grant));
+
+        async Task<(int Status, string Body)> RequestAsync(string method, string path, string? json = null, string? grant = null)
+        {
+            using var scope = app.Services.CreateScope();
+            using var response = new MemoryStream();
+            using var request = new MemoryStream(json is null ? [] : Encoding.UTF8.GetBytes(json));
+            var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            context.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
+            context.Features.Get<IHttpRequestFeature>()!.RawTarget = path;
+            context.Request.Method = method;
+            context.Request.Path = path;
+            context.Request.Host = new(binding.Host);
+            context.Request.Headers.Origin = binding.Origin;
+            if (grant is not null)
+                context.Request.Headers.Authorization = $"Bearer {grant}";
+            if (json is not null)
+            {
+                context.Request.ContentType = "application/json";
+                context.Request.ContentLength = request.Length;
+                context.Request.Body = request;
+            }
+            context.Response.Body = response;
+            await send(context);
+            return (context.Response.StatusCode, Encoding.UTF8.GetString(response.ToArray()));
+        }
+    }
 
     [TestMethod]
     [DataRow("Reader.Snapshot")]
@@ -1972,8 +2059,14 @@ public sealed class ApplicationIsolationTests
         internal void ConfigureExportAdministrator()
         {
             var owner = new OwnerBrowserAccess(WorkspaceA, _captureClock);
-            var local = new LocalAdministrator(_archive, owner, _captureClock);
+            ConfigureAdministrator(owner);
+        }
+
+        internal LocalAdministrator ConfigureAdministrator(OwnerBrowserAccess access)
+        {
+            var local = new LocalAdministrator(_archive, access, _captureClock);
             local.Configure(local.LaunchPath["/#setup=".Length..], ExportPassword);
+            return local;
         }
 
         internal Task<string> RunNativeExport(NativeChatExport.ExportCommand command, IBinaryStore store, IArchiveFiles files,
@@ -2555,10 +2648,14 @@ public sealed class ApplicationIsolationTests
             return next.Id;
         }
 
-        private (LiveCaptureAuthority, long) Seed(long workspace, long user, string label)
+        internal (LiveCaptureAuthority, long) Seed(long workspace, long user, string label)
         {
-            Guid registration = Guid.NewGuid();
-            Assert.IsTrue(_archive.TrySaveTelegramRegistration(workspace, null, registration));
+            var registration = _archive.ReadTelegramRegistration(workspace);
+            if (registration is null)
+            {
+                registration = Guid.NewGuid();
+                Assert.IsTrue(_archive.TrySaveTelegramRegistration(workspace, null, registration.Value));
+            }
             var account = _archive.CreateTelegramAccount(workspace, $"Synthetic {label}");
             Assert.IsNotNull(_archive.TrySaveTelegramAuthorization(account, account.Authorization with
             {

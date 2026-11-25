@@ -4,25 +4,30 @@ const { test } = require("node:test");
 const { build } = require("esbuild");
 
 const contract = build({
-  entryPoints: [path.join(__dirname, "../../reader-route.ts")],
+  stdin: { contents: 'export * from "./reader-route"; export * from "./reader-history";', resolveDir: path.join(__dirname, "../..") },
   bundle: true, format: "esm", platform: "node", write: false,
 }).then(result => import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`));
 
 function memoryHistory() {
-  const entries = ["/"];
+  const entries = [{ url: "/", state: null }];
   let position = 0;
   const location = new URL("http://synthetic.localhost/");
   return {
     location,
     history: {
-      pushState(_state, _title, url) {
-        entries.splice(++position, entries.length, url);
+      get state() { return entries[position].state; },
+      replaceState(state, _title, url = entries[position].url) {
+        entries[position] = { url, state };
+        location.href = new URL(url, location.origin);
+      },
+      pushState(state, _title, url) {
+        entries.splice(++position, entries.length, { url, state });
         location.href = new URL(url, location.origin);
       },
     },
     move(delta) {
       position += delta;
-      location.href = new URL(entries[position], location.origin);
+      location.href = new URL(entries[position].url, location.origin);
     },
   };
 }
@@ -49,6 +54,74 @@ test("Account and chat change feeds and historical observations round-trip throu
   assert.deepEqual(routes.current(), chat);
   browser.move(1);
   assert.deepEqual(routes.current(), selected);
+});
+
+test("After a fresh sign-in, older browser entries cannot acquire a newer route's position", async () => {
+  const { readerEntries, readerNavigation } = await contract;
+  const browser = memoryHistory();
+  let serial = 0;
+  const allocate = () => `entry-${++serial}`;
+  const navigation = readerNavigation(browser.location, browser.history);
+  let entries = readerEntries(browser.history, allocate);
+  entries.attach(browser.history.state);
+  navigation.open("/2", entries.next());
+  const beforeLock = browser.history.state;
+  navigation.open("/2/91/messages/17?topic=71", entries.next());
+  const direct = browser.history.state;
+
+  entries = readerEntries(browser.history, allocate);
+  assert.equal(entries.attach(browser.history.state), undefined);
+  assert.deepEqual(browser.history.state, direct);
+  assert.deepEqual(navigation.current().target, { kind: "messages", id: 17 });
+  assert.equal(navigation.current().topic, 71);
+  navigation.open("/2/92", entries.next());
+  entries.remember({ focus: "chat-92", offset: 180 });
+  assert.deepEqual(Object.keys(browser.history.state), ["teleVaultEntry"]);
+
+  browser.move(-1);
+  assert.equal(entries.attach(browser.history.state), undefined);
+  browser.move(-1);
+  assert.deepEqual(browser.history.state, beforeLock);
+  assert.equal(entries.attach(browser.history.state), undefined);
+  assert.equal(navigation.current().chat, null);
+  browser.move(1);
+  entries.attach(browser.history.state);
+  browser.move(1);
+  assert.deepEqual(entries.attach(browser.history.state), { focus: "chat-92", offset: 180 });
+  assert.equal(navigation.current().chat, 92);
+});
+
+test("Route focus reaches a delayed visible trigger while respecting intervening user focus", async () => {
+  const { restoreReaderFocus } = await contract;
+  const body = {};
+  const view = { body, activeElement: body };
+  const element = (key, hidden = false) => ({ dataset: { routeFocus: key },
+    closest: () => hidden ? {} : null, focus: () => { view.activeElement = elementByKey.get(key); } });
+  const heading = element("heading");
+  const hiddenHeading = element("hidden", true);
+  const preferred = element("chat-91");
+  const elementByKey = new Map([["heading", heading], ["hidden", hiddenHeading], ["chat-91", preferred]]);
+  let visible = [];
+  view.querySelectorAll = selector => selector === "[data-route-focus]" ? visible : [hiddenHeading, heading];
+  let pending;
+  const observe = callback => { pending = callback; return () => { pending = undefined; }; };
+
+  const cleanup = restoreReaderFocus(view, "chat-91", observe);
+  assert.equal(view.activeElement, heading);
+  visible = [preferred];
+  pending();
+  assert.equal(view.activeElement, preferred);
+  assert.equal(pending, undefined);
+  cleanup();
+
+  visible = [];
+  restoreReaderFocus(view, "chat-91", observe);
+  const user = {};
+  view.activeElement = user;
+  visible = [preferred];
+  pending();
+  assert.equal(view.activeElement, user);
+  assert.equal(pending, undefined);
 });
 
 test("Dashboard, viewer, chat and message resolve on Back, Forward and reload", async () => {

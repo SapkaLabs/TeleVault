@@ -11,6 +11,7 @@ import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-set
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
 import { changeFeedPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath, tagSearchPath, viewerPath, type ChatFolder } from "./reader-route";
+import { readerEntries, restoreReaderFocus } from "./reader-history";
 import { type TagSearch } from "./search-tag";
 import { PaneResize } from "./pane-resize";
 import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidths, type ViewerPane } from "./pane-widths";
@@ -33,10 +34,9 @@ type EntryPosition = { focus: string | undefined; scroll: number; chats: number;
 
 function useNavigation() {
   const [navigation] = useState(() => readerNavigation(location, history));
-  const [destination, setDestination] = useState(() => ({ route: navigation.current(), focus: false, position: undefined as EntryPosition | undefined }));
-  const entry = useRef(0);
-  const next = useRef(0);
-  const positions = useRef(new Map<number, EntryPosition>());
+  const [entries] = useState(() => readerEntries<EntryPosition>(history));
+  const [destination, setDestination] = useState<{ route: ReturnType<typeof readRoute>; position?: EntryPosition }>(
+    () => ({ route: navigation.current() }));
 
   const remember = useCallback(() => {
     const body = document.querySelector(".workspace-body, .reader-body");
@@ -58,46 +58,34 @@ function useNavigation() {
         }
       }
     }
-    positions.current.set(entry.current, position);
-    if (positions.current.size > 100) {
-      const oldest = positions.current.keys().next().value;
-      if (oldest !== undefined) positions.current.delete(oldest);
-    }
-  }, []);
+    entries.remember(position);
+  }, [entries]);
 
-  useEffect(() => {
-    history.replaceState({ teleVaultEntry: entry.current }, "", location.href);
+  useLayoutEffect(() => {
+    entries.attach(history.state);
     const scrollRestoration = history.scrollRestoration;
     history.scrollRestoration = "manual";
     const pop = (event: PopStateEvent) => {
       remember();
-      const index = event.state?.teleVaultEntry;
-      entry.current = typeof index === "number" ? index : ++next.current;
-      setDestination({ route: navigation.current(), focus: true, position: positions.current.get(entry.current) });
+      setDestination({ route: navigation.current(), position: entries.attach(event.state) });
     };
     window.addEventListener("popstate", pop);
     return () => {
       window.removeEventListener("popstate", pop);
       history.scrollRestoration = scrollRestoration;
     };
-  }, [navigation, remember]);
+  }, [entries, navigation, remember]);
 
   const navigate = useCallback<Navigate>(path => {
     if (location.pathname + location.search === path) return;
     remember();
-    entry.current = ++next.current;
-    setDestination({ route: navigation.open(path, { teleVaultEntry: entry.current }), focus: true, position: undefined });
-  }, [navigation, remember]);
+    setDestination({ route: navigation.open(path, entries.next()) });
+  }, [entries, navigation, remember]);
 
   useEffect(() => {
-    if (!destination.focus) return;
-    let target = destination.position?.focus
-      ? Array.from(document.querySelectorAll<HTMLElement>("[data-route-focus]")).find(item => item.dataset.routeFocus === destination.position?.focus)
-      : undefined;
-    target ??= document.querySelector<HTMLElement>("[data-page-heading]") ?? undefined;
-    if (target) target.focus({ preventScroll: true });
     const body = document.querySelector(".workspace-body, .reader-body");
     if (body) body.scrollTop = destination.position?.scroll ?? 0;
+    return restoreReaderFocus(document, destination.position?.focus);
   }, [destination]);
 
   return { route: destination.route, position: destination.position, navigate };
