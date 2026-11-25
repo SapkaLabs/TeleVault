@@ -101,7 +101,7 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
 
     private DateTimeOffset Now => (clock ?? TimeProvider.System).GetUtcNow();
 
-    internal ReaderAnchor ResolveMessageLink(Principal principal, AccountArchive scope, TelegramMessageLink link, long? chat = null,
+    internal ReaderTelegramLinkTarget ResolveMessageLink(Principal principal, AccountArchive scope, TelegramMessageLink link, long? chat = null,
         int? topic = null) => AccessAdmission.InAccount(principal, scope, () => archive.ResolveTelegramMessageLink(scope, link, chat, topic));
 
     internal ReaderEditPreview? PreviousEdit(Principal principal, AccountArchive scope, ReaderAnchor anchor, long current) =>

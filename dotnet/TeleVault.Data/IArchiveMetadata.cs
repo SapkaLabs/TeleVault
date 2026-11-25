@@ -45,7 +45,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
         Action<IReadOnlyList<ReaderAnchor>>? anchors = null);
     ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat, int? topic = null);
     (ArchiveCursor Cursor, ReaderArchiveCounts? Counts) ReadReaderStatistics(AccountArchive scope, long? chat, ArchiveCursor? cached);
-    ReaderAnchor ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null);
+    ReaderTelegramLinkTarget ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null);
     ReaderEditPreview? ReadPreviousEdit(AccountArchive scope, ReaderAnchor anchor, long current);
     ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after);
     ReaderDeletedPage ReadDeletedMessages(AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after);

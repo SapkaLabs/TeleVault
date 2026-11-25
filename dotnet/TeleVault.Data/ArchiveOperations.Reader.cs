@@ -266,7 +266,7 @@ internal sealed partial class ArchiveOperations
             mediaTotals?.Verified ?? 0, mediaTotals?.Bytes ?? 0, messageTotals?.Oldest);
     }
 
-    public ReaderAnchor ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null) => _database.Read(db =>
+    public ReaderTelegramLinkTarget ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null) => _database.Read(db =>
     {
         if (chat is <= 0 || topic.HasValue && chat is null)
             throw new ArgumentException("Invalid Telegram link scope.");
@@ -284,10 +284,12 @@ internal sealed partial class ArchiveOperations
             throw MissingTarget();
         var message = new SourceMessageId(link.Message);
         int? selected = ResolveTopic(db, scope, matches[0].Value, topic);
-        if (!db.InAccount<CurrentConversation>(scope).Any(row => row.PeerId == matches[0] && row.SourceId == message &&
-            (!selected.HasValue || row.TopicId == selected.Value)))
+        var match = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == matches[0] && row.SourceId == message &&
+            (!selected.HasValue || row.TopicId == selected.Value)).Select(row => new { row.TopicId }).SingleOrDefault();
+        if (match is null || (link.Thread is { } thread && match.TopicId != thread &&
+            (match.TopicId.HasValue || IsForum(db, scope, matches[0]))))
             throw MissingTarget();
-        return new ReaderAnchor(matches[0].Value, link.Message);
+        return new ReaderTelegramLinkTarget(matches[0].Value, link.Message, match.TopicId);
     });
 
     private static string? ChatPreview(string? body, bool? outgoing, string? sender, CapturedMediaKind? media,

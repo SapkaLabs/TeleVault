@@ -32,13 +32,14 @@ const logic = build({
       export * from "./chat-export";
       export * from "./archive-changes";
       export { scheduleStatisticsRefresh } from "./archive-statistics";
+      export { looksLikeTelegramMessageLink } from "./archive-search";
       export * from "./changed-messages";
       export * from "./media-lightbox";
       export * from "./shared-media";
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
       export * from "./archive-audio";
-      export { loadChangeFeed, loadHistory, loadProfilePhotos, mediaPreview } from "./reader-api";
+      export { loadChangeFeed, loadHistory, loadProfilePhotos, mediaPreview, resolveTelegramLink } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
       export * from "./peer-information";
@@ -772,6 +773,10 @@ test("Peer information shows retained scope and photo history labels missing byt
   for (const pattern of [/Synthetic Account A/, /21 members/, /Private &lt;proofing&gt;/, /9007199254740994/, /Archived topic/,
     /Oldest captured message/, /Shared media/, /Profile photo history/, /Edited messages in chat \(2\)/,
     /Deleted messages in chat \(0\)/]) assert.match(html, pattern);
+  assert.doesNotMatch(html, /Copy message link/);
+  const sender = renderToStaticMarkup(createElement(PeerSummary, { info: { ...info, topic: null, counts: null, history_counts: null },
+    sourceMessage: { scope: { account: 2, chat: 91 }, message: 17 } }));
+  assert.match(sender, />Copy message link</);
   assert.deepEqual(chooseProfilePhoto(0, -1, 3, true), { index: 0, load: false });
   assert.deepEqual(chooseProfilePhoto(2, 1, 3, true), { index: 3, load: true });
   assert.deepEqual(chooseProfilePhoto(2, 1, 3, false), { index: 2, load: false });
@@ -780,6 +785,23 @@ test("Peer information shows retained scope and photo history labels missing byt
   assert.match(missing, /Image bytes were unavailable/);
   assert.match(missing, /2 of 3/);
   assert.match(missing, /Earlier photo/);
+});
+
+test("Pasted Telegram app links go to the scoped archive endpoint and keep the resolved forum topic", async t => {
+  const { looksLikeTelegramMessageLink, resolveTelegramLink } = await logic;
+  const link = "tg://privatepost?channel=411&thread=71&post=19";
+  assert.equal(looksLikeTelegramMessageLink(link), true);
+  assert.equal(looksLikeTelegramMessageLink("telegram.dog/ProofStudio/19"), true);
+  assert.equal(looksLikeTelegramMessageLink("https://t.me.example/ProofStudio/19"), false);
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ chat: 91, message: 19, topic: 71 }));
+  const signal = new AbortController().signal;
+  const target = await resolveTelegramLink("synthetic", 2, link, signal, 91, 71);
+  assert.deepEqual(target, { chat: 91, message: 19, topic: 71 });
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url, "/api/v1/reader/accounts/2/telegram-message-link");
+  assert.equal(options.method, "POST");
+  assert.equal(options.headers.Authorization, "Bearer synthetic");
+  assert.deepEqual(JSON.parse(options.body), { link, chat: 91, topic: 71 });
 });
 
 test("Message details keep deleted provenance and select adjacent scoped messages", async () => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { formattedBytes } from "./format-bytes";
 import { historyFilterLabel } from "./changed-messages";
 import { useDisplayTime } from "./display-time";
+import { CopyMessageLink } from "./message-link";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadPeerInformation, loadProfilePhotos, type Anchor, type PeerInformation, type ProfilePhoto,
   type ProfilePhotoContinuation, type ProfilePhotos } from "./reader-api";
@@ -37,16 +38,17 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
     {failed && <p role="alert" className="error">Could not load archived information.
       <button className="quiet" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
     {info && <PeerSummary info={info} open={info.peer.has_photos ? () => setPhotos(true) : undefined} trigger={photoTrigger}
-      first={first} media={media} edited={edited} deleted={deleted} />}
+      first={first} media={media} edited={edited} deleted={deleted} sourceMessage={message === undefined ? undefined : { scope, message }} />}
     {info && photos && <ReaderSettingsDialog title="Profile photo history" close={() => setPhotos(false)} trigger={photoTrigger.current}>
       <ProfilePhotoHistory grant={grant} scope={scope} message={message} lock={lock} name={info.peer.name} />
     </ReaderSettingsDialog>}
   </>;
 }
 
-export function PeerSummary({ info, open, trigger, first, media, edited, deleted }: {
+export function PeerSummary({ info, open, trigger, first, media, edited, deleted, sourceMessage }: {
   info: PeerInformation; open?: () => void; trigger?: React.Ref<HTMLButtonElement>;
   first?: (anchor: Anchor) => void; media?: (trigger: HTMLButtonElement) => void; edited?: () => void; deleted?: () => void;
+  sourceMessage?: { scope: ChatScope; message: number };
 }) {
   const { peer, counts, oldest, history_counts } = info;
   return <div className="peer-information">
@@ -68,6 +70,7 @@ export function PeerSummary({ info, open, trigger, first, media, edited, deleted
         <dt>Verified originals</dt><dd>{counts.originals.toLocaleString()} · {formattedBytes(counts.original_bytes)}</dd>
       </>}
     </dl>
+    {sourceMessage && <CopyMessageLink {...sourceMessage} />}
     {(first || media || edited || deleted) && <div className="peer-info-actions">
       {first && oldest && <button type="button" className="quiet" onClick={() => first(oldest)}>Oldest captured message</button>}
       {media && <button type="button" className="quiet" onClick={event => media(event.currentTarget)}>Shared media</button>}

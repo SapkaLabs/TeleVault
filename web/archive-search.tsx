@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { resolveTelegramLink, searchArchive, type Anchor, type Hit, type SearchResult, type TranscriptHit } from "./reader-api";
+import { resolveTelegramLink, searchArchive, type Hit, type SearchResult, type TelegramLinkTarget, type TranscriptHit } from "./reader-api";
 import { useDisplayTime } from "./display-time";
 import { isSearchTag, type TagScope, type TagSearch } from "./search-tag";
 import { readerRequests } from "./reader-requests";
@@ -8,7 +8,7 @@ import { mergeSearchPage, refreshSearchResults, type SearchPage } from "./search
 import { viewerKey } from "./viewer-keys";
 
 const matchCount = (count: number) => count > 1000 ? "1,000+" : count.toLocaleString();
-const looksLikeLink = (value: string) => /^(?:https?:\/\/)?(?:t\.me|telegram\.me)\//i.test(value);
+export const looksLikeTelegramMessageLink = (value: string) => /^(?:tg:|(?:https?:\/\/)?(?:t\.me|telegram\.(?:me|dog))\/)/i.test(value);
 const tagScopes: ReadonlyArray<{ scope: TagScope; label: string }> = [
   { scope: "chat", label: "This chat" }, { scope: "mine", label: "My messages" }, { scope: "all", label: "All chats" },
 ];
@@ -18,7 +18,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
   grant: BrowserGrant; account: ChatScope["account"]; chat: ChatScope["chat"] | null; initialScope: boolean;
   tick: number; active: boolean; lock: () => void; open: (hit: Hit, source: HTMLButtonElement) => void;
   openChat: (chat: ChatScope["chat"]) => void; back: () => void;
-  openAnchor: (anchor: Anchor) => void;
+  openAnchor: (anchor: TelegramLinkTarget) => void;
   openRecording: (item: TranscriptHit) => void;
   tag?: TagSearch;
   topic?: number;
@@ -29,7 +29,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
   const [query, setQuery] = useState<Query | null>(() => tag
     ? { text: tag.token, chat: tag.scope === "chat" ? chat : null } : null);
   const [results, setResults] = useState<SearchResult | null>(null);
-  const [linked, setLinked] = useState<Anchor | null>(null);
+  const [linked, setLinked] = useState<TelegramLinkTarget | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [requests] = useState(readerRequests);
@@ -76,7 +76,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
     if (!query || !active) return;
     const { text: term, chat: filter } = query;
     const inTopic = filter === null ? undefined : topic;
-    const link = looksLikeLink(term);
+    const link = looksLikeTelegramMessageLink(term);
     async function read(page: SearchPage, refresh = false) {
       const signal = requests.begin();
       setBusy(true);
@@ -95,7 +95,7 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
         if (failure instanceof HttpError && failure.status === 401) { lock(); return; }
         if (link) {
           setLinked(null);
-          setError(failure instanceof HttpError && failure.status === 400 ? "Enter a valid Telegram message link."
+          setError(failure instanceof HttpError && failure.status === 400 ? "Enter a supported Telegram message link."
             : failure instanceof HttpError && failure.status === 404 ? "This message is unavailable in the current archive."
             : "Could not look up this Telegram link.");
         } else setError(failure instanceof HttpError && failure.status === 503 ? "Archive search is currently unavailable." : "Search failed. Try again.");

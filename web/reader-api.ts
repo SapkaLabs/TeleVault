@@ -27,6 +27,7 @@ const chatGroups = z.object({
 const anchor = z.object({ chat: chatId, message: z.int() });
 const text = z.nullable(z.string());
 const timestamp = z.nullable(z.int());
+const telegramLinkTarget = z.extend(anchor, { topic: z.optional(timestamp) });
 const pollDetail = z.object({
   kind: z.literal("poll"), question: text, quiz: z.nullable(z.boolean()), closed: z.nullable(z.boolean()),
   choices: z.array(z.object({ key: z.string(), text: z.string() })),
@@ -226,6 +227,7 @@ export type Roster = z.infer<typeof roster>;
 export type RosterCursor = z.infer<typeof rosterCursor>;
 export type ChatGroups = z.infer<typeof chatGroups>;
 export type Anchor = z.infer<typeof anchor>;
+export type TelegramLinkTarget = z.infer<typeof telegramLinkTarget>;
 export type Timeline = z.infer<typeof timeline>;
 export type Forum = z.infer<typeof forum>;
 export type TimelinePage = { page: "latest" } | { page: "before" | "after" | "around"; anchor: Anchor };
@@ -380,7 +382,7 @@ export const loadChatGroups = (grant: BrowserGrant, account: ChatScope["account"
 
 export const resolveTelegramLink = (grant: BrowserGrant, account: ChatScope["account"], link: string, signal: AbortSignal,
   chat?: ChatScope["chat"], topic?: number) =>
-  load(anchor, grant, `${accountPath(account)}/telegram-message-link`, signal, { method: "POST", data: { link, chat, topic } });
+  load(telegramLinkTarget, grant, `${accountPath(account)}/telegram-message-link`, signal, { method: "POST", data: { link, chat, topic } });
 
 export const loadTimeline = (grant: BrowserGrant, scope: ChatScope, page: TimelinePage, signal: AbortSignal, seen?: Anchor, topic?: number) =>
   load(timeline, grant, chatPath(scope), signal, { method: "POST", data: { ...page, seen_through: seen, topic } });

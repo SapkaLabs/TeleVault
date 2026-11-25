@@ -50,6 +50,7 @@ internal sealed record ReaderSnapshot(IReadOnlyList<ReaderChat> Chats, IReadOnly
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReaderMigration? Migration, ArchiveCursor Cursor);
 
 internal sealed record ReaderAnchor(long Chat, long Message);
+internal sealed record ReaderTelegramLinkTarget(long Chat, long Message, int? Topic);
 
 internal enum ReaderTimelinePage { Latest, Before, After, Around }
 

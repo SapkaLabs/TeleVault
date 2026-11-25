@@ -33,6 +33,7 @@ public sealed class ApplicationIsolationTests
     {
         using var fixture = new ArchiveFixture();
         fixture.CaptureRichReplies();
+        fixture.CaptureChatGroups();
         using var binding = new OwnerLoopback();
         var account = fixture.First.Scope.AccountId;
         long chat = fixture.FirstChat;
@@ -80,6 +81,21 @@ public sealed class ApplicationIsolationTests
         using var settings = JsonDocument.Parse(preference.Body);
         Assert.AreEqual(15, settings.RootElement.GetProperty("refresh_minutes").GetInt32());
         Assert.IsTrue(settings.RootElement.GetProperty("hide_menu").GetBoolean());
+
+        string resolve = $"/api/v1/reader/accounts/{account}/telegram-message-link";
+        string archivedLink = JsonSerializer.Serialize(new { link = "tg://resolve?domain=Studio_Proofs&post=17&single" });
+        Assert.AreEqual((StatusCodes.Status401Unauthorized, ""), await RequestAsync(HttpMethods.Post, resolve, archivedLink));
+        var resolved = await RequestAsync(HttpMethods.Post, resolve, archivedLink, grant);
+        Assert.AreEqual(StatusCodes.Status200OK, resolved.Status);
+        using var linkTarget = JsonDocument.Parse(resolved.Body);
+        Assert.AreEqual(chat, linkTarget.RootElement.GetProperty("chat").GetInt64());
+        Assert.AreEqual(Message, linkTarget.RootElement.GetProperty("message").GetInt64());
+        var absent = await RequestAsync(HttpMethods.Post, resolve, JsonSerializer.Serialize(new { link = "t.me/Studio_Proofs/999" }), grant);
+        Assert.AreEqual((StatusCodes.Status404NotFound, ""), absent);
+        Assert.AreEqual(absent, await RequestAsync(HttpMethods.Post,
+            $"/api/v1/reader/accounts/{unshared.Scope.AccountId}/telegram-message-link", archivedLink, grant));
+        Assert.AreEqual(StatusCodes.Status400BadRequest, (await RequestAsync(HttpMethods.Post, resolve,
+            JsonSerializer.Serialize(new { link = "t.me/Studio_Proofs/17?comment=8" }), grant)).Status);
         foreach (var path in new[] { "/", $"/{account}", $"/{account}/{chat}", link })
             Assert.AreEqual((StatusCodes.Status200OK, shell), await RequestAsync(HttpMethods.Get, path, grant: grant));
         var timeline = await RequestAsync(HttpMethods.Post, own, Anchor(chat), grant);
@@ -1632,8 +1648,15 @@ public sealed class ApplicationIsolationTests
         Assert.IsTrue(search.Messages.Any(hit => hit.Deleted && hit.Anchor.Message == 19));
         Assert.AreEqual(1, fixture.Reader.Search(owner, scope, new("proof", chat, Topic: 1)).MessageCount);
         var link = new TelegramMessageLink.Channel(411, 19);
-        Assert.AreEqual(new ReaderAnchor(chat, 19), fixture.Reader.ResolveMessageLink(owner, scope, link, chat, 71));
+        Assert.AreEqual(new ReaderTelegramLinkTarget(chat, 19, 71), fixture.Reader.ResolveMessageLink(owner, scope, link, chat, 71));
         Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ResolveMessageLink(owner, scope, link, chat, 72));
+        var privateTopic = TelegramMessageLink.Parse("tg://privatepost?channel=411&thread=71&post=19");
+        Assert.IsNotNull(privateTopic);
+        Assert.AreEqual(new ReaderTelegramLinkTarget(chat, 19, 71), fixture.Reader.ResolveMessageLink(owner, scope, privateTopic));
+        Assert.AreEqual(new ReaderTelegramLinkTarget(chat, 19, 71), fixture.Reader.ResolveMessageLink(owner, scope,
+            TelegramMessageLink.Parse("https://t.me/c/411/71/19?single")!));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ResolveMessageLink(owner, scope,
+            TelegramMessageLink.Parse("t.me/c/411/72/19")!));
         var foreign = PrincipalFixture.Local(WorkspaceB);
         Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.Forum(foreign, scope, chat));
     }
@@ -2016,18 +2039,23 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(1L, fixture.Reader.Search(a, fixture.First.Scope, new ReaderSearchQuery("@stud")).ChatCount);
 
         var link = TelegramMessageLink.Parse("https://t.me/Studio_Proofs/17")!;
-        Assert.AreEqual(new ReaderAnchor(fixture.FirstChat, Message), fixture.Reader.ResolveMessageLink(a, fixture.First.Scope, link));
+        Assert.AreEqual(new ReaderTelegramLinkTarget(fixture.FirstChat, Message, null), fixture.Reader.ResolveMessageLink(a, fixture.First.Scope, link));
         Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ResolveMessageLink(b, fixture.Second.Scope, link));
         Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.ResolveMessageLink(a, fixture.First.Scope,
             TelegramMessageLink.Parse("https://t.me/Studio_Proofs/999")!));
         Assert.IsNull(TelegramMessageLink.Parse("https://t.me.invalid/Studio_Proofs/17"));
+        Assert.IsNull(TelegramMessageLink.Parse("https://t.me/Studio_Proofs/s/17"));
+        Assert.IsNull(TelegramMessageLink.Parse("https://t.me/Studio_Proofs/71/17?thread=72"));
+        Assert.IsNull(TelegramMessageLink.Parse("https://t.me/Studio_Proofs/17?%63omment=23"));
+        Assert.AreEqual(new TelegramMessageLink.Public("studio_proofs", 17), TelegramMessageLink.Parse("telegram.dog/s/Studio_Proofs/17"));
+        Assert.AreEqual(new TelegramMessageLink.Public("studio_proofs", 17), TelegramMessageLink.Parse("tg:resolve?domain=Studio_Proofs&post=17"));
         Assert.AreEqual(new TelegramMessageLink.Channel(900L, 17), TelegramMessageLink.Parse("t.me/c/900/17?single"));
 
         fixture.CaptureChatGroups(removeFolder: true);
         Assert.AreEqual(0, fixture.Reader.ChatGroups(a, fixture.First.Scope).Folders.Count);
         Assert.AreEqual(0, fixture.Reader.Roster(a, fixture.First.Scope, null, archived: true).Chats.Count);
         Assert.AreEqual(fixture.FirstChat, fixture.Reader.Roster(a, fixture.First.Scope, null).Chats.Single().Chat);
-        Assert.AreEqual(new ReaderAnchor(fixture.FirstChat, Message), fixture.Reader.ResolveMessageLink(a, fixture.First.Scope, link));
+        Assert.AreEqual(new ReaderTelegramLinkTarget(fixture.FirstChat, Message, null), fixture.Reader.ResolveMessageLink(a, fixture.First.Scope, link));
     }
 
     [TestMethod]

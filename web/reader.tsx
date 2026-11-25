@@ -729,7 +729,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           openRecording={item => navigate(messageInTopic(recordingPath(account, item.anchor.chat, item.anchor.message, item.recording, folder),
             (openedSearch.search === "chat" || openedTag?.scope === "chat") && item.anchor.chat === chat ? topic : undefined))}
           openAnchor={anchor => navigate(messageInTopic(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder),
-            openedSearch.search === "chat" && anchor.chat === chat ? topic : undefined))} open={result => {
+            anchor.topic ?? (openedSearch.search === "chat" && anchor.chat === chat ? topic : undefined)))} open={result => {
             setSelectedHit(result);
             navigate(messageInTopic(viewerPath(account, result.anchor.chat, { kind: "messages", id: result.anchor.message }, folder),
               (openedSearch.search === "chat" || openedTag?.scope === "chat") && result.anchor.chat === chat ? topic : undefined));
