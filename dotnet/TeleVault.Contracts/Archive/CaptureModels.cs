@@ -123,6 +123,7 @@ internal sealed record PinObservation(TelegramPeer Peer, int MessageId, bool Pin
 internal sealed record ForumTopicObservation(TelegramPeer Peer, CapturedForumTopic Topic) : CaptureInput;
 internal sealed record ForumPinOrder(TelegramPeer Peer, ImmutableArray<int> Pinned) : CaptureInput;
 internal sealed record PeerProfileObservation(TelegramPeer Peer, CapturedPeerProfile Profile) : CaptureInput;
+internal sealed record TelegramArchiveMembership(TelegramPeer Peer, bool Archived) : CaptureInput;
 internal sealed record CapturedPeerProfile(string? Bio, int? Participants)
 {
     internal bool IsValid => Bio?.Length is not > 4096 && Participants is not < 0;

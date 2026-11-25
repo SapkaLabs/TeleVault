@@ -140,6 +140,9 @@ internal sealed partial class ArchiveOperations
             .Select(peer => new SourcePeerId(peer!.Id)).Distinct().ToArray();
         var peers = db.InAccount<Peer>(scope).Where(row => row.Selected && peerIds.Contains(row.SourceId))
             .ToDictionary(row => new TelegramPeer(row.Kind, row.SourceId.Value));
+        var movedPeers = inputs.OfType<TelegramArchiveMembership>().Select(input => new SourcePeerId(input.Peer.Id)).Distinct().ToArray();
+        var visibleMoves = movedPeers.Length == 0 ? null : ReaderPeers(db, scope).Where(row => movedPeers.Contains(row.SourceId))
+            .ToDictionary(row => new TelegramPeer(row.Kind, row.SourceId.Value));
         var sourceIds = inputs.OfType<MessageObservation>().Select(row => row.MessageId)
             .Concat(inputs.OfType<ReactionObservation>().Where(row => !row.CustomEmoji.IsDefaultOrEmpty).Select(row => row.MessageId))
             .Distinct().Select(id => new SourceMessageId(id)).ToArray();
@@ -185,6 +188,7 @@ internal sealed partial class ArchiveOperations
                 PeerProfileObservation profile when chat is not null && RecordPeerProfile(db, scope, chat.Id, profile.Profile, now)
                     => InputOutcome.Captured,
                 PeerProfileObservation when chat is not null => InputOutcome.OutsideMessageArchive,
+                TelegramArchiveMembership move => RecordTelegramArchiveMove(move),
                 _ => InputOutcome.OutsidePolicy,
             };
             int? sourceMessage = input switch
@@ -242,6 +246,16 @@ internal sealed partial class ArchiveOperations
             ambiguous |= outcome == InputOutcome.Unresolved;
         }
         return (batch.Id, changed, ambiguous);
+
+        InputOutcome RecordTelegramArchiveMove(TelegramArchiveMembership move)
+        {
+            if (visibleMoves is null || !visibleMoves.TryGetValue(move.Peer, out var moved))
+                return InputOutcome.OutsidePolicy;
+            if (moved.TelegramArchived == move.Archived)
+                return InputOutcome.OutsideMessageArchive;
+            moved.TelegramArchived = move.Archived;
+            return InputOutcome.Captured;
+        }
 
         (InputOutcome, ObservationId?) ObserveMessage(Peer chat, MessageObservation incoming, int ordinal)
         {
@@ -350,6 +364,7 @@ internal sealed partial class ArchiveOperations
         ForumTopicObservation topic => topic.Peer,
         ForumPinOrder order => order.Peer,
         PeerProfileObservation profile => profile.Peer,
+        TelegramArchiveMembership archive => archive.Peer,
         _ => null,
     };
 

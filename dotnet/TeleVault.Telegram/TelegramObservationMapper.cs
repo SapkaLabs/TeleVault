@@ -31,11 +31,23 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             Pins(new(TelegramPeerKind.Channel, pins.channel_id), pins.messages, pins.pts, pins.flags.HasFlag(UpdatePinnedChannelMessages.Flags.pinned)),
         UpdatePinnedForumTopics { order: not null } pins when ReadPeer(pins.peer) is { } peer =>
             [new ForumPinOrder(peer, [.. pins.order.Where(id => id > 0).Distinct()])],
+        UpdateFolderPeers { pts: > 0, folder_peers.Length: > 0 } archive => ArchiveMemberships(archive),
         _ => [new OutsideMessageArchive()],
     };
 
     private static IEnumerable<CaptureInput> Pins(TelegramPeer peer, int[] ids, int pts, bool pinned) =>
         ids.Where(id => id > 0).Distinct().Select(id => new PinObservation(peer, id, pinned, pts));
+
+    private static IEnumerable<CaptureInput> ArchiveMemberships(UpdateFolderPeers update)
+    {
+        foreach (var item in update.folder_peers)
+        {
+            if (item is { folder_id: 0 or 1 } && ReadPeer(item.peer) is { } peer)
+                yield return new TelegramArchiveMembership(peer, item.folder_id == 1);
+            else
+                yield return new OutsideMessageArchive();
+        }
+    }
 
     private CaptureInput PositionedMessage(MessageBase message, int pts, int count, bool channel, Func<Peer, string?> display)
     {

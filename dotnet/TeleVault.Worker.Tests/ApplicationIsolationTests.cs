@@ -2294,6 +2294,39 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void TelegramArchiveMovesUpdateOnlyTheOriginatingAccountRoster()
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var other = PrincipalFixture.Local(WorkspaceB);
+        var original = fixture.Reader.Roster(owner, scope, null).Chats.Single();
+        var mapper = new TelegramObservationMapper((_, bytes) => ImmutableArray.Create(bytes));
+        CaptureInput[] Observe(int folder, int pts) => mapper.MapUpdate(new TL.UpdateFolderPeers
+        {
+            pts = pts, pts_count = 1,
+            folder_peers = [new TL.FolderPeer { peer = new TL.PeerChat { chat_id = 99 }, folder_id = folder },
+                new TL.FolderPeer { peer = new TL.PeerChat { chat_id = 999 }, folder_id = folder }],
+        }, _ => null).ToArray();
+
+        fixture.CommitFixtures(Observe(1, 3));
+        Assert.AreEqual(1, fixture.Reader.ChatGroups(owner, scope).ArchivedCount);
+        Assert.IsEmpty(fixture.Reader.Roster(owner, scope, null).Chats);
+        Assert.AreEqual(original, fixture.Reader.Roster(owner, scope, null, archived: true).Chats.Single());
+        Assert.AreEqual(0, fixture.Reader.ChatGroups(other, fixture.Second.Scope).ArchivedCount);
+        var notifications = (ArchiveReplay.Available)fixture.Reader.ReplayAfter(owner, WorkspaceA, fixture.FirstCursor);
+        Assert.IsTrue(notifications.Events.Any(item => item.Account == scope.AccountId && item.Resource == ArchiveResource.Archive));
+
+        fixture.CommitFixtures(Observe(0, 4), previousReceipt: 2);
+        Assert.AreEqual(0, fixture.Reader.ChatGroups(owner, scope).ArchivedCount);
+        Assert.IsEmpty(fixture.Reader.Roster(owner, scope, null, archived: true).Chats);
+        Assert.AreEqual(original, fixture.Reader.Roster(owner, scope, null).Chats.Single());
+        var retained = fixture.Reader.Timeline(owner, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest)).Rows.Single();
+        Assert.AreEqual(Message, retained.Anchor.Message);
+        Assert.AreEqual("pebble from A", retained.Text);
+    }
+
+    [TestMethod]
     public void ConversationKeepsTextEntitiesAndLinksToAGivenAccountsRetainedReply()
     {
         using var fixture = new ArchiveFixture();

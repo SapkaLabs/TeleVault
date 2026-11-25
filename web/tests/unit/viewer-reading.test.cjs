@@ -18,6 +18,7 @@ const logic = build({
       export { followChanges, HttpError } from "./protocol";
       export * from "./search-results";
       export * from "./chat-roster";
+      export * from "./chat-folder-navigation";
       export * from "./deleted-message-expansion";
       export * from "./message-link";
       export * from "./reader-route";
@@ -1343,6 +1344,26 @@ test("Viewer touch layout uses one pane and bounded bottom sheets on narrow and 
   assert.match(phone, /\.action-menu-backdrop \{[^}]+position: fixed; inset: 0/);
   assert.match(phone, /\.action-menu-panel \{[^}]+inset: auto 0 0;[^}]+max-height:[^}]+100dvh[^}]+overflow: auto/);
   assert.match(phone, /env\(safe-area-inset-bottom\)/);
+});
+
+test("Roster navigation labels captured folder counts and keeps Archived chats separate", async () => {
+  const { ChatFolderTabs, ArchivedChatsEntry } = await logic;
+  const groups = { archived_count: 2, folders: [{ id: 8, name: "Proofs", emoji: "🖨", chat_count: 1 }] };
+  const options = { account: 2, groups, navigate() {}, returnTo() {} };
+  const tabs = renderToStaticMarkup(createElement(ChatFolderTabs, { ...options, folder: 8 }));
+  assert.ok(tabs.indexOf("All chats") < tabs.indexOf("Proofs"));
+  assert.match(tabs, /href="\/2\?folder=8"[^>]*aria-current="page"/);
+  assert.match(tabs, /Proofs<span[^>]*> 1<span class="visually-hidden"> chat<\/span>/);
+  assert.equal(renderToStaticMarkup(createElement(ChatFolderTabs, { ...options, folder: null,
+    groups: { archived_count: 0, folders: [] } })), "");
+  const archived = renderToStaticMarkup(createElement(ChatFolderTabs, { ...options, folder: "archived" }));
+  assert.match(archived, /href="\/2"[^>]*>‹ All chats/);
+  assert.match(archived, /2 chats/);
+  assert.doesNotMatch(archived, /Proofs|Telegram folders/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(ChatFolderTabs, { ...options, folder: "archived", groups: null })), /0 chats/);
+  assert.equal(renderToStaticMarkup(createElement(ArchivedChatsEntry, { account: 2, count: 0, navigate() {} })), "");
+  assert.match(renderToStaticMarkup(createElement(ArchivedChatsEntry, { account: 2, count: 2, navigate() {} })),
+    /href="\/2\?folder=archived"[^>]*data-route-focus="archived-chats"/);
 });
 
 test("Captured tags link to internal scoped search and preserve malformed entity text", async () => {

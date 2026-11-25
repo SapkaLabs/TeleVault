@@ -27,6 +27,7 @@ import { ChatExportDialog } from "./chat-export";
 import { plainWallpaper, WallpaperSettings } from "./reader-wallpaper";
 import { browserNotificationService, readerNotifications, requestReaderNotifications } from "./reader-notifications";
 import { appendChatRoster, refreshChatRoster } from "./chat-roster";
+import { ArchivedChatsEntry, ChatFolderTabs } from "./chat-folder-navigation";
 import { readerRequests } from "./reader-requests";
 import { rememberDeletedExpansion, type DeletedMessageExpansions } from "./deleted-message-expansion";
 import { type GalleryPosition } from "./shared-media";
@@ -635,22 +636,10 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
       <div className="account-picker">
         <h2>{folder === "archived" ? "Archived chats" : "Chats"}</h2>
         <Follow to={searchPath("account")} navigate={navigate} className="quiet rail-search" focusKey="archive-search">Search archive</Follow>
-        {folder === "archived" ? <div className="chat-folder-tabs">
-          <Follow to={viewerPath(account)} navigate={navigate}>‹ All chats</Follow>
-          <span className="note">{groups?.archived_count ?? 0} chats</span>
-        </div> : groups && groups.folders.length > 0 && <div className="chat-folder-tabs" aria-label="Telegram folders">
-          <Follow to={viewerPath(account)} navigate={navigate} current={folder === null}>All chats</Follow>
-          {groups.folders.map(group => <Follow key={group.id} to={viewerPath(account, null, undefined, group.id)}
-            navigate={navigate} current={folder === group.id} focusKey={`folder-${group.id}`}>
-            {group.emoji && <span aria-hidden="true">{group.emoji} </span>}{group.name}<span className="note"> {group.chat_count}</span>
-          </Follow>)}
-        </div>}
+        <ChatFolderTabs account={account} folder={folder} groups={groups} navigate={navigate} returnTo={returnTo} />
       </div>
       <div className="chat-roster">
-        {folder === null && Boolean(groups?.archived_count) && <Follow className="archived-chats"
-          to={viewerPath(account, null, undefined, "archived")} navigate={navigate} focusKey="archived-chats">
-          Archived chats <span className="note">{groups?.archived_count}</span>
-        </Follow>}
+        {folder === null && groups && <ArchivedChatsEntry account={account} count={groups.archived_count} navigate={navigate} />}
         {rosterError && <p role="alert" className="error">Could not load this account’s chats. <button className="quiet" onClick={() => void rosterAction.current?.(rosterError)}>Retry</button></p>}
         {!roster && !rosterError && <p className="note" role="status">Loading chats…</p>}
         <ul>{roster?.chats.map(item => <li key={item.chat} data-roster-chat={item.chat}>
@@ -662,7 +651,8 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
             </span>
           </Follow>
         </li>)}</ul>
-        {roster?.chats.length === 0 && <p className="note">No archived or selected chats are available yet.</p>}
+        {roster?.chats.length === 0 && <p className="note">{folder === "archived" ? "No captured chats are in Telegram’s Archive."
+          : folder === null ? "No chats are available in this list yet." : "No captured chats in this folder."}</p>}
         {roster?.next && <button className="quiet" ref={nextPage} aria-disabled={rosterBusy} onClick={() => void rosterAction.current?.("more")}>More chats</button>}
       </div>
       <div className="rail-actions">{zoneControl}<Follow to={dashboardPath(account)} navigate={navigate} className="quiet">Capture status</Follow></div>

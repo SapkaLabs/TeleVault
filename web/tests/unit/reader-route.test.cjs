@@ -201,6 +201,27 @@ test("Account work, configuration, topic and search retain their scope", async (
   }
 });
 
+test("Archived chats can return to the saved all-chats list and remain reachable with Forward", async () => {
+  const { readerEntries, readerNavigation, viewerPath } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  let serial = 0;
+  const entries = readerEntries(browser.history, () => `entry-${++serial}`);
+  entries.attach(browser.history.state);
+  const all = viewerPath(2);
+  const original = routes.open(all, entries.next("/"));
+  const position = { focus: "archived-chats", chats: 213, rosterDepth: 75 };
+  entries.remember(position);
+  const archived = routes.open(viewerPath(2, null, undefined, "archived"), entries.next(all));
+  assert.equal(entries.canReturnTo(all), true);
+  assert.equal(entries.canReturnTo(viewerPath(3)), false);
+  browser.move(-1);
+  assert.deepEqual(routes.current(), original);
+  assert.deepEqual(entries.attach(browser.history.state), position);
+  browser.move(1);
+  assert.deepEqual(routes.current(), archived);
+});
+
 test("Forum search and message links preserve the topic and folder through Back and Forward", async () => {
   const { messageInTopic, readerNavigation, viewerPath } = await contract;
   const browser = memoryHistory();
