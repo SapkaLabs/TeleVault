@@ -11,7 +11,8 @@ import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, Follow, type Navigate } from "./dashboard";
-import { changeFeedPath, changedMessagesPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath, sharedMediaPath, tagSearchPath, viewerPath, viewerSearchPath, type ChatFolder } from "./reader-route";
+import { changeFeedPath, changedMessagesPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath,
+  sharedMediaPath, tagSearchPath, viewerMessagePath, viewerPath, viewerSearchPath, type ChatFolder } from "./reader-route";
 import { readerEntries, restoreReaderFocus } from "./reader-history";
 import { type TagSearch } from "./search-tag";
 import { PaneResize } from "./pane-resize";
@@ -703,8 +704,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
           openRecording={(anchor, id, keepTopic = true) => navigate(messageInTopic(recordingPath(account, anchor.chat, anchor.message, id, folder),
             keepTopic && anchor.chat === chat ? topic : undefined))}
           tagLink={{ path: token => tagSearchPath(conversationPath, { token, scope: "chat" }), navigate }}
-          openMessage={(anchor, keepTopic) => navigate(messageInTopic(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder),
-            keepTopic && anchor.chat === chat ? topic : undefined))} />
+          openMessage={(anchor, sourceTopic) => navigate(viewerMessagePath(account, anchor, folder, sourceTopic))} />
       </div>}
       {scope && exportChat?.chat === scope.chat && !search && !filter && !statistics && !changes &&
         <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} trigger={exportChat.trigger}
@@ -736,7 +736,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
           }}
           openRecording={item => navigate(messageInTopic(recordingPath(account, item.anchor.chat, item.anchor.message, item.recording, folder),
             (openedSearch.search === "chat" || openedTag?.scope === "chat") && item.anchor.chat === chat ? topic : undefined))}
-          openAnchor={anchor => navigate(messageInTopic(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder),
+          openAnchor={anchor => navigate(viewerMessagePath(account, anchor, folder,
             anchor.topic ?? (openedSearch.search === "chat" && anchor.chat === chat ? topic : undefined)))} open={result => {
             setSelectedHit(result);
             navigate(messageInTopic(viewerPath(account, result.anchor.chat, { kind: "messages", id: result.anchor.message }, folder),

@@ -74,7 +74,7 @@ export function Conversation({
   restoreGallery?: GalleryPosition;
   openGallery: () => void;
   closeGallery: () => void;
-  openMessage: (anchor: Anchor, keepTopic?: boolean) => void;
+  openMessage: (anchor: Anchor, sourceTopic?: number) => void;
   openRecording: (anchor: Anchor, recording: number, keepTopic?: boolean) => void;
   openChat: (chat: ChatScope["chat"]) => void;
   openExport: (trigger: HTMLButtonElement) => void;
@@ -287,7 +287,7 @@ export function Conversation({
 
   function close() {
     if (context?.kind === "transcript" || (context?.kind === "history" && observation !== undefined)) {
-      openMessage(context.key, true);
+      openMessage(context.key, context.key.chat === scope.chat ? topic : undefined);
       return;
     }
     if (gallery) closeGallery();
@@ -301,12 +301,13 @@ export function Conversation({
     action.current?.read(page, mode);
   }
 
-  function showInChat(anchor: Anchor) {
+  function showInChat(anchor: Anchor, sourceTopic?: number) {
     setContext(null);
-    if (anchor.chat === scope.chat && anchor.message === message && recording === undefined && observation === undefined) {
+    if (anchor.chat === scope.chat && anchor.message === message && (sourceTopic === undefined || sourceTopic === topic) &&
+        recording === undefined && observation === undefined) {
       if (gallery) closeGallery();
       go({ page: "around", anchor });
-    } else openMessage(anchor);
+    } else openMessage(anchor, sourceTopic);
   }
 
   function showDetails(trigger: HTMLButtonElement) {
@@ -392,13 +393,15 @@ export function Conversation({
         </div>
         {!service && !albumTile && ends && row.outgoing !== true && state?.summary.peer_kind === "group" &&
           <span className="avatar message-avatar" aria-hidden="true">{sender.trim().slice(0, 2).toLocaleUpperCase()}</span>}
-        {row.reply && <button className="message-quote" onClick={() => row.reply && openMessage(row.reply.anchor)}>
+        {row.reply && <button type="button" className="message-quote" data-route-focus={`reply-${key}`}
+          onClick={() => row.reply && openMessage(row.reply.anchor, row.reply.topic ?? undefined)}>
           <strong>{row.reply.sender ?? "Replied-to message"}{row.reply.deleted ? " · Deleted in Telegram" : ""}</strong>
           {row.reply.excerpt && <span>{row.reply.excerpt}</span>}
         </button>}
         {row.reply_to !== null && !row.reply && <p className="note">Replied-to message unavailable</p>}
         {forward && (forward.anchor
-          ? <button className="forwarded-source" onClick={() => forward.anchor && openMessage(forward.anchor)}>
+          ? <button type="button" className="forwarded-source" data-route-focus={`forward-${key}`}
+            onClick={() => forward.anchor && openMessage(forward.anchor, forward.topic ?? undefined)}>
             Forwarded from {forward.source_name}
           </button>
           : <p className="note">{forward.source_name ? `Forwarded from ${forward.source_name} · Original unavailable` : "Forwarded message"}</p>)}

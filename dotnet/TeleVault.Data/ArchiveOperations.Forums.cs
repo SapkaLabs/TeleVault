@@ -12,17 +12,14 @@ internal sealed partial class ArchiveOperations
         var rows = db.InAccount<ArchivedForumTopic>(scope).Where(row => row.PeerId == peer);
         var details = rows.Where(row => !rows.Any(newer => newer.Topic == row.Topic && newer.Id > row.Id))
             .ToDictionary(row => row.Topic);
-        bool known = details.Count != 0 || IsForum(db, scope, peer);
-        var messages = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer);
-        var captured = (known ? messages : messages.Where(row => row.TopicId != null))
-            .GroupBy(row => row.TopicId).Select(group => new { Topic = group.Key, Count = group.Count() }).ToArray();
-        if (!known && captured.Length == 0)
+        if (details.Count == 0 && !ReaderForums(db, scope).Any(row => row.Id == peer))
             return new ReaderForum(false, []);
+
+        var captured = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer)
+            .GroupBy(row => row.TopicId).Select(group => new { Topic = group.Key, Count = group.Count() }).ToArray();
 
         const int general = CapturedForumTopic.GeneralId;
         var counts = captured.GroupBy(row => row.Topic ?? general).ToDictionary(group => group.Key, group => group.Sum(row => row.Count));
-        if (!known)
-            counts[general] = counts.GetValueOrDefault(general) + messages.Count(row => row.TopicId == null);
         var topics = counts.Keys.Concat(details.Keys).Append(general).Distinct().Select(id =>
         {
             details.TryGetValue(id, out var item);
@@ -34,8 +31,13 @@ internal sealed partial class ArchiveOperations
         return new ReaderForum(true, topics, ReadCustomEmoji(db, scope, topics.Select(topic => topic.IconEmoji)));
     });
 
-    private static bool IsForum(ArchiveDbContext db, AccountArchive scope, PeerId chat) =>
-        db.InAccount<Peer>(scope).Any(row => row.Id == chat && row.TelegramForum == true);
+    private static IQueryable<Peer> ReaderForums(ArchiveDbContext db, AccountArchive scope)
+    {
+        var catalog = db.InAccount<ArchivedForumTopic>(scope);
+        var messages = db.InAccount<CurrentConversation>(scope);
+        return db.InAccount<Peer>(scope).Where(peer => peer.TelegramForum == true || catalog.Any(row => row.PeerId == peer.Id) ||
+            messages.Any(row => row.PeerId == peer.Id && row.TopicId != null));
+    }
 
     private static int? ResolveTopic(ArchiveDbContext db, AccountArchive scope, long chat, int? requested)
     {
@@ -44,11 +46,11 @@ internal sealed partial class ArchiveOperations
         if (requested is not { } topic)
             return null;
         var peer = new PeerId(chat);
+        if (topic == CapturedForumTopic.GeneralId)
+            return ReaderForums(db, scope).Any(row => row.Id == peer) ? topic : null;
         var catalog = db.InAccount<ArchivedForumTopic>(scope).Where(row => row.PeerId == peer);
         var messages = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer);
-        bool captured = topic == CapturedForumTopic.GeneralId
-            ? IsForum(db, scope, peer) || catalog.Any() || messages.Any(row => row.TopicId != null)
-            : catalog.Any(row => row.Topic == topic) || messages.Any(row => row.TopicId == topic);
+        bool captured = catalog.Any(row => row.Topic == topic) || messages.Any(row => row.TopicId == topic);
         return captured ? topic : null;
     }
 

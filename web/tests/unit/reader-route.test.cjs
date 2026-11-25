@@ -295,6 +295,31 @@ test("Closing scoped search can return to the retained revision or recording and
   }
 });
 
+test("A reply or forward uses the source topic and keeps the origin in browser history", async () => {
+  const { readerEntries, readerNavigation, viewerMessagePath } = await contract;
+  const browser = memoryHistory();
+  const routes = readerNavigation(browser.location, browser.history);
+  let serial = 0;
+  const entries = readerEntries(browser.history, () => `entry-${++serial}`);
+  entries.attach(browser.history.state);
+  const origin = viewerMessagePath(2, { chat: 91, message: 23 }, 8, 72);
+  const previous = routes.open(origin, entries.next("/"));
+  const position = { focus: "reply-91:23", anchor: { chat: 91, message: 23, offset: 19 } };
+  entries.remember(position);
+  const reply = routes.open(viewerMessagePath(2, { chat: 91, message: 19 }, 8, 71), entries.next(origin));
+  assert.equal(reply.topic, 71);
+  assert.equal(reply.folder, 8);
+  browser.move(-1);
+  assert.deepEqual(routes.current(), previous);
+  assert.deepEqual(entries.attach(browser.history.state), position);
+  browser.move(1);
+  assert.deepEqual(routes.current(), reply);
+  const forwarded = routes.open(viewerMessagePath(2, { chat: 94, message: 18 }, 8, 1));
+  assert.deepEqual({ account: forwarded.account, chat: forwarded.chat, topic: forwarded.topic, target: forwarded.target },
+    { account: 2, chat: 94, topic: 1, target: { kind: "messages", id: 18 } });
+  assert.equal(viewerMessagePath(2, { chat: 94, message: 18 }, null), "/2/94/messages/18");
+});
+
 test("Tag scopes and message results use reversible account routes", async () => {
   const { readRoute, readerNavigation, tagSearchPath, viewerPath } = await contract;
   const browser = memoryHistory();

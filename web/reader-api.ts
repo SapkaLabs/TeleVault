@@ -94,6 +94,9 @@ const media = z.object({
 });
 const transcriptRevision = z.object({ summary: transcriptSummary, text });
 const transcriptPage = z.object({ recording: media, revisions: z.array(transcriptRevision), next: z.nullable(z.int()) });
+const sourceTopic = z.optional(z.nullable(z.int().check(z.positive())));
+const replySource = z.object({ anchor, sender: text, excerpt: text, deleted: z.boolean(), topic: sourceTopic });
+const forwardSource = z.object({ source_name: text, anchor: z.nullable(anchor), topic: sourceTopic });
 const earlierLocationMap = z.object({ media: z.int().check(z.positive()), latitude: z.number().check(z.gte(-90), z.lte(90)),
   longitude: z.number().check(z.gte(-180), z.lte(180)), position_at: timestamp, observed_at: z.int(), width: timestamp, height: timestamp });
 export type EarlierLocationMap = z.infer<typeof earlierLocationMap>;
@@ -103,9 +106,9 @@ const row = z.object({
   deleted: z.boolean(), revisions: z.int(), media: z.array(media),
   sender_key: z.optional(text),
   entities: archivedEntities,
-  reply: z.optional(z.nullable(z.object({ anchor, sender: text, excerpt: text, deleted: z.boolean() }))),
+  reply: z.optional(z.nullable(replySource)),
   album: z.optional(text),
-  forward: z.optional(z.nullable(z.object({ source_name: text, anchor: z.nullable(anchor) }))),
+  forward: z.optional(z.nullable(forwardSource)),
   deleted_media_kind: z.optional(z.nullable(mediaKind)),
   detail: z.optional(z.nullable(archiveDetail)),
   detail_changed: z.optional(z.boolean()),
@@ -206,8 +209,7 @@ const messageInformation = z.object({
   provenance: z.enum(["live", "backfill", "reconciliation", "legacy"]),
   observation: z.int(), content_observation: z.int(), topic: timestamp,
   pin: z.enum(["none", "current", "earlier"]), reply_to: timestamp,
-  reply: z.nullable(z.object({ anchor, sender: text, excerpt: text, deleted: z.boolean() })),
-  forward: z.nullable(z.object({ source_name: text, anchor: z.nullable(anchor) })), media: z.array(media),
+  reply: z.nullable(replySource), forward: z.nullable(forwardSource), media: z.array(media),
   local_file_actions: z.optional(z.boolean()),
   can_verify_original: z.optional(z.boolean()),
   connected_author: z.optional(z.nullable(z.object({ id: accountId, name: z.string() }))),

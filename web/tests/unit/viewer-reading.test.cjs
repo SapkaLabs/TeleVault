@@ -40,7 +40,7 @@ const logic = build({
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
       export * from "./archive-audio";
-      export { loadChangeFeed, loadHistory, loadProfilePhotos, mediaPreview, resolveTelegramLink } from "./reader-api";
+      export { loadChangeFeed, loadHistory, loadMessageInformation, loadProfilePhotos, mediaPreview, resolveTelegramLink } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
       export * from "./peer-information";
@@ -895,8 +895,8 @@ test("Pasted Telegram app links go to the scoped archive endpoint and keep the r
   assert.deepEqual(JSON.parse(options.body), { link, chat: 91, topic: 71 });
 });
 
-test("Message details keep deleted provenance and select adjacent scoped messages", async () => {
-  const { adjacentMessage, MessageFacts } = await logic;
+test("Message details keep deleted provenance and select adjacent scoped messages", async t => {
+  const { adjacentMessage, loadMessageInformation, MessageFacts } = await logic;
   const a = { chat: 90, message: 1 };
   const b = { chat: 91, message: 1 };
   const c = { chat: 91, message: 2 };
@@ -909,14 +909,18 @@ test("Message details keep deleted provenance and select adjacent scoped message
     source_chat: "9007199254740994", source_sender: "9007199254740997",
     sent_at: 100, edited_at: 110, deleted_at: 160, observed_at: 160, provenance: "live", topic: 71,
     observation: 151, content_observation: 131, pin: "earlier", reply_to: 1,
-    reply: { anchor: b, sender: "Synthetic reply", deleted: false },
-    forward: { source_name: "Synthetic Forward", anchor: a },
+    reply: { anchor: b, sender: "Synthetic reply", excerpt: null, deleted: true, topic: 72 },
+    forward: { source_name: "Synthetic Forward", anchor: a, topic: 1 },
     media: [{ id: 8, kind: "voice", name: "clip.ogg", mime: "audio/ogg", length: 128,
       state: "available", duration_seconds: 19, preview: "audio/ogg", transcript: { source: "Synthetic captions" } }],
   };
   const props = { info, scope: { account: 2, chat: 91 }, ready: false, sender() {}, show() {}, history() {} };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ ...info, media: [] }));
+  const loaded = await loadMessageInformation("synthetic", props.scope, c.message, new AbortController().signal);
+  assert.equal(loaded.reply.topic, 72);
+  assert.equal(loaded.forward.topic, 1);
   const html = renderToStaticMarkup(createElement(MessageFacts, props));
-  for (const pattern of [/Observed deleted/, /Previously pinned/, /Synthetic &lt;actor&gt;/, /Synthetic reply/,
+  for (const pattern of [/Observed deleted/, /Previously pinned/, /Synthetic &lt;actor&gt;/, /Synthetic reply · Deleted in Telegram/,
     /Synthetic Forward/, /Synthetic captions/, /Retained content observation/, /audio\/ogg/, /19 sec/, /Copy message link/]) assert.match(html, pattern);
   assert.doesNotMatch(html, /Save original/);
   const allowed = renderToStaticMarkup(createElement(MessageFacts, { ...props, ready: true }));

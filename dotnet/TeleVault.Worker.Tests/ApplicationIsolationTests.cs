@@ -2069,6 +2069,39 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void RepliesAndForwardsResolveTheRetainedSourcesOwnForumTopic()
+    {
+        using var fixture = new ArchiveFixture();
+        long forum = fixture.CaptureForum(captureBeforeDiscovery: true);
+        fixture.CaptureForumRelationships();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+
+        var reply = fixture.Reader.Timeline(owner, scope, forum, new(ReaderTimelinePage.Latest, Topic: 72))
+            .Rows.Single(row => row.Anchor.Message == 23);
+        Assert.IsNotNull(reply.Reply);
+        Assert.AreEqual(new ReaderAnchor(forum, 19), reply.Reply.Anchor);
+        Assert.AreEqual(71, reply.Reply.Topic);
+        Assert.IsTrue(reply.Reply.Deleted);
+        Assert.AreEqual(reply.Reply, fixture.Reader.MessageInformation(owner, scope, reply.Anchor).Reply);
+        var original = fixture.Reader.Timeline(owner, scope, forum, new(ReaderTimelinePage.Around, reply.Reply.Anchor, Topic: reply.Reply.Topic));
+        Assert.IsTrue(original.Rows.Single(row => row.Anchor == reply.Reply.Anchor).Deleted);
+
+        var forward = fixture.Reader.Timeline(owner, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest))
+            .Rows.Single(row => row.Anchor.Message == 18);
+        Assert.IsNotNull(forward.Forward);
+        Assert.AreEqual(new ReaderAnchor(forum, 18), forward.Forward.Anchor);
+        Assert.AreEqual(1, forward.Forward.Topic);
+        Assert.AreEqual(forward.Forward, fixture.Reader.MessageInformation(owner, scope, forward.Anchor).Forward);
+        Assert.AreEqual(18L, fixture.Reader.Timeline(owner, scope, forum,
+            new(ReaderTimelinePage.Around, forward.Forward.Anchor, Topic: forward.Forward.Topic)).Rows.Single().Anchor.Message);
+
+        var foreign = PrincipalFixture.Local(WorkspaceB);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.MessageInformation(foreign, scope, reply.Anchor));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.MessageInformation(foreign, scope, forward.Anchor));
+    }
+
+    [TestMethod]
     public void SparseForumEditsPreserveCapturedTopicMembership()
     {
         using var fixture = new ArchiveFixture();
@@ -3315,6 +3348,18 @@ public sealed class ApplicationIsolationTests
             var edit = new MessageObservation(channel, 20, new(411, 24), [91],
                 new PresentMessage("Updated proof", [], SentAt: sent, EditedAt: sent + 1));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 3, Guid.NewGuid(), null, [edit])));
+        }
+
+        internal void CaptureForumRelationships()
+        {
+            var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+            var forum = new TelegramPeer(TelegramPeerKind.Channel, 411);
+            var chat = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var reply = new MessageObservation(forum, 23, new(411, 24), [92],
+                new PresentMessage("Reply in a different topic", [], ReplyTo: 19, Topic: 72));
+            var forward = new MessageObservation(chat, 18, new(0, 3), [93],
+                new PresentMessage("Forward from General", [], Forward: new(forum, 18)));
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 3, Guid.NewGuid(), null, [reply, forward])));
         }
 
         internal LiveCaptureAuthority CaptureForumIcon(long document)

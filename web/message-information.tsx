@@ -18,7 +18,7 @@ export function adjacentMessage(rows: Pick<Message, "anchor">[], selected: Ancho
 }
 
 type Actions = {
-  show: (anchor: Anchor) => void; sender: () => void; history: (id: number) => void;
+  show: (anchor: Anchor, sourceTopic?: number) => void; sender: () => void; history: (id: number) => void;
 };
 
 export function MessageInfoPanel({ grant, scope, message, revision, ready, lock, show, sender, history, previous, next }: {
@@ -73,10 +73,13 @@ export function MessageFacts({ info, scope, ready, show, sender, history, local 
       <dt>Capture</dt><dd>{origins[info.provenance]} · {dateTime(info.observed_at)}</dd>
       {info.pin !== "none" && <><dt>Pin</dt><dd>{info.pin === "current" ? "Currently pinned" : "Previously pinned"}</dd></>}
       {info.reply_to !== null && <><dt>Reply to</dt><dd>{replied
-        ? <button className="quiet" type="button" onClick={() => show(replied.anchor)}>{replied.sender ?? "Replied-to message"}</button>
+        ? <button className="quiet" type="button" onClick={() => show(replied.anchor, replied.topic ?? undefined)}>
+          {replied.sender ?? "Replied-to message"}{replied.deleted ? " · Deleted in Telegram" : ""}</button>
         : "Replied-to message unavailable"}</dd></>}
       {forwarded && <><dt>Forward from</dt><dd>{forwarded.anchor
-        ? <button className="quiet" type="button" onClick={() => { if (forwarded.anchor) show(forwarded.anchor); }}>{forwarded.source_name ?? "Original message"}</button>
+        ? <button className="quiet" type="button" onClick={() => {
+          if (forwarded.anchor) show(forwarded.anchor, forwarded.topic ?? undefined);
+        }}>{forwarded.source_name ?? "Original message"}</button>
         : forwarded.source_name ?? "Forward source unavailable"}</dd></>}
       {transcriptSources.length > 0 && <><dt>Transcript source</dt><dd>{transcriptSources.join(", ")}</dd></>}
     </dl>

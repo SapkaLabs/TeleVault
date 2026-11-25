@@ -470,17 +470,22 @@ internal sealed partial class ArchiveOperations
             .ToDictionary(peer => (peer.Kind, peer.SourceId.Value));
         var originalIds = sources.Where(item => item.Post.HasValue).Select(item => new SourceMessageId(item.Post!.Value)).Distinct().ToArray();
         var peerIds = peers.Values.Select(peer => peer.Id).ToArray();
+        var forums = ReaderForums(db, scope);
         var originals = db.InAccount<CurrentConversation>(scope)
             .Where(row => peerIds.Contains(row.PeerId) && originalIds.Contains(row.SourceId))
-            .Select(row => new { row.PeerId, row.SourceId }).AsEnumerable()
-            .Select(row => new ReaderAnchor(row.PeerId.Value, row.SourceId.Value)).ToHashSet();
+            .Select(row => new
+            {
+                row.PeerId, row.SourceId,
+                Topic = row.TopicId ?? (forums.Any(forum => forum.Id == row.PeerId) ? CapturedForumTopic.GeneralId : (int?)null),
+            }).AsEnumerable().ToDictionary(row => new ReaderAnchor(row.PeerId.Value, row.SourceId.Value), row => row.Topic);
         var forwards = new Dictionary<ReaderForwardSource, ReaderForward>();
         foreach (var item in sources)
         {
             if (!peers.TryGetValue((item.Kind!.Value, item.Peer!.Value), out var peer))
                 continue;
             var anchor = item.Post is { } post ? new ReaderAnchor(peer.Id.Value, post) : null;
-            forwards[item] = new(peer.Name, anchor is not null && originals.Contains(anchor) ? anchor : null);
+            forwards[item] = anchor is not null && originals.TryGetValue(anchor, out int? topic)
+                ? new(peer.Name, anchor, topic) : new(peer.Name, null);
         }
         return forwards;
     }
@@ -495,12 +500,14 @@ internal sealed partial class ArchiveOperations
         var candidates = db.InAccount<CurrentConversation>(scope).Where(row => peers.Contains(row.PeerId) && ids.Contains(row.SourceId));
         var documents = db.InAccount<SearchDocument>(scope);
         var observations = db.InAccount<MessageObservationRow>(scope);
+        var forums = ReaderForums(db, scope);
         return (from current in candidates
                 join document in documents on current.MessageId equals document.MessageId into evidence
                 from document in evidence.DefaultIfEmpty()
                 select new
                 {
                     current.PeerId, current.SourceId, current.Observation.Deleted,
+                    Topic = current.TopicId ?? (forums.Any(forum => forum.Id == current.PeerId) ? CapturedForumTopic.GeneralId : (int?)null),
                     Body = current.Observation.Body ?? document.Body,
                     Entities = current.Observation.Body != null ? current.Observation.TextEntities : observations.Where(row => row.Id == document.ObservationId)
                         .Select(row => row.TextEntities).FirstOrDefault(),
@@ -508,7 +515,7 @@ internal sealed partial class ArchiveOperations
                         .Select(row => row.SenderDisplay).FirstOrDefault(),
                 }).AsEnumerable()
             .Select(row => new ReaderReply(new(row.PeerId.Value, row.SourceId.Value), row.Sender,
-                TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.Entities)), row.Deleted))
+                TruncatePreview(ArchivedTextPreview.Conceal(row.Body, row.Entities)), row.Deleted, row.Topic))
             .Where(reply => targets.Contains(reply.Anchor)).ToDictionary(reply => reply.Anchor);
     }
 

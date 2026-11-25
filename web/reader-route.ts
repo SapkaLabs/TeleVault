@@ -91,6 +91,10 @@ export function messageInTopic(path: string, topic: number | undefined) {
   return topic === undefined ? path : path + (path.includes("?") ? "&" : "?") + "topic=" + topic;
 }
 
+export function viewerMessagePath(account: Account, anchor: { chat: Chat; message: number }, folder: ChatFolder, topic?: number) {
+  return messageInTopic(viewerPath(account, anchor.chat, { kind: "messages", id: anchor.message }, folder), topic);
+}
+
 export function changeFeedPath(account: Account, chat: Chat | null = null, folder: ChatFolder = null) {
   return viewerPath(account, chat, undefined, folder) + (folder === null ? "?" : "&") + "view=changes";
 }
