@@ -3,18 +3,21 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { build } = require("esbuild");
 const { JSDOM } = require("jsdom");
-const { act, createElement } = require("react");
+const { act, createElement, useCallback, useState } = require("react");
 
 const components = build({
   stdin: {
     contents: `
       export { Conversation } from "./conversation";
       export { DisplayTimeProvider } from "./display-time";
+      export { EditMarker } from "./edit-marker";
       export { ChatActionsMenu, ViewerMenu } from "./viewer-menu";
       export { MediaList } from "./reader-context";
       export { MessageCard } from "./message-card";
+      export { RichText } from "./rich-text";
       export { ViewerAccess, ViewerThumbnailAccess } from "./viewer-access";
-      export { readRoute } from "./reader-route";
+      export { readRoute, viewerMessagePath } from "./reader-route";
+      export { rememberDeletedExpansion } from "./deleted-message-expansion";
     `,
     resolveDir: path.join(__dirname, "../.."),
   },
@@ -423,4 +426,201 @@ test("Conversation albums render representative sizes, preserve attachments and 
   const show = [...deleted.querySelectorAll("button")].find(button => button.textContent === "Show retained content");
   await act(async () => show.click());
   assert.deepEqual(retained, [[7, { chat: 92, message: 11 }, true]]);
+});
+
+test("Reply and forward controls open archived originals and disclose retained content after a deleted reply jump", async t => {
+  const { Conversation, readRoute, viewerMessagePath, rememberDeletedExpansion } = await components;
+  const { document, render } = mount(t);
+  const sample = id => message(id, "2025-11-25T09:00:00Z", "Robin", "person:101");
+  const original = sample(11);
+  const deleted = { ...sample(12), text: null, deleted: true, observed_at: original.sent_at + 3600 };
+  const forwarded = { ...sample(33), anchor: { chat: 93, message: 33 } };
+  const rows = [
+    { ...sample(17), reply_to: 11, reply: { anchor: original.anchor, sender: "Robin", excerpt: "Original quote", deleted: false } },
+    { ...sample(18), reply_to: 12, reply: { anchor: deleted.anchor, sender: "Robin", excerpt: "Deleted quote", deleted: true } },
+    { ...sample(19), reply_to: 99, reply: { anchor: null, sender: null, excerpt: "Stored quote only", deleted: false } },
+    { ...sample(20), forward: { anchor: forwarded.anchor, source_name: "Synthetic source chat", topic: 71 } },
+    { ...sample(21), forward: { anchor: null, source_name: "Synthetic unretained source" } },
+    { ...sample(22), forward: { anchor: null, source_name: null } },
+  ];
+  const read = [];
+  const paths = [];
+  const lock = () => {};
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.endsWith("/topics")) return Response.json({ forum: false, topics: [] });
+    if (url.includes("/pins?")) return Response.json({ total: 0, current: 0, pins: [], next: null });
+    assert.equal(options.headers.Authorization, `Bearer ${grant}`);
+    if (url === `${chatEndpoint}/messages/12/retained`) {
+      read.push("retained");
+      return Response.json({ account: 7, anchor: deleted.anchor, next: null, revisions: [{
+        id: 43, text: "Retained deleted message", sent_at: deleted.sent_at, edited_at: null, seen_at: deleted.sent_at,
+        sender: "Robin", provenance: "live", resolution: "confirmed", deleted: false, media: [],
+      }] });
+    }
+    const chat = Number(url.split("/").at(-1));
+    assert.equal(url, `/api/v1/reader/accounts/7/chats/${chat}`);
+    assert.equal(options.method, "POST");
+    const request = JSON.parse(options.body);
+    read.push(request);
+    const target = request.anchor?.message;
+    const messages = chat === 93 ? [forwarded] : target === 11 ? [original] : target === 12 ? [deleted] : rows;
+    return Response.json({ account: 7, chat, rows: messages, older: false, newer: false,
+      newest: messages.at(-1).anchor, topic: request.topic, migration: null,
+      summary: { account: 7, chat, account_name: "Workshop archive", name: "Synthetic group",
+        peer_kind: "group", selected: true, desired_revision: 1, applied_revision: 1 } });
+  });
+  function RoutedConversation() {
+    const [route, setRoute] = useState(() => readRoute("/7/92", "?folder=archived"));
+    const [opened, setOpened] = useState(() => new Set());
+    const remember = useCallback((account, anchor, expanded) =>
+      setOpened(value => rememberDeletedExpansion(value, account, anchor, expanded)), []);
+    const message = route.target?.id;
+    return createElement("div", null,
+      createElement("button", { onClick: () => setRoute(readRoute("/7/92", "?folder=archived")) }, "Return to fixture timeline"),
+      createElement(Conversation, { key: `${route.chat}:${message ?? ""}`, ...conversationProps(route, {
+        scope: { account: route.account, chat: route.chat }, message, topic: route.topic, lock,
+        deletedExpansions: { opened, remember },
+        openMessage(anchor, topic) {
+          const path = viewerMessagePath(route.account, anchor, route.folder, topic);
+          paths.push(path);
+          const url = new URL(path, "https://synthetic.localhost");
+          setRoute(readRoute(url.pathname, url.search));
+        },
+      }) }));
+  }
+  await render(createElement(RoutedConversation));
+  const row = (id, chat = 92) => document.querySelector(`[data-message="${chat}:${id}"]`);
+  const click = element => act(async () => element.click());
+  const reset = () => click([...document.querySelectorAll("button")].find(item => item.textContent === "Return to fixture timeline"));
+
+  assert.match(row(17).querySelector(".message-quote").textContent, /Robin.*Original quote/);
+  assert.match(row(18).querySelector(".message-quote").textContent, /Deleted in Telegram.*Deleted quote/);
+  assert.match(row(19).textContent, /Replied-to message unavailable/);
+  assert.equal(row(19).querySelector("blockquote").textContent, "Stored quote only");
+  assert.equal(row(19).querySelector(".message-quote"), null);
+  assert.equal(row(20).querySelector(".forwarded-source").textContent, "Forwarded from Synthetic source chat");
+  assert.match(row(21).textContent, /Synthetic unretained source · Original unavailable/);
+  assert.match(row(22).textContent, /Forwarded message/);
+  assert.equal(row(21).querySelector(".forwarded-source"), null);
+  assert.equal(row(22).querySelector(".forwarded-source"), null);
+  assert.doesNotMatch(row(22).textContent, /Synthetic source chat|Synthetic unretained source/);
+
+  await click(row(17).querySelector(".message-quote"));
+  assert.equal(row(11).querySelector(".message-body").textContent, "Archived note 11");
+  assert.deepEqual(read.at(-1), { page: "around", anchor: original.anchor });
+  await reset();
+  await click(row(18).querySelector(".message-quote"));
+  assert.match(row(12).textContent, /Retained deleted message/);
+  assert.ok(row(12).querySelector("button[aria-expanded='true']"));
+  assert.match(row(12).querySelector(".message-meta").textContent, /9:00 AM/);
+  assert.match(row(12).textContent, /Observed deleted .*10:00 AM/);
+  assert.deepEqual(read.slice(-2), [{ page: "around", anchor: deleted.anchor }, "retained"]);
+  const expansion = label => [...row(12).querySelectorAll("button")].find(item => item.textContent === label);
+  await click(expansion("Hide retained content"));
+  assert.doesNotMatch(row(12).textContent, /Retained deleted message/);
+  await click(expansion("Show retained content"));
+  assert.match(row(12).textContent, /Retained deleted message/);
+  await reset();
+  await click(row(20).querySelector(".forwarded-source"));
+  assert.ok(row(33, 93));
+  assert.deepEqual(read.at(-1), { page: "around", anchor: forwarded.anchor, topic: 71 });
+  assert.deepEqual(paths, ["/7/92/messages/11?folder=archived", "/7/92/messages/12?folder=archived",
+    "/7/93/messages/33?folder=archived&topic=71"]);
+});
+
+test("Keyboard focus opens a previous-edit preview, and Escape closes it without opening history", async t => {
+  const { EditMarker } = await components;
+  const { document, window, render } = mount(t);
+  const base = message(18, "2025-11-25T09:00:00Z", "Robin", "person:101");
+  const row = { ...base, text: "Proof ready", observation: 44, edited_at: base.sent_at + 3600, revisions: 2 };
+  const firstSeen = { ...row, anchor: { chat: 92, message: 19 }, observation: 45, revisions: 1 };
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.headers.Authorization, `Bearer ${grant}`);
+    if (url === `${chatEndpoint}/messages/18/previous-edit?current=44`)
+      return Response.json({ previous: { text: "Proof almost ready", observed_at: base.sent_at } });
+    assert.equal(url, `${chatEndpoint}/messages/19/previous-edit?current=45`);
+    return Response.json({ previous: null });
+  });
+  const history = t.mock.fn();
+  const lock = () => {};
+  await render(createElement("div", null, ...[row, firstSeen].map(item =>
+    createElement(EditMarker, { key: item.observation, grant, account: 7, row: item, lock, history }))));
+  const [genuine, withoutPrevious] = [...document.querySelectorAll("button")];
+  assert.match(genuine.getAttribute("aria-label"), /Edited .*10:00 AM.*2 captured observations/);
+  assert.equal(fetch.mock.callCount(), 0);
+  await act(async () => genuine.focus());
+  const tooltip = () => document.querySelector('[role="tooltip"]');
+  assert.equal(genuine.getAttribute("aria-describedby"), tooltip().id);
+  assert.match(tooltip().textContent, /Previous version observed .*9:00 AM/);
+  assert.equal(tooltip().querySelector("del").textContent.trim(), "almost");
+  const escape = new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  await act(async () => genuine.dispatchEvent(escape));
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(document.activeElement, genuine);
+  assert.equal(tooltip(), null);
+  assert.equal(history.mock.callCount(), 0);
+  await act(async () => withoutPrevious.focus());
+  assert.match(tooltip().textContent, /No earlier version was captured/);
+  await act(async () => withoutPrevious.click());
+  assert.equal(history.mock.callCount(), 1);
+});
+
+test("Archived text renders formatting, gives spoilers a native activation control, and copies visible emoji as text", async t => {
+  const { RichText } = await components;
+  const { document, window, render } = mount(t);
+  const formats = [
+    ["bold", "strong", "Bold"], ["italic", "em", "Italic"], ["underline", "u", "Underline"],
+    ["strike", "s", "Strike"], ["code", "code", "Inline code"], ["pre", "pre", "Preformatted"],
+    ["quote", "blockquote", "Archived quote"], ["mention", ".archive-entity", "@synthetic"],
+  ];
+  const text = [...formats.map(([, , value]) => value), "https://example.test/notes", "workshop@example.test",
+    "Open in Telegram", "Blocked target", "Hidden <proof>", "🧪", "<img src=x>"].join(" ");
+  const entity = (kind, word, value = null) => ({ kind, offset: text.indexOf(word), length: word.length, value });
+  const entities = [
+    ...formats.map(([kind, , word]) => entity(kind, word)),
+    entity("url", "https://example.test/notes"), entity("email", "workshop@example.test"),
+    entity("text_url", "Open in Telegram", "tg://resolve?domain=synthetic"),
+    entity("text_url", "Blocked target", "javascript:test"),
+    entity("spoiler", "Hidden <proof>"), entity("custom_emoji", "🧪", "115"),
+    { kind: "underline", offset: -1, length: 1, value: null },
+    { kind: "bold", offset: text.indexOf("🧪") + 1, length: 1, value: null },
+  ];
+  await render(createElement(RichText, { text, entities }));
+  const body = document.querySelector(".message-body");
+  for (const [, selector, word] of formats)
+    assert.ok([...body.querySelectorAll(selector)].some(node => node.textContent === word));
+  assert.deepEqual([...body.querySelectorAll("a")].map(anchor => anchor.getAttribute("href")),
+    ["https://example.test/notes", "mailto:workshop@example.test", "tg://resolve?domain=synthetic"]);
+  assert.equal(body.querySelector("img"), null);
+  assert.match(body.textContent, /<img src=x>/);
+  assert.doesNotMatch(body.textContent, /Hidden <proof>/);
+
+  const spoiler = body.querySelector('button[aria-label="Reveal spoiler"]');
+  assert.equal(spoiler.tabIndex, 0);
+  assert.equal(spoiler.type, "button");
+  await act(async () => {
+    spoiler.focus();
+    // Browsers dispatch a click with detail 0 when a focused native button is activated by keyboard.
+    spoiler.dispatchEvent(new window.MouseEvent("click", { detail: 0, bubbles: true }));
+  });
+  assert.equal(document.activeElement, spoiler);
+  assert.equal(spoiler.getAttribute("aria-expanded"), "true");
+  assert.match(body.textContent, /Hidden <proof>/);
+  assert.equal(body.querySelector("proof"), null);
+  await act(async () => spoiler.click());
+
+  const range = document.createRange();
+  range.selectNodeContents(body);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  assert.ok(selection.containsNode(body.querySelector("[data-custom-emoji]"), true));
+  const copy = new window.Event("copy", { bubbles: true, cancelable: true });
+  const copied = new Map();
+  Object.defineProperty(copy, "clipboardData", { value: { setData: (format, data) => copied.set(format, data) } });
+  await act(async () => body.dispatchEvent(copy));
+  assert.equal(copy.defaultPrevented, true);
+  assert.deepEqual([...copied.keys()], ["text/plain"]);
+  assert.match(copied.get("text/plain"), /🧪 <img src=x>/);
+  assert.doesNotMatch(copied.get("text/plain"), /Hidden <proof>/);
 });

@@ -3672,6 +3672,39 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ForwardProvenanceHidesKnownOriginsOutsideTheReaderGrant()
+    {
+        using var fixture = new ArchiveFixture();
+        long visibleChat = fixture.CaptureChangeFeed();
+        var visible = new TelegramPeer(TelegramPeerKind.Channel, 411);
+        var hidden = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var otherKind = new TelegramPeer(TelegramPeerKind.Channel, hidden.Id);
+        var scope = fixture.First.Scope;
+        var authority = fixture.Metadata.ReadTelegramLivePlan(scope)!.Authority;
+        fixture.CommitFixtures([Forward(30, visible, 18), Forward(31, visible, 999), Forward(32, hidden, 18), Forward(33, otherKind, 18)],
+            authority, previousReceipt: 5);
+
+        var reader = fixture.CreateSelectedChatReader(visibleChat);
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var ownerHidden = Read(owner, 32);
+        Assert.IsNotNull(ownerHidden.SourceName);
+        Assert.AreEqual(new ReaderAnchor(fixture.FirstChat, 18), ownerHidden.Anchor);
+        Assert.AreEqual(new ReaderAnchor(visibleChat, 18), Read(reader, 30).Anchor);
+        Assert.AreEqual("Synthetic second chat", Read(reader, 30).SourceName);
+        Assert.AreEqual(new ReaderForward("Synthetic second chat", null), Read(reader, 31));
+        Assert.AreEqual(new ReaderForward(null, null), Read(reader, 32));
+        Assert.AreEqual(new ReaderForward(null, null), Read(reader, 33));
+        fixture.RevokeSelectedChatReader();
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => Read(reader, 30));
+
+        ReaderForward Read(Principal principal, int id) => fixture.Reader.Timeline(principal, scope, visibleChat, new(ReaderTimelinePage.Latest))
+            .Rows.Single(row => row.Anchor.Message == id).Forward!;
+
+        MessageObservation Forward(int id, TelegramPeer origin, int post) => new(visible, id, new(411, id), [(byte)id],
+            new PresentMessage("Synthetic forwarded message", [], Forward: new(origin, post)));
+    }
+
+    [TestMethod]
     public void UnseenArrivalsAreBoundedAndStayScopedToTheReadingPosition()
     {
         using var fixture = new ArchiveFixture();
