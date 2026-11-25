@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { type AnimationItem } from "lottie-web";
 import { type Media } from "./reader-api";
 import { animationBudget, decodeSticker, stickerFormat, wantsAnimation, type AnimationChoice } from "./sticker-animation";
-import { observeMediaVisibility, videoPlayback, type VideoPlaybackFailure } from "./media-playback";
+import { mediaPlayback, observeMediaVisibility, type MediaPlaybackFailure } from "./media-playback";
 
 const stickers = animationBudget(4);
 
@@ -16,8 +16,8 @@ export function StickerPreview({ item, label, source }: { item: Media; label: st
   const [reduced, setReduced] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [visibility, setVisibility] = useState({ onScreen: false, viewed: false });
   const [assetError, setError] = useState(false);
-  const [failure, setFailure] = useState<VideoPlaybackFailure | null>(null);
-  const playback = useMemo(() => videoPlayback(setFailure), []);
+  const [failure, setFailure] = useState<MediaPlaybackFailure | null>(null);
+  const playback = useMemo(() => mediaPlayback(setFailure), []);
   const error = assetError || failure === "unavailable";
   const [animation, setAnimation] = useState<AnimationItem | null>(null);
   const moving = format === "tgs" || format === "video";

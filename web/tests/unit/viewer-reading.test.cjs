@@ -838,14 +838,16 @@ test("Queued audio checks the scoped recording before reusing the media clock", 
   const url = id => `/api/v1/accounts/2/media/${id}?preview=1`;
   const controller = new AbortController();
   let rate = 1.5;
+  let locks = 0;
   const load = (track, signal = controller.signal) =>
-    loadAudioSource(audio, { account: 2, track, grant, signal, rate: () => rate });
+    loadAudioSource(audio, { account: 2, track, grant, signal, rate: () => rate, lock: () => { locks++; } });
   const preview = contentType => new Response(null, { headers: { "Content-Type": contentType } });
-  const responses = [preview("audio/ogg"), new Response(null, { status: 401 }),
-    preview("application/octet-stream"), preview("video/mp4")];
+  const responses = [preview("audio/ogg"),
+    new Response(null, { status: 401, headers: { "X-TeleVault-Media-Client": "unavailable" } }),
+    new Response(null, { status: 401 }), preview("application/octet-stream"), preview("video/mp4")];
   const fetch = t.mock.method(globalThis, "fetch", async () => responses.shift());
 
-  await load(voice);
+  assert.equal(await load(voice), true);
   const [path, options] = fetch.mock.calls[0].arguments;
   assert.equal(path, url(10));
   assert.equal(options.method, "HEAD");
@@ -855,10 +857,14 @@ test("Queued audio checks the scoped recording before reusing the media clock", 
 
   audio.src = "";
   rate = 0.5;
-  await assert.rejects(load(music), { status: 401 });
-  await assert.rejects(load(music));
+  assert.equal(await load(music), false);
+  assert.equal(locks, 0);
+  assert.equal(await load(music), false);
+  assert.equal(locks, 1);
+  assert.equal(await load(music), false);
+  assert.equal(locks, 1);
   assert.deepEqual(audio, { src: "", playbackRate: 1.5 });
-  await load(music);
+  assert.equal(await load(music), true);
   assert.deepEqual(audio, { src: url(12), playbackRate: 0.5 });
 
   let finish;
@@ -866,7 +872,8 @@ test("Queued audio checks the scoped recording before reusing the media clock", 
   const pending = load(voice);
   controller.abort();
   finish(preview("audio/ogg"));
-  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(await pending, false);
+  assert.equal(locks, 1);
   assert.deepEqual(audio, { src: url(12), playbackRate: 0.5 });
 });
 
@@ -1129,9 +1136,9 @@ test("Custom emoji visibility releases its animation slot when the tab is hidden
 });
 
 test("Denied autoplay can be retried, while unsupported and stale video requests are handled separately", async () => {
-  const { videoPlayback } = await logic;
+  const { mediaPlayback } = await logic;
   const reports = [];
-  const playback = videoPlayback(failure => reports.push(failure));
+  const playback = mediaPlayback(failure => reports.push(failure));
   const clip = { paused: true, pause() { this.paused = true; },
     async play() { throw new DOMException("Synthetic autoplay policy", "NotAllowedError"); } };
   await playback.play(clip);

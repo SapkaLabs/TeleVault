@@ -3,7 +3,7 @@ import { type AnimationItem } from "lottie-web";
 import { mediaUrl } from "./media";
 import { type EmojiAsset, type EmojiAssets } from "./reader-api";
 import { animationBudget, decodeSticker } from "./sticker-animation";
-import { observeMediaVisibility, videoPlayback, type VideoPlaybackFailure } from "./media-playback";
+import { mediaPlayback, observeMediaVisibility, type MediaPlaybackFailure } from "./media-playback";
 
 const emojiAnimations = animationBudget(8);
 export type EmojiDisplay = { account: number; assets: EmojiAssets | null | undefined; ready: boolean; still?: boolean };
@@ -12,7 +12,7 @@ function accessibleLabel(label: string) {
   return label === "Custom emoji" ? label : `Custom emoji ${label}`;
 }
 
-export function wantsEmojiAnimation(visible: boolean, reduced: boolean, still: boolean, failure: VideoPlaybackFailure | null = null) {
+export function wantsEmojiAnimation(visible: boolean, reduced: boolean, still: boolean, failure: MediaPlaybackFailure | null = null) {
   return visible && !reduced && !still && failure === null;
 }
 
@@ -45,8 +45,8 @@ function EmojiOriginal({ asset, account, label, still }: {
   const [viewed, setViewed] = useState(false);
   const [ready, setReady] = useState(false);
   const [assetError, setAssetError] = useState(false);
-  const [playbackFailure, setPlaybackFailure] = useState<VideoPlaybackFailure | null>(null);
-  const playback = useMemo(() => videoPlayback(setPlaybackFailure), []);
+  const [playbackFailure, setPlaybackFailure] = useState<MediaPlaybackFailure | null>(null);
+  const playback = useMemo(() => mediaPlayback(setPlaybackFailure), []);
   const [reduced, setReduced] = useState(true);
   const [player, setPlayer] = useState<AnimationItem | null>(null);
   const moving = asset.format !== "image";

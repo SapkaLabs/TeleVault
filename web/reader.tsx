@@ -349,7 +349,7 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
   const workspaceClass = viewer ? "archive viewer-shell" : "archive workspace-shell";
   return <main className={workspaceClass} data-theme={preferences?.theme ?? "system"}
     data-chat-open={viewer && (route.chat !== null || route.statistics || route.changes) && account !== undefined} data-search-open={viewer && route.search !== null}>
-    <ArchiveAudio account={account?.id ?? null} grant={grant} ready={mediaReady}>
+    <ArchiveAudio account={account?.id ?? null} grant={grant} ready={mediaReady} lock={lock}>
     <header className="masthead">
       <div className="masthead-brand">
         <span className="brand-icon" aria-hidden="true">TV</span><span className="wordmark">TeleVault</span>

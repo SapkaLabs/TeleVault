@@ -74,5 +74,6 @@ async function authorize(event, target) {
 }
 
 function denied() {
-  return new Response(null, { status: 401, headers: { "Cache-Control": "no-store" } });
+  return new Response(null, { status: 401,
+    headers: { "Cache-Control": "no-store", "X-TeleVault-Media-Client": "unavailable" } });
 }

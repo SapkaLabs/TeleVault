@@ -1,6 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { mediaUrl } from "./media";
-import { auth, request, type BrowserGrant, type ChatScope } from "./protocol";
+import { auth, HttpError, request, type BrowserGrant, type ChatScope } from "./protocol";
+import { mediaPlayback } from "./media-playback";
 import { type Media } from "./reader-api";
 
 type Account = ChatScope["account"];
@@ -48,15 +49,21 @@ export function stopAudio(audio: Pick<HTMLAudioElement, "pause" | "removeAttribu
   audio.load();
 }
 
-export async function loadAudioSource(audio: Pick<HTMLAudioElement, "src" | "playbackRate">, { account, track, grant, signal, rate }: {
-  account: Account; track: Track; grant: BrowserGrant; signal: AbortSignal; rate: () => number;
+export async function loadAudioSource(audio: Pick<HTMLAudioElement, "src" | "playbackRate">, { account, track, grant, signal, rate, lock }: {
+  account: Account; track: Track; grant: BrowserGrant; signal: AbortSignal; rate: () => number; lock: () => void;
 }) {
   const url = mediaUrl(account, track.id, true);
-  const response = await request(url, { method: "HEAD", headers: auth(grant), signal });
-  signal.throwIfAborted();
-  if (!isAudioPreview(track.kind, response.headers.get("Content-Type"))) throw new Error("Recording preview is unavailable.");
+  try {
+    const response = await request(url, { method: "HEAD", headers: auth(grant), signal });
+    if (signal.aborted || !isAudioPreview(track.kind, response.headers.get("Content-Type"))) return false;
+  } catch (failure) {
+    if (!signal.aborted && failure instanceof HttpError && failure.status === 401 &&
+      failure.response?.headers.get("X-TeleVault-Media-Client") !== "unavailable") lock();
+    return false;
+  }
   audio.src = url;
   audio.playbackRate = rate();
+  return true;
 }
 
 const rates = [0.5, 1, 1.5, 2];
@@ -65,8 +72,8 @@ export function chooseAudioRate(speeds: AudioRates, kind: AudioKind, speed: numb
   return rates.includes(speed) ? { ...speeds, [kind]: speed } : speeds;
 }
 
-export function ArchiveAudio({ account, grant, ready, children }: {
-  account: Account | null; grant: BrowserGrant; ready: boolean; children: ReactNode;
+export function ArchiveAudio({ account, grant, ready, lock, children }: {
+  account: Account | null; grant: BrowserGrant; ready: boolean; lock: () => void; children: ReactNode;
 }) {
   const [queue, setQueue] = useState<Queue | null>(null);
   const [launch, setLaunch] = useState(0);
@@ -89,7 +96,7 @@ export function ArchiveAudio({ account, grant, ready, children }: {
   const track = active?.tracks[active.index];
   return <commands.Provider value={value}>
     {children}
-    {active && track && <Player track={track} account={active.account} grant={active.grant} launch={launch} speed={speeds[track.kind]}
+    {active && track && <Player track={track} account={active.account} grant={active.grant} launch={launch} speed={speeds[track.kind]} lock={lock}
       previous={active.index > 0} next={active.index < active.tracks.length - 1}
       changeSpeed={speed => setSpeeds(current => chooseAudioRate(current, track.kind, speed))}
       move={by => setQueue(current => current && advanceAudio(current, by))} close={() => setQueue(null)} />}
@@ -103,9 +110,9 @@ function timeLabel(seconds: number) {
 
 type SourceStatus = "loading" | "ready" | "needs-play" | "unavailable";
 
-function Player({ track, account, grant, launch, speed, previous, next, move, changeSpeed, close }: {
+function Player({ track, account, grant, launch, speed, previous, next, move, changeSpeed, close, lock }: {
   track: Track; account: Account; grant: BrowserGrant; launch: number; speed: number; previous: boolean; next: boolean;
-  move: (by: -1 | 1) => void; changeSpeed: (speed: number) => void; close: () => void;
+  move: (by: -1 | 1) => void; changeSpeed: (speed: number) => void; close: () => void; lock: () => void;
 }) {
   const element = useRef<HTMLAudioElement>(null);
   const lifetime = useRef<AbortController | null>(null);
@@ -114,12 +121,15 @@ function Player({ track, account, grant, launch, speed, previous, next, move, ch
   const [playing, setPlaying] = useState(false);
   const [status, setStatus] = useState<SourceStatus>("loading");
 
-  function play(audio: HTMLAudioElement, signal: AbortSignal) {
-    setStatus("ready");
-    void audio.play().catch((error: unknown) => {
-      if (!signal.aborted && !(error instanceof DOMException && error.name === "AbortError")) setStatus("needs-play");
-    });
-  }
+  const [playback] = useState(() => mediaPlayback(failure => {
+    if (failure === "unavailable" && element.current) {
+      lifetime.current?.abort();
+      stopAudio(element.current);
+      setPlaying(false);
+      setPosition({ time: 0, duration: 0 });
+    }
+    setStatus(failure === "blocked" ? "needs-play" : failure === "unavailable" ? "unavailable" : "ready");
+  }));
 
   useLayoutEffect(() => {
     rate.current = speed;
@@ -135,16 +145,17 @@ function Player({ track, account, grant, launch, speed, previous, next, move, ch
     setPosition({ time: 0, duration: 0 });
     setPlaying(false);
     setStatus("loading");
-    void loadAudioSource(audio, { account, track, grant, signal, rate: () => rate.current }).then(() => {
-      if (!signal.aborted) play(audio, signal);
-    }).catch(() => {
-      if (!signal.aborted) setStatus("unavailable");
+    void loadAudioSource(audio, { account, track, grant, signal, rate: () => rate.current, lock }).then(ready => {
+      if (signal.aborted) return;
+      setStatus(ready ? "ready" : "unavailable");
+      if (ready) void playback.play(audio);
     });
     return () => {
       controller.abort();
+      playback.stop();
       stopAudio(audio);
     };
-  }, [account, grant, launch, track]);
+  }, [account, grant, launch, track, lock, playback]);
 
   function update(audio: HTMLAudioElement) {
     if (Number.isFinite(audio.duration)) setPosition({ time: audio.currentTime, duration: audio.duration });
@@ -165,11 +176,16 @@ function Player({ track, account, grant, launch, speed, previous, next, move, ch
     </div>
     <audio ref={element} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
       onTimeUpdate={event => update(event.currentTarget)} onDurationChange={event => update(event.currentTarget)}
-      onEnded={() => { setPlaying(false); if (next) move(1); }}
+      onEnded={event => {
+        if (!event.currentTarget.ended || lifetime.current?.signal.aborted !== false) return;
+        setPlaying(false);
+        if (next) move(1);
+      }}
       onError={event => {
         const audio = event.currentTarget;
         if (!audio.error || !audio.getAttribute("src")) return;
         lifetime.current?.abort();
+        playback.stop();
         stopAudio(audio);
         setPlaying(false);
         setPosition({ time: 0, duration: 0 });
@@ -192,8 +208,8 @@ function Player({ track, account, grant, launch, speed, previous, next, move, ch
         const audio = element.current;
         const signal = lifetime.current?.signal;
         if (!canPlay || !audio || !signal || signal.aborted) return;
-        if (audio.paused) play(audio, signal);
-        else audio.pause();
+        if (audio.paused) void playback.play(audio);
+        else playback.stop(audio);
       }}>{playing ? "Pause" : "Play"}</button>
       <button type="button" className="quiet" aria-disabled={!next} onClick={() => move(1)}>Next</button>
       <label className="archive-audio-speed">{kind} {speedSelect}</label>

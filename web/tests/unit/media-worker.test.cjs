@@ -103,7 +103,9 @@ test("Unknown routes, other origins, and missing tab grants cannot use the media
     assert.equal(service.network.length, 0);
   }
   const locked = worker(origin + "/2/91", null);
-  assert.equal((await locked.request()).status, 401);
+  const missingGrant = await locked.request();
+  assert.equal(missingGrant.status, 401);
+  assert.equal(missingGrant.headers.get("X-TeleVault-Media-Client"), "unavailable");
   assert.equal(locked.network.length, 0);
   const service = worker(origin + "/2/91");
   assert.equal((await service.request(media, "")).status, 401);

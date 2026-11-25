@@ -18,10 +18,10 @@ export function observeMediaVisibility(frame: Element, changed: (visible: boolea
   };
 }
 
-type Clip = Pick<HTMLVideoElement, "paused" | "play" | "pause">;
-export type VideoPlaybackFailure = "blocked" | "unavailable";
+type Clip = Pick<HTMLMediaElement, "paused" | "play" | "pause">;
+export type MediaPlaybackFailure = "blocked" | "unavailable";
 
-export function videoPlayback(report: (failure: VideoPlaybackFailure | null) => void) {
+export function mediaPlayback(report: (failure: MediaPlaybackFailure | null) => void) {
   let generation = 0;
   let pending: Clip | null = null;
   return {
@@ -29,7 +29,7 @@ export function videoPlayback(report: (failure: VideoPlaybackFailure | null) => 
       if (pending === clip || !clip.paused) return;
       const requested = ++generation;
       pending = clip;
-      let outcome: VideoPlaybackFailure | null | undefined = null;
+      let outcome: MediaPlaybackFailure | null | undefined = null;
       try { await clip.play(); }
       catch (failure) {
         const name = failure instanceof DOMException ? failure.name : undefined;

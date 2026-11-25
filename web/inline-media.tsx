@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { type Media } from "./reader-api";
-import { observeMediaVisibility, videoPlayback, type VideoPlaybackFailure } from "./media-playback";
+import { mediaPlayback, observeMediaVisibility, type MediaPlaybackFailure } from "./media-playback";
 
 export function previewSize(width: number | null | undefined, height: number | null | undefined) {
   return width && height && width > 0 && height > 0
@@ -66,8 +66,8 @@ export function InlineMedia({ item, label, source }: { item: Media; label: strin
   const [motion, updateMotion] = useReducer(updateInlineMotion, initialInlineMotion);
   const [reduced, setReduced] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [error, setError] = useState(false);
-  const [failure, setFailure] = useState<VideoPlaybackFailure | null>(null);
-  const playback = useMemo(() => videoPlayback(setFailure), []);
+  const [failure, setFailure] = useState<MediaPlaybackFailure | null>(null);
+  const playback = useMemo(() => mediaPlayback(setFailure), []);
   const round = item.kind === "round_video";
   const animation = round || item.preview === "image/gif" || item.kind === "animation" || item.kind === "sticker" && item.preview === "image/webp";
   useEffect(() => {
