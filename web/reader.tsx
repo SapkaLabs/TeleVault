@@ -19,7 +19,7 @@ import { fitPanes, overlayDetailsWidth, paneLimits, readPaneWidths, savePaneWidt
 import { DisplayTimeProvider, useDisplayTime } from "./display-time";
 import { peerKind } from "./timeline-groups";
 import { ChangedMessageMenuLinks, ChangedMessages } from "./changed-messages";
-import { ActionMenu } from "./action-menu";
+import { ActionMenu, MenuCommand } from "./action-menu";
 import { ArchiveStatistics } from "./archive-statistics";
 import { ArchiveAudio } from "./archive-audio";
 import { ArchiveChanges } from "./archive-changes";
@@ -351,16 +351,18 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
             : <CaptureStatus account={account} />)}
         {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetry(value => value + 1)}>Refresh archive</button>}
         <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
-        {viewer && account ? <ActionMenu label="Viewer menu" description="Local administrator · Original downloads allowed">
+        {viewer && account ? <ActionMenu label="Viewer menu" description={`Local administrator · ${{
+          ready: "Original downloads allowed", connecting: "Preparing downloads", unavailable: "Downloads unavailable in this tab",
+        }[mediaClient]}`}>
           <Follow to={changeFeedPath(account.id)} navigate={navigate} menu>What changed</Follow>
-          <button type="button" role="menuitem" onClick={event => openSettings("wallpaper", event.currentTarget)}>Themes and wallpaper</button>
-          <button type="button" role="menuitem" onClick={event => openSettings("notifications", event.currentTarget)}>Notifications</button>
+          <MenuCommand opensDialog onClick={event => openSettings("wallpaper", event.currentTarget)}>Themes and wallpaper</MenuCommand>
+          <MenuCommand opensDialog onClick={event => openSettings("notifications", event.currentTarget)}>Notifications</MenuCommand>
           <Follow to="/" navigate={navigate} menu>Dashboard</Follow>
           {!statisticsPreference.hide_menu && <Follow to={viewerPath(account.id) + "?view=statistics"} navigate={navigate} menu>Statistics</Follow>}
           <Follow to={dashboardPath(account.id)} navigate={navigate} menu>Archive status</Follow>
           <Follow to="/configuration/telegram-accounts" navigate={navigate} menu>Configuration</Follow>
           <Follow to="/profile" navigate={navigate} menu>Profile</Follow>
-          <button type="button" role="menuitem" onClick={() => void lockTab()}>Sign out</button>
+          <MenuCommand onClick={() => void lockTab()}>Sign out</MenuCommand>
         </ActionMenu> : <>
           <Follow to="/profile" navigate={navigate} className="quiet">Profile</Follow>
           <button className="quiet" onClick={() => void lockTab()}>Sign out</button>
@@ -675,17 +677,17 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
             <Follow to={changeFeedPath(account, scope.chat, folder)} navigate={navigate} menu>What changed in this chat</Follow>
             <ChangedMessageMenuLinks scope={scope} back={conversationPath} grant={grant} navigate={navigate} lock={lock} sequence={tick} />
             {!hideStatistics && <Follow to={viewerQuery("view=statistics")} navigate={navigate} menu>Chat statistics</Follow>}
-            <button type="button" role="menuitem" onClick={event => {
+            <MenuCommand opensDialog onClick={event => {
               const item = event.currentTarget;
               const trigger = item.closest(".action-menu")?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']") ?? item;
               setExportChat({ chat: scope.chat, trigger });
-            }}>Export chat</button>
-            <button type="button" role="menuitem" onClick={() => setExpandedTranscripts(current => {
+            }}>Export chat</MenuCommand>
+            <MenuCommand onClick={() => setExpandedTranscripts(current => {
               const next = new Set(current);
               if (next.has(scope.chat)) next.delete(scope.chat);
               else next.add(scope.chat);
               return next;
-            })}>{expandTranscripts ? "Collapse all transcripts" : "Expand all transcripts"}</button>
+            })}>{expandTranscripts ? "Collapse all transcripts" : "Expand all transcripts"}</MenuCommand>
           </ActionMenu>
         </div>
         {mediaUnavailable && <p className="note replay-notice" role="status">

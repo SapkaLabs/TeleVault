@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEventHandler, type ReactNode } from "react";
 import { viewerKey } from "./viewer-keys";
 
 const enabledMenuItem = "[role='menuitem']:not(:disabled):not([aria-disabled='true'])";
@@ -15,6 +15,34 @@ export function menuKey(key: string, current: number, count: number) {
   }
 }
 
+export function handleActionMenuKey(event: KeyboardEvent<HTMLDivElement>, panel: HTMLDivElement | null, dismiss: () => void) {
+  if (!panel || !viewerKey(event, event.key === "Tab")) return;
+  const { key } = event;
+  if (key === "Tab" && !event.shiftKey) return;
+  const items = Array.from(panel.querySelectorAll<HTMLElement>(enabledMenuItem));
+  const current = items.findIndex(item => item === panel.ownerDocument.activeElement);
+  if (key === "Tab" && current < 0) return;
+  const link = key === " " && items[current]?.matches("a[href]") ? items[current] : null;
+  const action = key === "Tab" ? { kind: "close" } as const : menuKey(key, current, items.length);
+  if (!action && !link) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (link) link.click();
+  else if (action?.kind === "close") dismiss();
+  else if (action?.kind === "focus") items[action.index]?.focus();
+}
+
+export function handleActionMenuBlur(event: FocusEvent<HTMLDivElement>, close: () => void) {
+  if (!event.currentTarget.contains(event.relatedTarget)) close();
+}
+
+export function MenuCommand({ children, onClick, opensDialog }: {
+  children: ReactNode; onClick: MouseEventHandler<HTMLButtonElement>; opensDialog?: boolean;
+}) {
+  return <button type="button" role="menuitem" tabIndex={-1} aria-haspopup={opensDialog ? "dialog" : undefined}
+    onClick={onClick}>{children}</button>;
+}
+
 export function ActionMenu({ label, children, description }: { label: string; children: ReactNode; description?: string }) {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -22,6 +50,8 @@ export function ActionMenu({ label, children, description }: { label: string; ch
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const focusLast = useRef(false);
+  const triggerId = `${id}-trigger`;
+  const descriptionId = `${id}-description`;
 
   function closeAndRestoreFocus() {
     setOpen(false);
@@ -29,45 +59,46 @@ export function ActionMenu({ label, children, description }: { label: string; ch
   }
 
   useEffect(() => {
-    if (!open) return;
+    const document = root.current?.ownerDocument;
+    if (!open || !document) return;
     const dismiss = (event: PointerEvent) => {
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
     };
     document.addEventListener("pointerdown", dismiss);
-    const items = panel.current?.querySelectorAll<HTMLElement>(enabledMenuItem);
-    if (items?.length) items[focusLast.current ? items.length - 1 : 0]?.focus();
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!open) return;
+    const items = panel.current?.querySelectorAll<HTMLElement>(enabledMenuItem);
+    if (items?.length) items[focusLast.current ? items.length - 1 : 0]?.focus();
+  }, [open]);
+
   return <div ref={root} className="action-menu" onBlur={event => {
-    if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) setOpen(false);
+    if (open) handleActionMenuBlur(event, () => setOpen(false));
   }} onKeyDown={event => {
-    if (!open || !viewerKey(event)) return;
-    const items = Array.from(panel.current?.querySelectorAll<HTMLElement>(enabledMenuItem) ?? []);
-    const action = menuKey(event.key, items.findIndex(item => item === document.activeElement), items.length);
-    if (action === null) return;
-    event.preventDefault();
-    if (action.kind === "close") {
-      event.stopPropagation();
-      closeAndRestoreFocus();
-    } else items[action.index]?.focus();
+    if (open) handleActionMenuKey(event, panel.current, closeAndRestoreFocus);
   }}>
-    <button ref={button} className="quiet" type="button" aria-haspopup="menu" aria-expanded={open}
+    <button id={triggerId} ref={button} className="quiet" type="button" aria-haspopup="menu" aria-expanded={open}
       data-route-focus={label} aria-controls={open ? id : undefined}
       onClick={() => { focusLast.current = false; setOpen(value => !value); }} onKeyDown={event => {
         if (!open && viewerKey(event) && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
           event.preventDefault();
+          event.stopPropagation();
           focusLast.current = event.key === "ArrowUp";
           setOpen(true);
         }
       }}>{label}</button>
     {open && <>
-      <div className="action-menu-backdrop" aria-hidden="true" onClick={closeAndRestoreFocus} />
-      <div className="action-menu-panel" id={id} role="menu" ref={panel} aria-label={label} onClick={event => {
-        if (event.target instanceof Element && event.target.closest(enabledMenuItem)) closeAndRestoreFocus();
-      }}>
-        {description && <p className="note">{description}</p>}
-        {children}
+      <div className="action-menu-backdrop" aria-hidden="true" onPointerDown={event => event.preventDefault()} onClick={closeAndRestoreFocus} />
+      <div className="action-menu-panel">
+        {description && <p className="note" id={descriptionId}>{description}</p>}
+        <div className="action-menu-items" id={id} role="menu" ref={panel} aria-labelledby={triggerId}
+          aria-describedby={description ? descriptionId : undefined} onClick={event => {
+            if (event.target instanceof Element && event.target.closest(enabledMenuItem)) closeAndRestoreFocus();
+          }}>
+          {children}
+        </div>
       </div>
     </>}
   </div>;

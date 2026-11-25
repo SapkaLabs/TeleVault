@@ -48,7 +48,8 @@ const logic = build({
       export * from "./detail-recovery";
       export { viewerVersionChanged } from "./viewer-version";
       export * from "./custom-emoji";
-      export { menuKey } from "./action-menu";
+      export { handleActionMenuBlur, handleActionMenuKey, menuKey, MenuCommand } from "./action-menu";
+      export { Follow } from "./dashboard";
       export * from "./viewer-keys";
     `,
     resolveDir: path.join(__dirname, "../.."),
@@ -1258,6 +1259,47 @@ test("Viewer menu navigation wraps, closes on Escape, and leaves Tab and activat
   assert.deepEqual(menuKey("End", 0, 3), { kind: "focus", index: 2 });
   assert.deepEqual(menuKey("Escape", -1, 0), { kind: "close" });
   for (const key of ["Enter", "Tab", "ArrowLeft", "a"]) assert.equal(menuKey(key, 1, 3), null);
+});
+
+test("Viewer menu items use arrow focus, exit on Tab, and activate links with Space", async () => {
+  const { Follow, MenuCommand, handleActionMenuKey, handleActionMenuBlur } = await logic;
+  const action = renderToStaticMarkup(createElement(MenuCommand, { opensDialog: true, onClick() {} }, "Export chat"));
+  assert.match(action, /role="menuitem"[^>]*tabindex="-1"[^>]*aria-haspopup="dialog"/);
+  const link = renderToStaticMarkup(createElement(Follow, { to: "/2/91?view=changes", menu: true, navigate() {} }, "What changed"));
+  assert.match(link, /href="\/2\/91\?view=changes"[^>]*role="menuitem"[^>]*tabindex="-1"/);
+  const outside = renderToStaticMarkup(createElement(Follow, { to: "/", navigate() {} }, "Dashboard"));
+  assert.doesNotMatch(outside, /role="menuitem"|tabindex/);
+
+  const calls = [];
+  const page = { activeElement: null };
+  const item = (name, isLink) => ({ matches: selector => isLink && selector === "a[href]",
+    focus() { page.activeElement = this; calls.push(name); }, click() { calls.push(`activate ${name}`); } });
+  const items = [item("first", true), item("last", false)];
+  const panel = { ownerDocument: page, querySelectorAll: () => items };
+  const opener = { focus: () => calls.push("opener") };
+  const dismiss = () => { calls.push("dismiss"); opener.focus(); };
+  const key = (value, focused, options = {}) => {
+    page.activeElement = focused;
+    const event = { key: value, nativeEvent: { isComposing: false }, defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }, ...options };
+    handleActionMenuKey(event, panel, dismiss);
+    return event;
+  };
+  assert.equal(key("ArrowDown", items[1]).defaultPrevented, true);
+  assert.equal(key(" ", items[0]).defaultPrevented, true);
+  assert.equal(key(" ", items[1]).defaultPrevented, false);
+  assert.equal(key("Enter", items[1]).defaultPrevented, false);
+  assert.equal(key("Tab", items[0]).defaultPrevented, false);
+  const root = { contains: target => target === opener || items.includes(target) };
+  const blur = target => handleActionMenuBlur({ currentTarget: root, relatedTarget: target }, () => calls.push("close without moving focus"));
+  blur(items[1]);
+  blur({});
+  blur(null);
+  assert.equal(key("Tab", items[1], { shiftKey: true }).defaultPrevented, true);
+  assert.equal(key("Escape", items[0]).stopped, true);
+  assert.equal(key("ArrowDown", items[0], { altKey: true }).defaultPrevented, false);
+  assert.deepEqual(calls, ["first", "activate first", "close without moving focus", "close without moving focus",
+    "dismiss", "opener", "dismiss", "opener"]);
 });
 
 test("Viewer touch layout uses one pane and bounded bottom sheets on narrow and short landscape screens", () => {

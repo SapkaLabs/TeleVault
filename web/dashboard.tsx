@@ -31,7 +31,7 @@ export function Follow({ to, navigate, children, className, current, focusKey, m
     event.preventDefault();
     navigate(to);
   }
-  return <a href={to} onClick={follow} role={menu ? "menuitem" : undefined}
+  return <a href={to} onClick={follow} role={menu ? "menuitem" : undefined} tabIndex={menu ? -1 : undefined}
     className={className} aria-current={current ? "page" : undefined}
     data-route-focus={focusKey}>{children}</a>;
 }

@@ -486,6 +486,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
   border: 1px solid var(--line); border-radius: .65rem; background: var(--paper); box-shadow: 0 .35rem 1.4rem #15142533; }
 .conversation-toolbar .action-menu-panel { inset-inline: 0 auto; }
 .action-menu-panel > .note { padding: .55rem .65rem; max-width: 17rem; }
+.action-menu-items { display: grid; gap: .2rem; }
 .archive .action-menu-panel [role="menuitem"] { display: flex; align-items: center; width: 100%; min-height: 2.45rem;
   padding: .45rem .65rem; color: var(--ink); background: transparent; border: 0; border-radius: .4rem; text-align: start; text-decoration: none; }
 .archive .action-menu-panel [role="menuitem"]:is(:hover, :focus-visible) { background: var(--selection); }
