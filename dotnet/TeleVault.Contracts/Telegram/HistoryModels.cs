@@ -6,7 +6,7 @@ namespace TeleVault.Worker.Telegram;
 internal sealed record TelegramHistoryRequest(TelegramPeer Peer, int Before, int UpperBound);
 
 internal sealed record TelegramHistoryPage(TelegramHistoryRequest Request, int NextBefore, int UpperBound,
-    ImmutableArray<CaptureInput> Inputs, CapturedPeerProfile? Profile = null);
+    ImmutableArray<CaptureInput> Inputs, CapturedPeerProfile? Profile = null, ImmutableArray<CapturedForumTopic> Topics = default);
 
 internal static class TelegramHistoryLimits
 {

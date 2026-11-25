@@ -18,7 +18,7 @@ internal sealed record LiveCaptureBatch(
     ImmutableArray<CaptureInput> Inputs,
     CaptureCoverage? Coverage = null)
 {
-    private const int MaxInputs = 4096;
+    internal const int MaxInputs = 4096;
     private const int MaxProtectedBytes = 16 * 1024 * 1024;
     private const int MaxPositionBytes = 2 * 1024 * 1024;
 

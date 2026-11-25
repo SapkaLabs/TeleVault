@@ -1175,6 +1175,23 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void ForumHistoryAddsUnknownMetadataAndPreservesLiveTitlesAndPins()
+    {
+        using var fixture = new ArchiveFixture();
+        long chat = fixture.CaptureForum(historyCatalog: true);
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var list = fixture.Reader.Forum(owner, fixture.First.Scope, chat);
+
+        var pinned = list.Topics.Single(topic => topic.Id == 71);
+        Assert.AreEqual("Proofs", pinned.Title);
+        Assert.IsTrue(pinned.Pinned);
+        var recovered = list.Topics.Single(topic => topic.Id == 73);
+        Assert.AreEqual("Retained notes", recovered.Title);
+        Assert.IsTrue(recovered.Closed);
+        Assert.AreEqual(1, recovered.Messages);
+    }
+
+    [TestMethod]
     public void PinnedMessagesKeepCurrentStateAndPageOlderScopedAnchors()
     {
         using var fixture = new ArchiveFixture();
@@ -2040,13 +2057,14 @@ public sealed class ApplicationIsolationTests
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(Second, 1, Guid.NewGuid(), null, [other])));
         }
 
-        internal long CaptureForum()
+        internal long CaptureForum(bool historyCatalog = false)
         {
             var channel = new TelegramPeer(TelegramPeerKind.Channel, 411);
             Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First, [new(channel, "Synthetic forum", Forum: true)]));
             var catalog = _archive.ReadTelegramCatalog(First.Scope, 0, "forum");
             long chat = catalog.Chats.Single().Id;
-            Assert.IsNotNull(_archive.TrySetTelegramSelection(First.Scope, catalog.Revisions.Desired, [new(chat, true)]));
+            TelegramSelectionEdit[] selection = historyCatalog ? [new(FirstChat, false), new(chat, true)] : [new(chat, true)];
+            Assert.IsNotNull(_archive.TrySetTelegramSelection(First.Scope, catalog.Revisions.Desired, selection));
             var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
             long march2 = DashboardTime.AddDays(-2).ToUnixTimeSeconds();
             long march3 = DashboardTime.AddDays(-1).ToUnixTimeSeconds();
@@ -2059,6 +2077,14 @@ public sealed class ApplicationIsolationTests
                  Post(21, 72, march3), Post(22, 73, march3)])));
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority, 2, Guid.NewGuid(), null,
                 [new MessageObservation(channel, 19, new(411, 23), [90], new DeletedMessage())])));
+            if (historyCatalog)
+            {
+                var history = _archive.TryClaimTelegramHistory(authority);
+                Assert.IsNotNull(history);
+                Assert.AreEqual(channel, history.Request.Peer);
+                Assert.IsTrue(_archive.TryCommitTelegramHistory(history, new(history.Request, 0, 0, [], Topics:
+                    [new(71, "Stale title", Pinned: false), new(73, "Retained notes", Closed: true)])));
+            }
             return chat;
         }
 

@@ -38,6 +38,59 @@ public sealed class TelegramDifferenceTests
     }
 
     [TestMethod]
+    public async Task ForumCatalogFollowsShortPagesAndStopsWhenTelegramRepeatsACursor()
+    {
+        var peer = new PeerChannel { channel_id = Channel.Id };
+        var other = new PeerChannel { channel_id = Channel.Id + 1 };
+        var general = new ForumTopic { id = 1, top_message = 120, date = Start, title = "General", peer = peer };
+        var proofs = new ForumTopic
+        {
+            id = 71, top_message = 119, date = Start.AddHours(2), title = "Proofs", peer = peer,
+            flags = ForumTopic.Flags.closed | ForumTopic.Flags.pinned,
+        };
+        var activity = Start.AddHours(5);
+        var pages = new[]
+        {
+            new Messages_ForumTopics { count = 5, topics = [general], messages = [new Message { id = 120, peer_id = peer, date = activity }] },
+            new Messages_ForumTopics { count = 5, topics = [general, proofs, new ForumTopic { id = 99, peer = other }], messages = [],
+                flags = Messages_ForumTopics.Flags.order_by_create_date },
+        };
+        var requested = new List<TelegramForumCatalog.Cursor>();
+
+        var result = await TelegramForumCatalog.ReadAsync(Channel, cursor =>
+        {
+            requested.Add(cursor);
+            return Task.FromResult(pages[Math.Min(requested.Count - 1, 1)]);
+        });
+
+        CollectionAssert.AreEqual(new TelegramForumCatalog.Cursor[] { default, new(activity, 120, 1), new(proofs.date, 119, 71) },
+            requested.ToArray());
+        var topics = result.Cast<ForumTopicObservation>().ToArray();
+        CollectionAssert.AreEqual(new[] { 1, 71 }, topics.Select(item => item.Topic.Id).ToArray());
+        Assert.IsTrue(topics.All(item => item.Peer == Channel));
+        Assert.AreEqual("Proofs", topics[1].Topic.Title);
+        Assert.AreEqual(true, topics[1].Topic.Closed);
+        Assert.AreEqual(true, topics[1].Topic.Pinned);
+    }
+
+    [TestMethod]
+    public async Task ForumCatalogKeepsCapturedPagesWhenSourceMetadataBecomesUnavailable()
+    {
+        var topic = new ForumTopic { id = 71, top_message = 119, date = Start, title = "Proofs" };
+        var first = new Messages_ForumTopics { count = 2, topics = [topic], messages = [],
+            flags = Messages_ForumTopics.Flags.order_by_create_date };
+        var unavailable = new TelegramCaptureUnavailableException(new DateTimeOffset(Start));
+        var flood = new TelegramCaptureUnavailableException(new DateTimeOffset(Start), floodWait: true);
+
+        var result = await TelegramForumCatalog.ReadAsync(Channel, cursor => cursor.TopicId == 0
+            ? Task.FromResult(first) : Task.FromException<Messages_ForumTopics>(unavailable));
+
+        Assert.AreEqual(71, ((ForumTopicObservation)result.Single()).Topic.Id);
+        await Assert.ThrowsExactlyAsync<TelegramCaptureUnavailableException>(() => TelegramForumCatalog.ReadAsync(Channel,
+            cursor => cursor.TopicId == 0 ? Task.FromResult(first) : Task.FromException<Messages_ForumTopics>(flood)));
+    }
+
+    [TestMethod]
     public void PinUpdatesKeepTheSourcePeerAndDistinguishUnpinsFromPinnedMessageFlags()
     {
         var peer = new PeerChat { chat_id = 30 };
@@ -262,6 +315,23 @@ public sealed class TelegramDifferenceTests
         var finished = history.Map(next, new Messages_ChannelMessages { messages = [] });
         Assert.AreEqual(0, finished.NextBefore);
         Assert.AreEqual(first.UpperBound, finished.UpperBound);
+    }
+
+    [TestMethod]
+    public void ForumHistoryMapsOnlyTopicMetadataForTheRequestedChat()
+    {
+        var channel = new PeerChannel { channel_id = Channel.Id };
+        var page = new TelegramHistory(Mapper).Map(new TelegramHistoryRequest(Channel, Before: 15, UpperBound: 20),
+            new Messages_ChannelMessages
+            {
+                messages = [MakeMessage("Synthetic older proof", 10, channel)],
+                topics = [new ForumTopic { id = 71, peer = channel, title = "Proofs", flags = ForumTopic.Flags.short_ },
+                    new ForumTopic { id = 72, peer = new PeerChannel { channel_id = Channel.Id + 1 } }],
+            });
+
+        Assert.AreEqual(10, page.NextBefore);
+        Assert.AreEqual(10, ((MessageObservation)page.Inputs.Single()).MessageId);
+        Assert.AreEqual(new CapturedForumTopic(71, "Proofs", IconColor: 0, Emoji: 0, Closed: false), page.Topics.Single());
     }
 
     private static Message MakeMessage(string body, int id, Peer peer) => new() { id = id, peer_id = peer, message = body, date = Start };

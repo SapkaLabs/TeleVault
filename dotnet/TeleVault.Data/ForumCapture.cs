@@ -11,8 +11,10 @@ internal sealed class ForumCapture(ArchiveDbContext db, AccountArchive scope, Ca
         switch (input)
         {
             case ForumTopicObservation catalog:
-                peer.TelegramForum = true;
-                return Save(peer.Id, catalog.Topic, authoritative: true);
+                bool live = batch.Origin == ReaderProvenance.Live;
+                if (live || peer.TelegramForum is null)
+                    peer.TelegramForum = true;
+                return Save(peer.Id, catalog.Topic, authoritative: live);
             case ForumPinOrder order:
                 peer.TelegramForum = true;
                 var pinned = order.Pinned.ToHashSet();
