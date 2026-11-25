@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using TeleVault.Worker.Storage;
@@ -6,6 +7,8 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
+    private const string ChatPhotoChangeDetail = "{\"kind\":\"service\",\"event\":\"photo_changed\"";
+
     public DetailRecoveryReport? ReadDetailRecovery(AccountArchive scope, long chat) => _database.Read(db =>
     {
         RequireChat(db, scope, chat);
@@ -30,6 +33,7 @@ internal sealed partial class ArchiveOperations
                 return RecoveryReport(db, scope, prior);
 
             var media = db.InAccount<MediaRevision>(scope);
+            var photos = LocatedPhotos(db, scope);
             // Use the archive serializer's field names to narrow candidates in SQLite.
             // The source response is compared with typed captured details before anything is saved.
             var messages = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer.Id && !row.Observation.Deleted)
@@ -44,7 +48,8 @@ internal sealed partial class ArchiveOperations
                              row.Observation.Detail.Contains("\"address\":null") && !row.Observation.Detail.Contains("\"venue\":null")) ||
                         row.Observation.Detail.StartsWith("{\"kind\":\"contact\"") &&
                             (row.Observation.Detail.Contains("\"phone\":null") ||
-                             row.Observation.Detail.Contains("\"first\":null") && row.Observation.Detail.Contains("\"last\":null"))));
+                             row.Observation.Detail.Contains("\"first\":null") && row.Observation.Detail.Contains("\"last\":null")) ||
+                        row.Observation.Detail.StartsWith(ChatPhotoChangeDetail) && !photos.Any(item => item.ObservationId == row.ObservationId)));
             if (selection.Before is { } before)
                 messages = messages.Where(row => row.SourceId < new SourceMessageId(before));
 
@@ -114,10 +119,16 @@ internal sealed partial class ArchiveOperations
             row.State is not PresentMessage || !ids.Contains(row.MessageId)) ||
             observations.Select(row => row.MessageId).Distinct().Count() != observations.Count)
             throw new InvalidDataException("Unexpected Telegram detail recovery data.");
-        var current = observations.ToDictionary(row => (long)row.MessageId, row => (PresentMessage)row.State);
+        var current = observations.ToDictionary(row => (long)row.MessageId);
         var targets = RecoveryTargets(db, scope, owned.Job.Id).Include(row => row.Observation)
             .ThenInclude(row => row.Message).ThenInclude(row => row.Current).ToArray();
         var previousRecovery = ReadRecoveredDetails(db, scope, targets.Select(row => row.ObservationId).ToArray());
+        var photoTargets = targets.Where(row => row.Observation.Detail?.StartsWith(ChatPhotoChangeDetail, StringComparison.Ordinal) == true)
+            .Select(row => row.ObservationId).ToArray();
+        var withPhoto = photoTargets.Length == 0 ? [] : LocatedPhotos(db, scope).Where(row => photoTargets.Contains(row.ObservationId))
+            .Select(row => row.ObservationId).Distinct().ToHashSet();
+        var photoRecoveries = ImmutableArray.CreateBuilder<CaptureInput>();
+        var verified = new HashSet<ObservationId>();
         long now = CaptureTime;
         bool recovered = false;
         foreach (var target in targets)
@@ -125,11 +136,38 @@ internal sealed partial class ArchiveOperations
             var observation = target.Observation;
             target.CheckedAt = now;
             if (observation.Message.Current?.ObservationId != target.ObservationId)
+            {
                 target.Outcome = DetailRecoveryOutcome.SourceChanged;
-            else if (!current.TryGetValue(observation.Message.SourceId.Value, out var latest))
+                continue;
+            }
+            if (!current.TryGetValue(observation.Message.SourceId.Value, out var reply))
+            {
                 target.Outcome = DetailRecoveryOutcome.Unavailable;
-            else if (latest.Body != observation.Body || latest.SentAt != observation.SentAt || latest.EditedAt != observation.EditedAt)
+                continue;
+            }
+            var latest = (PresentMessage)reply.State;
+            if (latest.Body != observation.Body || latest.SentAt != observation.SentAt || latest.EditedAt != observation.EditedAt)
                 target.Outcome = DetailRecoveryOutcome.SourceChanged;
+            else if (observation.Detail?.StartsWith(ChatPhotoChangeDetail, StringComparison.Ordinal) == true && !withPhoto.Contains(observation.Id))
+            {
+                if (latest.Detail is not ArchivedMessageDetail.Service { Event: ArchivedServiceKind.PhotoChanged } ||
+                    !reply.SourceIdentity.AsSpan().SequenceEqual(observation.SourceIdentity))
+                {
+                    target.Outcome = DetailRecoveryOutcome.SourceChanged;
+                    continue;
+                }
+                if (latest.Media.IsDefaultOrEmpty || latest.Media[0] is not { Kind: CapturedMediaKind.Photo, SourceId: > 0 } photo ||
+                    photo.ProtectedLocator.IsDefaultOrEmpty)
+                {
+                    target.Outcome = DetailRecoveryOutcome.Unavailable;
+                    continue;
+                }
+                var transition = observation is { StreamId: { } stream, Pts: { } pts } ? new SourceTransition(stream.Value, pts) : null;
+                photoRecoveries.Add(reply with { Transition = transition, State = latest with { SenderDisplay = observation.SenderDisplay, Media = [photo] } });
+                verified.Add(observation.Id);
+                target.Outcome = DetailRecoveryOutcome.Recovered;
+                recovered = true;
+            }
             else if (SupplementDetail(previousRecovery.GetValueOrDefault(observation.Id)?.Detail ??
                 ArchivedDetailJson.Read(observation.Detail), latest.Detail) is { } detail)
             {
@@ -140,6 +178,9 @@ internal sealed partial class ArchiveOperations
             else
                 target.Outcome = observation.EditedAt.HasValue ? DetailRecoveryOutcome.EditUnverified : DetailRecoveryOutcome.NoAdditionalDetails;
         }
+        if (photoRecoveries.Count > 0)
+            RecordBatch(db, claim.Authority, new(Guid.NewGuid()), null, now, ReaderProvenance.Reconciliation,
+                photoRecoveries.ToImmutable(), verified);
         FinishClaim(owned.Job, owned.Attempt, AttemptOutcome.Complete, ArchiveJobStatus.Complete);
         owned.Job.Failures = 0;
         owned.Job.Progress = targets.Length;
@@ -212,7 +253,10 @@ internal sealed partial class ArchiveOperations
     }
 
     private static IQueryable<DetailRecoveryTarget> RecoveredDetails(ArchiveDbContext db, AccountArchive scope) =>
-        db.InAccount<DetailRecoveryTarget>(scope).Where(row => row.Outcome == DetailRecoveryOutcome.Recovered);
+        db.InAccount<DetailRecoveryTarget>(scope).Where(row => row.Outcome == DetailRecoveryOutcome.Recovered && row.Detail != null);
+
+    private static IQueryable<MediaRevision> LocatedPhotos(ArchiveDbContext db, AccountArchive scope) =>
+        db.InAccount<MediaRevision>(scope).Where(row => row.Kind == CapturedMediaKind.Photo && row.SourceId != null && row.ProtectedLocator != null);
 
     private sealed record RecoveredDetail(ArchivedMessageDetail Detail, long? CheckedAt);
 

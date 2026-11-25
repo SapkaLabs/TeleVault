@@ -503,6 +503,66 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public async Task RecoveryAddsAServicePhotoOnlyWhenTheOriginalEventMatches()
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var chat = fixture.FirstChat;
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var mapper = new TelegramObservationMapper((_, bytes) => ImmutableArray.Create(bytes));
+        byte[] jpeg = [0xff, 0xd8, 0xff, 0xe0, 1, 2, 0xff, 0xd9];
+        MessageObservation Photo(int message, long photo, SourceTransition? transition) =>
+            (MessageObservation)mapper.MapMessage(new TL.MessageService
+            {
+                id = message, peer_id = new TL.PeerChat { chat_id = peer.Id }, date = fixture.DashboardTime.UtcDateTime,
+                action = new TL.MessageActionChatEditPhoto
+                {
+                    photo = new TL.Photo { id = photo, access_hash = 1, dc_id = 2, file_reference = [3],
+                        sizes = [new TL.PhotoSize { type = "x", w = 640, h = 360, size = jpeg.Length }] },
+                },
+            }, transition, _ => "Captured actor");
+        MessageObservation Legacy(MessageObservation row) => row with { State = ((PresentMessage)row.State) with { Media = [] } };
+        var first = Photo(19, 97, new(0, 3));
+        var different = Photo(20, 98, new(0, 4));
+        fixture.CommitFixtures([Legacy(first), Legacy(different)]);
+        var before = fixture.Reader.History(principal, scope, new(chat, 19), null).Revisions.Single();
+        var recovery = fixture.DetailRecovery();
+        var source = new FixtureDetailSource(peer, [Photo(19, 97, null), Photo(20, 99, null)]);
+
+        Assert.AreEqual(2, recovery.Queue(principal, scope, chat, new()).Requested);
+        Assert.IsTrue(await recovery.ReceiveAsync(AccessAdmission.ResolveRuntime(fixture.First), fixture.First, source));
+
+        CollectionAssert.AreEqual(new[] { new DetailRecoveryItem(20, DetailRecoveryOutcome.SourceChanged),
+            new DetailRecoveryItem(19, DetailRecoveryOutcome.Recovered) }, recovery.Status(principal, scope, chat).Report!.Items.ToArray());
+        var history = fixture.Reader.History(principal, scope, new(chat, 19), null);
+        Assert.HasCount(2, history.Revisions);
+        Assert.AreEqual(JsonSerializer.Serialize(before), JsonSerializer.Serialize(history.Revisions[0]));
+        var recovered = history.Revisions[1];
+        Assert.AreEqual(recovered.Id, history.CurrentObservation);
+        Assert.AreEqual(ReaderProvenance.Reconciliation, recovered.Provenance);
+        Assert.IsNull(recovered.EditedAt);
+        Assert.AreEqual(ArchivedMediaKind.Photo, recovered.Media.Single().Kind);
+        Assert.IsEmpty(fixture.Reader.History(principal, scope, new(chat, 20), null).Revisions.Single().Media);
+
+        var store = fixture.CreateBinaryStore();
+        int steps = 0;
+        var original = new FixtureChatPhoto(jpeg);
+        while (steps < 6 && await fixture.DownloadOriginalAsync(fixture.First, original, store))
+            steps++;
+        var gallery = fixture.Reader.Media(principal, scope, chat, null, ReaderMediaCategory.Visual, null);
+        var item = gallery.Items.Single();
+        Assert.AreEqual(new ReaderAnchor(chat, 19), item.Anchor);
+        Assert.AreEqual(ReaderMediaAvailability.Available, item.Media.State);
+        Assert.AreEqual(1, recovery.Queue(principal, scope, chat, new()).Requested);
+
+        fixture.CommitFixtures([new MessageObservation(peer, 19, new(0, 2), [1], new DeletedMessage())], previousReceipt: 2);
+        var latest = fixture.Reader.Timeline(principal, scope, chat, new(ReaderTimelinePage.Latest)).Rows.Single(row => row.Anchor.Message == 19);
+        Assert.IsFalse(latest.Deleted);
+        Assert.AreEqual(recovered.Id, latest.Observation);
+    }
+
+    [TestMethod]
     public void OlderDetailRecoveryBoundsAndPagesTheOriginalChatsCandidates()
     {
         using var fixture = new ArchiveFixture();
@@ -1926,8 +1986,8 @@ public sealed class ApplicationIsolationTests
 
         internal OriginalRepairOperations RepairOperations(IBinaryStore store) => new(_archive, store);
 
-        internal void CommitFixtures(IReadOnlyList<CaptureInput> observations, LiveCaptureAuthority? authority = null) =>
-            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority ?? First, 1, Guid.NewGuid(), null, [.. observations])));
+        internal void CommitFixtures(IReadOnlyList<CaptureInput> observations, LiveCaptureAuthority? authority = null, long previousReceipt = 1) =>
+            Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority ?? First, previousReceipt, Guid.NewGuid(), null, [.. observations])));
 
         internal LiveCaptureAuthority SetFixtureChatSelection(bool selected)
         {

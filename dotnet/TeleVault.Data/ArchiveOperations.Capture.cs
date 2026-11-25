@@ -123,7 +123,8 @@ internal sealed partial class ArchiveOperations
         new SourceCheckpoint { WorkspaceId = new(scope.WorkspaceId), AccountId = new(scope.AccountId) }).Entity;
 
     private static (CaptureBatchId Id, bool Changed, bool Ambiguous) RecordBatch(ArchiveDbContext db, LiveCaptureAuthority authority,
-        CaptureDeliveryId delivery, CaptureReceipt? receipt, long now, ReaderProvenance origin, ImmutableArray<CaptureInput> inputs)
+        CaptureDeliveryId delivery, CaptureReceipt? receipt, long now, ReaderProvenance origin, ImmutableArray<CaptureInput> inputs,
+        IReadOnlySet<ObservationId>? verifiedRecoveries = null)
     {
         var scope = authority.Scope;
         var batch = db.Add(new CaptureBatch
@@ -261,8 +262,11 @@ internal sealed partial class ArchiveOperations
             bool history = origin != ReaderProvenance.Live;
             var identityBytes = incoming.SourceIdentity.ToArray();
             var stream = transition is null ? (SourceStreamId?)null : new(transition.ChannelId);
+            var current = message.Current?.Observation;
+            // The recovery job already matched this source payload to the original current observation in this transaction.
+            bool verifiedRecovery = current is not null && verifiedRecoveries?.Contains(current.Id) == true;
             ObservationId? repeated = null;
-            if (history || transition is not null)
+            if (!verifiedRecovery && (history || transition is not null))
             {
                 repeated = priorInBatch.FirstOrDefault(row => row.SourceIdentity.AsSpan().SequenceEqual(identityBytes) &&
                     (history || row.StreamKind == transition!.Kind && row.StreamId == stream && row.Pts == transition.Pts))?.Id;
@@ -280,8 +284,7 @@ internal sealed partial class ArchiveOperations
 
             var present = incoming.State as PresentMessage;
             bool deleted = incoming.State is DeletedMessage;
-            var current = message.Current?.Observation;
-            var disposition = history && current is { Deleted: true }
+            var disposition = verifiedRecovery ? ObservationDisposition.Current : history && current is { Deleted: true }
                 ? ObservationDisposition.Historical : ChooseDisposition(current, transition, deleted);
             var observation = db.Add(new MessageObservationRow
             {

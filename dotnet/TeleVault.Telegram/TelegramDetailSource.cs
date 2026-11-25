@@ -36,7 +36,8 @@ internal sealed partial class WTelegramAccountClient
             return [];
         var requested = request.Messages.ToHashSet();
         var mapper = new TelegramObservationMapper(_session.ProtectCaptureRecord);
-        return response.Messages.OfType<Message>().Where(message => requested.Contains(message.id) &&
+        return response.Messages.Where(message => message is Message or MessageService { action: MessageActionChatEditPhoto } &&
+                requested.Contains(message.ID) &&
                 TelegramObservationMapper.ReadPeer(message.Peer) == request.Peer)
             .Select(message => mapper.MapMessage(message, null, _ => null, request.Peer))
             .OfType<MessageObservation>().ToArray();
