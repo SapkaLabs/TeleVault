@@ -1899,6 +1899,35 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void UnseenArrivalsAreBoundedAndStayScopedToTheReadingPosition()
+    {
+        using var fixture = new ArchiveFixture();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        long chat = fixture.FirstChat;
+        var seen = new ReaderAnchor(chat, Message);
+        Assert.AreEqual(0, fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest, SeenThrough: seen)).Arrivals);
+
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var arrivals = Enumerable.Range(18, 102).Select(id => (CaptureInput)new MessageObservation(peer, id,
+            new(0, id), [(byte)id], new PresentMessage("Synthetic arrival", [])));
+        fixture.CommitFixtures([.. arrivals, new MessageObservation(peer, 18, new(0, 120), [4], new DeletedMessage())]);
+        var whileReading = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Around, seen, seen));
+        Assert.AreEqual(100, whileReading.Arrivals);
+        Assert.AreEqual(seen, whileReading.Rows[0].Anchor);
+        var caughtUp = fixture.Reader.Timeline(owner, scope, chat, new(ReaderTimelinePage.Latest, SeenThrough: whileReading.Newest));
+        Assert.AreEqual(0, caughtUp.Arrivals);
+        Assert.AreEqual(whileReading.Newest, caughtUp.Rows[^1].Anchor);
+
+        var otherChat = fixture.SecondChat;
+        var otherOwner = PrincipalFixture.Local(WorkspaceB);
+        var other = fixture.Reader.Timeline(otherOwner, fixture.Second.Scope, otherChat,
+            new(ReaderTimelinePage.Latest, SeenThrough: new(otherChat, Message)));
+        Assert.AreEqual(0, other.Arrivals);
+        Assert.AreEqual(Message, other.Newest?.Message);
+    }
+
+    [TestMethod]
     public void ArchiveStatisticsInvalidateAfterCaptureAndStayInTheRequestedScope()
     {
         using var fixture = new ArchiveFixture();

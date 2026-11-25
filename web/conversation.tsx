@@ -9,6 +9,7 @@ import { ChatMedia } from "./shared-media";
 import { lightboxQueue, MediaLightbox, type LightboxSelection } from "./media-lightbox";
 import { useDisplayTime } from "./display-time";
 import { albumReactionRows, groupAlbums, peerKind, sameSenderRun } from "./timeline-groups";
+import { atTimelineBottom, canFollowNewest, deliverTimeline, unseenLabel, type TimelineLoadMode } from "./timeline-delivery";
 import { adjacentMessage, MessageInfoPanel } from "./message-information";
 import { RichText, type TagLink } from "./rich-text";
 import { EditMarker } from "./edit-marker";
@@ -41,14 +42,6 @@ function readingPosition(list: HTMLElement): Extract<Scroll, { kind: "keep" }> |
   const stamp = row?.dataset.sent;
   return row && key ? { kind: "keep", key, offset: row.getBoundingClientRect().top - frame.top,
     sent: stamp === undefined ? undefined : Number(stamp) } : null;
-}
-
-function orderedRows(prior: Message[], received: Message[], direction: "before" | "after") {
-  const overwritten = new Map(received.map(row => [keyOf(row.anchor), row]));
-  const known = new Set(prior.map(row => keyOf(row.anchor)));
-  const existing = prior.map(row => overwritten.get(keyOf(row.anchor)) ?? row);
-  const fresh = received.filter(row => !known.has(keyOf(row.anchor)));
-  return direction === "before" ? [...fresh, ...existing] : [...existing, ...fresh];
 }
 
 export function Conversation({
@@ -108,7 +101,7 @@ export function Conversation({
   const [calendarNotice, setCalendarNotice] = useState("");
   const [lightbox, setLightbox] = useState<LightboxSelection | null>(null);
   const seen = useRef<Anchor | null>(null);
-  const action = useRef<((page: TimelinePage, mode: "replace" | "before" | "after" | "refresh") => void) | null>(null);
+  const action = useRef<((page: TimelinePage, mode: TimelineLoadMode) => void) | null>(null);
 
   useEffect(() => {
     if (!active || !mediaReady) setLightbox(null);
@@ -129,40 +122,26 @@ export function Conversation({
 
   useEffect(() => {
     if (!active) return;
-    function read(page: TimelinePage, mode: "replace" | "before" | "after" | "refresh") {
+    function read(page: TimelinePage, mode: TimelineLoadMode) {
       pending.current?.abort();
       const controller = new AbortController();
       pending.current = controller;
       setError("");
       if (mode !== "refresh") setLoading(true);
-      void loadTimeline(grant, scope, page, controller.signal, seen.current ?? undefined, topic).then(result => {
-        if (controller.signal.aborted || result.account !== scope.account || result.chat !== scope.chat) return;
+      void loadTimeline(grant, scope, page, controller.signal, seen.current ?? undefined, topic).then(received => {
+        if (controller.signal.aborted || received.account !== scope.account || received.chat !== scope.chat) return;
+        const frame = list.current;
         const prior = stateRef.current;
-        const position = list.current && readingPosition(list.current);
-        const preserve = mode !== "replace" && page.page !== "latest";
-        restoration.current = preserve ? position
+        const focused = frame?.contains(document.activeElement) ?? false;
+        const delivery = deliverTimeline({ prior, received, page, mode, seen: seen.current,
+          following: canFollowNewest(frame, prior?.newer ?? false, focused) });
+        restoration.current = delivery.keepPosition ? frame && readingPosition(frame)
           : !prior && restore && page.page === "around" ? { kind: "keep", key: keyOf(restore), offset: restore.offset }
           : page.page === "around" ? { kind: "focus", key: keyOf(page.anchor) } : { kind: "bottom" };
-        if (prior && mode === "before") {
-          result = { ...result, emoji: { ...prior.emoji, ...result.emoji },
-            rows: orderedRows(prior.rows, result.rows, "before"), newer: prior.newer };
-        } else if (prior && mode === "after") {
-          result = { ...result, emoji: { ...prior.emoji, ...result.emoji },
-            rows: orderedRows(prior.rows, result.rows, "after"), older: prior.older };
-        } else if (prior && mode === "refresh" && page.page === "around") {
-          const updates = new Map(result.rows.map(row => [keyOf(row.anchor), row]));
-          result.rows = prior.rows.map(row => updates.get(keyOf(row.anchor)) ?? row);
-          result.emoji = { ...prior.emoji, ...result.emoji };
-          result.older = prior.older;
-          const last = result.rows.at(-1);
-          result.newer = Boolean(result.newest && last && keyOf(last.anchor) !== keyOf(result.newest));
-        }
-        stateRef.current = result;
-        setState(result);
-        if (!seen.current || page.page === "latest") {
-          seen.current = result.newest;
-          setUnseen(0);
-        } else setUnseen(result.arrivals ?? 0);
+        stateRef.current = delivery.timeline;
+        setState(delivery.timeline);
+        seen.current = delivery.seen;
+        setUnseen(delivery.unseen);
       }).catch((failure: unknown) => {
         if (controller.signal.aborted) return;
         if (failure instanceof HttpError && failure.status === 401) lock();
@@ -181,7 +160,7 @@ export function Conversation({
     }
     else {
       const focused = frame?.contains(document.activeElement) ?? false;
-      const following = !prior.newer && !focused && (frame && frame.clientHeight > 0 && frame.scrollHeight - frame.clientHeight - frame.scrollTop < 36);
+      const following = canFollowNewest(frame, prior.newer, focused);
       const visible = frame?.clientHeight ? readingPosition(frame) : null;
       const anchor = visible?.kind === "keep" ? prior.rows.find(row => keyOf(row.anchor) === visible.key)?.anchor : prior.rows[0]?.anchor;
       read(following || !anchor ? { page: "latest" } : { page: "around", anchor }, "refresh");
@@ -213,7 +192,8 @@ export function Conversation({
   function followReadingPosition() {
     const frame = list.current;
     if (!frame) return;
-    const scrolledUp = frame.scrollHeight - frame.clientHeight - frame.scrollTop >= 36;
+    if (!frame.clientHeight) return;
+    const scrolledUp = !atTimelineBottom(frame);
     setAway(scrolledUp);
     setVisibleTime(readingPosition(frame)?.sent ?? null);
     if (!scrolledUp && !stateRef.current?.newer) {
@@ -446,7 +426,7 @@ export function Conversation({
           onClick={() => go({ page: "after", anchor: last.anchor }, "after")}>Load newer messages</button>}
       </div>
       {(away || state?.newer || unseen > 0) && <button className="primary newest" onClick={() => go({ page: "latest" })}>
-        Go to newest{unseen > 0 && ` · ${unseen > 99 ? "99+" : unseen} unseen`}
+        Go to newest{unseen > 0 && ` · ${unseenLabel(unseen)} unseen`}
       </button>}
       {calendar && active && <ChatCalendar initialDay={calendar.day} grant={grant} scope={scope} revision={sequence} lock={lock} topic={topic}
         cancel={cancelCalendar} jump={jumpToCalendarResult} />}

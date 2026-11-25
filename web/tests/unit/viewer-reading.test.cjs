@@ -13,6 +13,7 @@ const logic = build({
       export * from "./pane-widths";
       export * from "./display-time";
       export * from "./timeline-groups";
+      export * from "./timeline-delivery";
       export * from "./message-link";
       export * from "./reader-route";
       export * from "./rich-text";
@@ -59,6 +60,50 @@ test("Change feed groups by display day while preserving capture order and chat 
   }));
   assert.deepEqual(groupChanges(rows, display.day).map(group => [group.day, group.items.map(row => row.anchor.chat)]),
     [["2024-03-10", [91, 92]], ["2024-03-09", [91]]]);
+});
+
+test("A live delivery keeps the anchor if the reader leaves the bottom while it is in flight", async () => {
+  const { canFollowNewest, deliverTimeline, unseenLabel } = await logic;
+  const anchor = message => ({ chat: 91, message });
+  const item = (message, text) => ({ anchor: anchor(message), text });
+  const prior = { rows: [item(17, "Reading"), item(18, "Earlier")], older: true, newer: false, newest: anchor(18) };
+  const received = { rows: [item(18, "Edited"), item(19, "New")], older: false, newer: false, newest: anchor(19), arrivals: 100 };
+  const bottom = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
+  const moved = { ...bottom, scrollTop: 320 };
+  assert.equal(canFollowNewest(bottom, prior.newer, false), true);
+  assert.equal(canFollowNewest(bottom, prior.newer, true), false);
+  assert.equal(canFollowNewest(moved, prior.newer, false), false);
+
+  const request = { prior, received, page: { page: "latest" }, mode: "refresh", seen: anchor(18) };
+  const continuedReading = deliverTimeline({ ...request, following: canFollowNewest(moved, prior.newer, false) });
+  assert.equal(continuedReading.keepPosition, true);
+  assert.deepEqual(continuedReading.timeline.rows, [item(17, "Reading"), item(18, "Edited")]);
+  assert.equal(continuedReading.timeline.older, true);
+  assert.equal(continuedReading.timeline.newer, true);
+  assert.deepEqual(continuedReading.seen, anchor(18));
+  assert.equal(unseenLabel(continuedReading.unseen), "99+");
+
+  const following = deliverTimeline({ ...request, following: true });
+  const jump = deliverTimeline({ ...request, following: false, mode: "replace" });
+  assert.deepEqual(jump, following);
+  assert.equal(jump.keepPosition, false);
+  assert.deepEqual(jump.timeline.rows, received.rows);
+  assert.deepEqual(jump.seen, anchor(19));
+  assert.equal(jump.unseen, 0);
+});
+
+test("An older page still admits that new arrivals are waiting beyond the loaded tail", async () => {
+  const { deliverTimeline } = await logic;
+  const anchor = message => ({ chat: 91, message });
+  const prior = { rows: [{ anchor: anchor(17) }, { anchor: anchor(18) }], older: true, newer: false, newest: anchor(18) };
+  const received = { rows: [{ anchor: anchor(16) }], older: false, newer: true, newest: anchor(19), arrivals: 1 };
+  const delivery = deliverTimeline({ prior, received, page: { page: "before", anchor: anchor(17) }, mode: "before",
+    following: false, seen: anchor(18) });
+  assert.deepEqual(delivery.timeline.rows.map(row => row.anchor.message), [16, 17, 18]);
+  assert.equal(delivery.timeline.newer, true);
+  assert.equal(delivery.timeline.older, false);
+  assert.equal(delivery.keepPosition, true);
+  assert.equal(delivery.unseen, 1);
 });
 
 test("A local wallpaper uses raster bytes, theme contrast, preview actions and a plain reset", async () => {
