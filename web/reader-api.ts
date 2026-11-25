@@ -127,7 +127,7 @@ const galleryItem = z.object({ anchor, sender: text, sent_at: timestamp, deleted
   entities: archivedEntities, media });
 const sharedMedia = z.object({
   categories: z.array(mediaCategory), category: z.nullable(mediaCategory), items: z.array(galleryItem),
-  next: z.nullable(z.int()),
+  next: z.nullable(z.int()), local_file_actions: z.optional(z.boolean()),
 });
 const revision = z.object({
   id: z.int(), text, sent_at: timestamp, edited_at: timestamp, seen_at: timestamp, sender: text,
@@ -142,6 +142,7 @@ const history = z.object({
   current_observation: z.optional(z.nullable(z.int())), first_seen_edited: z.optional(z.boolean()),
   emoji: emojiAssets, has_earlier: z.optional(z.boolean()),
   can_verify_original: z.optional(z.boolean()),
+  local_file_actions: z.optional(z.boolean()),
 });
 const editPreview = z.object({ previous: z.nullable(z.object({ text, observed_at: timestamp })) });
 const historyCounts = z.object({ edited: z.int().check(z.gte(0)), deleted: z.int().check(z.gte(0)) });

@@ -91,7 +91,8 @@ internal sealed record ReaderRevision(long Id, string? Text, long? SentAt, long?
     IReadOnlyList<ArchivedTextEntity>? Entities = null, ArchivedMessageDetail? Detail = null, string? MediaSignature = null);
 internal sealed record ReaderHistory(long Account, ReaderAnchor Anchor, IReadOnlyList<ReaderRevision> Revisions, long? Next,
     long? CurrentObservation = null, bool FirstSeenEdited = false, IReadOnlyDictionary<string, ReaderCustomEmoji>? Emoji = null,
-    bool HasEarlier = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanVerifyOriginal = false);
+    bool HasEarlier = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanVerifyOriginal = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool LocalFileActions = false);
 internal sealed record ReaderPollCursor(long Batch, int Ordinal);
 internal sealed record ReaderPollObservation(ReaderPollCursor Cursor, long ObservedAt, ArchivedMessageDetail Detail);
 internal sealed record ReaderPollHistory(IReadOnlyList<ReaderPollObservation> Observations, ReaderPollCursor? Next);
@@ -113,7 +114,8 @@ internal enum ReaderMediaCategory { Visual, Audio, Files }
 internal sealed record ReaderGalleryItem(ReaderAnchor Anchor, string? Sender, long? SentAt, long? DeletedAt, string? Caption,
     IReadOnlyList<ArchivedTextEntity>? Entities, ReaderMedia Media);
 internal sealed record ReaderSharedMedia(IReadOnlyList<ReaderMediaCategory> Categories, ReaderMediaCategory? Category,
-    IReadOnlyList<ReaderGalleryItem> Items, long? Next);
+    IReadOnlyList<ReaderGalleryItem> Items, long? Next,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool LocalFileActions = false);
 
 internal enum ReaderTagScope { Chat = 1, Mine, All }
 internal sealed record ReaderSearchQuery(string Text, long? Chat = null, long? After = null, long? ChatAfter = null,

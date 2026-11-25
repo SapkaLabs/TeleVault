@@ -1136,6 +1136,14 @@ test("Deleted-message and revision previews use the selected retained attachment
   assert.doesNotMatch(owner, /Save original/);
   const reader = renderToStaticMarkup(createElement(RevisionComparison, { ...revisions, earlier: historical, mediaReady: true }));
   assert.doesNotMatch(reader, /Verify original/);
+  assert.doesNotMatch(comparison, /Local file actions/);
+  const desktop = renderToStaticMarkup(createElement(RevisionComparison, { ...revisions, mediaReady: false,
+    desktop: { grant: "synthetic", scope: { account: 2, chat: anchor.chat }, message: anchor.message, lock() {} } }));
+  assert.equal([...desktop.matchAll(/>Local file actions</g)].length, 2);
+  assert.match(desktop, /Copy archive path/);
+  assert.match(desktop, /Open on desktop/);
+  assert.match(desktop, /Show in folder/);
+  assert.doesNotMatch(desktop, /Save original/);
   const markup = renderToStaticMarkup(createElement(MediaLightbox, { account: 2,
     selection: { ...queue, trigger: {} }, close() {}, show() {} }));
   assert.match(markup, /First &lt;sender&gt;/);

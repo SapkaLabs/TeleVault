@@ -3,6 +3,7 @@ using TeleVault.Application;
 using TeleVault.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Browser;
@@ -143,11 +144,16 @@ internal static class ArchiveReaderEndpoints
             .WithName("FindConversationCalendarAnchor").WithSummary("Find the oldest captured message or the first on or after a display day");
 
         chatReader.MapGet("/media", (HttpRequest request, long account, long chat, long? after, string? category, string? filter) =>
-            Read(access, request, principal => operations.Media(principal, Scope(principal, account), chat, after, category switch
+            Read(access, request, principal =>
             {
-                null => null, "visual" => ReaderMediaCategory.Visual, "audio" => ReaderMediaCategory.Audio, "files" => ReaderMediaCategory.Files,
-                _ => throw new ArgumentException("Invalid shared media category."),
-            }, filter)))
+                var scope = Scope(principal, account);
+                var gallery = operations.Media(principal, scope, chat, after, category switch
+                {
+                    null => null, "visual" => ReaderMediaCategory.Visual, "audio" => ReaderMediaCategory.Audio, "files" => ReaderMediaCategory.Files,
+                    _ => throw new ArgumentException("Invalid shared media category."),
+                }, filter);
+                return gallery with { LocalFileActions = localFiles?.Available(principal, scope) == true };
+            }))
             .WithName("ReadConversationMedia").WithSummary("List media revisions in the selected conversation");
 
         chatReader.MapGet("/pins", (HttpRequest request, long account, long chat, bool? current, long? before) =>
@@ -193,13 +199,21 @@ internal static class ArchiveReaderEndpoints
             .WithName("ReadArchiveMessageInformation").WithSummary("Read retained message provenance and authorized attachment metadata");
 
         if (localFiles is not null)
-            chatReader.MapPost("/messages/{message:long}/media/{media:long}/desktop", async (
+            chatReader.MapPost("/messages/{message:long}/media/{media:long}/desktop", async Task<Results<Ok<DesktopOriginalResult>, NotFound, Conflict>> (
                 HttpRequest request, long account, long chat, long message, long media, CancellationToken cancellation) =>
             {
                 var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
                 var command = await BrowserAccessEndpoints.ReadBodyAsync<DesktopOriginalCommand>(request, cancellation);
-                var result = await localFiles.RunAsync(principal, Scope(principal, account), new(chat, message), new(media), command.Action, cancellation);
-                return principal.Admit(() => TypedResults.Ok(result));
+                try
+                {
+                    var result = await localFiles.RunAsync(principal, Scope(principal, account), new(chat, message), new(media), command.Action, cancellation);
+                    return principal.Admit(() => TypedResults.Ok(result));
+                }
+                catch (OriginalIntegrityException error) when (error.Fault == ArchiveJobCondition.OriginalMissing)
+                {
+                    return TypedResults.NotFound();
+                }
+                catch (OriginalIntegrityException) { return TypedResults.Conflict(); }
             }).WithName("UseLocalDesktopOriginal").WithSummary("Copy the archive path, open it, or reveal it on the owner’s desktop");
 
         if (repair is not null)
@@ -224,6 +238,7 @@ internal static class ArchiveReaderEndpoints
                 return operations.History(principal, scope, new(chat, message), after, around) with
                 {
                     CanVerifyOriginal = repair?.Available(principal, scope) == true,
+                    LocalFileActions = localFiles?.Available(principal, scope) == true,
                 };
             }))
             .WithName("ReadCapturedHistory").WithSummary("Read retained revisions of an authorized message, optionally around a selected revision");
@@ -235,6 +250,7 @@ internal static class ArchiveReaderEndpoints
                 return operations.Retained(principal, scope, new(chat, message), observation) with
                 {
                     CanVerifyOriginal = repair?.Available(principal, scope) == true,
+                    LocalFileActions = localFiles?.Available(principal, scope) == true,
                 };
             }))
             .WithName("ReadRetainedObservation").WithSummary("Read an authorized retained message body");

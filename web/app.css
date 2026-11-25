@@ -313,6 +313,9 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .desktop-file-controls, .verify-original { display: grid; gap: .3rem; margin-top: .4rem; }
 .verify-original { justify-items: start; }
 .desktop-file-controls input { min-width: 0; width: 100%; }
+.desktop-file-controls button[aria-disabled="true"] { color: var(--muted); cursor: wait; }
+.local-file-actions > summary { cursor: pointer; color: var(--pine); }
+.local-file-actions[open] { flex-basis: 100%; }
 .sticker-preview { display: grid; justify-items: start; gap: .3rem; flex-basis: 100%; width: min(11rem, 100%); }
 .sticker-preview img, .sticker-preview video, .sticker-canvas { width: min(11rem, 100%); max-height: 11rem; object-fit: contain; }
 .sticker-canvas { aspect-ratio: 1; }

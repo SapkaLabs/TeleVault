@@ -1038,26 +1038,46 @@ public sealed class ApplicationIsolationTests
         var readerAccess = new OwnerBrowserAccess(WorkspaceA, clock, (_, _) => new WorkspaceAccess(WorkspaceRole.Reader, 1, [scope.AccountId]));
         string ownerGrant = ownerAccess.IssueGrant();
         string readerGrant = readerAccess.IssueGrant();
+        string managed = Path.Combine(fixture.Root, "media", "synthetic-original");
+        store.ManagedPath = managed;
+        var shell = new SyntheticDesktopShell();
+        var desktop = fixture.DesktopFiles(store, shell);
 
-        var (owner, check) = await ReadAndVerify(ownerAccess, ownerGrant);
+        var (owner, ownerGallery, check, desktopStatus) = await ReadAndAct(ownerAccess, ownerGrant, desktop);
         Assert.IsTrue(owner.GetProperty("can_verify_original").GetBoolean());
+        Assert.IsTrue(owner.GetProperty("local_file_actions").GetBoolean());
+        Assert.IsTrue(ownerGallery.GetProperty("local_file_actions").GetBoolean());
         var original = owner.GetProperty("revisions").EnumerateArray().Single(item => item.GetProperty("id").GetInt64() == earlier.Id)
             .GetProperty("media").EnumerateArray().Single();
         Assert.IsTrue(original.GetProperty("has_retained_original").GetBoolean());
         Assert.AreEqual(revision.Value, original.GetProperty("id").GetInt64());
         Assert.AreEqual(StatusCodes.Status200OK, check.Status);
+        Assert.AreEqual(StatusCodes.Status200OK, desktopStatus);
+        CollectionAssert.AreEqual(new (string, ArchiveOpenFormat?)[] { (managed, null) }, shell.Calls.ToArray());
         using var verification = JsonDocument.Parse(check.Body);
         Assert.AreEqual("verified", verification.RootElement.GetProperty("state").GetString());
         Assert.AreEqual((long)bytes.Length, verification.RootElement.GetProperty("length").GetInt64());
 
-        var (reader, denied) = await ReadAndVerify(readerAccess, readerGrant);
+        var (reader, readerGallery, denied, deniedDesktop) = await ReadAndAct(readerAccess, readerGrant, desktop);
         Assert.IsFalse(reader.TryGetProperty("can_verify_original", out _));
+        Assert.IsFalse(reader.TryGetProperty("local_file_actions", out _));
+        Assert.IsFalse(readerGallery.TryGetProperty("local_file_actions", out _));
         Assert.AreEqual((StatusCodes.Status404NotFound, ""), denied);
+        Assert.AreEqual(StatusCodes.Status404NotFound, deniedDesktop);
+        var noDesktop = await ReadAndAct(ownerAccess, ownerGrant, null);
+        Assert.IsFalse(noDesktop.History.TryGetProperty("local_file_actions", out _));
+        Assert.IsFalse(noDesktop.Gallery.TryGetProperty("local_file_actions", out _));
+        Assert.AreEqual(StatusCodes.Status404NotFound, noDesktop.DesktopStatus);
         var retained = fixture.Reader.History(principal, scope, anchor, null).Revisions.Single(item => item.Id == earlier.Id);
         Assert.AreEqual(1, retained.Media.Single().Width);
         Assert.AreEqual(earlier.Text, retained.Text);
+        store.Missing = true;
+        var missing = await ReadAndAct(ownerAccess, ownerGrant, desktop);
+        Assert.AreEqual(StatusCodes.Status404NotFound, missing.DesktopStatus);
+        Assert.HasCount(1, shell.Calls);
 
-        async Task<(JsonElement History, (int Status, string Body) Verification)> ReadAndVerify(OwnerBrowserAccess access, string grant)
+        async Task<(JsonElement History, JsonElement Gallery, (int Status, string Body) Verification, int DesktopStatus)> ReadAndAct(
+            OwnerBrowserAccess access, string grant, DesktopOriginals? localFiles)
         {
             var builder = WebApplication.CreateSlimBuilder();
             builder.Logging.ClearProviders();
@@ -1069,20 +1089,26 @@ public sealed class ApplicationIsolationTests
             await using var app = builder.Build();
             app.UseRouting();
             app.MapBrowserAccess(access, new LocalAdministrator(fixture.Metadata, access, clock), binding, fixture.Root);
-            app.MapArchiveReader(access, fixture.Reader, repair: fixture.RepairOperations(store));
+            app.MapArchiveReader(access, fixture.Reader, localFiles, fixture.RepairOperations(store));
             app.UseEndpoints(_ => { });
             var send = ((IApplicationBuilder)app).Build();
-            string path = $"/api/v1/reader/accounts/{scope.AccountId}/chats/{anchor.Chat}/messages/{anchor.Message}";
-            var history = await Request(HttpMethods.Get, $"{path}/history");
+            string chatPath = $"/api/v1/reader/accounts/{scope.AccountId}/chats/{anchor.Chat}";
+            string messagePath = $"{chatPath}/messages/{anchor.Message}";
+            var history = await Request(HttpMethods.Get, $"{messagePath}/history");
             Assert.AreEqual(StatusCodes.Status200OK, history.Status);
-            var response = await Request(HttpMethods.Post, $"{path}/media/{revision.Value}/verify");
-            using var parsed = JsonDocument.Parse(history.Body);
-            return (parsed.RootElement.Clone(), response);
+            var gallery = await Request(HttpMethods.Get, $"{chatPath}/media");
+            Assert.AreEqual(StatusCodes.Status200OK, gallery.Status);
+            var action = await Request(HttpMethods.Post, $"{messagePath}/media/{revision.Value}/desktop", "{\"action\":\"reveal\"}");
+            var response = await Request(HttpMethods.Post, $"{messagePath}/media/{revision.Value}/verify");
+            using var historyJson = JsonDocument.Parse(history.Body);
+            using var galleryJson = JsonDocument.Parse(gallery.Body);
+            return (historyJson.RootElement.Clone(), galleryJson.RootElement.Clone(), response, action.Status);
 
-            async Task<(int Status, string Body)> Request(string method, string target)
+            async Task<(int Status, string Body)> Request(string method, string target, string? json = null)
             {
                 using var services = app.Services.CreateScope();
                 using var body = new MemoryStream();
+                using var input = new MemoryStream(json is null ? [] : Encoding.UTF8.GetBytes(json));
                 var context = new DefaultHttpContext { RequestServices = services.ServiceProvider };
                 context.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
                 context.Features.Get<IHttpRequestFeature>()!.RawTarget = target;
@@ -1091,6 +1117,12 @@ public sealed class ApplicationIsolationTests
                 context.Request.Host = new(binding.Host);
                 context.Request.Headers.Origin = binding.Origin;
                 context.Request.Headers.Authorization = $"Bearer {grant}";
+                if (json is not null)
+                {
+                    context.Request.ContentType = "application/json";
+                    context.Request.ContentLength = input.Length;
+                    context.Request.Body = input;
+                }
                 context.Response.Body = body;
                 await send(context);
                 return (context.Response.StatusCode, Encoding.UTF8.GetString(body.ToArray()));

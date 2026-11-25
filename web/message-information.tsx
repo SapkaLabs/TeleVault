@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useDisplayTime } from "./display-time";
-import { copyArchiveLink, CopyMessageLink } from "./message-link";
+import { CopyMessageLink } from "./message-link";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { keyOf, loadMessageInformation, requestDesktopFileAction, type Anchor, type DesktopFileAction, type Media, type Message, type MessageInformation } from "./reader-api";
+import { keyOf, loadMessageInformation, type Anchor, type Message, type MessageInformation } from "./reader-api";
 import { contentLabel, MediaList } from "./reader-context";
 import { AccountIdentity } from "./dashboard";
+import { DesktopFileControls } from "./desktop-file-controls";
 
 const origins: Record<MessageInformation["provenance"], string> = {
   legacy: "Imported archive", live: "Live capture", backfill: "History capture", reconciliation: "Reconciliation",
@@ -101,55 +102,8 @@ export function MessageFacts({ info, scope, ready, show, sender, history, local 
         <small className="note">{item.mime ?? contentLabel(item.kind)}</small>
         <details><summary>File ID</summary><code>{item.id}</code></details>
         {local && info.local_file_actions && item.state === "available" &&
-          <DesktopFileControls {...local} scope={scope} message={info.anchor.message} media={item} />}
+          <DesktopFileControls access={{ ...local, scope, message: info.anchor.message }} media={item} />}
       </li>)}</ul>
     </section>}
-  </div>;
-}
-
-function DesktopFileControls({ grant, lock, scope, message, media }: {
-  grant: BrowserGrant; lock: () => void; scope: ChatScope; message: number; media: Media;
-}) {
-  const [command, setCommand] = useState<DesktopFileAction | null>(null);
-  const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  const [path, setPath] = useState("");
-  const active = useRef<AbortController | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => () => active.current?.abort(), []);
-  useEffect(() => { if (path) { input.current?.focus(); input.current?.select(); } }, [path]);
-
-  async function run(action: DesktopFileAction) {
-    active.current?.abort();
-    const operation = new AbortController();
-    active.current = operation;
-    setCommand(action); setPath(""); setNote(""); setError("");
-    try {
-      const result = await requestDesktopFileAction(grant, scope, message, media.id, action, operation.signal);
-      if (operation.signal.aborted) return;
-      if (action === "copy_path" && result.path) {
-        const copied = await copyArchiveLink(result.path, navigator.clipboard);
-        if (operation.signal.aborted) return;
-        if (copied.kind === "select") setPath(copied.link);
-        else setNote("Archive path copied.");
-      } else setNote(action === "open" ? "Sent to the Windows default app." : "Revealed in Windows Explorer.");
-    } catch (failure: unknown) {
-      if (operation.signal.aborted) return;
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setError(failure instanceof HttpError && failure.status === 404 ? "This local original is unavailable." : "Windows could not complete the file action.");
-    } finally {
-      if (!operation.signal.aborted) setCommand(null);
-    }
-  }
-
-  return <div className="desktop-file-controls">
-    <div className="peer-info-actions">
-      <button type="button" className="quiet" disabled={command !== null} onClick={() => void run("copy_path")}>Copy archive path</button>
-      {media.preview && <button type="button" className="quiet" disabled={command !== null} onClick={() => void run("open")}>Open on desktop</button>}
-      <button type="button" className="quiet" disabled={command !== null} onClick={() => void run("reveal")}>Show in folder</button>
-    </div>
-    {note && <p role="status" className="note">{note}</p>}
-    {error && <p role="alert" className="error">{error}</p>}
-    {path && <input ref={input} aria-label="Managed archive path" readOnly value={path} />}
   </div>;
 }
