@@ -16,9 +16,10 @@ internal sealed partial class ArchiveOperations
     public ReaderArchivedLinkTarget ResolveReaderMessageLink(long workspace, long applicationUser, Guid handle) => _database.Read(db =>
     {
         var workspaceKey = WorkspaceKey(workspace);
-        var accounts = VisibleAccounts(db, workspaceKey, new(applicationUser));
+        var peers = VisiblePeers(db, workspaceKey, new(applicationUser), db.InWorkspace<Peer>(workspaceKey));
         var message = db.InWorkspace<Message>(workspaceKey)
-            .Where(row => row.ReaderLink == handle && row.Current != null && accounts.Any(account => account.AccountId == row.AccountId))
+            .Where(row => row.ReaderLink == handle && row.Current != null &&
+                peers.Any(peer => peer.AccountId == row.AccountId && peer.Id == row.PeerId))
             .Select(row => new { row.AccountId, row.PeerId, row.SourceId, row.Current!.TopicId }).SingleOrDefault() ?? throw MissingTarget();
         var scope = new AccountArchive(workspace, message.AccountId.Value);
         int? topic = message.TopicId;

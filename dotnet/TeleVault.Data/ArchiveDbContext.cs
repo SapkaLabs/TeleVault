@@ -105,6 +105,12 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         });
         Scoped<TelegramAccountGrant>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.UserId });
         model.Entity<TelegramAccountGrant>().HasOne<WorkspaceMembership>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.UserId });
+        model.Entity<TelegramChatGrant>(grant =>
+        {
+            grant.HasKey(row => new { row.WorkspaceId, row.UserId, row.AccountId, row.PeerId });
+            grant.HasOne<WorkspaceMembership>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.UserId });
+            grant.HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        });
         Scoped<ReaderChangeSettings>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.UserId });
         model.Entity<ReaderChangeSettings>().HasOne<WorkspaceMembership>().WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.UserId });

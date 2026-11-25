@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261125054737_ReaderMessageLinks";
+    public override string LastMigrationId => "20261125130530_ReaderChatGrants";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1506,6 +1506,27 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("TelegramChatFolderMember");
             });
 
+        modelBuilder.Entity("TeleVault.Data.TelegramChatGrant", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "UserId", "AccountId", "PeerId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId");
+
+                b.ToTable("TelegramChatGrant");
+            });
+
         modelBuilder.Entity("TeleVault.Data.TelegramPeerAlias", b =>
             {
                 b.Property<long>("WorkspaceId")
@@ -2329,6 +2350,21 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.TelegramChatFolder", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId", "FolderId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramChatGrant", b =>
+            {
+                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "UserId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 

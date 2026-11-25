@@ -678,6 +678,50 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void SelectedChatGrantLimitsNavigationAndDoesNotFollowAMigrationIntoAnUngrantedChat()
+    {
+        using var fixture = new ArchiveFixture();
+        long granted = fixture.CaptureCardChangesAndMigration();
+        fixture.CaptureMigrationExportReplies();
+        var scope = fixture.First.Scope;
+        var operations = fixture.Reader;
+        var reader = fixture.CreateSelectedChatReader(granted);
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var hiddenAnchor = new ReaderAnchor(fixture.FirstChat, Message);
+        Guid hiddenLink = operations.CreateArchivedMessageLink(owner, scope, hiddenAnchor);
+        Guid grantedLink = operations.CreateArchivedMessageLink(reader, scope, new(granted, Message));
+
+        Assert.AreEqual(scope.AccountId, operations.Accounts(reader, WorkspaceA).Single().Id);
+        Assert.AreEqual(granted, operations.Roster(reader, scope, null).Chats.Single().Chat);
+        Assert.AreEqual(granted, operations.Snapshot(reader, WorkspaceA).Chats.Single().Chat);
+        var conversation = operations.Conversation(reader, scope, granted);
+        Assert.IsNull(conversation.Migration);
+        Assert.IsTrue(conversation.Messages.Any(row => row.Text == "Successor proof"));
+        Assert.IsFalse(conversation.Messages.Any(row => row.Text == "pebble from A"));
+        Assert.AreEqual(granted, operations.ResolveArchivedMessageLink(reader, grantedLink).Chat);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => operations.ResolveArchivedMessageLink(reader, hiddenLink));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => operations.ResolveArchivedMessageLink(reader, Guid.NewGuid()));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => operations.Conversation(reader, scope, fixture.FirstChat));
+
+        var query = new ReaderTimelineQuery(ReaderTimelinePage.Latest);
+        var timeline = operations.Timeline(reader, scope, granted, query);
+        Assert.IsNull(timeline.Migration);
+        Assert.IsTrue(timeline.Rows.All(row => row.Anchor.Chat == granted));
+        Assert.IsNull(timeline.Rows.Single(row => row.Anchor.Message == 18).Reply?.Anchor);
+        Assert.IsNull(operations.MessageInformation(reader, scope, new(granted, 18)).Reply?.Anchor);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => operations.Timeline(reader, scope, fixture.FirstChat, query));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => operations.SavePreferences(reader, WorkspaceA,
+            new ReaderPreferenceChange.Location(scope.AccountId, fixture.FirstChat)));
+        Assert.AreEqual(granted, operations.SavePreferences(reader, WorkspaceA, new ReaderPreferenceChange.Location(scope.AccountId, granted)).Chat);
+
+        using var delivery = reader.OpenStream();
+        fixture.RevokeSelectedChatReader();
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => operations.ResolveArchivedMessageLink(reader, grantedLink));
+        Assert.IsTrue(delivery.Revoked.IsCancellationRequested);
+        Assert.IsNotNull(operations.Timeline(owner, scope, granted, query).Migration);
+    }
+
+    [TestMethod]
     public void CurrentWorkKeepsActionableJobsAndCompletedMediaStaysInAuthorizedHistory()
     {
         using var fixture = new ArchiveFixture();
@@ -3856,6 +3900,37 @@ public sealed class ApplicationIsolationTests
             command.ExecuteNonQuery();
             var access = new OwnerBrowserAccess(WorkspaceA, new FixedClock(DashboardTime), _archive.ReadWorkspaceAccess);
             return (access.ResolvePrincipal(access.IssueGrant(2)), selected.AccountId, chat, FirstCursor);
+        }
+
+        internal Principal CreateSelectedChatReader(long chat)
+        {
+            using var connection = new SqliteConnection($"Data Source={Path.Combine(Root, "archive.sqlite3")};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO ApplicationUser (Id) VALUES (2);
+                INSERT INTO WorkspaceMembership (WorkspaceId, UserId, Active, Role, Revision) VALUES (1, 2, 1, 3, 0);
+                INSERT INTO TelegramChatGrant (WorkspaceId, AccountId, UserId, PeerId) VALUES (1, $account, 2, $chat);
+                """;
+            command.Parameters.AddWithValue("$account", First.Scope.AccountId);
+            command.Parameters.AddWithValue("$chat", chat);
+            command.ExecuteNonQuery();
+            var access = new OwnerBrowserAccess(WorkspaceA, new FixedClock(DashboardTime), _archive.ReadWorkspaceAccess);
+            return access.ResolvePrincipal(access.IssueGrant(2));
+        }
+
+        internal void RevokeSelectedChatReader()
+        {
+            using var connection = new SqliteConnection($"Data Source={Path.Combine(Root, "archive.sqlite3")};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                BEGIN;
+                DELETE FROM TelegramChatGrant WHERE WorkspaceId = 1 AND UserId = 2;
+                UPDATE WorkspaceMembership SET Revision = Revision + 1 WHERE WorkspaceId = 1 AND UserId = 2;
+                COMMIT;
+                """;
+            command.ExecuteNonQuery();
         }
 
         internal void PreparePagedRoster()

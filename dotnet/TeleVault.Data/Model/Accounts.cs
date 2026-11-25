@@ -49,6 +49,14 @@ internal sealed class TelegramAccountGrant : IAccountRow
     public ApplicationUserId UserId { get; init; }
 }
 
+internal sealed class TelegramChatGrant : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public ApplicationUserId UserId { get; init; }
+    public PeerId PeerId { get; init; }
+}
+
 internal sealed class ReaderChangeSettings : IAccountRow
 {
     public WorkspaceId WorkspaceId { get; init; }

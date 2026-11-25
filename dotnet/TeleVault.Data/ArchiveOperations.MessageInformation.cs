@@ -31,9 +31,11 @@ internal sealed partial class ArchiveOperations
             var relationships = new ReaderMessage(anchor, state.ObservationId.Value, null, state.SentAt, state.EditedAt,
                 state.ObservedAt, state.SenderDisplay, null, state.ReplyTo?.Value, state.Deleted, 0, [], ForwardSource: forwardSource,
                 ReplyPeer: ReadReplyPeer(state.ReplyPeerKind, state.ReplyPeer), ReplyQuote: ReadReplyQuote(state.ReplyQuote));
-            var reply = ReaderReplies(db, scope, [relationships]).GetValueOrDefault(anchor);
+            var permitted = PermittedPeers(db, scope, applicationUser);
+            var reply = ReaderReplies(db, scope, [relationships], permitted).GetValueOrDefault(anchor);
             long? replyTo = state.ReplyPeer is not null && reply?.Anchor is null ? null : state.ReplyTo?.Value;
-            var forward = forwardSource is null ? null : ReaderForwards(db, scope, [relationships]).GetValueOrDefault(forwardSource) ?? new(null, null);
+            var forward = forwardSource is null ? null :
+                ReaderForwards(db, scope, [relationships], permitted).GetValueOrDefault(forwardSource) ?? new(null, null);
 
             var pins = db.InAccount<ArchivedPin>(scope).Where(row => row.PeerId == peer && row.SourceId == source);
             bool pinned = !state.Deleted && pins.OrderByDescending(row => row.Id).Select(row => row.Pinned).FirstOrDefault();

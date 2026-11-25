@@ -109,6 +109,25 @@ public sealed class OwnerBrowserAccessTests
         Assert.IsTrue(owner.Admit(() => true, 102, WorkspaceRole.Owner));
     }
 
+    [TestMethod]
+    public void SelectedChatAuthorityDoesNotAuthorizeItsEntireAccountOrAnIdenticalChatIdElsewhere()
+    {
+        var membership = new WorkspaceAccess(WorkspaceRole.Reader, 1, [102]) { Chats = [new(101, 7)] };
+        var access = new OwnerBrowserAccess(11, new TestClock(), (_, _) => membership);
+        var reader = access.ResolvePrincipal(access.IssueGrant(2));
+        Assert.IsTrue(reader.Admit(() => true, ArchiveAccessTarget.Chat(101, 7), WorkspaceRole.Reader));
+        Assert.IsTrue(reader.Admit(() => true, ArchiveAccessTarget.Chat(102, 8), WorkspaceRole.Reader));
+        Assert.IsTrue(reader.Admit(() => true, ArchiveAccessTarget.VisibleAccount(101), WorkspaceRole.Reader));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reader.Admit(() => true, 101, WorkspaceRole.Reader));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reader.Admit(() => true, ArchiveAccessTarget.Chat(101, 8), WorkspaceRole.Reader));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reader.Admit(() => true, ArchiveAccessTarget.Chat(103, 7), WorkspaceRole.Reader));
+
+        using var stream = reader.OpenStream();
+        membership = membership with { Revision = 2, Chats = [] };
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => reader.Admit(() => true, ArchiveAccessTarget.Chat(101, 7), WorkspaceRole.Reader));
+        Assert.IsTrue(stream.Revoked.IsCancellationRequested);
+    }
+
     private sealed class TestClock : TimeProvider
     {
         private long _ticks;

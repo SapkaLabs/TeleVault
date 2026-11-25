@@ -88,7 +88,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
         return grant;
     }
 
-    private void RequireMembership(string digest, GrantState grant, long? account, WorkspaceRole role)
+    private void RequireMembership(string digest, GrantState grant, ArchiveAccessTarget target, WorkspaceRole role)
     {
         if (resolveMembership is null)
             return;
@@ -99,7 +99,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
             _ = grant.Revoked.CancelAsync();
             throw new BrowserAccessExpiredException();
         }
-        if (current.Role > role || account is { } id && !current.Accounts.Contains(id))
+        if (current.Role > role || !target.IsAllowed(current))
             throw new KeyNotFoundException("The requested archive target was not found.");
     }
 
@@ -120,13 +120,13 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
 
     private sealed class GrantAdmission(OwnerBrowserAccess owner, string digest) : IPrincipalAdmission
     {
-        public T Admit<T>(Func<T> commit) => Admit(commit, null, WorkspaceRole.Reader);
+        public T Admit<T>(Func<T> commit) => Admit(commit, default, WorkspaceRole.Reader);
 
-        public T Admit<T>(Func<T> commit, long? account, WorkspaceRole role)
+        public T Admit<T>(Func<T> commit, ArchiveAccessTarget target, WorkspaceRole role)
         {
             lock (owner._gate)
             {
-                owner.RequireMembership(digest, owner.RequireActive(digest), account, role);
+                owner.RequireMembership(digest, owner.RequireActive(digest), target, role);
                 return commit();
             }
         }
@@ -136,7 +136,7 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
             lock (owner._gate)
             {
                 var active = owner.RequireActive(digest);
-                owner.RequireMembership(digest, active, null, WorkspaceRole.Reader);
+                owner.RequireMembership(digest, active, default, WorkspaceRole.Reader);
                 if (active.Streams >= 4)
                     throw new BrowserAccessCapacityException();
                 active.Streams++;

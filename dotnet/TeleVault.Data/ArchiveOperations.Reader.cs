@@ -104,7 +104,9 @@ internal sealed partial class ArchiveOperations
     private static IQueryable<TelegramAccount> VisibleAccounts(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user)
     {
         var grants = AccountGrants(db, workspace, user);
-        return db.InWorkspace<TelegramAccount>(workspace).Where(account => grants.Any(row => row.AccountId == account.AccountId));
+        var chats = ChatGrants(db, workspace, user);
+        return db.InWorkspace<TelegramAccount>(workspace).Where(account =>
+            grants.Any(row => row.AccountId == account.AccountId) || chats.Any(row => row.AccountId == account.AccountId));
     }
 
     private static IQueryable<TelegramAccountGrant> LocalGrants(ArchiveDbContext db, WorkspaceId workspace) =>
@@ -113,15 +115,26 @@ internal sealed partial class ArchiveOperations
     private static IQueryable<TelegramAccountGrant> AccountGrants(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user) =>
         db.InWorkspace<TelegramAccountGrant>(workspace).Where(row => row.UserId == user);
 
+    private static IQueryable<TelegramChatGrant> ChatGrants(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user) =>
+        db.InWorkspace<TelegramChatGrant>(workspace).Where(row => row.UserId == user);
+
+    private static IQueryable<Peer> VisiblePeers(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user, IQueryable<Peer> peers)
+    {
+        var accounts = AccountGrants(db, workspace, user);
+        var chats = ChatGrants(db, workspace, user);
+        return peers.Where(peer => accounts.Any(grant => grant.AccountId == peer.AccountId) ||
+            chats.Any(grant => grant.AccountId == peer.AccountId && grant.PeerId == peer.Id));
+    }
+
     public ReaderSnapshot ReadReaderSnapshot(long workspace, long applicationUser, (long Account, long Chat)? conversation = null) =>
         _database.Read(db =>
         {
             var key = WorkspaceKey(workspace);
-            var accounts = VisibleAccounts(db, key, new(applicationUser));
-            if (conversation is { } requested && !accounts.Any(row => row.AccountId == new TelegramAccountId(requested.Account)))
-                throw MissingTarget();
+            var user = new ApplicationUserId(applicationUser);
+            var accounts = db.InWorkspace<TelegramAccount>(key);
+            var permittedPeers = VisiblePeers(db, key, user, db.InWorkspace<Peer>(key));
             var current = db.InWorkspace<CurrentConversation>(key);
-            var peers = db.InWorkspace<Peer>(key).Where(peer => peer.Selected ||
+            var peers = permittedPeers.Where(peer => peer.Selected ||
                 current.Any(row => row.AccountId == peer.AccountId && row.PeerId == peer.Id));
             var roster = (from peer in peers
                           join account in accounts on peer.AccountId equals account.AccountId
@@ -132,8 +145,13 @@ internal sealed partial class ArchiveOperations
             if (conversation is not { } selected)
                 return new ReaderSnapshot(roster, [], null, cursor);
             var scope = new AccountArchive(workspace, selected.Account);
+            var selectedAccount = new TelegramAccountId(selected.Account);
+            var chat = new PeerId(selected.Chat);
+            var permitted = permittedPeers.Where(row => row.AccountId == selectedAccount);
+            if (!permitted.Any(row => row.Id == chat))
+                throw MissingTarget();
             RequireChat(db, scope, selected.Chat);
-            var route = ReadRoute(db, scope, selected.Chat);
+            var route = ReadRoute(db, scope, selected.Chat, permitted);
             var rows = Conversation(db, route).OrderByDescending(row => row.PeerId != route.First)
                 .ThenByDescending(row => row.SourceId).Take(100)
                 .Select(row => new { row.PeerId, row.ObservationId, row.Observation.Body, row.Observation.Deleted })
@@ -143,7 +161,7 @@ internal sealed partial class ArchiveOperations
             return new ReaderSnapshot(roster, rows, route.Migration, cursor);
         });
 
-    public ReaderRoster ReadReaderRoster(AccountArchive scope, ReaderRosterCursor? after, int? folder = null, bool archived = false)
+    public ReaderRoster ReadReaderRoster(AccountArchive scope, long applicationUser, ReaderRosterCursor? after, int? folder = null, bool archived = false)
     {
         if (after is { Time: < 0 } or { Chat: <= 0 } || folder is <= 0 || folder.HasValue && archived)
             throw new ArgumentException("Invalid roster cursor.");
@@ -153,7 +171,7 @@ internal sealed partial class ArchiveOperations
             var policy = Policy(db, scope);
             var current = db.InAccount<CurrentConversation>(scope);
             var present = current.Where(row => !row.Observation.Deleted);
-            var peers = ReaderPeers(db, scope);
+            var peers = VisiblePeers(db, WorkspaceKey(scope.WorkspaceId), new(applicationUser), ReaderPeers(db, scope));
             var members = db.InAccount<TelegramChatFolderMember>(scope);
             peers = folder is { } id
                 ? peers.Where(peer => members.Any(member => member.FolderId == id && member.PeerId == peer.Id))
@@ -207,14 +225,23 @@ internal sealed partial class ArchiveOperations
         return db.InAccount<Peer>(scope).Where(peer => peer.Selected || current.Any(row => row.PeerId == peer.Id));
     }
 
-    public ReaderChatGroups ReadReaderChatGroups(AccountArchive scope) => _database.Read(db =>
+    public ReaderChatGroups ReadReaderChatGroups(AccountArchive scope, long applicationUser) => _database.Read(db =>
     {
         RequireReaderAccount(db, scope);
-        var peers = ReaderPeers(db, scope);
+        var workspace = WorkspaceKey(scope.WorkspaceId);
+        var user = new ApplicationUserId(applicationUser);
+        var account = new TelegramAccountId(scope.AccountId);
+        bool wholeAccount = AccountGrants(db, workspace, user).Any(grant => grant.AccountId == account);
+        var peers = VisiblePeers(db, workspace, user, ReaderPeers(db, scope));
         var members = db.InAccount<TelegramChatFolderMember>(scope);
         var folders = db.InAccount<TelegramChatFolder>(scope).OrderBy(row => row.Position)
-            .Select(folder => new ReaderFolder(folder.Id, folder.Name, folder.Emoji, members.Count(member =>
-                member.FolderId == folder.Id && peers.Any(peer => peer.Id == member.PeerId)))).ToArray();
+            .Select(folder => new
+            {
+                folder.Id, folder.Name, folder.Emoji,
+                ChatCount = members.Count(member => member.FolderId == folder.Id && peers.Any(peer => peer.Id == member.PeerId)),
+            })
+            .Where(folder => wholeAccount || folder.ChatCount != 0)
+            .Select(folder => new ReaderFolder(folder.Id, folder.Name, folder.Emoji, folder.ChatCount)).ToArray();
         return new ReaderChatGroups(folders, peers.Count(peer => peer.TelegramArchived == true));
     });
 
@@ -369,7 +396,8 @@ internal sealed partial class ArchiveOperations
         return _database.Read(db =>
         {
             var summary = RequireChat(db, scope, chat);
-            var route = ReadRoute(db, scope, chat);
+            var permitted = PermittedPeers(db, scope, applicationUser);
+            var route = ReadRoute(db, scope, chat, permitted);
             var boundary = query.Anchor is { } anchor ? route.Key(anchor) : null;
             int? topic = ResolveTopic(db, scope, chat, query.Topic);
             var conversation = InTopic(Conversation(db, route), chat, topic);
@@ -395,8 +423,8 @@ internal sealed partial class ArchiveOperations
                 : 0;
             var media = ReaderMediaFor(db, scope, rows.Select(row => new ObservationId(row.Observation)).ToArray());
             var earlierMaps = ReadEarlierLocationMaps(db, scope, rows, media);
-            var replies = ReaderReplies(db, scope, rows);
-            var forwards = ReaderForwards(db, scope, rows);
+            var replies = ReaderReplies(db, scope, rows, permitted);
+            var forwards = ReaderForwards(db, scope, rows, permitted);
             var pollDetails = LatestPollDetails(db, scope, rows);
             var reactions = LatestReactions(db, scope, rows);
             var authors = ReadConnectedAuthors(db, scope, applicationUser, rows.Select(row => TelegramAuthor(row.SenderKey)));
@@ -469,18 +497,22 @@ internal sealed partial class ArchiveOperations
                 row => new ReaderPollObservation(new(row.BatchId.Value, row.Ordinal), row.ObservedAt, ArchivedDetailJson.Read(row.Detail)!));
     }
 
-    private static Dictionary<ReaderForwardSource, ReaderForward> ReaderForwards(ArchiveDbContext db, AccountArchive scope, List<ReaderMessage> rows)
+    private static Dictionary<ReaderForwardSource, ReaderForward> ReaderForwards(ArchiveDbContext db, AccountArchive scope,
+        List<ReaderMessage> rows, IQueryable<Peer>? permitted = null)
     {
         var sources = rows.Select(row => row.ForwardSource).OfType<ReaderForwardSource>()
             .Where(item => item.Kind.HasValue && item.Peer.HasValue).ToHashSet();
         if (sources.Count == 0)
             return [];
         var sourceIds = sources.Select(item => new SourcePeerId(item.Peer!.Value)).Distinct().ToArray();
-        var peers = ReaderPeers(db, scope).Where(peer => sourceIds.Contains(peer.SourceId))
+        var peers = ReaderPeers(db, scope);
+        if (permitted is not null)
+            peers = peers.Where(peer => permitted.Any(visible => peer.Id == visible.Id));
+        var origins = peers.Where(peer => sourceIds.Contains(peer.SourceId))
             .Select(peer => new { peer.Id, peer.Kind, peer.SourceId, peer.Name }).AsEnumerable()
             .ToDictionary(peer => (peer.Kind, peer.SourceId.Value));
         var originalIds = sources.Where(item => item.Post.HasValue).Select(item => new SourceMessageId(item.Post!.Value)).Distinct().ToArray();
-        var peerIds = peers.Values.Select(peer => peer.Id).ToArray();
+        var peerIds = origins.Values.Select(peer => peer.Id).ToArray();
         var forums = ReaderForums(db, scope);
         var originals = db.InAccount<CurrentConversation>(scope)
             .Where(row => peerIds.Contains(row.PeerId) && originalIds.Contains(row.SourceId))
@@ -492,7 +524,7 @@ internal sealed partial class ArchiveOperations
         var forwards = new Dictionary<ReaderForwardSource, ReaderForward>();
         foreach (var item in sources)
         {
-            if (!peers.TryGetValue((item.Kind!.Value, item.Peer!.Value), out var peer))
+            if (!origins.TryGetValue((item.Kind!.Value, item.Peer!.Value), out var peer))
                 continue;
             var anchor = item.Post is { } post ? new ReaderAnchor(peer.Id.Value, post) : null;
             forwards[item] = anchor is not null && originals.TryGetValue(anchor, out int? topic)
@@ -501,7 +533,8 @@ internal sealed partial class ArchiveOperations
         return forwards;
     }
 
-    private static Dictionary<ReaderAnchor, ReaderReply> ReaderReplies(ArchiveDbContext db, AccountArchive scope, List<ReaderMessage> rows)
+    private static Dictionary<ReaderAnchor, ReaderReply> ReaderReplies(ArchiveDbContext db, AccountArchive scope,
+        List<ReaderMessage> rows, IQueryable<Peer>? permitted = null)
     {
         var references = rows.Where(row => row.ReplyTo.HasValue).ToArray();
         if (references.Length == 0)
@@ -509,7 +542,10 @@ internal sealed partial class ArchiveOperations
 
         var sourcePeers = references.Select(row => row.ReplyPeer).OfType<TelegramPeer>().Select(peer => new SourcePeerId(peer.Id))
             .Distinct().ToArray();
-        var archivedPeers = sourcePeers.Length == 0 ? [] : ReaderPeers(db, scope).Where(peer => sourcePeers.Contains(peer.SourceId))
+        var peers = ReaderPeers(db, scope);
+        if (permitted is not null)
+            peers = peers.Where(peer => permitted.Any(visible => peer.Id == visible.Id));
+        var archivedPeers = sourcePeers.Length == 0 ? [] : peers.Where(peer => sourcePeers.Contains(peer.SourceId))
             .Select(peer => new { peer.Id, peer.Kind, peer.SourceId }).AsEnumerable()
             .ToDictionary(peer => new TelegramPeer(peer.Kind, peer.SourceId.Value), peer => peer.Id.Value);
         var targets = new Dictionary<ReaderAnchor, ReaderAnchor>();
@@ -1050,7 +1086,10 @@ internal sealed partial class ArchiveOperations
 
     private static ReaderPreferences Preferences(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user, ReaderSettings? settings)
     {
-        bool missingTarget = settings?.AccountId is { } account && !AccountGrants(db, workspace, user).Any(row => row.AccountId == account);
+        bool missingTarget = settings?.AccountId is { } account &&
+            !AccountGrants(db, workspace, user).Any(row => row.AccountId == account) &&
+            !ChatGrants(db, workspace, user).Any(row => row.AccountId == account &&
+                (settings.PeerId == null || row.PeerId == settings.PeerId));
         return new(missingTarget ? null : settings?.AccountId?.Value, missingTarget ? null : settings?.PeerId?.Value,
             missingTarget, settings?.Theme ?? ReaderTheme.System, settings?.Revision ?? 0);
     }
@@ -1073,10 +1112,19 @@ internal sealed partial class ArchiveOperations
         new(peer.AccountId.Value, accountName, peer.Id.Value, peer.Name, peer.Selected, desired.Value, applied.Value,
             (ReaderPeerKind)peer.Kind);
 
-    private static ConversationRoute ReadRoute(ArchiveDbContext db, AccountArchive scope, long chat)
+    private static IQueryable<Peer>? PermittedPeers(ArchiveDbContext db, AccountArchive scope, long? applicationUser) =>
+        applicationUser is { } user
+            ? VisiblePeers(db, WorkspaceKey(scope.WorkspaceId), new(user), db.InAccount<Peer>(scope))
+            : null;
+
+    private static ConversationRoute ReadRoute(ArchiveDbContext db, AccountArchive scope, long chat, IQueryable<Peer>? permittedPeers = null)
     {
         var id = new PeerId(chat);
-        var row = db.InAccount<ChatMigration>(scope).Where(row => row.PredecessorId == id || row.SuccessorId == id)
+        var migrations = db.InAccount<ChatMigration>(scope).Where(row => row.PredecessorId == id || row.SuccessorId == id);
+        if (permittedPeers is not null)
+            migrations = migrations.Where(row => permittedPeers.Any(peer => peer.Id == row.PredecessorId) &&
+                (row.SuccessorId == null || permittedPeers.Any(peer => peer.Id == row.SuccessorId)));
+        var row = migrations
             .Include(row => row.Predecessor).Include(row => row.Successor)
             .OrderBy(row => row.SuccessorId == null).ThenBy(row => row.ObservedAt).FirstOrDefault();
         var migration = row is null ? null : new ReaderMigration(row.PredecessorId.Value, row.Predecessor.Name,

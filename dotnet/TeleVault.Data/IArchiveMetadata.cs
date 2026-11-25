@@ -32,8 +32,8 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderArchivedLinkTarget ResolveReaderMessageLink(long workspace, long applicationUser, Guid handle);
     IReadOnlyList<DashboardAccount> ReadDashboardAccounts(long workspace, long applicationUser);
     ReaderSnapshot ReadReaderSnapshot(long workspace, long applicationUser, (long Account, long Chat)? conversation = null);
-    ReaderRoster ReadReaderRoster(AccountArchive scope, ReaderRosterCursor? after, int? folder = null, bool archived = false);
-    ReaderChatGroups ReadReaderChatGroups(AccountArchive scope);
+    ReaderRoster ReadReaderRoster(AccountArchive scope, long applicationUser, ReaderRosterCursor? after, int? folder = null, bool archived = false);
+    ReaderChatGroups ReadReaderChatGroups(AccountArchive scope, long applicationUser);
     ReaderPollHistory ReadReaderPollHistory(AccountArchive scope, ReaderAnchor anchor, ReaderPollCursor? after);
     ReaderReactionHistory ReadReaderReactionHistory(AccountArchive scope, ReaderAnchor anchor, ReaderReactionCursor? after);
     ReaderChangePage ReadChanges(AccountArchive scope, long user, ReaderChangeQuery query, DateTimeOffset now);

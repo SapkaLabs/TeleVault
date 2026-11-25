@@ -30,12 +30,17 @@ internal sealed partial class ArchiveOperations
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(applicationUser);
         var user = new ApplicationUserId(applicationUser);
         var member = db.InWorkspace<WorkspaceMembership>(key)
+            .Select(row => new { row.UserId, row.Active, row.Role, row.Revision })
             .SingleOrDefault(row => row.UserId == user && row.Active);
         if (member is null || !Enum.IsDefined(member.Role))
             return null;
-        var accounts = db.InWorkspace<TelegramAccountGrant>(key).Where(row => row.UserId == user)
+        var accounts = AccountGrants(db, key, user)
             .Select(row => row.AccountId).ToList().Select(id => id.Value).ToImmutableHashSet();
-        return new WorkspaceAccess(member.Role, member.Revision, accounts);
+        var chats = member.Role == WorkspaceRole.Reader
+            ? ChatGrants(db, key, user).Select(row => new { row.AccountId, row.PeerId }).AsEnumerable()
+                .Select(row => new GrantedChat(row.AccountId.Value, row.PeerId.Value)).ToImmutableHashSet()
+            : [];
+        return new WorkspaceAccess(member.Role, member.Revision, accounts) { Chats = chats };
     });
 
     public Guid? ReadTelegramRegistration(long workspace) =>
