@@ -17,7 +17,9 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
     private readonly Dictionary<string, GrantState> _grants = [];
     private bool _closed;
 
-    internal string IssueGrant(long applicationUser = LocalOwner)
+    internal long Workspace => workspace;
+
+    internal string IssueGrant(long applicationUser = LocalOwner, long? verifiedReaderRevision = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(applicationUser);
         lock (_gate)
@@ -35,6 +37,9 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
                 throw new BrowserAccessCapacityException();
             var membership = resolveMembership?.Invoke(workspace, applicationUser);
             if (membership is null && (resolveMembership is not null || applicationUser != LocalOwner))
+                throw new BrowserAccessExpiredException();
+            if (verifiedReaderRevision is { } revision &&
+                (membership?.Role != WorkspaceRole.Reader || membership.Revision != revision))
                 throw new BrowserAccessExpiredException();
             string bearer = NewToken(32);
             _grants.Add(Digest(bearer)!, new GrantState(applicationUser, now, membership?.Revision));
@@ -57,6 +62,18 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
             _grants.Remove(digest, out revoked);
         if (revoked is not null)
             _ = revoked.Revoked.CancelAsync();
+    }
+
+    internal void RevokeUser(long applicationUser)
+    {
+        lock (_gate)
+        {
+            foreach (var entry in _grants.Where(entry => entry.Value.ApplicationUser == applicationUser).ToArray())
+            {
+                _grants.Remove(entry.Key);
+                _ = entry.Value.Revoked.CancelAsync();
+            }
+        }
     }
 
     internal void Close() => RevokeAll(close: true);

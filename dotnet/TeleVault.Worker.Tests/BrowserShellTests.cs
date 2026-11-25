@@ -36,7 +36,7 @@ public sealed class BrowserShellTests
             if (!installable)
                 expected = expected.Replace(manifestTag, "", StringComparison.Ordinal);
             foreach (string path in new[] { "/", "/2", "/2/91", "/2/91/messages/17", "/2/91/topics/17",
-                "/configuration/telegram-accounts", "/message-links/492f36ea98114e70ad08db185da69df0" })
+                "/configuration/telegram-accounts", "/configuration/local-readers", "/message-links/492f36ea98114e70ad08db185da69df0" })
             {
                 var (status, body) = await ReadAsync(path);
                 Assert.AreEqual(StatusCodes.Status200OK, status, path);

@@ -767,6 +767,106 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public async Task TheLocalOwnerCanProvisionAndRevokeANamedReaderWithoutChangingArchiveHistory()
+    {
+        using var fixture = new ArchiveFixture();
+        var (other, _) = fixture.Seed(WorkspaceA, 103, "Other shared account");
+        var scope = fixture.First.Scope;
+        long chat = fixture.FirstChat;
+        var clock = new ArchiveFixture.FixedClock(fixture.DashboardTime);
+        var access = new OwnerBrowserAccess(WorkspaceA, clock, fixture.Metadata.ReadWorkspaceAccess);
+        var administrator = fixture.ConfigureAdministrator(access);
+        string owner = administrator.SignIn(ArchiveFixture.ExportPassword);
+        var readers = new LocalReaders(fixture.Metadata, access, clock);
+        using var binding = new OwnerLoopback();
+        var wire = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.ConfigureHttpJsonOptions(options =>
+        {
+            options.SerializerOptions.PropertyNamingPolicy = wire.PropertyNamingPolicy;
+            options.SerializerOptions.RespectNullableAnnotations = true;
+        });
+        await using var app = builder.Build();
+        app.UseRouting();
+        app.MapBrowserAccess(access, administrator, binding, fixture.Root);
+        app.MapLocalReaders(access, readers);
+        app.UseEndpoints(_ => { });
+        var send = ((IApplicationBuilder)app).Build();
+
+        const string collection = "/api/v1/access/readers";
+        const string password = "Synthetic named reader password";
+        const string replacement = "Synthetic replacement credential";
+        var grants = new[] { new LocalReaderGrant(scope.AccountId, chat), new LocalReaderGrant(other.Scope.AccountId, null) };
+        var create = new { name = "Proof-Reader", password, grants };
+        Assert.AreEqual(StatusCodes.Status401Unauthorized, (await Request(HttpMethods.Get, collection, null)).Status);
+        var created = await Request(HttpMethods.Post, collection, owner, create);
+        Assert.AreEqual(StatusCodes.Status201Created, created.Status);
+        using var createdBody = JsonDocument.Parse(created.Body);
+        long id = createdBody.RootElement.GetProperty("id").GetInt64();
+        string detail = $"{collection}/{id}";
+        Assert.AreEqual(detail, created.Location);
+        Assert.AreEqual("proof-reader", createdBody.RootElement.GetProperty("name").GetString());
+        Assert.IsFalse(created.Body.Contains(password, StringComparison.Ordinal));
+        Assert.AreEqual(StatusCodes.Status409Conflict, (await Request(HttpMethods.Post, collection, owner, create)).Status);
+        Assert.AreEqual(StatusCodes.Status404NotFound, (await Request(HttpMethods.Post, collection, owner,
+            new { name = "invalid-target", password, grants = new[] { new LocalReaderGrant(scope.AccountId, long.MaxValue) } })).Status);
+        Assert.AreEqual(StatusCodes.Status200OK, (await Request(HttpMethods.Get, detail, owner)).Status);
+
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => readers.SignIn("proof-reader", replacement));
+        string bearer = readers.SignIn("PROOF-READER", password);
+        var principal = access.ResolvePrincipal(bearer);
+        Assert.AreEqual(id, principal.ApplicationUser);
+        Assert.HasCount(2, fixture.Reader.Accounts(principal, WorkspaceA));
+        Assert.AreEqual(StatusCodes.Status404NotFound, (await Request(HttpMethods.Get, collection, bearer)).Status);
+        using var delivery = principal.OpenStream();
+        var selectedOnly = new[] { grants[0] };
+        var update = new { revision = 0, active = true, password = replacement, grants = selectedOnly };
+        Assert.AreEqual(StatusCodes.Status404NotFound, (await Request(HttpMethods.Put, detail, bearer, update)).Status);
+        Assert.AreEqual(StatusCodes.Status200OK, (await Request(HttpMethods.Put, detail, owner, update)).Status);
+        Assert.IsTrue(delivery.Revoked.IsCancellationRequested);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => principal.Admit(() => true));
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => readers.SignIn("proof-reader", password));
+        Assert.AreEqual(StatusCodes.Status409Conflict, (await Request(HttpMethods.Put, detail, owner, update)).Status);
+
+        var restricted = access.ResolvePrincipal(readers.SignIn("proof-reader", replacement));
+        Assert.AreEqual(scope.AccountId, fixture.Reader.Accounts(restricted, WorkspaceA).Single().Id);
+        Assert.AreEqual(Message, fixture.Reader.Timeline(restricted, scope, chat, new(ReaderTimelinePage.Latest)).Rows.Single().Anchor.Message);
+        Assert.AreEqual(StatusCodes.Status200OK, (await Request(HttpMethods.Put, detail, owner,
+            new { revision = 1, active = false, grants = selectedOnly })).Status);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => restricted.Admit(() => true));
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => readers.SignIn("proof-reader", replacement));
+        Assert.HasCount(2, fixture.Reader.Accounts(access.ResolvePrincipal(owner), WorkspaceA));
+        Assert.AreEqual("pebble from A",
+            fixture.Reader.Timeline(access.ResolvePrincipal(owner), scope, chat, new(ReaderTimelinePage.Latest)).Rows.Single().Text);
+
+        async Task<(int Status, string Body, string? Location)> Request(string method, string path, string? grant, object? input = null)
+        {
+            using var services = app.Services.CreateScope();
+            using var response = new MemoryStream();
+            using var request = new MemoryStream(input is null ? [] : JsonSerializer.SerializeToUtf8Bytes(input, wire));
+            var context = new DefaultHttpContext { RequestServices = services.ServiceProvider };
+            context.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
+            context.Features.Get<IHttpRequestFeature>()!.RawTarget = path;
+            context.Request.Method = method;
+            context.Request.Path = path;
+            context.Request.Host = new(binding.Host);
+            context.Request.Headers.Origin = binding.Origin;
+            if (grant is not null)
+                context.Request.Headers.Authorization = $"Bearer {grant}";
+            if (input is not null)
+            {
+                context.Request.ContentType = "application/json";
+                context.Request.ContentLength = request.Length;
+                context.Request.Body = request;
+            }
+            context.Response.Body = response;
+            await send(context);
+            return (context.Response.StatusCode, Encoding.UTF8.GetString(response.ToArray()), context.Response.Headers.Location.FirstOrDefault());
+        }
+    }
+
+    [TestMethod]
     public void CurrentWorkKeepsActionableJobsAndCompletedMediaStaysInAuthorizedHistory()
     {
         using var fixture = new ArchiveFixture();

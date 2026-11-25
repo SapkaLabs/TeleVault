@@ -29,6 +29,7 @@ internal sealed class Workspace
 internal sealed class ApplicationUser
 {
     public ApplicationUserId Id { get; init; }
+    public string? LocalReaderName { get; init; }
     public string? PasswordHash { get; set; }
     public string? RecoveryHashes { get; set; }
 }

@@ -128,6 +128,17 @@ public sealed class OwnerBrowserAccessTests
         Assert.IsTrue(stream.Revoked.IsCancellationRequested);
     }
 
+    [TestMethod]
+    public void AVerifiedPasswordRevisionCannotMintAGrantAfterAnAccessChange()
+    {
+        var membership = new WorkspaceAccess(WorkspaceRole.Reader, 2, [102]);
+        var access = new OwnerBrowserAccess(11, new TestClock(), (_, _) => membership);
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => access.IssueGrant(2, verifiedReaderRevision: 1));
+        Assert.AreEqual(2, access.ResolvePrincipal(access.IssueGrant(2, verifiedReaderRevision: 2)).ApplicationUser);
+        membership = membership with { Role = WorkspaceRole.Owner };
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => access.IssueGrant(2, verifiedReaderRevision: 2));
+    }
+
     private sealed class TestClock : TimeProvider
     {
         private long _ticks;

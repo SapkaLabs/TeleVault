@@ -89,6 +89,7 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<ArchiveStore>().HasKey(row => row.Id);
         model.Entity<Workspace>().HasData(new Workspace { Id = LocalWorkspace });
         model.Entity<ApplicationUser>().HasData(new ApplicationUser { Id = LocalUser });
+        model.Entity<ApplicationUser>().HasIndex(row => row.LocalReaderName).IsUnique();
         model.Entity<WorkspaceMembership>(b =>
         {
             b.HasKey(row => new { row.WorkspaceId, row.UserId });

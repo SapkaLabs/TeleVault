@@ -10,6 +10,11 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     AdministratorCredentials? ReadAdministrator();
     bool TrySetAdministrator(AdministratorCredentials? expected, AdministratorCredentials updated);
     WorkspaceAccess? ReadWorkspaceAccess(long workspace, long applicationUser);
+    IReadOnlyList<LocalReaderAccount> ReadLocalReaders(long workspace, long? reader = null);
+    LocalReaderCredentials? ReadLocalReaderCredentials(long workspace, string name);
+    LocalReaderAccount CreateLocalReader(long workspace, long owner, string name, string passwordHash, IReadOnlyList<LocalReaderGrant> grants);
+    LocalReaderAccount UpdateLocalReader(long workspace, long owner, long reader, long revision, bool active,
+        string? passwordHash, IReadOnlyList<LocalReaderGrant> grants);
 
     void RecoverBulkWork(AccountArchive scope);
     void SuspendBulkWork(AccountArchive scope);
@@ -115,3 +120,4 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
 }
 
 internal sealed record AdministratorCredentials(string PasswordHash, string RecoveryHashes);
+internal sealed record LocalReaderCredentials(long ApplicationUser, string PasswordHash, long Revision);
