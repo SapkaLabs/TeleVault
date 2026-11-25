@@ -210,7 +210,28 @@ internal sealed partial class ArchiveOperations
         return new ReaderChatGroups(folders, peers.Count(peer => peer.TelegramArchived == true));
     });
 
-    public ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat, int? topic = null) => _database.Read(db =>
+    public ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat, int? topic = null) =>
+        _database.Read(db => ReadArchiveCounts(db, scope, chat, topic));
+
+    public (ArchiveCursor Cursor, ReaderArchiveCounts? Counts) ReadReaderStatistics(AccountArchive scope, long? chat, ArchiveCursor? cached) =>
+        _database.Read<(ArchiveCursor, ReaderArchiveCounts?)>(db =>
+        {
+            var workspace = WorkspaceKey(scope.WorkspaceId);
+            var stream = Stream(db, workspace);
+            var current = Cursor(stream);
+            if (cached is { } previous && previous.Archive == current.Archive && previous.Workspace == current.Workspace &&
+                previous.Epoch == current.Epoch && previous.Sequence >= stream.Floor.Value && previous.Sequence <= current.Sequence)
+            {
+                var after = new BrowserSequence(previous.Sequence);
+                var account = new TelegramAccountId(scope.AccountId);
+                if (previous.Sequence == current.Sequence || !db.InWorkspace<BrowserNotification>(workspace).Any(row =>
+                    row.Id > after && row.Resource != ArchiveResource.Work && (row.AccountId == null || row.AccountId == account)))
+                    return (current, null);
+            }
+            return (current, ReadArchiveCounts(db, scope, chat, null));
+        });
+
+    private static ReaderArchiveCounts ReadArchiveCounts(ArchiveDbContext db, AccountArchive scope, long? chat, int? topic)
     {
         RequireReaderAccount(db, scope);
         var peers = ReaderPeers(db, scope);
@@ -243,7 +264,7 @@ internal sealed partial class ArchiveOperations
         }).FirstOrDefault();
         return new ReaderArchiveCounts(peers.LongCount(), messageTotals?.Count ?? 0, mediaTotals?.Count ?? 0,
             mediaTotals?.Verified ?? 0, mediaTotals?.Bytes ?? 0, messageTotals?.Oldest);
-    });
+    }
 
     public ReaderAnchor ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null) => _database.Read(db =>
     {

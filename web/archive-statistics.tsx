@@ -21,9 +21,11 @@ export function ArchiveStatistics({ grant, account, chat, lock, navigate, back, 
     setLoading(true);
     setError(false);
     const manual = refresh !== usedRefresh.current;
-    usedRefresh.current = refresh;
     void loadStatistics(grant, account, chat, manual, controller.signal).then(result => {
-      if (!controller.signal.aborted) setSample(result);
+      if (!controller.signal.aborted) {
+        usedRefresh.current = refresh;
+        setSample(result);
+      }
     }).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
       if (failure instanceof HttpError && failure.status === 401) lock();

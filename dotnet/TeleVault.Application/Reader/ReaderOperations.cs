@@ -8,9 +8,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     TimeProvider? clock = null, CaptureLiveness? captureLiveness = null)
 {
     private static readonly TimeSpan StorageDetailsLifetime = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan StatisticsLifetime = TimeSpan.FromMinutes(5);
     private readonly Lock _statisticsLock = new();
-    private readonly Dictionary<(AccountArchive, long?),
-        (ArchiveCursor Cursor, ReaderArchiveStatistics Sample, ReaderArchiveStatistics OwnerSample)> _statistics = [];
+    private readonly Dictionary<(AccountArchive Scope, long? Chat), StatisticsCacheEntry> _statistics = [];
     private readonly Lock _storageDetailsLock = new();
     private readonly Dictionary<long, ArchiveStorageDetails> _storageDetails = [];
 
@@ -19,13 +19,16 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         {
             var accounts = archive.ReadDashboardAccounts(workspace, principal.ApplicationUser);
             lock (_statisticsLock)
+            {
+                var samples = _statistics.Where(item => item.Key.Scope.WorkspaceId == workspace)
+                    .GroupBy(item => item.Key.Scope.AccountId)
+                    .ToDictionary(group => group.Key, group => group.Max(item => item.Value.Sample.SampledAt));
                 return new ReaderDashboard(accounts.Select(savedAccount =>
                 {
                     var account = WithCaptureCheck(savedAccount);
-                    var key = (new AccountArchive(workspace, account.Id), (long?)null);
-                    return _statistics.TryGetValue(key, out var saved)
-                        ? account with { LastStatisticsAt = saved.Sample.SampledAt } : account;
+                    return samples.TryGetValue(account.Id, out var sampledAt) ? account with { LastStatisticsAt = sampledAt } : account;
                 }).ToArray(), Now);
+            }
         });
 
     private DashboardAccount WithCaptureCheck(DashboardAccount account)
@@ -71,21 +74,30 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         AccessAdmission.InAccount(principal, scope, () =>
         {
             bool canViewStorage = CanSeeStorage(principal, scope.WorkspaceId);
-            var current = archive.ReadArchiveCursor(scope.WorkspaceId);
             var key = (scope, chat);
             lock (_statisticsLock)
             {
-                if (!refresh && _statistics.TryGetValue(key, out var saved) && saved.Cursor == current &&
-                    Now - saved.Sample.SampledAt <= TimeSpan.FromMinutes(5))
-                    return canViewStorage ? saved.OwnerSample : saved.Sample;
-                var sample = new ReaderArchiveStatistics(archive.ReadReaderArchiveCounts(scope, chat), Now);
+                var now = Now;
+                var saved = _statistics.GetValueOrDefault(key);
+                var cached = !refresh && saved is not null && now >= saved.Sample.SampledAt && now - saved.Sample.SampledAt <= StatisticsLifetime
+                    ? saved.Cursor : null;
+                var (current, counts) = archive.ReadReaderStatistics(scope, chat, cached);
+                if (counts is null)
+                {
+                    var renewed = saved ?? throw new InvalidOperationException("The archive reused an absent statistics sample.");
+                    _statistics[key] = renewed with { Cursor = current };
+                    return canViewStorage ? renewed.OwnerSample : renewed.Sample;
+                }
+                var sample = new ReaderArchiveStatistics(counts, Now);
                 var ownerSample = sample with { CanViewStorage = true };
                 if (_statistics.Count >= 128 && !_statistics.ContainsKey(key))
                     _statistics.Remove(_statistics.MinBy(item => item.Value.Sample.SampledAt).Key);
-                _statistics[key] = (current, sample, ownerSample);
+                _statistics[key] = new(current, sample, ownerSample);
                 return canViewStorage ? ownerSample : sample;
             }
         });
+
+    private sealed record StatisticsCacheEntry(ArchiveCursor Cursor, ReaderArchiveStatistics Sample, ReaderArchiveStatistics OwnerSample);
 
     private DateTimeOffset Now => (clock ?? TimeProvider.System).GetUtcNow();
 

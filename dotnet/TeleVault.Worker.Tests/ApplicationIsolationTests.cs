@@ -234,7 +234,7 @@ public sealed class ApplicationIsolationTests
         fixture.PrepareDashboardAccounts();
         var clock = new CaptureCheckClock(fixture.DashboardTime);
         var liveness = new CaptureLiveness(clock);
-        var reader = fixture.ReaderWithCaptureChecks(clock, liveness);
+        var reader = fixture.ReaderWithClock(clock, liveness);
         DashboardAccount Sample() => reader.Dashboard(fixture.DashboardPrincipal, WorkspaceA).Accounts.Single(item => item.Id == fixture.First.Scope.AccountId);
 
         liveness.Record(fixture.Second);
@@ -2241,6 +2241,45 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void StatisticsKeepScopedSamplesAcrossUnrelatedEventsAndRefreshAfterExpiryOrReplayGap()
+    {
+        using var fixture = new ArchiveFixture();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        var clock = new ArchiveFixture.FixedClock(fixture.DashboardTime);
+        var reader = fixture.ReaderWithClock(clock);
+        var account = reader.Statistics(owner, scope, null, false);
+        var chat = reader.Statistics(owner, scope, fixture.FirstChat, false);
+
+        var (other, otherChat) = fixture.Seed(WorkspaceA, 103, "Synthetic second account in workspace");
+        Assert.AreEqual(fixture.FirstChat, otherChat);
+        Assert.AreSame(account, reader.Statistics(owner, scope, null, false));
+        Assert.AreSame(chat, reader.Statistics(owner, scope, fixture.FirstChat, false));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => reader.Statistics(owner, scope, long.MaxValue, false));
+        Assert.AreEqual(1L, reader.Statistics(owner, other.Scope, otherChat, false).Counts.Messages);
+
+        fixture.ScheduleFixtureReconciliation();
+        Assert.AreSame(chat, reader.Statistics(owner, scope, fixture.FirstChat, false));
+
+        clock.UtcNow = fixture.DashboardTime.AddMinutes(1);
+        var manual = reader.Statistics(owner, scope, fixture.FirstChat, true);
+        Assert.AreEqual(clock.UtcNow, manual.SampledAt);
+        Assert.AreNotSame(chat, manual);
+        clock.UtcNow = clock.UtcNow.AddMinutes(5).AddSeconds(1);
+        var expired = reader.Statistics(owner, scope, fixture.FirstChat, false);
+        Assert.AreEqual(clock.UtcNow, expired.SampledAt);
+        Assert.AreNotSame(manual, expired);
+        Assert.AreEqual(clock.UtcNow, reader.Dashboard(owner, WorkspaceA).Accounts.Single(item => item.Id == scope.AccountId).LastStatisticsAt);
+
+        fixture.CaptureAlbumForwards();
+        fixture.ExpireReplay(WorkspaceA);
+        var recovered = reader.Statistics(owner, scope, fixture.FirstChat, false);
+        Assert.AreEqual(4L, recovered.Counts.Messages);
+        Assert.AreNotSame(expired, recovered);
+        Assert.AreEqual(1L, reader.Statistics(owner, other.Scope, otherChat, false).Counts.Messages);
+    }
+
+    [TestMethod]
     public void PollTimelineKeepsObservedResultsWithoutAdmittingUnknownPeers()
     {
         using var fixture = new ArchiveFixture();
@@ -2432,8 +2471,26 @@ public sealed class ApplicationIsolationTests
         internal ReaderOperations ReaderWithStorage(IBinaryStore store, TimeProvider? clock = null) =>
             new(_archive, store, "1.0.0", Root, clock ?? _captureClock);
 
-        internal ReaderOperations ReaderWithCaptureChecks(TimeProvider clock, CaptureLiveness liveness) =>
+        internal ReaderOperations ReaderWithClock(TimeProvider clock, CaptureLiveness? liveness = null) =>
             new(_archive, null!, "1.0.0", Root, clock, liveness);
+
+        internal void ScheduleFixtureReconciliation()
+        {
+            long before = _archive.ReadArchiveCursor(WorkspaceA).Sequence;
+            _archive.ScheduleTelegramReconciliation(First);
+            Assert.AreEqual(before + 1, _archive.ReadArchiveCursor(WorkspaceA).Sequence);
+        }
+
+        internal void ExpireReplay(long workspace)
+        {
+            using var connection = new SqliteConnection($"Data Source={Path.Combine(Root, "archive.sqlite3")};Pooling=False");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE BrowserNotification SET CommittedAt = 0 WHERE WorkspaceId = $workspace;";
+            command.Parameters.AddWithValue("$workspace", workspace);
+            Assert.IsGreaterThan(0, command.ExecuteNonQuery());
+            _archive.MaintainBrowserReplay(workspace);
+        }
 
         internal AccountArchive AddConnectedAuthor()
         {

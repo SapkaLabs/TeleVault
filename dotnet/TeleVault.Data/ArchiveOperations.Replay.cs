@@ -50,11 +50,10 @@ internal sealed partial class ArchiveOperations
     public void MaintainBrowserReplay(long workspace) =>
         Write(db => PruneNotifications(db, Stream(db, WorkspaceKey(workspace)), 0));
 
-    private ArchiveCursor Cursor(ArchiveDbContext db, WorkspaceId workspace)
-    {
-        var stream = Stream(db, workspace);
-        return new(Identity.Value, stream.Epoch.Value.ToString("N"), workspace.Value, stream.HighWater.Value);
-    }
+    private ArchiveCursor Cursor(ArchiveDbContext db, WorkspaceId workspace) => Cursor(Stream(db, workspace));
+
+    private ArchiveCursor Cursor(BrowserStream stream) =>
+        new(Identity.Value, stream.Epoch.Value.ToString("N"), stream.WorkspaceId.Value, stream.HighWater.Value);
 
     private static BrowserStream Stream(ArchiveDbContext db, WorkspaceId workspace) =>
         db.Set<BrowserStream>().Local.FirstOrDefault(row => row.WorkspaceId == workspace) ??
