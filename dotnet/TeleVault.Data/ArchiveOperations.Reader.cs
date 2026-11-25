@@ -940,6 +940,16 @@ internal sealed partial class ArchiveOperations
     private static ArchivedTextEntity[]? ReadTextEntities(string? saved) =>
         saved is null ? null : JsonSerializer.Deserialize<ArchivedTextEntity[]>(saved);
 
+    public byte[]? ReadReaderThumbnail(AccountArchive scope, MediaRevisionId revision, long applicationUser) =>
+        _database.Read(db =>
+        {
+            var permitted = VisiblePeers(db, new(scope.WorkspaceId), new(applicationUser), db.InAccount<Peer>(scope));
+            return db.InAccount<MediaRevision>(scope)
+                .Where(item => item.Id == revision && item.Thumbnail != null &&
+                    permitted.Any(peer => peer.Id == item.Observation.Message.PeerId))
+                .Select(item => item.Thumbnail).SingleOrDefault();
+        });
+
     private static Dictionary<ObservationId, IReadOnlyList<ReaderMedia>> ReaderMediaFor(ArchiveDbContext db, AccountArchive scope,
         ObservationId[] observations, bool compare = false, MediaRevisionId? only = null, bool includeAll = false,
         MediaRevisionId[]? selected = null)
@@ -969,6 +979,7 @@ internal sealed partial class ArchiveOperations
                        Height = media.Height ?? (media.Acquisition == null ? null : media.Acquisition!.VerifiedHeight),
                        CapturedLength = media.Length, CapturedWidth = media.Width, CapturedHeight = media.Height,
                        media.DurationSeconds,
+                       HasThumbnail = media.Thumbnail != null,
                        HasLocator = media.ProtectedLocator != null,
                        Damaged = media.Acquisition != null && media.Acquisition!.Damaged,
                        Phase = media.Acquisition == null ? null : (MediaRecoveryPhase?)media.Acquisition!.Phase,
@@ -988,7 +999,8 @@ internal sealed partial class ArchiveOperations
                 row.Length, row.Width, row.Height, row.DurationSeconds, row.Condition, compare
                     ? JsonSerializer.Serialize(new { row.Position, row.Kind, row.Source, row.Mime, Length = row.CapturedLength,
                         Width = row.CapturedWidth, Height = row.CapturedHeight, row.DurationSeconds, row.FileName })
-                    : null, transcripts.GetValueOrDefault(row.Id), row.Mime, row.Phase == MediaRecoveryPhase.Available, row.Position)).ToArray());
+                    : null, transcripts.GetValueOrDefault(row.Id), row.Mime, row.Phase == MediaRecoveryPhase.Available, row.Position,
+                row.HasThumbnail)).ToArray());
     }
 
     private static string MediaSignature(AccountArchive scope, IReadOnlyList<ReaderMedia> media) => Convert.ToHexString(

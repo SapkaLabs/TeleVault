@@ -79,6 +79,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     void WriteStatisticsPreference(long workspace, long user, ReaderStatisticsPreferenceChange value);
     long ReadVerifiedMediaBytes(long workspace);
     ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null);
+    byte[]? ReadReaderThumbnail(AccountArchive scope, MediaRevisionId revision, long applicationUser);
     MediaManifest? FindOriginalForRepair(AccountArchive scope, ReaderAnchor attachment, MediaRevisionId revision);
     bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest,
         VerifiedDisplayMetadata? verified, bool originalMissing);

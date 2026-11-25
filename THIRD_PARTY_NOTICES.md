@@ -49,6 +49,7 @@ The [package recipe](docs/implementation/windows-package.md) creates an artifact
 ## .NET Telegram authorization
 
 - WTelegramClient 4.4.11 calls Telegram through its public typed methods and supplies the client session serialization callback. The package pins source revision `3bc41d719e2d95c5432bab8cb1d8b75080cc1de6`. [Upstream MIT license](https://github.com/wiz0u/WTelegramClient/blob/3bc41d719e2d95c5432bab8cb1d8b75080cc1de6/LICENSE.txt) · [Packaged copy](scripts/windows/package/dotnet-licenses/WTelegramClient-LICENSE.txt)
+- TeleVault uses the fixed JPEG header from WTelegramClient to decode small stripped Telegram attachment thumbnails. The same packaged MIT notice covers that data. [Pinned header source](https://github.com/wiz0u/WTelegramClient/blob/3bc41d719e2d95c5432bab8cb1d8b75080cc1de6/src/Helpers.cs)
 - System.Security.Cryptography.ProtectedData 11.0.0 protects the session bytes under the Windows user account. The Windows package includes the NuGet runtime implementation. [Upstream MIT license](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/LICENSE.TXT) · [Packaged notice](scripts/windows/package/dotnet-licenses/ProtectedData-NOTICE.txt)
 
 ## Avalonia desktop host

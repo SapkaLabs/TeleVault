@@ -94,6 +94,7 @@ const media = z.object({
   transcript: z.optional(z.nullable(transcriptSummary)),
   mime: z.optional(text),
   has_retained_original: z.optional(z.boolean()),
+  has_thumbnail: z.optional(z.boolean()),
 });
 const transcriptRevision = z.object({ summary: transcriptSummary, text });
 const transcriptPage = z.object({ recording: media, revisions: z.array(transcriptRevision), next: z.nullable(z.int()) });
@@ -281,6 +282,14 @@ type PreferenceChange =
 const base = "/api/v1/reader";
 function accountPath(account: ChatScope["account"]) { return `${base}/accounts/${account}`; }
 function chatPath(scope: ChatScope) { return `${accountPath(scope.account)}/chats/${scope.chat}`; }
+
+export async function loadThumbnail(grant: BrowserGrant, account: ChatScope["account"], media: number, signal: AbortSignal) {
+  const response = await request(`${accountPath(account)}/media/${media}/thumbnail`, { headers: auth(grant), signal });
+  const image = await response.blob();
+  if (image.type !== "image/jpeg" || image.size === 0 || image.size > 16 * 1024)
+    throw new Error("Unexpected attachment thumbnail.");
+  return image;
+}
 
 async function load<T extends z.ZodMiniType>(
   schema: T, grant: BrowserGrant, path: string, signal?: AbortSignal,

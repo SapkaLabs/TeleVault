@@ -166,4 +166,5 @@ internal enum ArchivedMediaKind { Photo, Video, Animation, RoundVideo, Sticker, 
 internal sealed record CapturedMedia(
     CapturedMediaKind Kind, long? SourceId, string? Mime, string? FileName, long? Length,
     ImmutableArray<byte> ProtectedLocator = default, ImmutableArray<byte> ProtectedMetadata = default,
-    ArchivedMediaKind? DisplayKind = null, int? Width = null, int? Height = null, double? DurationSeconds = null);
+    ArchivedMediaKind? DisplayKind = null, int? Width = null, int? Height = null, double? DurationSeconds = null,
+    RetainedAttachmentThumbnail? Thumbnail = null);

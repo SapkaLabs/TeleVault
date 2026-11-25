@@ -773,6 +773,8 @@ public sealed class ApplicationIsolationTests
         var (other, _) = fixture.Seed(WorkspaceA, 103, "Other shared account");
         var scope = fixture.First.Scope;
         long chat = fixture.FirstChat;
+        byte[] thumbnail = AttachmentThumbnailTests.SampleJpeg();
+        var (allowedMedia, hiddenMedia, withoutThumbnail) = fixture.CaptureReaderThumbnails(thumbnail);
         var clock = new ArchiveFixture.FixedClock(fixture.DashboardTime);
         var access = new OwnerBrowserAccess(WorkspaceA, clock, fixture.Metadata.ReadWorkspaceAccess);
         var administrator = fixture.ConfigureAdministrator(access);
@@ -800,6 +802,8 @@ public sealed class ApplicationIsolationTests
         const string collection = "/api/v1/access/readers";
         const string signIn = "/api/v1/access/reader-login";
         string timeline = $"/api/v1/reader/accounts/{scope.AccountId}/chats/{chat}";
+        string ThumbnailPath(long media, long? account = null) =>
+            $"/api/v1/reader/accounts/{account ?? scope.AccountId}/media/{media}/thumbnail";
         const string password = "Synthetic named reader password";
         const string replacement = "Synthetic replacement credential";
         var grants = new[] { new LocalReaderGrant(scope.AccountId, chat), new LocalReaderGrant(other.Scope.AccountId, null) };
@@ -826,6 +830,23 @@ public sealed class ApplicationIsolationTests
         Assert.HasCount(2, fixture.Reader.Accounts(principal, WorkspaceA));
         Assert.AreEqual(StatusCodes.Status200OK, (await Request(HttpMethods.Get, "/api/v1/reader/accounts", bearer)).Status);
         Assert.AreEqual(StatusCodes.Status200OK, (await Request(HttpMethods.Get, $"{timeline}/history-counts", bearer)).Status);
+        Assert.AreEqual(StatusCodes.Status401Unauthorized, (await Request(HttpMethods.Get, ThumbnailPath(allowedMedia), null)).Status);
+        var jpeg = await Request(HttpMethods.Get, ThumbnailPath(allowedMedia), bearer);
+        Assert.AreEqual(StatusCodes.Status200OK, jpeg.Status);
+        Assert.AreEqual("image/jpeg", jpeg.ContentType);
+        Assert.AreEqual("no-store", jpeg.CacheControl);
+        CollectionAssert.AreEqual(thumbnail, jpeg.Bytes);
+        foreach (var path in new[] { ThumbnailPath(hiddenMedia), ThumbnailPath(withoutThumbnail),
+                     ThumbnailPath(long.MaxValue), ThumbnailPath(allowedMedia, other.Scope.AccountId) })
+        {
+            var denied = await Request(HttpMethods.Get, path, bearer);
+            Assert.AreEqual(StatusCodes.Status404NotFound, denied.Status);
+            Assert.HasCount(0, denied.Bytes);
+        }
+        var attached = fixture.Reader.Timeline(principal, scope, chat, new(ReaderTimelinePage.Latest))
+            .Rows.Single(row => row.Anchor.Message == 18).Media;
+        Assert.IsTrue(attached.Single(item => item.Id == allowedMedia).HasThumbnail);
+        Assert.IsFalse(attached.Single(item => item.Id == withoutThumbnail).HasThumbnail);
         Assert.AreEqual(StatusCodes.Status404NotFound, (await Request(HttpMethods.Get, $"{timeline}/exports", bearer)).Status);
         Assert.AreEqual(StatusCodes.Status404NotFound, (await Request(HttpMethods.Get, collection, bearer)).Status);
         using var delivery = principal.OpenStream();
@@ -836,13 +857,15 @@ public sealed class ApplicationIsolationTests
         Assert.IsTrue(delivery.Revoked.IsCancellationRequested);
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => principal.Admit(() => true));
         Assert.AreEqual(StatusCodes.Status401Unauthorized, (await Request(HttpMethods.Get, $"{timeline}/history-counts", bearer)).Status);
+        Assert.AreEqual(StatusCodes.Status401Unauthorized, (await Request(HttpMethods.Get, ThumbnailPath(allowedMedia), bearer)).Status);
         Assert.AreEqual(StatusCodes.Status401Unauthorized, (await Request(HttpMethods.Post, signIn, null,
             new { name = "proof-reader", password })).Status);
         Assert.AreEqual(StatusCodes.Status409Conflict, (await Request(HttpMethods.Put, detail, owner, update)).Status);
 
         var restricted = access.ResolvePrincipal(await ReaderSignIn("proof-reader", replacement));
         Assert.AreEqual(scope.AccountId, fixture.Reader.Accounts(restricted, WorkspaceA).Single().Id);
-        Assert.AreEqual(Message, fixture.Reader.Timeline(restricted, scope, chat, new(ReaderTimelinePage.Latest)).Rows.Single().Anchor.Message);
+        Assert.IsTrue(fixture.Reader.Timeline(restricted, scope, chat, new(ReaderTimelinePage.Latest)).Rows
+            .Any(row => row.Anchor.Message == Message));
         Assert.AreEqual(StatusCodes.Status200OK, (await Request(HttpMethods.Put, detail, owner,
             new { revision = 1, active = false, grants = selectedOnly })).Status);
         Assert.ThrowsExactly<BrowserAccessExpiredException>(() => restricted.Admit(() => true));
@@ -850,7 +873,8 @@ public sealed class ApplicationIsolationTests
             new { name = "proof-reader", password = replacement })).Status);
         Assert.HasCount(2, fixture.Reader.Accounts(access.ResolvePrincipal(owner), WorkspaceA));
         Assert.AreEqual("pebble from A",
-            fixture.Reader.Timeline(access.ResolvePrincipal(owner), scope, chat, new(ReaderTimelinePage.Latest)).Rows.Single().Text);
+            fixture.Reader.Timeline(access.ResolvePrincipal(owner), scope, chat, new(ReaderTimelinePage.Latest)).Rows
+                .Single(row => row.Anchor.Message == Message).Text);
 
         async Task<string> ReaderSignIn(string name, string secret)
         {
@@ -861,7 +885,8 @@ public sealed class ApplicationIsolationTests
             return response.RootElement.GetProperty("bearer").GetString()!;
         }
 
-        async Task<(int Status, string Body, string? Location)> Request(string method, string path, string? grant, object? input = null)
+        async Task<(int Status, string Body, string? Location, byte[] Bytes, string? ContentType, string CacheControl)> Request(
+            string method, string path, string? grant, object? input = null)
         {
             using var services = app.Services.CreateScope();
             using var response = new MemoryStream();
@@ -883,7 +908,9 @@ public sealed class ApplicationIsolationTests
             }
             context.Response.Body = response;
             await send(context);
-            return (context.Response.StatusCode, Encoding.UTF8.GetString(response.ToArray()), context.Response.Headers.Location.FirstOrDefault());
+            byte[] bytes = response.ToArray();
+            return (context.Response.StatusCode, Encoding.UTF8.GetString(bytes), context.Response.Headers.Location.FirstOrDefault(),
+                bytes, context.Response.ContentType, context.Response.Headers.CacheControl.ToString());
         }
     }
 
@@ -3896,6 +3923,29 @@ public sealed class ApplicationIsolationTests
 
         internal void CommitFixtures(IReadOnlyList<CaptureInput> observations, LiveCaptureAuthority? authority = null, long previousReceipt = 1) =>
             Assert.AreEqual(CaptureCommit.Committed, _archive.CommitLive(new(authority ?? First, previousReceipt, Guid.NewGuid(), null, [.. observations])));
+
+        internal (long Allowed, long Hidden, long WithoutThumbnail) CaptureReaderThumbnails(byte[] jpeg)
+        {
+            var allowed = new TelegramPeer(TelegramPeerKind.Group, 99);
+            var hidden = new TelegramPeer(TelegramPeerKind.Group, 99_002);
+            Assert.IsTrue(_archive.TryPublishTelegramDiscovery(First,
+                [new(allowed, "Synthetic granted chat"), new(hidden, "Synthetic private chat")]));
+            var catalog = _archive.ReadTelegramCatalog(First.Scope, 0, string.Empty);
+            long hiddenChat = catalog.Chats.Single(item => item.Id != FirstChat).Id;
+            Assert.IsNotNull(_archive.TrySetTelegramSelection(First.Scope, catalog.Revisions.Desired, [new(hiddenChat, true)]));
+            var authority = _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
+            var photo = new CapturedMedia(CapturedMediaKind.Photo, 98, "image/jpeg", "synthetic.jpg", 4096,
+                Thumbnail: RetainedAttachmentThumbnail.Read(jpeg));
+            CommitFixtures([
+                new MessageObservation(allowed, 18, new(0, 3), [2], new PresentMessage("Granted JPEG", [photo, photo with
+                    { SourceId = 99, Thumbnail = null }])),
+                new MessageObservation(hidden, 18, new(0, 4), [3], new PresentMessage("Private JPEG", [photo])),
+            ], authority);
+            var latest = new ReaderTimelineQuery(ReaderTimelinePage.Latest);
+            var granted = _archive.ReadReaderTimeline(First.Scope, FirstChat, latest).Rows.Single(row => row.Anchor.Message == 18);
+            var excluded = _archive.ReadReaderTimeline(First.Scope, hiddenChat, latest).Rows.Single();
+            return (granted.Media[0].Id, excluded.Media.Single().Id, granted.Media[1].Id);
+        }
 
         internal LiveCaptureAuthority SetFixtureChatSelection(bool selected)
         {

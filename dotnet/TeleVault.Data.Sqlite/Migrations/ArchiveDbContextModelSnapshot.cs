@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261125132520_LocalReaderNames";
+    public override string LastMigrationId => "20261125135811_RetainedAttachmentThumbnails";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -964,6 +964,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long?>("SourceId")
                     .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("Thumbnail")
+                    .HasColumnType("BLOB");
 
                 b.Property<int?>("Width")
                     .HasColumnType("INTEGER");

@@ -72,6 +72,15 @@ internal static class ArchiveReaderEndpoints
             .WithName("ListReaderAccounts").WithSummary("List accounts in the authorized archive");
 
         var accountReader = reader.MapGroup("/accounts/{account:long}");
+        accountReader.MapGet("/media/{media:long:min(1)}/thumbnail", (HttpRequest request, long account, long media) =>
+        {
+            var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+            var jpeg = operations.Thumbnail(principal, Scope(principal, account), new(media));
+            return principal.Admit(() => TypedResults.Bytes(jpeg, "image/jpeg"));
+        }).WithName("ReadRetainedAttachmentThumbnail").WithSummary("Read a retained JPEG thumbnail for a granted chat")
+            .Produces(StatusCodes.Status200OK, contentType: "image/jpeg")
+            .Produces(StatusCodes.Status401Unauthorized).Produces(StatusCodes.Status404NotFound);
+
         accountReader.MapGet("/chats", (HttpRequest request, long account, long? time, long? chat, int? folder, bool? archived) =>
             Read(access, request, principal =>
             {

@@ -177,6 +177,7 @@ internal sealed class MediaRevision : IAccountRow
     public int? Width { get; init; }
     public int? Height { get; init; }
     public double? DurationSeconds { get; init; }
+    public byte[]? Thumbnail { get; init; }
     public byte[]? ProtectedLocator { get; init; }
     public byte[]? ProtectedMetadata { get; init; }
     public MessageObservationRow Observation { get; init; } = null!;

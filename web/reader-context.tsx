@@ -15,6 +15,7 @@ import { readerRequests } from "./reader-requests";
 import { VerifyOriginal, type OriginalVerificationAccess } from "./verify-original";
 import { DesktopFileControls, type DesktopFileAccess } from "./desktop-file-controls";
 import { compareRevisionText } from "./revision-diff";
+import { RetainedThumbnail } from "./retained-thumbnail";
 
 const mediaLabels: Record<Media["state"], string> = {
   pending: "Waiting to download",
@@ -55,6 +56,7 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
   if (!items.length) return empty ? <p className="note">{empty}</p> : null;
   return <div className="media-list">{items.map(item => {
     const available = item.state === "available" && ready && administrator;
+    const retainedThumbnail = !administrator && item.has_thumbnail;
     const source = mediaUrl(account, item.id, true);
     const open = available && item.preview && preview.has(item.id);
     const sticker = item.kind === "sticker" && inline && !gallery;
@@ -71,13 +73,15 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
       {playable && <InlineMedia item={item} label={label} source={source} />}
       {roundSource ? <button type="button" className="quiet gallery-round-source" data-route-focus={`gallery-message-${item.id}`}
         aria-label={`Show ${label} in chat`} onClick={roundSource}>
-        {available ? <GalleryThumbnail item={item} source={source} label={label} /> : <span className="media-placeholder">{label}</span>}
+        {available ? <GalleryThumbnail item={item} source={source} label={label} />
+          : !retainedThumbnail && <span className="media-placeholder">{label}</span>}
         <span>Show in chat</span>
-      </button> : visual && !playable && (!sticker || !available) && (gallery && available
+      </button> : !retainedThumbnail && visual && !playable && (!sticker || !available) && (gallery && available
         ? <GalleryThumbnail item={item} source={source} label={label} /> : <div className={gallery ? "media-placeholder" : "inline-media media-placeholder"}
           data-round={round} style={gallery ? undefined : { aspectRatio: round ? 1 : previewSize(item.width, item.height).ratio }}>
           <span>{label}</span>
         </div>)}
+      {retainedThumbnail && <RetainedThumbnail account={account} media={item.id} label={label} />}
       {!playable && <span className="media-name">{label}</span>}
       <span className="note">{gallery && `${contentLabel(item.kind)} · `}{item.condition ? conditionLabels[item.condition] : mediaLabels[item.state]}
         {item.state === "available" && (!administrator ? " · Read-only attachment" : !ready && " · Preview and download unavailable in this tab")}

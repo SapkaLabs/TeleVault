@@ -11,7 +11,9 @@ const components = build({
       export { Conversation } from "./conversation";
       export { DisplayTimeProvider } from "./display-time";
       export { ChatActionsMenu, ViewerMenu } from "./viewer-menu";
-      export { ViewerAccess } from "./viewer-access";
+      export { MediaList } from "./reader-context";
+      export { MessageCard } from "./message-card";
+      export { ViewerAccess, ViewerThumbnailAccess } from "./viewer-access";
       export { readRoute } from "./reader-route";
     `,
     resolveDir: path.join(__dirname, "../.."),
@@ -201,4 +203,58 @@ test("Viewer and chat menus show actual grants and contextual routes and return 
   assert.deepEqual(actions, ["/7/92?folder=archived&show=edited"]);
   assert.equal(menu(), null);
   assert.equal(document.activeElement, chat);
+});
+
+test("A named reader can open retained attachment thumbnails without loading original media", async t => {
+  const { MediaList, MessageCard, ViewerAccess, ViewerThumbnailAccess } = await components;
+  const { document, render } = mount(t);
+  const calls = [];
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push(url);
+    assert.equal(options.headers.Authorization, `Bearer ${grant}`);
+    assert.equal(options.cache, "no-store");
+    if (url.endsWith("/51/thumbnail") || url.endsWith("/52/thumbnail"))
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), { headers: { "Content-Type": "image/jpeg" } });
+    return new Response(null, { status: url.endsWith("/53/thumbnail") ? 404 : 401 });
+  });
+  let objectNumber = 0;
+  t.mock.method(URL, "createObjectURL", blob => {
+    assert.equal(blob.type, "image/jpeg");
+    return `blob:synthetic-${++objectNumber}`;
+  });
+  const disposed = t.mock.method(URL, "revokeObjectURL", () => {});
+  const lock = t.mock.fn();
+  const attachment = (id, name, has_thumbnail = true) => ({ id, name, has_thumbnail, position: 0,
+    state: "available", kind: "video", preview: "video/mp4" });
+  await render(createElement(ViewerAccess.Provider, { value: "reader" },
+    createElement(ViewerThumbnailAccess.Provider, { value: { grant, lock } },
+      createElement(MediaList, { account: 7, inline: true, ready: true, items: [
+        attachment(51, "Workshop recording"), attachment(53, "Missing recording"), attachment(54, "Revoked recording"),
+        attachment(55, "Older recording", false),
+      ] }),
+      createElement(MessageCard, { account: 7, ready: false, media: [attachment(52, "Preview")],
+        detail: { kind: "web_preview", site: null, title: "Synthetic page", description: null, url: null, image_position: 0 },
+      }))));
+
+  const thumbnail = id => document.querySelector(`img[alt="${id} thumbnail"]`);
+  const control = name => [...document.querySelectorAll(".retained-thumbnail button")].find(button => button.ariaLabel.endsWith(name));
+  const click = element => act(async () => element.click());
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(control("Older recording"), undefined);
+  assert.doesNotMatch(document.body.textContent, /Save original|Open full preview|Play audio/);
+  assert.equal(document.querySelector("video, audio"), null);
+
+  await click(control("Workshop recording"));
+  assert.equal(thumbnail("Workshop recording").getAttribute("src"), "blob:synthetic-1");
+  await click(control("Workshop recording"));
+  assert.equal(thumbnail("Workshop recording"), null);
+  assert.equal(disposed.mock.calls[0].arguments[0], "blob:synthetic-1");
+  await click(control("link preview"));
+  assert.equal(thumbnail("link preview").getAttribute("src"), "blob:synthetic-2");
+  assert.doesNotMatch(document.body.textContent, /Preview image unavailable/);
+  await click(control("Missing recording"));
+  assert.match(document.body.textContent, /Thumbnail unavailable/);
+  await click(control("Revoked recording"));
+  assert.equal(lock.mock.callCount(), 1);
+  assert.deepEqual(calls, [51, 52, 53, 54].map(id => `/api/v1/reader/accounts/7/media/${id}/thumbnail`));
 });

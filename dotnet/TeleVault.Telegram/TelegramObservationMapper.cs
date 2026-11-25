@@ -274,7 +274,7 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
                 _ => (0, 0),
             };
             AddOriginal(media, CapturedMediaKind.Photo, photo.id, photo.dc_id, location, "image/jpeg", null, size.FileSize,
-                ArchivedMediaKind.Photo, width, height);
+                ArchivedMediaKind.Photo, width, height, thumbnail: TelegramAttachmentThumbnail.Select(photo.sizes, size.Type));
         }
         else
             media.Add(new Attachment(new CapturedMedia(CapturedMediaKind.Photo, null, null, null, null)));
@@ -300,7 +300,7 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
                 : ArchivedMediaKind.File;
             AddOriginal(media, CapturedMediaKind.Document, document.id, document.dc_id, location,
                 document.mime_type, document.Filename, document.size, kind, video?.w ?? image?.w ?? 0,
-                video?.h ?? image?.h ?? 0, video?.duration ?? audio?.duration);
+                video?.h ?? image?.h ?? 0, video?.duration ?? audio?.duration, TelegramAttachmentThumbnail.Select(document.thumbs));
         }
         else
             media.Add(new Attachment(new CapturedMedia(CapturedMediaKind.Document, null, null, null, null)));
@@ -348,13 +348,14 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
     }
 
     private void AddOriginal(List<Attachment> items, CapturedMediaKind kind, long id, int dc, InputFileLocationBase location,
-        string? mime, string? name, long length, ArchivedMediaKind display, int width, int height, double? duration = null)
+        string? mime, string? name, long length, ArchivedMediaKind display, int width, int height, double? duration = null,
+        RetainedAttachmentThumbnail? thumbnail = null)
     {
         var locator = dc > 0 && length >= 0
             ? protect(TelegramCaptureSecret.OriginalReference, Encode(location, dc)) : ImmutableArray<byte>.Empty;
         items.Add(new Attachment(new CapturedMedia(kind, id, mime, name, length >= 0 ? length : null, locator,
             DisplayKind: display, Width: width is > 0 and <= 32768 ? width : null, Height: height is > 0 and <= 32768 ? height : null,
-            DurationSeconds: duration is > 0 and < double.PositiveInfinity ? duration : null)));
+            DurationSeconds: duration is > 0 and < double.PositiveInfinity ? duration : null, Thumbnail: thumbnail)));
     }
 
     private void AddEvidence(IObject value, List<Attachment> items)

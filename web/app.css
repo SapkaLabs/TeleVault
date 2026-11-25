@@ -612,6 +612,9 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .round-sound { position: absolute; inset-block-start: .5rem; }
 .round-play { position: absolute; inset-inline-start: 50%; inset-block-start: 50%; transform: translate(-50%, -50%); }
 .media-placeholder { aspect-ratio: 4 / 3; color: var(--muted); }
+.retained-thumbnail { display: grid; gap: .4rem; flex: 1 0 100%; }
+.retained-thumbnail > button { justify-self: start; }
+.retained-thumbnail img { display: block; width: auto; height: auto; max-width: min(100%, 20rem); max-height: 15rem; }
 .message-card { display: grid; gap: .45rem; max-width: 27rem; margin-block: .45rem; padding: .7rem .8rem;
   border: 1px solid var(--line); border-radius: .55rem; background: var(--paper); overflow-wrap: anywhere; }
 .message-card-label { justify-self: start; padding: .1rem .42rem; border-radius: .3rem;

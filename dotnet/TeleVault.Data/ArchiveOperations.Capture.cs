@@ -345,6 +345,7 @@ internal sealed partial class ArchiveOperations
                         SourceId = media.SourceId is { } source ? new(source) : null,
                         Mime = media.Mime, FileName = media.FileName, Length = media.Length,
                         DisplayKind = media.DisplayKind, Width = media.Width, Height = media.Height, DurationSeconds = media.DurationSeconds,
+                        Thumbnail = media.Thumbnail?.Jpeg.ToArray(),
                         ProtectedLocator = Bytes(media.ProtectedLocator), ProtectedMetadata = Bytes(media.ProtectedMetadata),
                     };
                     db.Add(revision);

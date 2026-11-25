@@ -37,7 +37,7 @@ import { coalescedReaderRead, readerRequests } from "./reader-requests";
 import { rememberDeletedExpansion, type DeletedMessageExpansions } from "./deleted-message-expansion";
 import { captureGalleryPosition, type GalleryPosition } from "./shared-media";
 import { OpenMessageLink } from "./message-link";
-import { ViewerAccess, useViewerAdministrator } from "./viewer-access";
+import { ViewerAccess, ViewerThumbnailAccess, useViewerAdministrator } from "./viewer-access";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
@@ -128,8 +128,10 @@ function useNavigation() {
 
 export function Reader({ session, lock }: { session: ViewerSession; lock: () => void }) {
   return <ViewerAccess.Provider value={session.kind}>
-    <DisplayTimeProvider>{zoneControl => <ReaderSession grant={session.bearer}
-      readerName={session.kind === "reader" ? session.name : null} lock={lock} zoneControl={zoneControl} />}</DisplayTimeProvider>
+    <ViewerThumbnailAccess.Provider value={session.kind === "reader" ? { grant: session.bearer, lock } : null}>
+      <DisplayTimeProvider>{zoneControl => <ReaderSession grant={session.bearer}
+        readerName={session.kind === "reader" ? session.name : null} lock={lock} zoneControl={zoneControl} />}</DisplayTimeProvider>
+    </ViewerThumbnailAccess.Provider>
   </ViewerAccess.Provider>;
 }
 

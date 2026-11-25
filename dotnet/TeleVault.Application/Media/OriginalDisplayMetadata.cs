@@ -17,35 +17,12 @@ internal static class OriginalDisplayMetadata
                 (BinaryPrimitives.ReadInt32BigEndian(bytes[16..]), BinaryPrimitives.ReadInt32BigEndian(bytes[20..])),
             OriginalPreviewType.Gif when bytes.Length >= 13 =>
                 (BinaryPrimitives.ReadUInt16LittleEndian(bytes[6..]), BinaryPrimitives.ReadUInt16LittleEndian(bytes[8..])),
-            OriginalPreviewType.Jpeg => JpegSize(bytes),
+            OriginalPreviewType.Jpeg => OriginalPreviewTypes.JpegDimensions(bytes),
             OriginalPreviewType.Webp => WebpSize(bytes),
             OriginalPreviewType.Mp4 => Mp4Size(length, readOriginal),
             _ => default,
         };
         return size is (> 0, > 0) ? new(size.Item1, size.Item2, preview) : new(null, null, preview);
-    }
-
-    private static (int Width, int Height) JpegSize(ReadOnlySpan<byte> bytes)
-    {
-        int offset = 2;
-        while (offset < bytes.Length && bytes[offset++] == 0xff)
-        {
-            while (offset < bytes.Length && bytes[offset] == 0xff)
-                offset++;
-            if (offset >= bytes.Length - 2)
-                break;
-            var marker = bytes[offset++];
-            if (marker is 0xd9 or 0xda)
-                break;
-            int length = BinaryPrimitives.ReadUInt16BigEndian(bytes[offset..]);
-            if (length < 2 || length > bytes.Length - offset)
-                break;
-            if (length >= 8 && marker is (>= 0xc0 and <= 0xcf) and not (0xc4 or 0xc8 or 0xcc))
-                return (BinaryPrimitives.ReadUInt16BigEndian(bytes[(offset + 5)..]),
-                    BinaryPrimitives.ReadUInt16BigEndian(bytes[(offset + 3)..]));
-            offset += length;
-        }
-        return default;
     }
 
     private static (int Width, int Height) WebpSize(ReadOnlySpan<byte> bytes)

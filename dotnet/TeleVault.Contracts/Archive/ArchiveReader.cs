@@ -64,7 +64,8 @@ internal sealed record ReaderMedia(long Id, string? Name, string? Preview, Reade
     ArchiveJobCondition? Condition = null, [property: JsonIgnore] string? ComparisonKey = null,
     ReaderTranscriptSummary? Transcript = null, string? Mime = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HasRetainedOriginal = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Position = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Position = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HasThumbnail = false);
 internal sealed record ReaderReply(ReaderAnchor? Anchor, string? Sender, string? Excerpt, bool Deleted, int? Topic = null);
 internal sealed record ReaderForward(string? SourceName, ReaderAnchor? Anchor, int? Topic = null);
 internal sealed record ReaderForwardSource(TelegramPeerKind? Kind, long? Peer, long? Post);

@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace TeleVault.Worker.Storage;
 
 internal enum OriginalPreviewType { Jpeg = 1, Png = 2, Wav = 3, Mp4 = 4, Ogg = 5, Gif = 6, Webp = 7, Mp3 = 8, M4a = 9, Webm = 10 }
@@ -47,6 +49,29 @@ internal static class OriginalPreviewTypes
         bytes.Length >= 4 && bytes[0] == 0xff && (bytes[1] & 0xe0) == 0xe0 &&
             (bytes[1] & 0x18) != 0x08 && (bytes[1] & 0x06) == 0x02 &&
             (bytes[2] >> 4) is > 0 and < 15 && (bytes[2] & 0x0c) != 0x0c;
+
+    internal static (int Width, int Height) JpegDimensions(ReadOnlySpan<byte> bytes)
+    {
+        int offset = 2;
+        while (offset < bytes.Length && bytes[offset++] == 0xff)
+        {
+            while (offset < bytes.Length && bytes[offset] == 0xff)
+                offset++;
+            if (offset >= bytes.Length - 2)
+                break;
+            var marker = bytes[offset++];
+            if (marker is 0xd9 or 0xda)
+                break;
+            int length = BinaryPrimitives.ReadUInt16BigEndian(bytes[offset..]);
+            if (length < 2 || length > bytes.Length - offset)
+                break;
+            if (length >= 8 && marker is (>= 0xc0 and <= 0xcf) and not (0xc4 or 0xc8 or 0xcc))
+                return (BinaryPrimitives.ReadUInt16BigEndian(bytes[(offset + 5)..]),
+                    BinaryPrimitives.ReadUInt16BigEndian(bytes[(offset + 3)..]));
+            offset += length;
+        }
+        return default;
+    }
 
     internal static string Mime(this OriginalPreviewType type) => type switch
     {

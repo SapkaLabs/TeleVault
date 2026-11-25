@@ -5,6 +5,8 @@ import { copyArchiveLink } from "./message-link";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadPollHistory, type Anchor, type ArchivedDetail, type EarlierLocationMap, type Media, type PollDetail,
   type PollHistoryPage } from "./reader-api";
+import { RetainedThumbnail } from "./retained-thumbnail";
+import { useViewerAdministrator } from "./viewer-access";
 
 const specialNames = {
   dice: "Dice", invoice: "Invoice", story: "Story", giveaway: "Giveaway",
@@ -138,6 +140,7 @@ export function MessageCard({ detail, observed, changed, media, account, ready, 
   latestLocation?: boolean; earlierMap?: EarlierLocationMap;
 }) {
   const { dateTime } = useDisplayTime();
+  const administrator = useViewerAdministrator();
   const [showPollHistory, setShowPollHistory] = useState(false);
   switch (detail.kind) {
     case "service": return <p>{serviceNames[detail.event]}{detail.title && ` · ${detail.title}`}</p>;
@@ -204,7 +207,8 @@ export function MessageCard({ detail, observed, changed, media, account, ready, 
         <span className="message-card-label">{detail.site ?? "Link preview"}</span>
         {detail.title && <p className="message-card-title">{detail.title}</p>}
         {detail.description && <p>{detail.description}</p>}
-        {image?.state === "available" && ready && image.preview?.startsWith("image/") ?
+        {!administrator && image?.has_thumbnail ? <RetainedThumbnail account={account} media={image.id} label="link preview" />
+          : image?.state === "available" && ready && administrator && image.preview?.startsWith("image/") ?
           <LinkPreviewImage key={`${account}/${image.id}`} account={account} image={image} /> :
           detail.image_position !== null && <p className="note">Preview image unavailable</p>}
         {!detail.title && !detail.description && !href && <p className="note">Preview details unavailable</p>}
