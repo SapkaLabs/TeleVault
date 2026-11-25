@@ -166,11 +166,12 @@ function ReaderSession({ grant, lock, zoneControl }: { grant: BrowserGrant; lock
             resnapshot = false;
           }
         }
+        let heartbeats = 0;
         await followChanges({
           grant, mark: position, signal, connected: () => setConnection("Connected"),
           heartbeat: () => {
             if (signal.aborted) return;
-            failures = 0;
+            if (++heartbeats > 1) failures = 0;
             setDashboardHeartbeat(value => value + 1);
           },
           changed: async event => {

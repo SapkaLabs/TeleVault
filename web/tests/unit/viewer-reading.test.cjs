@@ -67,6 +67,74 @@ test("Idle replay heartbeats refresh status without replaying archive changes", 
   assert.deepEqual(calls, ["opened", "heartbeat", "heartbeat"]);
 });
 
+test("A replay stream that stops sending frames aborts without advancing its last committed cursor", async t => {
+  const { followChanges } = await logic;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const caller = new AbortController();
+  const encoder = new TextEncoder();
+  const opening = Promise.withResolvers();
+  const committed = Promise.withResolvers();
+  let attempt;
+  let source;
+  const mark = { archive: "a".repeat(32), epoch: "b".repeat(32), workspace: 1, sequence: 7 };
+  let last = mark;
+  t.mock.method(globalThis, "fetch", async (_path, { signal }) => {
+    attempt = signal;
+    return new Response(new ReadableStream({ start(controller) {
+      source = controller;
+      controller.enqueue(encoder.encode(": connected\n\n"));
+      signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+    } }));
+  });
+  const replay = followChanges({
+    grant: "synthetic", mark, signal: caller.signal, connected: () => opening.resolve(),
+    changed: async event => { last = event.cursor; committed.resolve(); },
+  });
+
+  try {
+    await opening.promise;
+    t.mock.timers.tick(20_000);
+    source.enqueue(encoder.encode(`event: archive\ndata: ${JSON.stringify({
+      version: 1, cursor: { ...mark, sequence: 8 }, account: 2, resource: "archive",
+    })}\n\n`));
+    await committed.promise;
+    t.mock.timers.tick(20_000);
+    assert.equal(attempt.aborted, false);
+    t.mock.timers.tick(10_001);
+    assert.equal(attempt.aborted, true);
+    assert.equal(caller.signal.aborted, false);
+    assert.equal(last.sequence, 8);
+    await assert.rejects(replay, /Live archive updates timed out/);
+  } finally {
+    caller.abort();
+    await replay.catch(() => undefined);
+  }
+});
+
+test("A replay request that never receives headers stays disconnected and times out", async t => {
+  const { followChanges } = await logic;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const caller = new AbortController();
+  const fetch = t.mock.method(globalThis, "fetch", (_path, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  }));
+  const mark = { archive: "a".repeat(32), epoch: "b".repeat(32), workspace: 1, sequence: 8 };
+  let connected = false;
+  const replay = followChanges({
+    grant: "synthetic", mark, signal: caller.signal, connected: () => { connected = true; }, changed: async () => {},
+  });
+  try {
+    assert.equal(fetch.mock.calls.length, 1);
+    t.mock.timers.tick(30_001);
+    assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true);
+    await assert.rejects(replay, /Live archive updates timed out/);
+    assert.equal(connected, false);
+  } finally {
+    caller.abort();
+    await replay.catch(() => undefined);
+  }
+});
+
 test("Live roster replay refreshes the loaded window from the head with fresh scoped cursors", async () => {
   const { refreshChatRoster, appendChatRoster } = await logic;
   const chat = (id, preview) => ({ chat: id, preview });

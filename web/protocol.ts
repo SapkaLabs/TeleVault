@@ -130,6 +130,8 @@ export class ReplayReset extends Error {
   constructor() { super("The retained event window requires a fresh snapshot."); }
 }
 
+const replayIdleMs = 30_000;
+
 export async function followChanges({
   grant, mark, signal, connected, changed, heartbeat,
 }: {
@@ -144,27 +146,51 @@ export async function followChanges({
     archive: mark.archive, epoch: mark.epoch,
     workspace: String(mark.workspace), sequence: String(mark.sequence),
   });
-  const response = await request(`/api/v1/events?${query}`, { headers: auth(grant), signal }).catch((failure: unknown) => {
-    if (failure instanceof HttpError && failure.status === 410) throw new ReplayReset();
-    throw failure;
-  });
-  if (!response.body) throw new Error("Browser does not support live updates.");
-
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  const idle = new AbortController();
+  const attempt = AbortSignal.any([signal, idle.signal]);
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let reader: ReadableStreamDefaultReader<string> | undefined;
   let buffer = "";
   let last = mark.sequence;
+  let started = false;
+
+  function expectFrame() {
+    clearTimeout(deadline);
+    deadline = setTimeout(() => idle.abort(new Error("Live archive updates timed out.")), replayIdleMs);
+  }
+
+  function received() {
+    expectFrame();
+    if (!started) {
+      started = true;
+      connected();
+    }
+  }
+
+  expectFrame();
   try {
-    connected();
-    while (!signal.aborted) {
+    const response = await request(`/api/v1/events?${query}`, { headers: auth(grant), signal: attempt }).catch((failure: unknown) => {
+      if (failure instanceof HttpError && failure.status === 410) throw new ReplayReset();
+      throw failure;
+    });
+    if (!response.body) throw new Error("Browser does not support live updates.");
+    reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    while (true) {
+      attempt.throwIfAborted();
       const chunk = await reader.read();
+      attempt.throwIfAborted();
       if (chunk.done) break;
       buffer += chunk.value;
       let boundary = buffer.indexOf("\n\n");
       while (boundary >= 0) {
+        attempt.throwIfAborted();
         if (boundary > 16_384) throw new Error("Browser event exceeded the size limit.");
         const frame = buffer.slice(0, boundary);
         buffer = buffer.slice(boundary + 2);
-        if (frame === ": connected") heartbeat?.();
+        if (frame === ": connected") {
+          received();
+          heartbeat?.();
+        }
         if (frame.startsWith("event: resnapshot\n")) throw new ReplayReset();
         if (frame.startsWith("event: archive\n")) {
           const data = frame.split("\n").find(line => line.startsWith("data: "));
@@ -173,6 +199,7 @@ export async function followChanges({
           if (position.archive !== mark.archive || position.epoch !== mark.epoch || position.workspace !== mark.workspace) {
             throw new ReplayReset();
           }
+          received();
           if (position.sequence > last) {
             await changed(event);
             last = position.sequence;
@@ -183,6 +210,7 @@ export async function followChanges({
       if (buffer.length > 16_384) throw new Error("Invalid browser event.");
     }
   } finally {
-    await reader.cancel().catch(() => undefined);
+    clearTimeout(deadline);
+    await reader?.cancel().catch(() => undefined);
   }
 }
