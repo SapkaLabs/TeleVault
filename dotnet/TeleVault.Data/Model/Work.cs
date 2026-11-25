@@ -87,6 +87,15 @@ internal sealed class BrowserNotification : IWorkspaceRow
     public TelegramAccountId? AccountId { get; init; }
     public ArchiveResource Resource { get; init; }
     public long CommittedAt { get; init; }
+    public bool AffectsAllChats { get; init; }
+}
+
+internal sealed class BrowserNotificationChat : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public BrowserSequence NotificationId { get; init; }
+    public PeerId PeerId { get; init; }
 }
 
 internal sealed class ReaderSettings : IWorkspaceRow

@@ -211,17 +211,24 @@ internal sealed partial class ArchiveOperations
             if (!page.Topics.IsDefaultOrEmpty)
                 inputs = inputs.InsertRange(0, page.Topics.Select(topic => new ForumTopicObservation(page.Request.Peer, topic)));
             long now = CaptureTime;
+            var affected = new HashSet<PeerId>();
             bool archiveChanged = page.Avatar is { } avatar && RecordPeerPhoto(db, scope, job.PeerId, avatar, now);
+            if (archiveChanged)
+                affected.Add(job.PeerId);
             if (!inputs.IsEmpty)
             {
                 var record = RecordBatch(db, claim.Authority, new(Guid.NewGuid()), null, now,
                     claim.Backfill ? ReaderProvenance.Backfill : ReaderProvenance.Reconciliation, inputs);
                 if (record.Ambiguous)
+                {
                     RecordCoverage(db, scope, record.Id, CaptureCoverage.Ambiguous, now);
+                    affected.Add(job.PeerId);
+                }
+                affected.UnionWith(record.ChangedChats);
                 archiveChanged |= record.Changed || record.Ambiguous;
             }
             if (archiveChanged)
-                Notify(db, scope, ArchiveResource.Archive);
+                Notify(db, scope, ArchiveResource.Archive, affected);
 
             var cursor = JobCursor(db, job) ?? db.Add(new BackfillCursor
             {

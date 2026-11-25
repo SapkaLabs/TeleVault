@@ -7,7 +7,7 @@ internal sealed class PollCapture
 {
     private readonly ArchiveDbContext _db;
     private readonly CaptureBatch _batch;
-    private readonly Dictionary<long, HashSet<(TelegramPeer Peer, int Message)>> _owners = [];
+    private readonly Dictionary<long, HashSet<(TelegramPeer Peer, PeerId Chat, int Message)>> _owners = [];
     private readonly Dictionary<long, string> _latest;
 
     internal PollCapture(ArchiveDbContext db, AccountArchive scope, CaptureBatch batch, long[] polls, long[] updates)
@@ -24,24 +24,27 @@ internal sealed class PollCapture
         var owners = from row in db.InAccount<CurrentConversation>(scope)
                      join peer in peers on row.PeerId equals peer.Id
                      where row.Observation.PollId != null && updates.Contains(row.Observation.PollId.Value) && !row.Observation.Deleted
-                     select new { Poll = row.Observation.PollId!.Value, peer.Kind, peer.SourceId, Message = row.SourceId };
+                     select new { Poll = row.Observation.PollId!.Value, peer.Kind, peer.SourceId, Chat = peer.Id, Message = row.SourceId };
         foreach (var owner in owners.AsEnumerable())
-            ChangeOwner(null, owner.Poll, new(owner.Kind, owner.SourceId.Value), checked((int)owner.Message.Value));
+            ChangeOwner(null, owner.Poll, new(owner.Kind, owner.SourceId.Value), owner.Chat, checked((int)owner.Message.Value));
     }
 
     internal bool IsCaptured(PollObservation update) => _owners.TryGetValue(update.Poll, out var owners) &&
         owners.Any(owner => (update.Peer is null || owner.Peer == update.Peer) &&
             (!update.MessageId.HasValue || owner.Message == update.MessageId.Value));
 
-    internal void ChangeOwner(long? before, long? after, TelegramPeer peer, int message)
+    internal IEnumerable<PeerId> Chats(long poll) => _owners.TryGetValue(poll, out var owners)
+        ? owners.Select(owner => owner.Chat) : [];
+
+    internal void ChangeOwner(long? before, long? after, TelegramPeer peer, PeerId chat, int message)
     {
         if (before is { } previous && _owners.TryGetValue(previous, out var owners))
-            owners.Remove((peer, message));
+            owners.Remove((peer, chat, message));
         if (after is not { } next)
             return;
         if (!_owners.TryGetValue(next, out var current))
             _owners[next] = current = [];
-        current.Add((peer, message));
+        current.Add((peer, chat, message));
     }
 
     internal bool Record(long poll, ArchivedMessageDetail.Poll update, int ordinal)

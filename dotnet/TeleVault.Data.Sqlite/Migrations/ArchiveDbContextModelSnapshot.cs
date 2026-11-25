@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261125135811_RetainedAttachmentThumbnails";
+    public override string LastMigrationId => "20261125140741_ChatScopedBrowserReplay";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -471,6 +471,11 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long?>("AccountId")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool>("AffectsAllChats")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
                 b.Property<long>("CommittedAt")
                     .HasColumnType("INTEGER");
 
@@ -484,6 +489,27 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "CommittedAt", "Id");
 
                 b.ToTable("BrowserNotification");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.BrowserNotificationChat", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("NotificationId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "NotificationId", "AccountId", "PeerId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId");
+
+                b.ToTable("BrowserNotificationChat");
             });
 
         modelBuilder.Entity("TeleVault.Data.BrowserStream", b =>
@@ -1883,6 +1909,27 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("TeleVault.Data.BrowserNotificationChat", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.BrowserNotification", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "NotificationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("TeleVault.Data.BrowserStream", b =>

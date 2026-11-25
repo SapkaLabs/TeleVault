@@ -212,13 +212,7 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
           grant, mark: position, signal, connected: () => setConnection("Connected"),
           heartbeat: () => {
             if (signal.aborted) return;
-            if (++heartbeats > 1) {
-              failures = 0;
-              // Account-wide events can include ungranted chats, so selected-chat views refresh their scoped reads here.
-              if (!administrator) setViewerChanges(previous => ({
-                global: Math.max(previous.global, ...previous.accounts.values()) + 1, accounts: new Map(),
-              }));
-            }
+            if (++heartbeats > 1) failures = 0;
             setDashboardHeartbeat(value => value + 1);
           },
           changed: async event => {
@@ -255,7 +249,7 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
 
     void synchronize();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [administrator, grant, lock, retry, notificationDelivery]);
+  }, [grant, lock, retry, notificationDelivery]);
 
   useEffect(() => {
     const controller = new AbortController();

@@ -286,6 +286,10 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         WorkspaceRow<BrowserNotification>(model).HasKey(row => new { row.WorkspaceId, row.Id });
         model.Entity<BrowserNotification>().HasOne<TelegramAccount>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId });
         model.Entity<BrowserNotification>().HasIndex(row => new { row.WorkspaceId, row.CommittedAt, row.Id });
+        model.Entity<BrowserNotification>().Property(row => row.AffectsAllChats).HasDefaultValue(false);
+        var browserChats = Scoped<BrowserNotificationChat>(model);
+        browserChats.HasKey(row => new { row.WorkspaceId, row.NotificationId, row.AccountId, row.PeerId });
+        browserChats.HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
         WorkspaceRow<ReaderSettings>(model).HasKey(row => new { row.WorkspaceId, row.UserId });
         WorkspaceRow<ReaderPersonalSettings>(model).HasKey(row => new { row.WorkspaceId, row.UserId });
         model.Entity<ReaderPersonalSettings>().Property(row => row.StatisticsMenuHidden).HasDefaultValue(false);
@@ -303,6 +307,10 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             foreach (var property in entity.FindPrimaryKey()!.Properties)
                 property.ValueGenerated = ValueGenerated.Never;
         }
+
+        // Chat scopes are part of the bounded replay log and expire with their notification.
+        browserChats.HasOne<BrowserNotification>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.NotificationId }).OnDelete(DeleteBehavior.Cascade);
     }
 
     private static EntityTypeBuilder<T> Scoped<T>(ModelBuilder model) where T : class, IAccountRow

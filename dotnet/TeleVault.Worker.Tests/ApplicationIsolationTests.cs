@@ -653,6 +653,53 @@ public sealed class ApplicationIsolationTests
     }
 
     [TestMethod]
+    public void SelectedChatReplayDisclosesOnlyCommitsThatAffectGrantedHistory()
+    {
+        using var fixture = new ArchiveFixture();
+        long grantedChat = fixture.CaptureChangeFeed();
+        var granted = new TelegramPeer(TelegramPeerKind.Channel, 411);
+        var hidden = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var archive = fixture.Metadata;
+        var scope = fixture.First.Scope;
+        var reader = fixture.CreateSelectedChatReader(grantedChat);
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var authority = archive.ReadTelegramLivePlan(scope)!.Authority;
+        var from = fixture.Reader.Snapshot(reader, WorkspaceA).Cursor;
+
+        var hiddenChange = new MessageObservation(hidden, 19, new(0, 32), [53], new PresentMessage("Synthetic private message", []));
+        fixture.CommitFixtures([hiddenChange], authority, previousReceipt: 5);
+        Assert.IsTrue(archive.TryPublishTelegramDiscovery(authority, [new(hidden, "Synthetic private rename")]));
+        var onlyHidden = (ArchiveReplay.Available)fixture.Reader.ReplayAfter(reader, WorkspaceA, from);
+        Assert.IsTrue(onlyHidden.Events.IsEmpty);
+        Assert.IsGreaterThan(from.Sequence, onlyHidden.Through.Sequence);
+        var ownerEvents = (ArchiveReplay.Available)fixture.Reader.ReplayAfter(owner, WorkspaceA, from);
+        CollectionAssert.AreEqual(new[] { ArchiveResource.Archive, ArchiveResource.Account }, ownerEvents.Events.Select(item => item.Resource).ToArray());
+
+        var poll = new ArchivedMessageDetail.Poll("Synthetic question", false, false, [new("a", "One")],
+            new(1, [new("a", 1, null)]));
+        var visible = new MessageObservation(granted, 19, new(411, 5), [54],
+            new PresentMessage("Synthetic permitted message", [], Detail: poll, PollId: 900));
+        var anotherHiddenChange = hiddenChange with { MessageId = 20, Transition = new(0, 33), SourceIdentity = [55] };
+        fixture.CommitFixtures([visible, anotherHiddenChange], authority, previousReceipt: 6);
+        var pollResult = new PollObservation(900, null, null, poll with { Results = new(2, [new("a", 2, null)]) });
+        fixture.CommitFixtures([pollResult], authority, previousReceipt: 7);
+        var after = (ArchiveReplay.Available)fixture.Reader.ReplayAfter(reader, WorkspaceA, onlyHidden.Through);
+        Assert.HasCount(2, after.Events);
+        Assert.IsTrue(after.Events.All(item => item.Account == scope.AccountId && item.Resource == ArchiveResource.Archive));
+        Assert.AreEqual(after.Through, after.Events[^1].Cursor);
+        Assert.AreEqual(2, ((ArchivedMessageDetail.Poll)fixture.Reader.Timeline(reader, scope, grantedChat, new(ReaderTimelinePage.Latest))
+            .Rows.Single(row => row.Anchor.Message == 19).Detail!).Results?.Total);
+        Assert.IsTrue(((ArchiveReplay.Available)fixture.Reader.ReplayAfter(reader, WorkspaceA, after.Through)).Events.IsEmpty);
+
+        fixture.ExpireReplay(WorkspaceA);
+        Assert.AreEqual(new ArchiveReplay.Rejected(ReplayRejection.Expired), fixture.Reader.ReplayAfter(reader, WorkspaceA, from));
+        Assert.AreEqual("Synthetic permitted message", fixture.Reader.Timeline(reader, scope, grantedChat, new(ReaderTimelinePage.Latest))
+            .Rows.Single(row => row.Anchor.Message == 19).Text);
+        fixture.RevokeSelectedChatReader();
+        Assert.ThrowsExactly<BrowserAccessExpiredException>(() => fixture.Reader.ReplayAfter(reader, WorkspaceA, after.Through));
+    }
+
+    [TestMethod]
     public void ViewerPreferencesFollowTheSignedInReaderAndHideARevokedLocation()
     {
         using var fixture = new ArchiveFixture();

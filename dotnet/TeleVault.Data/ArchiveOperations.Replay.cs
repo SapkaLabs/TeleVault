@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Microsoft.EntityFrameworkCore;
+using TeleVault.Contracts;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Data;
@@ -34,10 +35,20 @@ internal sealed partial class ArchiveOperations
                 return new ArchiveReplay.Available([], through);
 
             var cursor = new BrowserSequence(after.Sequence);
-            var grants = AccountGrants(db, key, new(applicationUser));
+            var user = new ApplicationUserId(applicationUser);
+            var grants = AccountGrants(db, key, user);
+            var chatGrants = ChatGrants(db, key, user);
+            var affected = db.InWorkspace<BrowserNotificationChat>(key);
+            var operators = db.InWorkspace<WorkspaceMembership>(key)
+                .Where(member => member.UserId == user && member.Active &&
+                    (member.Role == WorkspaceRole.Owner || member.Role == WorkspaceRole.Operator));
             var events = db.InWorkspace<BrowserNotification>(key)
-                .Where(row => row.Id > cursor && (row.AccountId == null || grants.Any(grant => grant.AccountId == row.AccountId)))
+                .Where(row => row.Id > cursor && (row.Resource != ArchiveResource.Work || operators.Any()) &&
+                    (row.AccountId == null && operators.Any() || grants.Any(grant => grant.AccountId == row.AccountId) ||
+                    chatGrants.Any(grant => grant.AccountId == row.AccountId && (row.AffectsAllChats ||
+                        affected.Any(chat => chat.NotificationId == row.Id && chat.AccountId == grant.AccountId && chat.PeerId == grant.PeerId)))))
                 .OrderBy(row => row.Id)
+                .Select(row => new { row.Id, row.AccountId, row.Resource })
                 .Take(ArchiveStorageFacts.SubscriberEventLimit + 1).ToList();
             if (events.Count > ArchiveStorageFacts.SubscriberEventLimit)
                 return new ArchiveReplay.Rejected(ReplayRejection.SlowReader);
@@ -59,18 +70,23 @@ internal sealed partial class ArchiveOperations
         db.Set<BrowserStream>().Local.FirstOrDefault(row => row.WorkspaceId == workspace) ??
         db.InWorkspace<BrowserStream>(workspace).SingleOrDefault() ?? throw MissingTarget();
 
-    private static void Notify(ArchiveDbContext db, AccountArchive scope, ArchiveResource resource) =>
-        Notify(db, new(scope.WorkspaceId), new(scope.AccountId), resource);
+    private static void Notify(ArchiveDbContext db, AccountArchive scope, ArchiveResource resource,
+        IEnumerable<PeerId>? affected = null, bool affectsAllChats = false) =>
+        Notify(db, new(scope.WorkspaceId), new(scope.AccountId), resource, affected, affectsAllChats);
 
-    private static void Notify(ArchiveDbContext db, WorkspaceId workspace, TelegramAccountId? account, ArchiveResource resource)
+    private static void Notify(ArchiveDbContext db, WorkspaceId workspace, TelegramAccountId? account, ArchiveResource resource,
+        IEnumerable<PeerId>? affected = null, bool affectsAllChats = false)
     {
         var stream = Stream(db, workspace);
         var next = new BrowserSequence(checked(stream.HighWater.Value + 1));
         stream.HighWater = next;
         db.Add(new BrowserNotification
         {
-            WorkspaceId = workspace, AccountId = account, Id = next, Resource = resource, CommittedAt = Now,
+            WorkspaceId = workspace, AccountId = account, Id = next, Resource = resource, CommittedAt = Now, AffectsAllChats = affectsAllChats,
         });
+        if (account is { } accountId && affected is not null)
+            foreach (var chat in affected.Distinct())
+                db.Add(new BrowserNotificationChat { WorkspaceId = workspace, AccountId = accountId, NotificationId = next, PeerId = chat });
         int pending = db.Set<BrowserNotification>().Local.Count(row => row.WorkspaceId == workspace &&
             db.Entry(row).State == EntityState.Added);
         PruneNotifications(db, stream, pending);

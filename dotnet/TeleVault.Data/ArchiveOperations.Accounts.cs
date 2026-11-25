@@ -153,7 +153,9 @@ internal sealed partial class ArchiveOperations
             var saved = proposed with { Revision = checked(current.Revision + 1) };
             ApplySession(row, saved);
             bool enabled = saved.Phase is TelegramAccountPhase.Connected;
-            if (row.Control.Generation.Value != saved.Generation || row.Control.SourceEnabled != enabled || row.Control.Paused != saved.WasPaused)
+            bool controlChanged = row.Control.Generation.Value != saved.Generation || row.Control.SourceEnabled != enabled ||
+                row.Control.Paused != saved.WasPaused;
+            if (controlChanged)
             {
                 row.Control.Generation = new(saved.Generation);
                 row.Control.SourceEnabled = enabled;
@@ -161,7 +163,7 @@ internal sealed partial class ArchiveOperations
                 row.Control.Revision = new(checked(row.Control.Revision.Value + 1));
                 Requeue(db, expected.Scope);
             }
-            Notify(db, expected.Scope, ArchiveResource.Account);
+            Notify(db, expected.Scope, ArchiveResource.Account, affectsAllChats: controlChanged);
             if (current.Generation != saved.Generation || current.Phase.GetType() != saved.Phase.GetType())
                 Audit(db, row.WorkspaceId, row.AccountId, null, "telegram-authorization-changed", saved.Revision);
             return expected with { Authorization = saved };

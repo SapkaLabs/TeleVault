@@ -191,7 +191,7 @@ internal sealed partial class ArchiveOperations
         owned.Job.Failures = 0;
         owned.Job.Progress = targets.Length;
         if (recovered)
-            Notify(db, scope, ArchiveResource.Archive);
+            Notify(db, scope, ArchiveResource.Archive, [owned.Job.PeerId]);
         Notify(db, scope, ArchiveResource.Work);
         return true;
     });

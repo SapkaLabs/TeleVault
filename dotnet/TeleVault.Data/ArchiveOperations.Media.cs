@@ -185,7 +185,7 @@ internal sealed partial class ArchiveOperations
             lease.Original.Checked = transfer.Phase == MediaRecoveryPhase.Publish ? 0 : verified;
             AdvanceMedia(db, lease, phase == MediaRecoveryPhase.Available);
             if (phase == MediaRecoveryPhase.Available)
-                Notify(db, transfer.Claim.Scope, ArchiveResource.Archive);
+                Notify(db, transfer.Claim.Scope, ArchiveResource.Archive, [lease.Job.PeerId]);
             return true;
         });
     }
@@ -250,6 +250,7 @@ internal sealed partial class ArchiveOperations
         original.Checked = original.Received;
         job.Progress = original.Received;
         AdvanceMedia(db, new(job, attempt, original), true);
+        Notify(db, claim.Scope, ArchiveResource.Archive, [job.PeerId]);
         return true;
     });
 
@@ -319,7 +320,7 @@ internal sealed partial class ArchiveOperations
         var job = db.InAccount<ArchiveJob>(scope).Single(row => row.Id == original.JobId);
         (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
             (ArchiveJobStatus.NeedsAttention, originalMissing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair, 0, null);
-        Notify(db, scope, ArchiveResource.Archive);
+        Notify(db, scope, ArchiveResource.Archive, [job.PeerId]);
         Notify(db, scope, ArchiveResource.Work);
     });
 
@@ -384,7 +385,7 @@ internal sealed partial class ArchiveOperations
                 }
             }
             original.Damaged = verified is null;
-            Notify(db, scope, ArchiveResource.Archive);
+            Notify(db, scope, ArchiveResource.Archive, [job.PeerId]);
             Notify(db, scope, ArchiveResource.Work);
             return true;
         });

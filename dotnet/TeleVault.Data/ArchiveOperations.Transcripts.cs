@@ -36,7 +36,7 @@ internal sealed partial class ArchiveOperations
                 WorkspaceId = new(scope.WorkspaceId), AccountId = new(scope.AccountId), Id = id, MediaId = revision, Delivery = delivery,
                 State = result.State, Source = result.Source, Body = result.Text, Language = result.Language, ObservedAt = CaptureTime,
             });
-            Notify(db, scope, ArchiveResource.Archive);
+            Notify(db, scope, ArchiveResource.Archive, [file.PeerId]);
             return id;
         });
     }

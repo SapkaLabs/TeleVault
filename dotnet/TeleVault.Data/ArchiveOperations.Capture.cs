@@ -60,7 +60,7 @@ internal sealed partial class ArchiveOperations
             if (coverage is { } reason)
                 RecordCoverage(db, scope, record.Id, reason, now);
             if (record.Changed || coverage.HasValue || resume?.Connection != CaptureConnection.Receiving)
-                Notify(db, scope, ArchiveResource.Archive);
+                Notify(db, scope, ArchiveResource.Archive, record.ChangedChats);
 
             resume ??= NewCheckpoint(db, scope);
             resume.Receipt = receipt;
@@ -122,7 +122,8 @@ internal sealed partial class ArchiveOperations
     private static SourceCheckpoint NewCheckpoint(ArchiveDbContext db, AccountArchive scope) => db.Add(
         new SourceCheckpoint { WorkspaceId = new(scope.WorkspaceId), AccountId = new(scope.AccountId) }).Entity;
 
-    private static (CaptureBatchId Id, bool Changed, bool Ambiguous) RecordBatch(ArchiveDbContext db, LiveCaptureAuthority authority,
+    private static (CaptureBatchId Id, bool Changed, bool Ambiguous, HashSet<PeerId> ChangedChats) RecordBatch(
+        ArchiveDbContext db, LiveCaptureAuthority authority,
         CaptureDeliveryId delivery, CaptureReceipt? receipt, long now, ReaderProvenance origin, ImmutableArray<CaptureInput> inputs,
         IReadOnlySet<ObservationId>? verifiedRecoveries = null)
     {
@@ -134,7 +135,7 @@ internal sealed partial class ArchiveOperations
             ControlRevision = new(authority.ControlRevision), Delivery = delivery, Receipt = receipt, Origin = origin, ObservedAt = now,
         }).Entity;
         if (inputs.IsEmpty)
-            return (batch.Id, false, false);
+            return (batch.Id, false, false, []);
 
         var peerIds = inputs.Select(InputPeer).Where(peer => peer is not null)
             .Select(peer => new SourcePeerId(peer!.Id)).Distinct().ToArray();
@@ -169,19 +170,20 @@ internal sealed partial class ArchiveOperations
             .Distinct().Where(peers.ContainsKey).Select(peer => peers[peer].Id).ToArray();
         var forums = forumPeers.Length == 0 ? null : new ForumCapture(db, scope, batch, forumPeers);
         bool changed = false, ambiguous = false;
+        var changedChats = new HashSet<PeerId>();
 
         for (int ordinal = 0; ordinal < inputs.Length; ordinal++)
         {
             var input = inputs[ordinal];
             var peer = InputPeer(input);
             Peer? chat = peer is not null && peers.TryGetValue(peer, out var matched) ? matched : null;
+            bool chatChanged = false;
             var outcome = input switch
             {
                 OutsideMessageArchive => InputOutcome.OutsideMessageArchive,
                 UnresolvedCapture when peer is null || chat is not null => InputOutcome.Unresolved,
                 MessageObservation when chat is not null => InputOutcome.Captured,
-                PollObservation poll when polls is not null && polls.IsCaptured(poll) => polls.Record(poll.Poll, poll.Details, ordinal)
-                    ? InputOutcome.Captured : InputOutcome.OutsideMessageArchive,
+                PollObservation poll when polls is not null && polls.IsCaptured(poll) => RecordPoll(polls, poll, ordinal),
                 ReactionObservation when chat is not null => InputOutcome.OutsideMessageArchive,
                 PinObservation when chat is not null => InputOutcome.OutsideMessageArchive,
                 ForumTopicObservation or ForumPinOrder when chat is not null => InputOutcome.OutsideMessageArchive,
@@ -205,7 +207,7 @@ internal sealed partial class ArchiveOperations
             {
                 if (input is ForumTopicObservation or ForumPinOrder)
                     outcome = InputOutcome.Captured;
-                changed = true;
+                chatChanged = true;
             }
             if (chat is not null && input is MessageObservation incoming)
             {
@@ -218,17 +220,18 @@ internal sealed partial class ArchiveOperations
             {
                 if (input is ReactionObservation)
                     outcome = InputOutcome.Captured;
-                changed = true;
+                chatChanged = true;
             }
             if (chat is not null && emoji is not null && sourceMessage is { } emojiMessage &&
                 messages.TryGetValue((chat.Id, new(emojiMessage)), out var emojiOwner) &&
-                (observed.GetValueOrDefault(emojiOwner.Id)?.LastOrDefault(row => !row.Deleted) ?? emojiOwner.Current?.Observation) is { } target)
-                changed |= emoji.Record(chat, target, input);
+                (observed.GetValueOrDefault(emojiOwner.Id)?.LastOrDefault(row => !row.Deleted) ?? emojiOwner.Current?.Observation) is { } target &&
+                emoji.Record(chat, target, input))
+                chatChanged = true;
             if (chat is not null && PinEvidence(input) is { } pinEvidence && RecordPin(db, batch, chat.Id, pinEvidence, pins))
             {
                 if (input is PinObservation)
                     outcome = InputOutcome.Captured;
-                changed = true;
+                chatChanged = true;
             }
 
             var keepIdentity = outcome != InputOutcome.OutsidePolicy;
@@ -242,10 +245,20 @@ internal sealed partial class ArchiveOperations
                     ? unresolvedInput.ProtectedEvidence.ToArray() : null,
                 RepeatedObservationId = repeated,
             });
-            changed |= outcome == InputOutcome.Captured;
+            changed |= chatChanged || outcome == InputOutcome.Captured;
+            if (chat is not null && (chatChanged || outcome is InputOutcome.Captured or InputOutcome.Unresolved))
+                changedChats.Add(chat.Id);
             ambiguous |= outcome == InputOutcome.Unresolved;
         }
-        return (batch.Id, changed, ambiguous);
+        return (batch.Id, changed, ambiguous, changedChats);
+
+        InputOutcome RecordPoll(PollCapture capture, PollObservation poll, int ordinal)
+        {
+            if (!capture.Record(poll.Poll, poll.Details, ordinal))
+                return InputOutcome.OutsideMessageArchive;
+            changedChats.UnionWith(capture.Chats(poll.Poll));
+            return InputOutcome.Captured;
+        }
 
         InputOutcome RecordTelegramArchiveMove(TelegramArchiveMembership move)
         {
@@ -254,6 +267,7 @@ internal sealed partial class ArchiveOperations
             if (moved.TelegramArchived == move.Archived)
                 return InputOutcome.OutsideMessageArchive;
             moved.TelegramArchived = move.Archived;
+            changedChats.Add(moved.Id);
             return InputOutcome.Captured;
         }
 
@@ -323,7 +337,7 @@ internal sealed partial class ArchiveOperations
             priorInBatch.Add(observation);
             if (disposition == ObservationDisposition.Current)
             {
-                polls?.ChangeOwner(current?.PollId, present?.PollId, incoming.Peer, incoming.MessageId);
+                polls?.ChangeOwner(current?.PollId, present?.PollId, incoming.Peer, chat.Id, incoming.MessageId);
                 if (!search.TryGetValue(message.Id, out var document) && current is not null)
                     document = db.InAccount<SearchDocument>(scope).SingleOrDefault(row => row.MessageId == message.Id);
                 search[message.Id] = Project(db, message, observation, document);

@@ -65,7 +65,7 @@ internal sealed partial class ArchiveOperations
                     Enqueue(db, peer, ArchiveJobKind.Reconciliation,
                         FormattableString.Invariant($"chat:{peer.Id.Value}:revision:{revision.Value}"));
             }
-            Notify(db, scope, ArchiveResource.Account);
+            Notify(db, scope, ArchiveResource.Account, changes.Select(peer => peer.Id));
             return new(revision.Value, policy.Applied.Value);
         });
     }
@@ -101,7 +101,8 @@ internal sealed partial class ArchiveOperations
             var sourceIds = chats.Select(chat => new SourcePeerId(chat.Peer.Id)).Distinct().ToArray();
             var known = db.InAccount<Peer>(scope).Where(row => sourceIds.Contains(row.SourceId))
                 .ToDictionary(row => new TelegramPeer(row.Kind, row.SourceId.Value));
-            bool changed = SaveFolders(db, scope, folders);
+            var affected = new HashSet<PeerId>();
+            bool foldersChanged = SaveFolders(db, scope, folders, affected);
             long now = CaptureTime;
             var folderIds = folders?.Select(item => item.Id).ToHashSet();
             var peerIds = known.Values.Select(peer => peer.Id).ToArray();
@@ -111,6 +112,7 @@ internal sealed partial class ArchiveOperations
             PeerId? highest = null;
             foreach (var chat in chats.DistinctBy(item => item.Peer))
             {
+                bool changed = false;
                 if (!known.TryGetValue(chat.Peer, out var row))
                 {
                     highest ??= db.InAccount<Peer>(scope).OrderByDescending(item => item.Id)
@@ -164,12 +166,13 @@ internal sealed partial class ArchiveOperations
                     db.Add(new TelegramPeerAlias { WorkspaceId = row.WorkspaceId, AccountId = row.AccountId, PeerId = row.Id, Name = alias });
                     changed = true;
                 }
-                if (folderIds is null || chat.Folders is null)
-                    continue;
-                changed |= SaveFolderMembership(db, row, chat.Folders, folderIds, memberships![row.Id]);
+                if (folderIds is not null && chat.Folders is not null)
+                    changed |= SaveFolderMembership(db, row, chat.Folders, folderIds, memberships![row.Id]);
+                if (changed)
+                    affected.Add(row.Id);
             }
-            if (changed)
-                Notify(db, scope, ArchiveResource.Account);
+            if (foldersChanged || affected.Count != 0)
+                Notify(db, scope, ArchiveResource.Account, affected);
             return true;
         });
     }
@@ -182,7 +185,8 @@ internal sealed partial class ArchiveOperations
         {
             if (!HasAuthority(db, authority))
                 return false;
-            bool changed = SaveFolders(db, scope, page.Folders);
+            var affected = new HashSet<PeerId>();
+            bool foldersChanged = SaveFolders(db, scope, page.Folders, affected);
             if (page.Memberships.Count != 0 && page.Folders.Count != 0)
             {
                 var folderIds = page.Folders.Select(folder => folder.Id).ToHashSet();
@@ -191,11 +195,11 @@ internal sealed partial class ArchiveOperations
                     .ToDictionary(row => new TelegramPeer(row.Kind, row.SourceId.Value));
                 var existing = ReadFolderMemberships(db, scope, peers.Values.Select(peer => peer.Id).ToArray(), folderIds);
                 foreach (var member in page.Memberships.DistinctBy(member => member.Peer))
-                    if (peers.TryGetValue(member.Peer, out var peer))
-                        changed |= SaveFolderMembership(db, peer, member.Folders, folderIds, existing[peer.Id]);
+                    if (peers.TryGetValue(member.Peer, out var peer) && SaveFolderMembership(db, peer, member.Folders, folderIds, existing[peer.Id]))
+                        affected.Add(peer.Id);
             }
-            if (changed)
-                Notify(db, scope, ArchiveResource.Account);
+            if (foldersChanged || affected.Count != 0)
+                Notify(db, scope, ArchiveResource.Account, affected);
             return true;
         });
     }
@@ -229,12 +233,13 @@ internal sealed partial class ArchiveOperations
         return changed || desired.Count != 0;
     }
 
-    private static bool SaveFolders(ArchiveDbContext db, AccountArchive scope, IReadOnlyList<DiscoveredTelegramFolder>? folders)
+    private static bool SaveFolders(ArchiveDbContext db, AccountArchive scope, IReadOnlyList<DiscoveredTelegramFolder>? folders,
+        HashSet<PeerId> affected)
     {
         if (folders is null)
             return false;
         var existing = db.InAccount<TelegramChatFolder>(scope).ToDictionary(row => row.Id);
-        bool changed = false;
+        var changed = new HashSet<int>();
         for (int position = 0; position < folders.Count; position++)
         {
             var folder = folders[position];
@@ -246,15 +251,20 @@ internal sealed partial class ArchiveOperations
             if (row.Name == folder.Name && row.Emoji == folder.Emoji && row.Position == position)
                 continue;
             (row.Name, row.Emoji, row.Position) = (folder.Name, folder.Emoji, position);
-            changed = true;
+            changed.Add(folder.Id);
         }
+        changed.UnionWith(existing.Keys);
+        if (changed.Count == 0)
+            return false;
+        affected.UnionWith(db.InAccount<TelegramChatFolderMember>(scope).Where(row => changed.Contains(row.FolderId))
+            .Select(row => row.PeerId).Distinct().ToArray());
         if (existing.Count > 0)
         {
             var removed = existing.Keys.ToArray();
             db.InAccount<TelegramChatFolderMember>(scope).Where(row => removed.Contains(row.FolderId)).ExecuteDelete();
             db.RemoveRange(existing.Values);
         }
-        return changed || existing.Count > 0;
+        return true;
     }
 
     private static CapturePolicy Policy(ArchiveDbContext db, AccountArchive scope) =>
