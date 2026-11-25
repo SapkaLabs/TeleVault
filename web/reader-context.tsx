@@ -13,6 +13,7 @@ import { TranscriptDisclosure, type TranscriptAccess } from "./transcripts";
 import { readerRequests } from "./reader-requests";
 import { VerifyOriginal, type OriginalVerificationAccess } from "./verify-original";
 import { DesktopFileControls, type DesktopFileAccess } from "./desktop-file-controls";
+import { compareRevisionText } from "./revision-diff";
 
 const mediaLabels: Record<Media["state"], string> = {
   pending: "Waiting to download",
@@ -131,22 +132,6 @@ export function capturedChanges(earlier: Revision, later: Revision) {
   };
 }
 
-function changedText(oldText: string, newText: string) {
-  const earlier = oldText.split(/(\s+)/);
-  const later = newText.split(/(\s+)/);
-  const limit = Math.min(earlier.length, later.length);
-  let prefix = 0;
-  while (prefix < limit && earlier[prefix] === later[prefix]) prefix++;
-  let suffix = 0;
-  while (suffix < limit - prefix && earlier[earlier.length - suffix - 1] === later[later.length - suffix - 1]) suffix++;
-  return {
-    before: earlier.slice(0, prefix).join(""),
-    removed: earlier.slice(prefix, earlier.length - suffix).join(""),
-    added: later.slice(prefix, later.length - suffix).join(""),
-    after: suffix === 0 ? "" : later.slice(-suffix).join(""),
-  };
-}
-
 function RevisionBody({ item, account, mediaReady, tagLink, assets, preview, verify, desktop }: {
   item: Revision; account: ChatScope["account"]; mediaReady: boolean; tagLink?: TagLink; assets?: EmojiAssets | null;
   preview?: OpenRevisionPreview; verify?: OriginalVerificationAccess; desktop?: DesktopFileAccess;
@@ -167,24 +152,30 @@ export function RevisionComparison({ earlier, later, account, mediaReady, tagLin
 }) {
   const { dateTime } = useDisplayTime();
   const changes = capturedChanges(earlier, later);
-  const diff = changes.text ? changedText(plainTextPreview(earlier.text ?? "", earlier.entities),
+  const diff = changes.text ? compareRevisionText(plainTextPreview(earlier.text ?? "", earlier.entities),
     plainTextPreview(later.text ?? "", later.entities)) : null;
+  const Removed = diff?.exact ? "del" : "mark";
+  const Added = diff?.exact ? "ins" : "mark";
   return <div className="revision-comparison">
     <section aria-label="Earlier captured version">
       <h3>Earlier capture</h3>
       <p className="note">{dateTime(earlier.seen_at)}</p>
       <RevisionBody item={earlier} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets}
         preview={preview} verify={verify} desktop={desktop} />
-      {diff?.removed && <div className="revision-diff"><strong>Removed text</strong>
-        <p>{diff.before}<del>{diff.removed}</del>{diff.after}</p></div>}
+      {diff?.earlier.some(part => part.changed) && <div className="revision-diff">
+        <strong>{diff.exact ? "Removed text" : "Earlier text in changed region"}</strong>
+        <p>{diff.earlier.map((part, index) => part.changed
+          ? <Removed key={index}>{part.text}</Removed> : part.text)}</p></div>}
     </section>
     <section aria-label="Later captured version">
       <h3>Later capture</h3>
       <p className="note">{dateTime(later.seen_at)}</p>
       <RevisionBody item={later} account={account} mediaReady={mediaReady} tagLink={tagLink} assets={assets}
         preview={preview} verify={verify} desktop={desktop} />
-      {diff?.added && <div className="revision-diff"><strong>Added text</strong>
-        <p>{diff.before}<ins>{diff.added}</ins>{diff.after}</p></div>}
+      {diff?.later.some(part => part.changed) && <div className="revision-diff">
+        <strong>{diff.exact ? "Added text" : "Later text in changed region"}</strong>
+        <p>{diff.later.map((part, index) => part.changed
+          ? <Added key={index}>{part.text}</Added> : part.text)}</p></div>}
     </section>
   </div>;
 }

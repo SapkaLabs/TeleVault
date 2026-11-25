@@ -329,7 +329,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .revision-comparison h3 { margin: 0 0 .2rem; font-size: .9rem; }
 .revision-diff { margin-top: .5rem; line-height: 1.5; white-space: pre-wrap; }
 .revision-diff strong { font-size: .78rem; }
-.revision-diff del, .revision-diff ins { font-weight: 650; background: var(--selection); }
+.revision-diff del, .revision-diff ins, .revision-diff mark { font-weight: 650; background: var(--selection); color: inherit; }
 .reader-context { container-type: inline-size; }
 @container (max-width: 29rem) {
   .revision-comparison { grid-template-columns: minmax(0, 1fr); }

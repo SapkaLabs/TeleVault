@@ -2,22 +2,12 @@ import { useEffect, useId, useRef, useState, type MouseEventHandler } from "reac
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadPreviousEdit, type Message } from "./reader-api";
+import { compareRevisionText } from "./revision-diff";
+import { plainTextPreview } from "./rich-text";
 import { viewerKey } from "./viewer-keys";
 
 type Preview = { kind: "loading" | "error" } |
   { kind: "loaded"; previous: Awaited<ReturnType<typeof loadPreviousEdit>>["previous"] };
-
-export function removedWords(previous: string, current: string) {
-  const counts = new Map<string, number>();
-  const words = current.match(/\S+/g) ?? [];
-  for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
-  return previous.split(/(\s+)/).map(text => {
-    if (!text.trim()) return { text, removed: false };
-    const remaining = counts.get(text) ?? 0;
-    if (remaining) counts.set(text, remaining - 1);
-    return { text, removed: remaining === 0 };
-  });
-}
 
 export function EditMarker({ grant, account, row, lock, history }: {
   grant: BrowserGrant; account: ChatScope["account"]; row: Message; lock: () => void;
@@ -44,6 +34,10 @@ export function EditMarker({ grant, account, row, lock, history }: {
   }, [visible, grant, account, row.anchor.chat, row.anchor.message, row.observation, lock]);
   useEffect(() => () => window.clearTimeout(hold.current), []);
 
+  const previous = preview.kind === "loaded" ? preview.previous : null;
+  const diff = visible && previous?.text
+    ? compareRevisionText(previous.text, plainTextPreview(row.text ?? "", row.entities))
+    : null;
   return <span className="edit-marker" onPointerLeave={() => setVisible(false)}>
     <button className="quiet" type="button" title={zone} aria-describedby={visible ? description : undefined}
       aria-label={`Edited ${dateTime(row.edited_at)}. ${row.revisions} captured observations. Open history.`}
@@ -70,12 +64,12 @@ export function EditMarker({ grant, account, row, lock, history }: {
       <strong>Edited {dateTime(row.edited_at)}</strong>
       {preview.kind === "loading" && <span>Loading earlier text…</span>}
       {preview.kind === "error" && <span>Earlier text could not be loaded.</span>}
-      {preview.kind === "loaded" && (preview.previous ?
-        <><span>Previous version observed {dateTime(preview.previous.observed_at)}</span>
-          <span className="edit-preview-text">{preview.previous.text ? removedWords(preview.previous.text, row.text ?? "").map((part, index) =>
-            part.removed ? <del key={index}>{part.text}</del> : part.text) : "No previous text"}</span></>
+      {preview.kind === "loaded" && (previous ?
+        <><span>Previous version observed {dateTime(previous.observed_at)}</span>
+          <span className="edit-preview-text">{diff ? diff.earlier.map((part, index) =>
+            diff.exact && part.changed && part.text.trim() ? <del key={index}>{part.text}</del> : part.text) : "No previous text"}</span></>
         : <span>No earlier version was captured.</span>)}
-      <span>Open history for all captured observations.</span>
+      <span>{diff?.exact === false ? "Open history to see the changed region." : "Open history for all captured observations."}</span>
     </span>}
   </span>;
 }

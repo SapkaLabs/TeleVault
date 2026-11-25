@@ -24,6 +24,7 @@ const logic = build({
       export * from "./reader-route";
       export * from "./rich-text";
       export * from "./edit-marker";
+      export * from "./revision-diff";
       export * from "./inline-media";
       export * from "./media-playback";
       export * from "./message-card";
@@ -1334,6 +1335,11 @@ test("Captured revisions compare text, formatting, and attachments independently
   assert.match(markup, /<ins>Later<\/ins>/);
   assert.match(markup, /Original was not captured/);
   assert.doesNotMatch(markup, /<img|Save original/);
+  const earlier = { ...first, text: "Draft proof stays in place Monday." };
+  const later = { ...text, text: "Final proof stays in place Friday." };
+  const separate = renderToStaticMarkup(createElement(RevisionComparison, { earlier, later, account: 2, mediaReady: false }));
+  assert.match(separate, /<del>Draft<\/del> proof stays in place <del>Monday\.<\/del>/);
+  assert.match(separate, /<ins>Final<\/ins> proof stays in place <ins>Friday\.<\/ins>/);
 });
 
 test("A targeted history refreshes the loaded depth using the selected revision and fresh cursors", async t => {
@@ -1803,10 +1809,33 @@ test("A crossing or linked spoiler stays out of the rendered text until the read
 });
 
 test("Editing one of two repeated words marks exactly one removal and keeps the original spacing", async () => {
-  const { removedWords } = await logic;
-  const parts = removedWords("Proof   proof proof ready", "Proof proof ready");
+  const { compareRevisionText } = await logic;
+  const { earlier: parts } = compareRevisionText("Proof   proof proof ready", "Proof proof ready");
   assert.equal(parts.map(part => part.text).join(""), "Proof   proof proof ready");
-  assert.deepEqual(parts.filter(part => part.removed).map(part => part.text), ["proof"]);
+  assert.deepEqual(parts.filter(part => part.changed && part.text.trim()).map(part => part.text), ["proof"]);
+  const { earlier: moved } = compareRevisionText("one two one", "two one one");
+  assert.deepEqual(moved.filter(part => part.changed && part.text.trim()).map(part => part.text), ["one"]);
+});
+
+test("Long captured text compares bounded regions and preserves both original versions", async () => {
+  const { compareRevisionText, RevisionComparison } = await logic;
+  const original = Array.from({ length: 600 }, (_, index) => `old-${index}`).join(" ");
+  const replacement = Array.from({ length: 600 }, (_, index) => `new-${index}`).join(" ");
+  const earlier = `Start ${original} End`;
+  const later = `Start ${replacement} End`;
+  const diff = compareRevisionText(earlier, later);
+  assert.equal(diff.exact, false);
+  assert.equal(diff.earlier.map(part => part.text).join(""), earlier);
+  assert.equal(diff.later.map(part => part.text).join(""), later);
+  assert.equal(diff.earlier[0].changed, false);
+  assert.equal(diff.later.at(-1).changed, false);
+  const revision = { id: 10, text: earlier, seen_at: 1700000000, media: [] };
+  const markup = renderToStaticMarkup(createElement(RevisionComparison, {
+    earlier: revision, later: { ...revision, id: 11, text: later }, account: 2, mediaReady: false,
+  }));
+  assert.match(markup, /Earlier text in changed region/);
+  assert.match(markup, /<mark>old-0 /);
+  assert.doesNotMatch(markup, /<del>|<ins>/);
 });
 
 test("Round video releases playback out of view and restarts muted, with a fresh reduced-motion choice", async () => {
