@@ -4,7 +4,7 @@ import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadHistory, loadRetained, type Anchor, type EmojiAssets, type GalleryItem, type History, type Media } from "./reader-api";
 import { useDisplayTime } from "./display-time";
 import { plainTextPreview, RichText, type TagLink } from "./rich-text";
-import { GalleryThumbnail, InlineMedia } from "./inline-media";
+import { GalleryThumbnail, InlineMedia, previewSize } from "./inline-media";
 import { canOpenLightbox } from "./media-lightbox";
 import { audioTrack, useArchiveAudio } from "./archive-audio";
 import { StickerPreview } from "./sticker-preview";
@@ -36,9 +36,10 @@ const conditionLabels: Record<NonNullable<Media["condition"]>, string> = {
   original_missing: "Original missing from the archive volume",
 };
 
-export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts, playbackQueue }: {
+export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts, playbackQueue, openRoundVideo }: {
   items: Media[]; account: ChatScope["account"]; ready: boolean; empty?: string; inline?: boolean; gallery?: boolean;
   zoom?: (item: Media, trigger: HTMLButtonElement) => void; transcripts?: TranscriptAccess; playbackQueue?: Media[];
+  openRoundVideo?: () => void;
 }) {
   const [preview, setPreview] = useState<Set<number>>(() => new Set());
   const player = useArchiveAudio();
@@ -53,12 +54,21 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
       item.kind && ["photo", "video", "animation", "round_video", "sticker"].includes(item.kind)));
     const playable = visual && available && Boolean(item.preview) && !gallery && !sticker;
     const openLightbox = canOpenLightbox(item) ? zoom : undefined;
+    const round = item.kind === "round_video";
+    const roundSource = gallery && round ? openRoundVideo : undefined;
     const label = item.name ?? contentLabel(item.kind);
     return <div key={item.id} className="media-item" data-state={item.state}>
       {sticker && available && <StickerPreview item={item} label={label} source={source} />}
       {playable && <InlineMedia item={item} label={label} source={source} />}
-      {visual && !playable && (!sticker || !available) && (gallery && available ? <GalleryThumbnail item={item} source={source} label={label} />
-        : <div className="media-placeholder"><span>{label}</span></div>)}
+      {roundSource ? <button type="button" className="quiet gallery-round-source" data-route-focus={`gallery-message-${item.id}`}
+        aria-label={`Show ${label} in chat`} onClick={roundSource}>
+        {available ? <GalleryThumbnail item={item} source={source} label={label} /> : <span className="media-placeholder">{label}</span>}
+        <span>Show in chat</span>
+      </button> : visual && !playable && (!sticker || !available) && (gallery && available
+        ? <GalleryThumbnail item={item} source={source} label={label} /> : <div className={gallery ? "media-placeholder" : "inline-media media-placeholder"}
+          data-round={round} style={gallery ? undefined : { aspectRatio: round ? 1 : previewSize(item.width, item.height).ratio }}>
+          <span>{label}</span>
+        </div>)}
       {!playable && <span className="media-name">{label}</span>}
       <span className="note">{gallery && `${contentLabel(item.kind)} · `}{item.condition ? conditionLabels[item.condition] : mediaLabels[item.state]}
         {item.length != null && ` · ${item.length.toLocaleString()} bytes`}
@@ -69,7 +79,7 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
         disabled={!available || !audioTrack(item) || player?.account !== account}
         onClick={() => player?.play(playbackQueue ?? items, item.id)}>Play audio</button>}
       {available && openLightbox && <button className="quiet" onClick={event => openLightbox(item, event.currentTarget)}>Open full preview</button>}
-      {!sticker && !audio && !openLightbox && !playable && available && item.preview && <button className="quiet" aria-expanded={Boolean(open)} onClick={() => {
+      {!sticker && !audio && !roundSource && !openLightbox && !playable && available && item.preview && <button className="quiet" aria-expanded={Boolean(open)} onClick={() => {
         setPreview(current => {
           const next = new Set(current);
           if (next.has(item.id)) next.delete(item.id);

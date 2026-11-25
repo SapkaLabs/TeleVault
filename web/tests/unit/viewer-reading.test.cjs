@@ -1108,6 +1108,45 @@ test("Editing one of two repeated words marks exactly one removal and keeps the 
   assert.deepEqual(parts.filter(part => part.removed).map(part => part.text), ["proof"]);
 });
 
+test("Round video releases playback out of view and restarts muted, with a fresh reduced-motion choice", async () => {
+  const { initialInlineMotion, updateInlineMotion, inlineMediaShouldPlay, releaseInlineVideo } = await logic;
+  let state = initialInlineMotion;
+  assert.equal(inlineMediaShouldPlay(true, false, state), false);
+  state = updateInlineMotion(state, { kind: "visibility", visible: true });
+  assert.equal(inlineMediaShouldPlay(true, false, state), true);
+  assert.equal(state.muted, true);
+  state = updateInlineMotion(state, { kind: "sound" });
+  assert.equal(state.muted, false);
+  state = updateInlineMotion(state, { kind: "play" });
+  assert.equal(inlineMediaShouldPlay(true, true, state), true);
+  state = updateInlineMotion(state, { kind: "visibility", visible: false });
+  assert.equal(inlineMediaShouldPlay(true, false, state), false);
+  state = updateInlineMotion(state, { kind: "visibility", visible: true });
+  assert.equal(state.muted, true);
+  assert.equal(inlineMediaShouldPlay(true, true, state), false);
+
+  const calls = [];
+  releaseInlineVideo({ pause: () => calls.push("pause"), removeAttribute: name => calls.push(name), load: () => calls.push("load") });
+  assert.deepEqual(calls, ["pause", "src", "load"]);
+});
+
+test("A round-video gallery tile opens its source and only offers original bytes when ready", async () => {
+  const { MediaList } = await logic;
+  const props = { account: 2, inline: true, gallery: true, openRoundVideo() {},
+    items: [{ id: 51, kind: "round_video", name: "Proof clip", state: "available", preview: "video/mp4" }] };
+  const ready = renderToStaticMarkup(createElement(MediaList, { ...props, ready: true }));
+  assert.match(ready, /<button[^>]*data-route-focus="gallery-message-51"[^>]*aria-label="Show Proof clip in chat"/);
+  assert.match(ready, /Save original/);
+  assert.doesNotMatch(ready, /Open full preview|Preview original/);
+  const restricted = renderToStaticMarkup(createElement(MediaList, { ...props, ready: false }));
+  assert.match(restricted, /Show Proof clip in chat/);
+  assert.doesNotMatch(restricted, /Save original|<video|<img/);
+  const inline = renderToStaticMarkup(createElement(MediaList, { ...props, gallery: false, ready: false,
+    items: [...props.items, { id: 52, kind: "photo", state: "pending", width: 1600, height: 400 }] }));
+  assert.match(inline, /class="inline-media media-placeholder" data-round="true" style="aspect-ratio:1"/);
+  assert.match(inline, /class="inline-media media-placeholder" data-round="false" style="aspect-ratio:4"/);
+});
+
 test("Album grouping keeps deleted members and scoped identities, and media reserves panorama space", async () => {
   const { groupAlbums, previewSize } = await logic;
   const asset = (chat, message, deleted = false) => ({ anchor: { chat, message }, album: "9223372036854775807", deleted });

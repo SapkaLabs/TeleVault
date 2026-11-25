@@ -126,10 +126,11 @@ export function ChatMedia({ grant, scope, ready, sequence, lock, open, openRecor
     <ul className="shared-media-grid">{items.map(item => <li key={item.media.id} className="media-group">
       {item.deleted_at !== null && <p className="note">Observed deleted {dateTime(item.deleted_at)}</p>}
       <MediaList items={[item.media]} account={scope.account} ready={ready} inline={selected === "visual"} gallery playbackQueue={playbackQueue}
-        zoom={(_, trigger) => zoom(items, item.media.id, trigger)} transcripts={{
+        zoom={(_, trigger) => zoom(items, item.media.id, trigger)} openRoundVideo={() => open(item.anchor)} transcripts={{
           grant, lock, anchor: item.anchor, openRecording: recording => openRecording(item.anchor, recording),
         }} />
-      <button className="quiet" type="button" data-route-focus={`gallery-message-${item.media.id}`} onClick={() => open(item.anchor)}>Show in chat</button>
+      {item.media.kind !== "round_video" && <button className="quiet" type="button"
+        data-route-focus={`gallery-message-${item.media.id}`} onClick={() => open(item.anchor)}>Show in chat</button>}
     </li>)}</ul>
     {page?.next != null && <button className="quiet" type="button" aria-disabled={loading} onClick={() => void action.current?.("more")}>Load more</button>}
   </div>;
