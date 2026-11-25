@@ -1154,7 +1154,7 @@ public sealed class ApplicationIsolationTests
         var bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
         var mapFile = Path.Combine(fixture.Root, "synthetic-map.png");
         await File.WriteAllBytesAsync(mapFile, bytes);
-        var source = new FixtureTelegramMaps(mapFile);
+        var source = new FixtureTelegramMaps(mapFile, 19);
         var store = fixture.CreateBinaryStore();
 
         Assert.IsFalse(await fixture.DownloadOriginalAsync(fixture.SetFixtureChatSelection(false), source, store));
@@ -1211,14 +1211,79 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(latest.EarlierMap, withoutMap.EarlierMap);
     }
 
-    private sealed class FixtureTelegramMaps(string mapFile) : ITelegramOriginalSource
+    [TestMethod]
+    public async Task OrdinaryLocationsAndVenuesKeepTheirOwnPolicyAdmittedMapAttachments()
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var mapper = new TelegramObservationMapper((_, bytes) => ImmutableArray.Create(bytes));
+        var sent = DateTimeOffset.UnixEpoch.AddDays(2);
+        var point = new TL.GeoPoint
+        {
+            lat = 12, lon = -24, access_hash = 231, flags = TL.GeoPoint.Flags.has_accuracy_radius, accuracy_radius = 15,
+        };
+        var venue = new TL.GeoPoint { lat = 13, lon = -24, access_hash = 232 };
+        CaptureInput Map(int message, TL.MessageMedia media) => mapper.MapMessage(new TL.Message
+        {
+            id = message, peer_id = new TL.PeerChat { chat_id = 99 }, message = "", date = sent.UtcDateTime, media = media,
+        }, new(0, message - 16), _ => null);
+        fixture.CommitFixtures([
+            Map(19, new TL.MessageMediaGeo { geo = point }),
+            Map(20, new TL.MessageMediaVenue
+            {
+                geo = venue, title = "Synthetic studio", address = "Synthetic address",
+                provider = "synthetic", venue_id = "test", venue_type = "studio",
+            }),
+        ]);
+        byte[] bytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
+        string mapFile = Path.Combine(fixture.Root, "synthetic-places.png");
+        await File.WriteAllBytesAsync(mapFile, bytes);
+        var store = fixture.CreateBinaryStore();
+        var source = new FixtureTelegramMaps(mapFile, 19, 20);
+        Assert.IsFalse(await fixture.DownloadOriginalAsync(fixture.SetFixtureChatSelection(false), source, store));
+        Assert.IsEmpty(source.RequestedCoordinates);
+        var selected = fixture.SetFixtureChatSelection(true);
+        int steps = 0;
+        while (steps < 16 && await fixture.DownloadOriginalAsync(selected, source, store))
+            steps++;
+        Assert.IsLessThan(16, steps);
+        CollectionAssert.AreEqual(new[] { 12d, 13d }, source.RequestedCoordinates.ToArray());
+
+        var rows = fixture.Reader.Timeline(owner, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest)).Rows;
+        var originals = fixture.MapOriginals(store);
+        foreach (var (message, location) in new[] { (19, point), (20, venue) })
+        {
+            var row = rows.Single(row => row.Anchor.Message == message);
+            var detail = (ArchivedMessageDetail.Location)row.Detail!;
+            Assert.IsFalse(detail.Live);
+            Assert.AreEqual(location.lat, detail.Latitude);
+            Assert.AreEqual(location.lon, detail.Longitude);
+            Assert.AreEqual(sent.ToUnixTimeSeconds(), detail.MapPositionAt);
+            Assert.AreEqual(message == 19 ? 15 : (int?)null, detail.AccuracyMeters);
+            Assert.AreEqual(message == 20 ? "Synthetic studio" : null, detail.Venue);
+            Assert.AreEqual(message == 20 ? "Synthetic address" : null, detail.Address);
+            Assert.IsNull(row.EarlierMap);
+            var media = row.Media.Single(item => item.Position == detail.MapPosition);
+            Assert.AreEqual(ReaderMediaAvailability.Available, media.State);
+            var original = originals.Locate(owner, scope, new(media.Id), row.Anchor);
+            Assert.IsNotNull(original);
+            using var file = originals.Open(owner, original);
+            byte[] read = new byte[bytes.Length];
+            file.ReadBlock(owner, 0, read);
+            CollectionAssert.AreEqual(bytes, read);
+            Assert.ThrowsExactly<KeyNotFoundException>(() => originals.Locate(PrincipalFixture.Local(WorkspaceB), scope, new(media.Id), row.Anchor));
+        }
+    }
+
+    private sealed class FixtureTelegramMaps(string mapFile, params int[] messages) : ITelegramOriginalSource
     {
         internal List<double> RequestedCoordinates { get; } = [];
 
         public async Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
         {
             Assert.AreEqual(0L, offset);
-            Assert.AreEqual(19, request.Message);
+            Assert.Contains(request.Message, messages);
             var location = TelegramOriginalLocation.Read(request.ProtectedReference.ToArray());
             Assert.AreEqual(0, location.DataCenter);
             Assert.IsInstanceOfType<TL.InputWebFileGeoPointLocation>(location.Location);
