@@ -331,10 +331,12 @@ export function writeReaderPersonalSetting(grant: BrowserGrant,
   });
 }
 
-export const changeKind = z.enum(["all", "edit", "deletion", "transcript", "reaction_withdrawal"]);
+// This order matches the archive's ReaderChangeKind values used in the keyset cursor.
+const changeEvents = ["edit", "deletion", "transcript", "reaction_withdrawal"] as const;
+export const changeKind = z.enum(["all", ...changeEvents]);
 export const changePeriod = z.enum(["all", "week", "month"]);
 const changeFilters = z.object({ kind: changeKind, period: changePeriod });
-const changeCursor = z.object({ observed_at: z.int(), commit: z.int(), ordinal: z.int(), kind: changeKind });
+const changeCursor = z.object({ observed_at: z.int(), commit: z.int(), ordinal: z.int(), kind: z.enum(changeEvents) });
 const changeItem = z.object({
   cursor: changeCursor, anchor, chat_name: z.string(), preview: z.nullable(z.string()),
   observation: z.nullable(z.int()), recording: z.nullable(z.int()), source: z.nullable(z.string()),
@@ -349,6 +351,15 @@ export type ChangeFilters = z.infer<typeof changeFilters>;
 export type ChangeItem = z.infer<typeof changeItem>;
 export type ChangeFeedCursor = z.infer<typeof changeCursor>;
 export type ChangePage = z.infer<typeof changePage>;
+
+export function compareChangeCursor(left: ChangeFeedCursor, right: ChangeFeedCursor) {
+  return left.observed_at - right.observed_at || left.commit - right.commit || left.ordinal - right.ordinal ||
+    changeEvents.indexOf(left.kind) - changeEvents.indexOf(right.kind);
+}
+
+export function sameChangeFilters(left: ChangeFilters, right: ChangeFilters) {
+  return left.kind === right.kind && left.period === right.period;
+}
 
 export async function loadChangeFeed(grant: BrowserGrant, account: ChatScope["account"], chat: ChatScope["chat"] | null,
   filters: ChangeFilters | null, before: ChangeFeedCursor | null, signal: AbortSignal) {
@@ -365,8 +376,12 @@ export async function loadChangeFeed(grant: BrowserGrant, account: ChatScope["ac
     params.set("beforeKind", before.kind);
   }
   const page = await load(changePage, grant, `${accountPath(account)}/changes?${params}`, signal);
-  if (page.account !== account || page.chat !== chat || chat !== null && page.items.some(item => item.anchor.chat !== chat))
+  if (page.account !== account || page.chat !== chat ||
+      (chat !== null && (page.unseen !== null || page.through_commit !== 0 || page.items.some(item => item.anchor.chat !== chat))))
     throw new Error("Unexpected change feed scope.");
+  if (filters && !sameChangeFilters(page.filters, filters)) throw new Error("Unexpected change feed filters.");
+  if (before && ((page.next && compareChangeCursor(page.next, before) >= 0) ||
+      page.items.some(item => compareChangeCursor(item.cursor, before) >= 0))) throw new Error("Unexpected change feed position.");
   return page;
 }
 

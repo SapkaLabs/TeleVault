@@ -205,7 +205,7 @@ test("Refreshing paged changes keeps the latest account marker and uses the head
   const refreshed = await refreshChangeFeed(async (before, query) => {
     requests.push({ before, query });
     return before === null ? head : data([item(9, 92), item(8, 92)], null, null, 15);
-  }, null, previous);
+  }, null, previous, () => true);
   assert.deepEqual(requests, [{ before: null, query: null }, { before: head.next, query: filters }]);
   assert.deepEqual(refreshed, data([item(11, 91), item(9, 92), item(8, 92)], null, 4, 12));
 
@@ -213,8 +213,57 @@ test("Refreshing paged changes keeps the latest account marker and uses the head
   const reset = await refreshChangeFeed(async before => {
     assert.equal(before, null);
     return different;
-  }, null, previous);
+  }, null, previous, () => true);
   assert.equal(reset, different);
+});
+
+test("Live change refresh retains the loaded tail when new events fill the newer pages", async () => {
+  const { refreshChangeFeed } = await logic;
+  const filters = { kind: "all", period: "all" };
+  const event = (commit, ordinal = 0, kind = "edit") => ({
+    cursor: { observed_at: 1700000000, commit, ordinal, kind }, anchor: { chat: 91, message: 17 },
+  });
+  const page = (items, next) => ({ account: 2, chat: 91, filters, items, next, unseen: null, through_commit: 0 });
+  const head = page([event(12), event(11)], event(11).cursor);
+  const middle = page([event(8, 1, "reaction_withdrawal"), event(8, 0, "deletion")], event(8, 0, "deletion").cursor);
+  const tail = page([event(8, 0), event(6)], null);
+  const previous = page([...middle.items, ...tail.items], null);
+  const pages = [head, middle, tail];
+  const requests = [];
+  const updated = await refreshChangeFeed(async (before, query) => {
+    requests.push(before);
+    assert.deepEqual(query, filters);
+    return pages.shift();
+  }, filters, previous, () => true);
+  assert.deepEqual(requests, [null, head.next, middle.next]);
+  assert.deepEqual(updated.items, [...head.items, ...previous.items]);
+
+  const sparse = page([], event(10).cursor);
+  const remaining = [head, sparse, tail];
+  const stopped = await refreshChangeFeed(async () => remaining.shift(), filters, previous, () => true);
+  assert.deepEqual(stopped.items, head.items);
+  assert.deepEqual(stopped.next, sparse.next);
+  assert.equal(remaining.length, 1);
+
+  const newest = [head, middle, tail];
+  const atTop = await refreshChangeFeed(async () => newest.shift(), filters, previous, () => false);
+  assert.deepEqual(atTop.items, [...head.items, ...middle.items]);
+  assert.equal(newest.length, 1);
+});
+
+test("Change feed scrolling retains the same visible event after an insertion", async () => {
+  const { captureChangePosition, restoreChangePosition } = await logic;
+  const event = (key, top, bottom) => ({ dataset: { changeEvent: key }, getBoundingClientRect: () => ({ top, bottom }) });
+  const panel = { scrollTop: 260, getBoundingClientRect: () => ({ top: 55 }) };
+  let events = [event("4:0:edit", -20, 45), event("3:0:deletion", 45, 180)];
+  const container = { closest: () => panel, querySelectorAll: () => events };
+  const position = captureChangePosition(container);
+  assert.deepEqual(position, { key: "3:0:deletion", offset: -10 });
+  events = [event("5:0:edit", -20, 45), event("4:0:edit", 45, 145), event("3:0:deletion", 145, 280)];
+  restoreChangePosition(container, position);
+  assert.equal(panel.scrollTop, 360);
+  panel.scrollTop = 0;
+  assert.equal(captureChangePosition(container), null);
 });
 
 test("The chat-scoped change feed has an All time filter and an explicit way to remove the chat", async () => {
@@ -257,7 +306,9 @@ test("Change feed continuations pin the requested filters and reject an echo fro
   const filters = { kind: "edit", period: "month" };
   const before = { observed_at: 1700000000, commit: 28, ordinal: 0, kind: "edit" };
   const page = { account: 2, chat: 91, chat_name: "Workshop", items: [], filters, next: null, through_commit: 0, unseen: null };
-  const responses = [page, { ...page, account: 3 }, { ...page, chat: 92 }];
+  const responses = [page, { ...page, account: 3 }, { ...page, chat: 92 },
+    { ...page, unseen: 4 }, { ...page, through_commit: 41 },
+    { ...page, filters: { ...filters, period: "week" } }, { ...page, next: before }];
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(responses.shift()));
   const read = () => loadChangeFeed("synthetic", 2, 91, filters, before, new AbortController().signal);
   assert.deepEqual(await read(), page);
@@ -266,8 +317,11 @@ test("Change feed continuations pin the requested filters and reject an echo fro
   assert.deepEqual(Object.fromEntries(url.searchParams), {
     chat: "91", kind: "edit", period: "month", at: "1700000000", before: "28", ordinal: "0", beforeKind: "edit",
   });
-  await assert.rejects(read, /Unexpected change feed scope/);
-  await assert.rejects(read, /Unexpected change feed scope/);
+  for (let invalid = 0; invalid < 4; invalid++) {
+    await assert.rejects(read, /Unexpected change feed scope/);
+  }
+  await assert.rejects(read, /Unexpected change feed filters/);
+  await assert.rejects(read, /Unexpected change feed position/);
 });
 
 test("Shared media replay refreshes availability through the loaded depth and keeps filtered audio selected", async () => {
