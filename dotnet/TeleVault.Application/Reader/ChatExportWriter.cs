@@ -92,6 +92,11 @@ internal sealed class ChatExportWriter(IArchiveMetadata archive, int maximumMess
             writer.WriteStartObject();
             writer.WritePropertyName("observation");
             JsonSerializer.Serialize(writer, revision.Observation, Json);
+            if (revision.RecoveredDetail is { } recovered)
+            {
+                writer.WritePropertyName("recovered_detail");
+                JsonSerializer.Serialize(writer, recovered, Json);
+            }
             writer.WriteStartArray("media");
             foreach (var recording in revision.Media)
             {

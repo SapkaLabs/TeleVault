@@ -98,6 +98,11 @@ internal sealed class OfflineChatZip : IDisposable
             html.RichText(revision.Observation.Text, revision.Observation.Entities);
             if (revision.Observation.Detail is { } detail)
                 html.MessageDetail(detail);
+            if (revision.RecoveredDetail is { } recovered)
+            {
+                html.Paragraph($"Details recovered {html.Time(recovered.ObservedAt)}");
+                html.MessageDetail(recovered.Detail);
+            }
             foreach (var recording in revision.Media)
             {
                 var media = IncludeMedia(recording.Media);

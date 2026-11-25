@@ -82,6 +82,7 @@ internal sealed partial class ArchiveOperations
     {
         var history = db.InAccount<MessageObservationRow>(scope).Where(row => row.MessageId == message);
         var resolutions = db.InAccount<ObservationResolution>(scope);
+        var recovered = RecoveredDetails(db, scope);
         var after = new ObservationId(0);
         while (true)
         {
@@ -92,6 +93,10 @@ internal sealed partial class ArchiveOperations
                     row.Id, row.Body, row.SentAt, row.EditedAt, row.Deleted, row.SenderDisplay, row.Outgoing, row.ReplyTo, row.Album,
                     row.Forwarded, row.ForwardKind, row.ForwardPeer, row.ForwardPost, row.TextEntities, row.Detail,
                     row.Batch.ObservedAt, row.Batch.Origin,
+                    Supplement = recovered.Where(candidate => candidate.ObservationId == row.Id).OrderByDescending(candidate => candidate.JobId)
+                        .Select(candidate => candidate.Detail).FirstOrDefault(),
+                    SupplementAt = recovered.Where(candidate => candidate.ObservationId == row.Id).OrderByDescending(candidate => candidate.JobId)
+                        .Select(candidate => candidate.CheckedAt).FirstOrDefault(),
                     Resolution = resolutions.Where(candidate => candidate.ObservationId == row.Id).OrderByDescending(candidate => candidate.Id)
                         .Select(candidate => (ObservationDisposition?)candidate.Disposition).FirstOrDefault() ?? row.Disposition,
                 }).ToArray();
@@ -112,7 +117,9 @@ internal sealed partial class ArchiveOperations
                     row.Forwarded ? new(row.ForwardKind, row.ForwardPeer?.Value, row.ForwardPost?.Value) : null,
                     ReadTextEntities(row.TextEntities), ArchivedDetailJson.Read(row.Detail)),
                     media.GetValueOrDefault(row.Id, []).Select(item => new ChatExportRecording(item,
-                        ExportTranscripts(db, scope, item, cancellation))));
+                        ExportTranscripts(db, scope, item, cancellation))),
+                    row.SupplementAt is { } recoveredAt && ArchivedDetailJson.Read(row.Supplement) is { } detail
+                        ? new(recoveredAt, detail) : null);
             }
             if (rows.Length < 16)
                 yield break;

@@ -354,26 +354,34 @@ internal sealed partial class ArchiveOperations
             var authors = ReadConnectedAuthors(db, scope, applicationUser, rows.Select(row => TelegramAuthor(row.SenderKey)));
             var emoji = ReadCustomEmoji(db, scope, rows.SelectMany(row => EmojiInText(row.Entities))
                 .Concat(reactions.Values.SelectMany(EmojiInReactions)));
-            var recoveryIds = rows.Where(row => !row.Deleted && row.Detail is null).Select(row => new ObservationId(row.Observation)).ToArray();
-            var recovered = recoveryIds.Length == 0 ? [] : RecoveredDetails(db, scope)
-                .Where(row => recoveryIds.Contains(row.ObservationId))
-                .Select(row => new { row.ObservationId, row.JobId, row.Detail, row.CheckedAt }).ToArray()
-                .GroupBy(row => row.ObservationId).ToDictionary(group => group.Key, group => group.MaxBy(row => row.JobId.Value)!);
+            var recovered = ReadRecoveredDetails(db, scope, rows.Where(row => !row.Deleted)
+                .Select(row => new ObservationId(row.Observation)).ToArray());
             return new ReaderTimeline(scope.AccountId, chat, summary, rows.Select(row => row with
             {
                 Media = media.GetValueOrDefault(new(row.Observation), []),
                 Reply = row.ReplyTo is { } reply ? replies.GetValueOrDefault(new(row.Anchor.Chat, reply)) : null,
                 Forward = row.ForwardSource is { } forward ? forwards.GetValueOrDefault(forward) ?? new(null, null) : null,
-                Detail = row.PollId is { } poll && pollDetails.TryGetValue(poll, out var snapshot)
-                    ? snapshot.Detail : row.Detail ?? ArchivedDetailJson.Read(recovered.GetValueOrDefault(new(row.Observation))?.Detail),
+                Detail = TimelineDetail(row, pollDetails, recovered.GetValueOrDefault(new(row.Observation))?.Detail),
                 DetailObservedAt = row.PollId is { } id && pollDetails.TryGetValue(id, out var result)
                     ? result.ObservedAt : recovered.GetValueOrDefault(new(row.Observation))?.CheckedAt ?? row.ObservedAt,
                 DetailRecovered = recovered.ContainsKey(new(row.Observation)),
+                DetailRecoveredAt = recovered.GetValueOrDefault(new(row.Observation))?.CheckedAt,
+                PollHistoryAvailable = row.PollId.HasValue,
                 Reactions = reactions.GetValueOrDefault(row.Anchor),
                 ConnectedAuthor = TelegramAuthor(row.SenderKey) is { } sender ? authors.GetValueOrDefault(sender) : null,
             }).ToArray(),
                 older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals, topic, emoji);
         });
+    }
+
+    private static ArchivedMessageDetail? TimelineDetail(ReaderMessage message, Dictionary<long, ReaderPollObservation> polls,
+        ArchivedMessageDetail? recovered)
+    {
+        if (message.PollId is not { } poll || !polls.TryGetValue(poll, out var snapshot))
+            return recovered ?? message.Detail;
+        if (recovered is ArchivedMessageDetail.Poll supplement && snapshot.Detail is ArchivedMessageDetail.Poll current)
+            return supplement with { Closed = current.Closed ?? supplement.Closed, Results = current.Results ?? supplement.Results };
+        return snapshot.Detail;
     }
 
     private static TelegramUserId? TelegramAuthor(string? senderKey) =>
@@ -728,12 +736,7 @@ internal sealed partial class ArchiveOperations
         var jobs = db.InAccount<ArchiveJob>(scope).Where(job => job.Kind == ArchiveJobKind.Media);
         var peers = db.InAccount<Peer>(scope);
         var owners = db.InAccount<AccountControl>(scope);
-        var recovered = RecoveredDetails(db, scope);
-        var mediaQuery = ReaderAttachments(db, scope);
-        if (!compare)
-            mediaQuery = mediaQuery.Where(item => item.Kind != CapturedMediaKind.Other || item.SourceId != null ||
-                item.Mime != null || item.FileName != null || item.Length != null || item.ProtectedLocator != null ||
-                item.ProtectedMetadata != null || !recovered.Any(row => row.ObservationId == item.ObservationId));
+        var mediaQuery = ReaderAttachments(db, scope, includeHistoricalPlaceholders: compare);
         if (selected is not null)
             mediaQuery = mediaQuery.Where(item => selected.Contains(item.Id));
         var rows = from media in mediaQuery

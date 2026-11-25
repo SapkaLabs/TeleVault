@@ -353,9 +353,10 @@ export function Conversation({
           : !service && row.text && <RichText text={row.text} entities={row.entities} tagLink={tagLink} emoji={emoji} />}
         {!row.deleted && row.detail && <MessageCard detail={row.detail} observed={row.detail_observed_at ?? row.observed_at}
           changed={row.detail_changed} media={row.media} account={scope.account} ready={mediaReady}
-          poll={row.detail_recovered ? undefined : { grant, account: scope.account, anchor: row.anchor, lock, revision: sequence }} />}
-        {!row.deleted && row.detail_recovered && row.detail_observed_at != null &&
-          <p className="note">Details recovered {dateTime(row.detail_observed_at)}</p>}
+          poll={row.poll_history_available || !row.detail_recovered
+            ? { grant, account: scope.account, anchor: row.anchor, lock, revision: sequence } : undefined} />}
+        {!row.deleted && row.detail_recovered_at != null &&
+          <p className="note">Details recovered {dateTime(row.detail_recovered_at)}</p>}
         {row.deleted && row.observed_at !== null && <button type="button" className="message-time"
           onClick={event => open({ kind: "message", key: row.anchor }, event.currentTarget)}>
           Observed deleted {dateTime(row.observed_at)}

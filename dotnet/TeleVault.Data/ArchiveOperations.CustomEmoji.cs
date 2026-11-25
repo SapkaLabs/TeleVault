@@ -62,8 +62,17 @@ internal sealed partial class ArchiveOperations
     private static IQueryable<MediaRevision> EmojiDocuments(ArchiveDbContext db, AccountArchive scope) =>
         db.InAccount<MediaRevision>(scope).Where(row => row.Kind == CapturedMediaKind.CustomEmoji && row.SourceId != null);
 
-    private static IQueryable<MediaRevision> ReaderAttachments(ArchiveDbContext db, AccountArchive scope) =>
-        db.InAccount<MediaRevision>(scope).Where(row => row.Kind != CapturedMediaKind.CustomEmoji);
+    private static IQueryable<MediaRevision> ReaderAttachments(ArchiveDbContext db, AccountArchive scope,
+        bool includeHistoricalPlaceholders = false)
+    {
+        var attachments = db.InAccount<MediaRevision>(scope).Where(row => row.Kind != CapturedMediaKind.CustomEmoji);
+        if (includeHistoricalPlaceholders)
+            return attachments;
+        var recovered = RecoveredDetails(db, scope);
+        return attachments.Where(item => item.Kind != CapturedMediaKind.Other || item.SourceId != null ||
+            item.Mime != null || item.FileName != null || item.Length != null || item.ProtectedLocator != null ||
+            item.ProtectedMetadata != null || !recovered.Any(row => row.ObservationId == item.ObservationId));
+    }
 
     private static IEnumerable<string?> EmojiInText(IReadOnlyList<ArchivedTextEntity>? entities) =>
         entities?.Where(item => item.Kind == ArchivedTextKind.CustomEmoji).Select(item => item.Value) ?? [];

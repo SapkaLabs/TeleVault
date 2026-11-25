@@ -448,9 +448,57 @@ public sealed class ApplicationIsolationTests
         Assert.IsTrue(row.DetailRecovered);
         Assert.AreEqual("Recovered question", ((ArchivedMessageDetail.Poll)row.Detail!).Question);
         Assert.IsEmpty(row.Media);
+        var gallery = fixture.Reader.Media(principal, scope, chat, null);
+        Assert.IsFalse(gallery.Items.Any(item => item.Anchor.Message == 19));
+        Assert.IsTrue(gallery.Items.Any(item => item.Anchor.Message == 20));
         Assert.AreEqual(120L, timeline.Rows.Single(row => row.Anchor.Message == 22).EditedAt);
         var historyAfter = fixture.Reader.History(principal, scope, new(chat, 19), null);
         Assert.AreEqual(JsonSerializer.Serialize(historyBefore), JsonSerializer.Serialize(historyAfter));
+    }
+
+    [TestMethod]
+    public async Task RecoveryCompletesPartialPollVenueAndContactWithoutChangingCapturedFacts()
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var chat = fixture.FirstChat;
+        MessageObservation Captured(int id, ArchivedMessageDetail detail) =>
+            new(peer, id, new SourceTransition(0, id - 16), [(byte)id],
+                new PresentMessage("", [], SentAt: 110, Detail: detail, PollId: detail is ArchivedMessageDetail.Poll ? 1234 : null));
+        var poll = new ArchivedMessageDetail.Poll("Original question", null, false, [], new PollResultsSnapshot(1, []));
+        var venue = new ArchivedMessageDetail.Location(false, 45, 24, 15, null, "Original venue", null);
+        var contact = new ArchivedMessageDetail.Contact("Original name", null, null, null);
+        fixture.CommitFixtures([Captured(19, poll), Captured(20, venue), Captured(21, contact), Captured(22, venue)]);
+        var recovery = fixture.DetailRecovery();
+        var source = new FixtureDetailSource(peer, [
+            Captured(19, poll with { Question = "Spurious updated question", Choices = [new("a", "One")], Results = new(2, []) }),
+            Captured(20, venue with { Address = "Synthetic address", Venue = "Spurious updated name", MapPosition = 0 }),
+            Captured(21, contact with { First = "Spurious updated name", Phone = "+15550100200" }),
+            Captured(22, venue with { Latitude = 46, Address = "Different position" }),
+        ]);
+
+        Assert.AreEqual(4, recovery.Queue(principal, scope, chat, new()).Requested);
+        Assert.IsTrue(await recovery.ReceiveAsync(AccessAdmission.ResolveRuntime(fixture.First), fixture.First, source));
+        var rows = fixture.Reader.Timeline(principal, scope, chat, new(ReaderTimelinePage.Latest)).Rows
+            .ToDictionary(item => item.Anchor.Message);
+        var recoveredPoll = (ArchivedMessageDetail.Poll)rows[19].Detail!;
+        Assert.AreEqual(poll.Question, recoveredPoll.Question);
+        Assert.AreEqual("One", recoveredPoll.Choices.Single().Text);
+        Assert.AreEqual(1, recoveredPoll.Results?.Total);
+        Assert.IsTrue(rows[19].PollHistoryAvailable);
+        Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), rows[19].DetailRecoveredAt);
+        var recoveredVenue = (ArchivedMessageDetail.Location)rows[20].Detail!;
+        Assert.AreEqual(venue.Venue, recoveredVenue.Venue);
+        Assert.AreEqual("Synthetic address", recoveredVenue.Address);
+        Assert.IsNull(recoveredVenue.MapPosition);
+        var recoveredContact = (ArchivedMessageDetail.Contact)rows[21].Detail!;
+        Assert.AreEqual(contact.First, recoveredContact.First);
+        Assert.AreEqual("+15550100200", recoveredContact.Phone);
+        Assert.IsFalse(rows[22].DetailRecovered);
+        Assert.IsNull(((ArchivedMessageDetail.Location)rows[22].Detail!).Address);
+        Assert.AreEqual(venue, fixture.Reader.History(principal, scope, new(chat, 20), null).Revisions.Single().Detail);
     }
 
     [TestMethod]
@@ -766,6 +814,56 @@ public sealed class ApplicationIsolationTests
         Assert.ThrowsExactly<ChatExportLimitException>(() => fixture.ExportWriter(1).Write(principal, scope, fixture.FirstChat,
             selected, overLimit, CancellationToken.None));
         Assert.AreEqual(0L, overLimit.Length);
+    }
+
+    [TestMethod]
+    public void ExportsKeepTheOriginalObservationAndIncludeOnlyRecoveryVisibleAtGenerationStart()
+    {
+        using var fixture = new ArchiveFixture();
+        var scope = fixture.First.Scope;
+        var chat = fixture.FirstChat;
+        var principal = PrincipalFixture.Local(WorkspaceA);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        var placeholder = new CapturedMedia(CapturedMediaKind.Other, null, null, null, null);
+        var content = new PresentMessage("Synthetic message", [placeholder], SentAt: 110);
+        var original = new MessageObservation(peer, 19, new SourceTransition(0, 3), [2], content);
+        fixture.CommitFixtures([original]);
+        var recovery = fixture.DetailRecovery();
+        var source = new FixtureDetailSource(peer, [original with
+        {
+            State = content with { Detail = new ArchivedMessageDetail.Contact("Recovered example", null, null, null) },
+        }]);
+        Assert.AreEqual(1, recovery.Queue(principal, scope, chat, new()).Requested);
+        var writer = fixture.ExportWriter(originals: fixture.CreateBinaryStore());
+        var selection = new ChatExportSelection(ChatExportFormat.Json, null, null, "UTC");
+        using var whileRecovering = new OnWriteStream(() =>
+            Assert.IsTrue(recovery.ReceiveAsync(AccessAdmission.ResolveRuntime(fixture.First), fixture.First, source).GetAwaiter().GetResult()));
+        writer.Write(principal, scope, chat, selection, whileRecovering, CancellationToken.None);
+        using var first = JsonDocument.Parse(whileRecovering.ToArray());
+        var earlier = Revisions(first);
+        Assert.AreEqual(JsonValueKind.Null, earlier.GetProperty("observation").GetProperty("detail").ValueKind);
+        Assert.IsFalse(earlier.TryGetProperty("recovered_detail", out _));
+
+        using var output = new MemoryStream();
+        writer.Write(principal, scope, chat, selection, output, CancellationToken.None);
+        using var next = JsonDocument.Parse(output.ToArray());
+        var later = Revisions(next);
+        Assert.AreEqual(JsonValueKind.Null, later.GetProperty("observation").GetProperty("detail").ValueKind);
+        var supplement = later.GetProperty("recovered_detail");
+        Assert.AreEqual("Recovered example", supplement.GetProperty("detail").GetProperty("first").GetString());
+        Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), supplement.GetProperty("observed_at").GetInt64());
+
+        using var offline = new MemoryStream();
+        writer.Write(principal, scope, chat, selection with { Format = ChatExportFormat.HtmlZip }, offline, CancellationToken.None, fixture.Root);
+        offline.Position = 0;
+        using var zip = new ZipArchive(offline, ZipArchiveMode.Read);
+        var page = ReadZipText(zip, "page-0001.html");
+        StringAssert.Contains(page, "Details recovered");
+        StringAssert.Contains(page, "Recovered example");
+
+        static JsonElement Revisions(JsonDocument export) => export.RootElement.GetProperty("messages").EnumerateArray()
+            .Single(item => item.GetProperty("message").GetProperty("anchor").GetProperty("message").GetInt32() == 19)
+            .GetProperty("revisions").EnumerateArray().Single();
     }
 
     [TestMethod]

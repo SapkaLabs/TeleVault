@@ -30,10 +30,21 @@ internal sealed partial class ArchiveOperations
                 return RecoveryReport(db, scope, prior);
 
             var media = db.InAccount<MediaRevision>(scope);
-            var messages = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer.Id &&
-                !row.Observation.Deleted && (row.Observation.EditedAt != null ||
+            // Use the archive serializer's field names to narrow candidates in SQLite.
+            // The source response is compared with typed captured details before anything is saved.
+            var messages = db.InAccount<CurrentConversation>(scope).Where(row => row.PeerId == peer.Id && !row.Observation.Deleted)
+                .Where(row => row.Observation.EditedAt != null ||
                     row.Observation.Detail == null && media.Any(item => item.ObservationId == row.ObservationId &&
-                        item.Kind == CapturedMediaKind.Other && item.SourceId == null)));
+                        item.Kind == CapturedMediaKind.Other && item.SourceId == null) ||
+                    row.Observation.Detail != null && (
+                        row.Observation.Detail.StartsWith("{\"kind\":\"poll\"") &&
+                            (row.Observation.Detail.Contains("\"question\":null") || row.Observation.Detail.Contains("\"choices\":[]")) ||
+                        row.Observation.Detail.StartsWith("{\"kind\":\"location\"") &&
+                            (row.Observation.Detail.Contains("\"latitude\":null") || row.Observation.Detail.Contains("\"longitude\":null") ||
+                             row.Observation.Detail.Contains("\"address\":null") && !row.Observation.Detail.Contains("\"venue\":null")) ||
+                        row.Observation.Detail.StartsWith("{\"kind\":\"contact\"") &&
+                            (row.Observation.Detail.Contains("\"phone\":null") ||
+                             row.Observation.Detail.Contains("\"first\":null") && row.Observation.Detail.Contains("\"last\":null"))));
             if (selection.Before is { } before)
                 messages = messages.Where(row => row.SourceId < new SourceMessageId(before));
 
@@ -106,6 +117,7 @@ internal sealed partial class ArchiveOperations
         var current = observations.ToDictionary(row => (long)row.MessageId, row => (PresentMessage)row.State);
         var targets = RecoveryTargets(db, scope, owned.Job.Id).Include(row => row.Observation)
             .ThenInclude(row => row.Message).ThenInclude(row => row.Current).ToArray();
+        var previousRecovery = ReadRecoveredDetails(db, scope, targets.Select(row => row.ObservationId).ToArray());
         long now = CaptureTime;
         bool recovered = false;
         foreach (var target in targets)
@@ -118,7 +130,8 @@ internal sealed partial class ArchiveOperations
                 target.Outcome = DetailRecoveryOutcome.Unavailable;
             else if (latest.Body != observation.Body || latest.SentAt != observation.SentAt || latest.EditedAt != observation.EditedAt)
                 target.Outcome = DetailRecoveryOutcome.SourceChanged;
-            else if (observation.Detail is null && RecoveredDetail(latest.Detail) is { } detail)
+            else if (SupplementDetail(previousRecovery.GetValueOrDefault(observation.Id)?.Detail ??
+                ArchivedDetailJson.Read(observation.Detail), latest.Detail) is { } detail)
             {
                 target.Outcome = DetailRecoveryOutcome.Recovered;
                 target.Detail = ArchivedDetailJson.Write(detail);
@@ -144,14 +157,44 @@ internal sealed partial class ArchiveOperations
         Notify(db, claim.Authority.Scope, ArchiveResource.Work);
     });
 
-    private static ArchivedMessageDetail? RecoveredDetail(ArchivedMessageDetail? detail) => detail switch
+    private static ArchivedMessageDetail? SupplementDetail(ArchivedMessageDetail? previous, ArchivedMessageDetail? incoming)
     {
-        ArchivedMessageDetail.Poll poll when poll.Question is not null || poll.Choices.Count > 0 || poll.Results is not null => poll,
-        ArchivedMessageDetail.Location { Latitude: not null, Longitude: not null } point =>
-            point with { MapPosition = null, MapPositionAt = null },
-        ArchivedMessageDetail.Contact contact when contact.First is not null || contact.Last is not null || contact.Phone is not null => contact,
-        _ => null,
-    };
+        ArchivedMessageDetail? supplemented = (previous, incoming) switch
+        {
+            (null, ArchivedMessageDetail.Poll poll) when poll.Question is not null || poll.Choices.Count > 0 || poll.Results is not null => poll,
+            (null, ArchivedMessageDetail.Location { Latitude: not null, Longitude: not null } point) =>
+                point with { MapPosition = null, MapPositionAt = null },
+            (null, ArchivedMessageDetail.Contact contact) when contact.First is not null || contact.Last is not null || contact.Phone is not null => contact,
+            (ArchivedMessageDetail.Poll saved, ArchivedMessageDetail.Poll latest) => saved with
+            {
+                Question = saved.Question ?? latest.Question,
+                Quiz = saved.Quiz ?? latest.Quiz,
+                Closed = saved.Closed ?? latest.Closed,
+                Choices = saved.Choices.Count == 0 ? latest.Choices : saved.Choices,
+                Results = saved.Results ?? latest.Results,
+            },
+            (ArchivedMessageDetail.Location saved, ArchivedMessageDetail.Location { Latitude: { } latitude, Longitude: { } longitude } latest)
+                when saved.Live == latest.Live && (saved.Latitude is null || saved.Latitude == latitude) &&
+                    (saved.Longitude is null || saved.Longitude == longitude) => saved with
+            {
+                Latitude = latitude, Longitude = longitude,
+                AccuracyMeters = saved.AccuracyMeters ?? latest.AccuracyMeters,
+                ExpiresAt = saved.ExpiresAt ?? latest.ExpiresAt,
+                Venue = saved.Venue ?? latest.Venue,
+                Address = saved.Address ?? latest.Address,
+            },
+            (ArchivedMessageDetail.Contact saved, ArchivedMessageDetail.Contact latest)
+                when saved.Phone is null || latest.Phone is null || saved.Phone == latest.Phone => saved with
+            {
+                First = saved.First ?? latest.First,
+                Last = saved.Last ?? latest.Last,
+                Phone = saved.Phone ?? latest.Phone,
+                Vcard = saved.Vcard ?? latest.Vcard,
+            },
+            _ => null,
+        };
+        return Equals(supplemented, previous) ? null : supplemented;
+    }
 
     private static DetailRecoveryRun? LatestRecovery(ArchiveDbContext db, AccountArchive scope, PeerId peer) =>
         db.InAccount<DetailRecoveryRun>(scope).Include(row => row.Job).Where(row => row.Job.PeerId == peer)
@@ -170,4 +213,18 @@ internal sealed partial class ArchiveOperations
 
     private static IQueryable<DetailRecoveryTarget> RecoveredDetails(ArchiveDbContext db, AccountArchive scope) =>
         db.InAccount<DetailRecoveryTarget>(scope).Where(row => row.Outcome == DetailRecoveryOutcome.Recovered);
+
+    private sealed record RecoveredDetail(ArchivedMessageDetail Detail, long? CheckedAt);
+
+    private static Dictionary<ObservationId, RecoveredDetail> ReadRecoveredDetails(ArchiveDbContext db, AccountArchive scope,
+        ObservationId[] observations)
+    {
+        if (observations.Length == 0)
+            return [];
+        return RecoveredDetails(db, scope).Where(row => observations.Contains(row.ObservationId))
+            .Select(row => new { row.ObservationId, row.JobId, row.Detail, row.CheckedAt })
+            .GroupBy(row => row.ObservationId).Select(group => group.OrderByDescending(row => row.JobId).First())
+            .AsEnumerable().ToDictionary(row => row.ObservationId, row =>
+                new RecoveredDetail(ArchivedDetailJson.Read(row.Detail)!, row.CheckedAt));
+    }
 }

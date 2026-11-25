@@ -105,6 +105,8 @@ const row = z.object({
   detail_changed: z.optional(z.boolean()),
   detail_observed_at: z.optional(timestamp),
   detail_recovered: z.optional(z.boolean()),
+  detail_recovered_at: z.optional(timestamp),
+  poll_history_available: z.optional(z.boolean()),
   reactions: z.optional(z.nullable(reactionSnapshot)),
   connected_author: z.optional(z.nullable(z.object({ id: accountId, name: z.string() }))),
 });
