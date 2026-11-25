@@ -36,7 +36,7 @@ const logic = build({
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
       export * from "./archive-audio";
-      export { loadProfilePhotos, mediaPreview } from "./reader-api";
+      export { loadChangeFeed, loadProfilePhotos, mediaPreview } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
       export * from "./peer-information";
@@ -183,6 +183,56 @@ test("Deleted-only rows can open retained content in place while keeping a scope
   assert.match(deleted, /href="\/2\/92\/messages\/17\?folder=archived"[^>]*>Show in chat/);
   const edited = renderToStaticMarkup(createElement(ChangedMessageResults, { ...props, kind: "edited" }));
   assert.doesNotMatch(edited, /Show retained content/);
+});
+
+test("Refreshing paged changes keeps the latest account marker and uses the head's filters for older pages", async () => {
+  const { refreshChangeFeed } = await logic;
+  const filters = { kind: "transcript", period: "week" };
+  const item = (commit, chat) => ({ cursor: { observed_at: 1700000000, commit, ordinal: 0, kind: "transcript" }, anchor: { chat, message: 17 } });
+  const data = (items, next, unseen, through_commit) => ({ account: 2, chat: null, filters, items, next, unseen, through_commit });
+  const previous = data([item(9, 92), item(7, 91), item(5, 92)], null, 2, 10);
+  const head = data([item(11, 91), item(9, 92)], item(9, 92).cursor, 4, 12);
+  const requests = [];
+  const refreshed = await refreshChangeFeed(async (before, query) => {
+    requests.push({ before, query });
+    return before === null ? head : data([item(9, 92), item(8, 92)], null, null, 15);
+  }, null, previous);
+  assert.deepEqual(requests, [{ before: null, query: null }, { before: head.next, query: filters }]);
+  assert.deepEqual(refreshed, data([item(11, 91), item(9, 92), item(8, 92)], null, 4, 12));
+
+  const different = { ...head, filters: { kind: "edit", period: "month" } };
+  const reset = await refreshChangeFeed(async before => {
+    assert.equal(before, null);
+    return different;
+  }, null, previous);
+  assert.equal(reset, different);
+});
+
+test("The chat-scoped change feed has an All time filter and an explicit way to remove the chat", async () => {
+  const { ArchiveChanges } = await logic;
+  const view = renderToStaticMarkup(createElement(ArchiveChanges, { grant: "synthetic", account: 2, chat: 92,
+    folder: "archived", tick: 1, active: true, lock() {}, navigate() {} }));
+  assert.match(view, /href="\/2\?folder=archived&amp;view=changes"[^>]*><span class="visually-hidden">Remove chat filter for /);
+  assert.match(view, /Time range <select[^>]+><option value="all" selected="">All time/);
+  assert.doesNotMatch(view, /Mark account changes seen/);
+});
+
+test("Change feed continuations pin the requested filters and reject an echo from another account or chat", async t => {
+  const { loadChangeFeed } = await logic;
+  const filters = { kind: "edit", period: "month" };
+  const before = { observed_at: 1700000000, commit: 28, ordinal: 0, kind: "edit" };
+  const page = { account: 2, chat: 91, chat_name: "Workshop", items: [], filters, next: null, through_commit: 0, unseen: null };
+  const responses = [page, { ...page, account: 3 }, { ...page, chat: 92 }];
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(responses.shift()));
+  const read = () => loadChangeFeed("synthetic", 2, 91, filters, before, new AbortController().signal);
+  assert.deepEqual(await read(), page);
+  const url = new URL(fetch.mock.calls[0].arguments[0], "http://synthetic.localhost");
+  assert.equal(url.pathname, "/api/v1/reader/accounts/2/changes");
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    chat: "91", kind: "edit", period: "month", at: "1700000000", before: "28", ordinal: "0", beforeKind: "edit",
+  });
+  await assert.rejects(read, /Unexpected change feed scope/);
+  await assert.rejects(read, /Unexpected change feed scope/);
 });
 
 test("Change feed groups by display day while preserving capture order and chat identity", async () => {

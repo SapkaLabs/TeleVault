@@ -35,6 +35,7 @@ function isLocked(error: unknown) { return error instanceof HttpError && error.s
 
 type EntryPosition = { focus: string | undefined; scroll: number; chats: number; rosterDepth: number;
   anchor?: { chat: ChatScope["chat"]; message: number; offset: number } };
+type ChangeFeedView = { chat: ChatScope["chat"] | null; folder: ChatFolder };
 
 function useNavigation() {
   const [navigation] = useState(() => readerNavigation(location, history));
@@ -449,6 +450,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   const restoreDepth = position?.rosterDepth ?? 0;
   const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; search: NonNullable<typeof search> } | null>(null);
   const [lastFilter, setLastFilter] = useState<{ chat: ChatScope["chat"]; kind: NonNullable<typeof filter>; back: string; folder: ChatFolder } | null>(null);
+  const [visitedFeeds, setVisitedFeeds] = useState<{ account?: ChangeFeedView; chat?: ChangeFeedView }>({});
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const [expandedTranscripts, setExpandedTranscripts] = useState(new Set<ChatScope["chat"]>());
   const [exportChat, setExportChat] = useState<ChatScope["chat"] | null>(null);
@@ -588,6 +590,12 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
     if (filterActive && chat !== null && filter !== null) setLastFilter({ chat, kind: filter, back: filterBack, folder });
   }, [filterActive, chat, filter, filterBack, folder]);
   const filterView = filterActive && chat !== null && filter !== null ? { chat, kind: filter, back: filterBack, folder } : lastFilter;
+  const changesActive = !search && changes === true;
+  useEffect(() => {
+    if (changesActive) setVisitedFeeds(previous => ({ ...previous, [chat === null ? "account" : "chat"]: { chat, folder } }));
+  }, [changesActive, chat, folder]);
+  const accountFeed = changesActive && chat === null ? { chat, folder } : visitedFeeds.account;
+  const chatFeed = changesActive && chat !== null ? { chat, folder } : visitedFeeds.chat;
   const expandTranscripts = chat !== null && expandedTranscripts.has(chat);
   const openedSearch = search ? { chat, search } : searchOpened;
   const openedTag = openedSearch && typeof openedSearch.search === "object" ? openedSearch.search : undefined;
@@ -687,8 +695,10 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
       </div>}
       {!search && statistics && <ArchiveStatistics key={`${account}:${chat}`}
         grant={grant} account={account} chat={chat} lock={lock} navigate={navigate} back={path} revision={tick} />}
-      {!search && changes && <ArchiveChanges key={`${account}:${chat}`} grant={grant} account={account} chat={chat}
-        folder={folder} tick={tick} lock={lock} navigate={navigate} />}
+      {[accountFeed, chatFeed].map(feed => feed && <div key={feed.chat ?? "account"} hidden={!changesActive || feed.chat !== chat}>
+        <ArchiveChanges grant={grant} account={account} chat={feed.chat} folder={feed.folder} tick={tick} lock={lock}
+          navigate={navigate} active={changesActive && feed.chat === chat} />
+      </div>)}
       {!search && !scope && !statistics && !changes && <section className="reader-welcome">
         <div><h1 tabIndex={-1} data-page-heading>Select a chat</h1><p className="note">Open a conversation from this account’s archive.</p>
           {roster?.chats.length === 0 && <Follow to="/configuration/capture-policy" navigate={navigate} className="quiet">Choose chats to capture</Follow>}</div>

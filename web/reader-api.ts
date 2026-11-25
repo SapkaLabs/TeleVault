@@ -317,7 +317,8 @@ const changeItem = z.object({
   provenance: z.enum(["live", "backfill", "reconciliation", "legacy"]),
 });
 const changePage = z.object({
-  chat_name: z.nullable(z.string()), filters: changeFilters, items: z.array(changeItem), next: z.nullable(changeCursor),
+  account: accountId, chat: z.nullable(chatId), chat_name: z.nullable(z.string()),
+  filters: changeFilters, items: z.array(changeItem), next: z.nullable(changeCursor),
   through_commit: z.int(), unseen: z.nullable(z.int()),
 });
 export type ChangeFilters = z.infer<typeof changeFilters>;
@@ -325,7 +326,7 @@ export type ChangeItem = z.infer<typeof changeItem>;
 export type ChangeFeedCursor = z.infer<typeof changeCursor>;
 export type ChangePage = z.infer<typeof changePage>;
 
-export function loadChangeFeed(grant: BrowserGrant, account: ChatScope["account"], chat: ChatScope["chat"] | null,
+export async function loadChangeFeed(grant: BrowserGrant, account: ChatScope["account"], chat: ChatScope["chat"] | null,
   filters: ChangeFilters | null, before: ChangeFeedCursor | null, signal: AbortSignal) {
   const params = new URLSearchParams();
   if (chat !== null) params.set("chat", String(chat));
@@ -339,7 +340,10 @@ export function loadChangeFeed(grant: BrowserGrant, account: ChatScope["account"
     params.set("ordinal", String(before.ordinal));
     params.set("beforeKind", before.kind);
   }
-  return load(changePage, grant, `${accountPath(account)}/changes?${params}`, signal);
+  const page = await load(changePage, grant, `${accountPath(account)}/changes?${params}`, signal);
+  if (page.account !== account || page.chat !== chat || chat !== null && page.items.some(item => item.anchor.chat !== chat))
+    throw new Error("Unexpected change feed scope.");
+  return page;
 }
 
 export function writeChangeFeed(grant: BrowserGrant, account: ChatScope["account"],
