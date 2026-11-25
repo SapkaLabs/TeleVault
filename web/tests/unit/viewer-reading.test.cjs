@@ -1199,7 +1199,7 @@ test("Captured map and phone actions validate destinations without loading remot
   assert.equal(capturedTelephone("javascript:alert(1)"), null);
   assert.equal(capturedTelephone("+1 (555) 010-0042"), "tel:+15550100042");
   const markup = renderToStaticMarkup(createElement(MessageCard, { account: 3, media: [], ready: true,
-    now: () => 1_700_000_121_000,
+    now: () => 1_700_000_121_000, latestLocation: true,
     observed: 1_700_000_000, detail: { kind: "location", live: true, latitude: 12, longitude: -24,
       accuracy_meters: 10, expires_at: 1_700_000_120, venue: "Paper shop", address: null } }));
   assert.match(markup, /Open map/);
@@ -1218,6 +1218,27 @@ test("Location map previews use the archive asset for that observation and repor
   assert.match(render("available"), /Map for 12, -24.*Position at/);
   assert.match(render("paused"), /Map preview unavailable/);
   assert.doesNotMatch(render("paused"), /<img/);
+});
+
+test("Earlier verified maps show their own positions beside the latest live location", async () => {
+  const { MessageCard } = await logic;
+  const detail = { kind: "location", live: true, latitude: 14, longitude: -24, accuracy_meters: null,
+    expires_at: null, venue: null, address: null, map_position: 0, map_position_at: 1_700_100_000 };
+  const earlierMap = { media: 91, latitude: 13, longitude: -24, observed_at: 1_700_001_000,
+    position_at: 1_700_000_000, width: 480, height: 270 };
+  const render = (state, ready = true) => renderToStaticMarkup(createElement(MessageCard, { account: 3, detail, ready, latestLocation: true,
+    observed: 1_700_101_000, earlierMap, media: [{ id: 92, state, preview: "image/png" }] }));
+
+  const pending = render("pending");
+  assert.match(pending, /Latest position 14, -24/);
+  assert.match(pending, /Map preview is pending for the latest position/);
+  assert.match(pending, /Earlier map for 13, -24.*Position at/);
+  assert.match(pending, /<img[^>]*src="\/api\/v1\/accounts\/3\/media\/91\?preview=1"/);
+  assert.doesNotMatch(pending, /media\/92/);
+  assert.match(pending, /href="https:\/\/www.openstreetmap.org\/\?mlat=14/);
+  assert.match(render("available"), /<img[^>]*src="\/api\/v1\/accounts\/3\/media\/92\?preview=1"/);
+  assert.doesNotMatch(render("available"), /Earlier map|media\/91/);
+  assert.doesNotMatch(render("pending", false), /<img/);
 });
 
 test("Detail recovery reports missing sources and preserves uncertainty about an edit", async () => {

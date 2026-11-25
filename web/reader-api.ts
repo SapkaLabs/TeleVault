@@ -94,6 +94,9 @@ const media = z.object({
 });
 const transcriptRevision = z.object({ summary: transcriptSummary, text });
 const transcriptPage = z.object({ recording: media, revisions: z.array(transcriptRevision), next: z.nullable(z.int()) });
+const earlierLocationMap = z.object({ media: z.int().check(z.positive()), latitude: z.number().check(z.gte(-90), z.lte(90)),
+  longitude: z.number().check(z.gte(-180), z.lte(180)), position_at: timestamp, observed_at: z.int(), width: timestamp, height: timestamp });
+export type EarlierLocationMap = z.infer<typeof earlierLocationMap>;
 const row = z.object({
   anchor, observation: z.int(), text, sent_at: timestamp, edited_at: timestamp, observed_at: timestamp,
   sender: text, outgoing: z.nullable(z.boolean()), reply_to: z.nullable(z.int()),
@@ -112,6 +115,7 @@ const row = z.object({
   poll_history_available: z.optional(z.boolean()),
   reactions: z.optional(z.nullable(reactionSnapshot)),
   connected_author: z.optional(z.nullable(z.object({ id: accountId, name: z.string() }))),
+  earlier_map: z.optional(earlierLocationMap),
 });
 const timeline = z.object({
   account: accountId, chat: chatId, summary: chatView, rows: z.array(row), older: z.boolean(),

@@ -380,6 +380,7 @@ internal sealed partial class ArchiveOperations
                 ? Bound(conversation, route, route.Key(seen), older: false).Where(row => !row.Observation.Deleted).Take(100).Count()
                 : 0;
             var media = ReaderMediaFor(db, scope, rows.Select(row => new ObservationId(row.Observation)).ToArray());
+            var earlierMaps = ReadEarlierLocationMaps(db, scope, rows, media);
             var replies = ReaderReplies(db, scope, rows);
             var forwards = ReaderForwards(db, scope, rows);
             var pollDetails = LatestPollDetails(db, scope, rows);
@@ -402,6 +403,7 @@ internal sealed partial class ArchiveOperations
                 PollHistoryAvailable = row.PollId.HasValue,
                 Reactions = reactions.GetValueOrDefault(row.Anchor),
                 ConnectedAuthor = TelegramAuthor(row.SenderKey) is { } sender ? authors.GetValueOrDefault(sender) : null,
+                EarlierMap = earlierMaps.GetValueOrDefault(row.Observation),
             }).ToArray(),
                 older, rows.Count > 0 && rows[^1].Anchor != newest, newest, route.Migration, arrivals, topic, emoji, oldest);
         });

@@ -66,6 +66,8 @@ internal sealed record ReaderMedia(long Id, string? Name, string? Preview, Reade
 internal sealed record ReaderReply(ReaderAnchor Anchor, string? Sender, string? Excerpt, bool Deleted);
 internal sealed record ReaderForward(string? SourceName, ReaderAnchor? Anchor);
 internal sealed record ReaderForwardSource(TelegramPeerKind? Kind, long? Peer, long? Post);
+internal sealed record ReaderLocationMap(long Media, double Latitude, double Longitude, long? PositionAt, long ObservedAt,
+    int? Width, int? Height);
 
 internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, string? Text, long? SentAt, long? EditedAt,
     long? ObservedAt, string? Sender, bool? Outgoing, long? ReplyTo, bool Deleted, long Revisions, IReadOnlyList<ReaderMedia> Media,
@@ -74,7 +76,8 @@ internal sealed record ReaderMessage(ReaderAnchor Anchor, long Observation, stri
     [property: JsonIgnore] ReaderForwardSource? ForwardSource = null,
     ArchivedMessageDetail? Detail = null, bool DetailChanged = false, long? DetailObservedAt = null,
     [property: JsonIgnore] long? PollId = null, ReaderReactionSnapshot? Reactions = null, bool DetailRecovered = false,
-    ReaderAccount? ConnectedAuthor = null, long? DetailRecoveredAt = null, bool PollHistoryAvailable = false);
+    ReaderAccount? ConnectedAuthor = null, long? DetailRecoveredAt = null, bool PollHistoryAvailable = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReaderLocationMap? EarlierMap = null);
 
 internal sealed record ReaderTimeline(long Account, long Chat, ReaderChat Summary, IReadOnlyList<ReaderMessage> Rows,
     bool Older, bool Newer, ReaderAnchor? Newest, ReaderMigration? Migration, int Arrivals = 0, int? Topic = null,

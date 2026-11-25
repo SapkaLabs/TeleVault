@@ -406,7 +406,7 @@ export function Conversation({
           : row.deleted_media_kind ? `Deleted ${contentLabel(row.deleted_media_kind).toLowerCase()}` : "Deleted in Telegram"}</strong>
           : !service && row.text && <RichText text={row.text} entities={row.entities} tagLink={tagLink} emoji={emoji} />}
         {!row.deleted && row.detail && <MessageCard detail={row.detail} observed={row.detail_observed_at ?? row.observed_at}
-          changed={row.detail_changed} media={row.media} account={scope.account} ready={mediaReady}
+          changed={row.detail_changed} media={row.media} account={scope.account} ready={mediaReady} latestLocation earlierMap={row.earlier_map}
           poll={row.poll_history_available || !row.detail_recovered
             ? { grant, account: scope.account, anchor: row.anchor, lock, revision: sequence } : undefined} />}
         {!row.deleted && row.detail_recovered_at != null &&

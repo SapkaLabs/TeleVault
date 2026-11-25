@@ -67,6 +67,7 @@ public sealed class ApplicationIsolationTests
         {
             address = initial.Origin;
             Assert.StartsWith("https://", address);
+            initial.SocketFor(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, initial.Port)).Listen(1);
             Assert.ThrowsExactly<IOException>(() => new OwnerLoopback(second));
         }
         using (var resumed = new OwnerLoopback(second))
@@ -868,8 +869,19 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(ReaderMediaAvailability.Available, media[0].State);
         Assert.AreEqual(ReaderMediaAvailability.Available, media[1].State);
         Assert.AreEqual(ReaderMediaAvailability.Unavailable, media[2].State);
+        var latest = fixture.Reader.Timeline(principal, scope, fixture.FirstChat, new(ReaderTimelinePage.Latest)).Rows.Single(row => row.Anchor == anchor);
+        var point = (ArchivedMessageDetail.Location)latest.Detail!;
+        Assert.AreEqual(14d, point.Latitude);
+        Assert.AreEqual(media[2].Id, latest.Media[point.MapPosition!.Value].Id);
+        Assert.IsNotNull(latest.EarlierMap);
+        Assert.AreEqual(media[1].Id, latest.EarlierMap.Media);
+        Assert.AreEqual(13d, latest.EarlierMap.Latitude);
+        Assert.AreEqual(-24d, latest.EarlierMap.Longitude);
+        Assert.AreEqual(DateTimeOffset.UnixEpoch.AddDays(2).AddSeconds(1).ToUnixTimeSeconds(), latest.EarlierMap.PositionAt);
+        Assert.IsTrue(fixture.Reader.Timeline(PrincipalFixture.Local(WorkspaceB), fixture.Second.Scope, fixture.SecondChat,
+            new(ReaderTimelinePage.Latest)).Rows.All(row => row.EarlierMap is null));
         var originals = fixture.MapOriginals(store);
-        var earlier = originals.Locate(principal, scope, new(media[0].Id), anchor);
+        var earlier = originals.Locate(principal, scope, new(latest.EarlierMap.Media), anchor);
         Assert.IsNotNull(earlier);
         using var file = originals.Open(principal, earlier);
         byte[] retained = new byte[bytes.Length];

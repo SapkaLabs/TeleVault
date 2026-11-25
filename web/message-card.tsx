@@ -3,7 +3,8 @@ import { useDisplayTime } from "./display-time";
 import { mediaUrl } from "./media";
 import { copyArchiveLink } from "./message-link";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { loadPollHistory, type Anchor, type ArchivedDetail, type Media, type PollDetail, type PollHistoryPage } from "./reader-api";
+import { loadPollHistory, type Anchor, type ArchivedDetail, type EarlierLocationMap, type Media, type PollDetail,
+  type PollHistoryPage } from "./reader-api";
 
 const specialNames = {
   dice: "Dice", invoice: "Invoice", story: "Story", giveaway: "Giveaway",
@@ -108,9 +109,26 @@ function PollHistory({ grant, account, anchor, lock, revision }: PollHistoryAcce
   </div>;
 }
 
-export function MessageCard({ detail, observed, changed, media, account, ready, poll, now = Date.now }: {
+function LocationSnapshot({ account, media, coordinates, positionAt, observed, width, height, earlier = false }: {
+  account: ChatScope["account"]; media: Media["id"]; coordinates: string | null; positionAt?: number | null;
+  observed?: number | null; width?: number | null; height?: number | null; earlier?: boolean;
+}) {
+  const { dateTime } = useDisplayTime();
+  const [failed, setFailed] = useState(false);
+  if (failed) return <p className="note" role="status">{earlier ? "Earlier map preview unavailable" : "Map preview unavailable"}</p>;
+  return <figure className="map-snapshot">
+    <img src={mediaUrl(account, media, true)} loading="lazy" alt={earlier ? "Earlier Telegram map preview" : "Archived Telegram map preview"}
+      width={width ?? 480} height={height ?? 270} onError={() => setFailed(true)} />
+    <figcaption className="note">{earlier ? "Earlier map for" : "Map for"} {coordinates ?? "the archived position"}
+      {positionAt != null ? ` · Position at ${dateTime(positionAt)}` : observed != null && ` · Observed ${dateTime(observed)}`}
+    </figcaption>
+  </figure>;
+}
+
+export function MessageCard({ detail, observed, changed, media, account, ready, poll, latestLocation = false, earlierMap, now = Date.now }: {
   detail: ArchivedDetail; observed?: number | null; changed?: boolean; media: Media[];
   account: ChatScope["account"]; ready: boolean; poll?: PollHistoryAccess; now?: () => number;
+  latestLocation?: boolean; earlierMap?: EarlierLocationMap;
 }) {
   const { dateTime } = useDisplayTime();
   const [showPollHistory, setShowPollHistory] = useState(false);
@@ -130,28 +148,28 @@ export function MessageCard({ detail, observed, changed, media, account, ready, 
       const coordinates = href ? `${detail.latitude}, ${detail.longitude}` : null;
       const expired = detail.expires_at !== null && detail.expires_at <= now() / 1000;
       const map = detail.map_position == null ? undefined : media[detail.map_position];
-      const positionAt = detail.map_position_at ?? observed;
+      const available = map?.state === "available" && ready && map.preview?.startsWith("image/");
+      const latest = latestLocation && detail.live;
+      const previous = latest && ready && !available ? earlierMap : undefined;
       return <div className="message-card" aria-label={detail.live ? "Live location" : "Location"}>
         <span className="message-card-label">{detail.live ? "Live location" : detail.venue ? "Venue" : "Location"}</span>
         {detail.venue && <p className="message-card-title">{detail.venue}</p>}
         {detail.address && <p>{detail.address}</p>}
-        <p>{coordinates ?? "Coordinates unavailable"}</p>
+        <p>{coordinates ? `${latest ? "Latest position " : ""}${coordinates}` : "Coordinates unavailable"}</p>
         {detail.accuracy_meters !== null && <p className="note">Accuracy {detail.accuracy_meters.toLocaleString()} m</p>}
         {detail.live && <p className="note">
-          {observed == null ? "Last observation time unavailable" : `Last observed ${dateTime(observed)}`}
+          {observed == null ? "Observation time unavailable" : `${latest ? "Last observed" : "Observed"} ${dateTime(observed)}`}
           {detail.expires_at !== null && ` · ${expired ? "Expired" : "Expires"} ${dateTime(detail.expires_at)}`}
         </p>}
-        {map?.state === "available" && ready && map.preview?.startsWith("image/") ? (
-          <figure className="map-snapshot">
-            <img src={mediaUrl(account, map.id, true)} loading="lazy" alt="Archived Telegram map preview"
-              width={map.width ?? 480} height={map.height ?? 270} />
-            <figcaption className="note">Map for {coordinates ?? "the archived position"}
-              {positionAt != null && ` · Position at ${dateTime(positionAt)}`}
-            </figcaption>
-          </figure>
-        ) : detail.map_position != null && <p className="note">
+        {available ? <LocationSnapshot key={map.id} account={account} media={map.id} coordinates={coordinates}
+          positionAt={detail.map_position_at} observed={observed} width={map.width} height={map.height} />
+          : detail.map_position != null && <p className="note">
           {map?.state === "pending" || map?.state === "downloading" ? "Map preview is pending" : "Map preview unavailable"}
+          {previous && " for the latest position"}
         </p>}
+        {previous && <LocationSnapshot key={previous.media} account={account} media={previous.media}
+          coordinates={`${previous.latitude}, ${previous.longitude}`} positionAt={previous.position_at} observed={previous.observed_at}
+          width={previous.width} height={previous.height} earlier />}
         {href && coordinates && <div className="message-card-actions">
           <a href={href} target="_blank" rel="noreferrer">Open map</a>
           <CopyDetail key={coordinates} label="Copy coordinates" value={coordinates} />
