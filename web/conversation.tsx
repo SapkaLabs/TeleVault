@@ -113,7 +113,7 @@ export function Conversation({
   const [away, setAway] = useState(false);
   const [visibleTime, setVisibleTime] = useState<number | null>(null);
   const [calendar, setCalendar] = useState<{ day: string | null; trigger: HTMLElement } | null>(null);
-  const [calendarNotice, setCalendarNotice] = useState("");
+  const [calendarNotice, setCalendarNotice] = useState<{ target: Anchor; text: string } | null>(null);
   const [lightbox, setLightbox] = useState<LightboxSelection | null>(null);
   const seen = useRef<Anchor | null>(null);
   const action = useRef<{ read: (page: TimelinePage, mode: TimelineLoadMode) => void; refresh: () => void } | null>(null);
@@ -298,6 +298,7 @@ export function Conversation({
   }
 
   function go(page: TimelinePage, mode: "replace" | "before" | "after" = "replace") {
+    if (mode === "replace") setCalendarNotice(null);
     action.current?.read(page, mode);
   }
 
@@ -344,9 +345,9 @@ export function Conversation({
   function jumpToCalendarResult({ anchor, following_day, sent_at }: CalendarJump) {
     if (!anchor) return;
     setCalendar(null);
-    setCalendarNotice(following_day && sent_at !== null
-      ? `No captured messages on that date. Showing the next captured day, ${label(sent_at)}.` : "");
     go({ page: "around", anchor });
+    if (following_day) setCalendarNotice({ target: anchor,
+      text: `No captured messages on that date. Showing the next captured day, ${label(sent_at)}.` });
   }
 
   const first = state?.rows[0];
@@ -463,7 +464,8 @@ export function Conversation({
         if (failure.mode === "refresh") action.current?.refresh();
         else action.current?.read(failure.page, failure.mode);
       }}>Retry conversation</button></p>}
-      {calendarNotice && <p className="note calendar-notice" role="status">{calendarNotice}</p>}
+      {calendarNotice && !failure && !loading && state?.rows.some(row => keyOf(row.anchor) === keyOf(calendarNotice.target)) &&
+        <p className="note calendar-notice" role="status">{calendarNotice.text}</p>}
       {verifiedMigration && <div className="note migration">
         <span>{verifiedMigration.predecessor_name} moved to {verifiedMigration.successor_name}.</span>
         {verifiedMigration.state === "kept_unselected" && <span>Successor capture is unselected.</span>}

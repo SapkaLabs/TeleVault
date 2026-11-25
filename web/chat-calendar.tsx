@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { jumpInCalendar, loadCalendar, type CalendarJump } from "./reader-api";
+import { coalescedReaderRead, readerRequests } from "./reader-requests";
 import { cancelModal, handleModalKeys, viewerKey } from "./viewer-keys";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -9,6 +10,8 @@ const dayFormat = new Intl.DateTimeFormat("en", { timeZone: "UTC", dateStyle: "f
 const monthFormat = new Intl.DateTimeFormat("en", { timeZone: "UTC", month: "long", year: "numeric" });
 const dayKey = (day: Date) => day.toISOString().slice(0, 10);
 const asDate = (day: string) => new Date(day + "T00:00:00Z");
+
+type MonthStatus = { kind: "ready"; days: Set<number> } | { kind: "failed" };
 
 export function shiftCalendarDay(day: string, key: string, shift = false): string | null {
   const date = asDate(day);
@@ -43,16 +46,17 @@ export function ChatCalendar({ initialDay, grant, scope, revision, lock, cancel,
   const today = day(now() / 1000);
   const [focused, setFocused] = useState(initialDay ?? today);
   const month = focused.slice(0, 7);
-  const [marked, setMarked] = useState<{ month: string; zone: string; days: Set<number> } | null>(null);
-  const [monthError, setMonthError] = useState("");
+  const monthKey = JSON.stringify([scope.account, scope.chat, topic, month, zone]);
+  const [monthStatus, setMonthStatus] = useState<{ key: string; status: MonthStatus } | null>(null);
   const [jumpError, setJumpError] = useState("");
   const [jumping, setJumping] = useState(false);
-  const [retry, setRetry] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const dateFocus = useRef(true);
-  const pendingJump = useRef<AbortController | null>(null);
-  const activeDays = marked?.month === month && marked.zone === zone ? marked.days : null;
+  const refreshMonth = useRef<(() => void) | null>(null);
+  const [jumpRequests] = useState(readerRequests);
+  const status = monthStatus?.key === monthKey ? monthStatus.status : null;
+  const activeDays = status?.kind === "ready" ? status.days : null;
   const first = asDate(month + "-01");
   const end = new Date(first);
   end.setUTCMonth(end.getUTCMonth() + 1, 0);
@@ -70,43 +74,57 @@ export function ChatCalendar({ initialDay, grant, scope, revision, lock, cancel,
   }, [focused]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    setMonthError("");
-    void loadCalendar(grant, scope, month, zone, controller.signal, topic).then(result => {
-      if (!controller.signal.aborted) setMarked({ month, zone, days: new Set(result.active_days) });
-    }).catch((failure: unknown) => {
-      if (controller.signal.aborted) return;
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setMonthError("Could not check this month for messages.");
-    });
-    return () => controller.abort();
-  }, [grant, scope.account, scope.chat, month, zone, lock, retry, revision, topic]);
+    const read = coalescedReaderRead(
+      signal => loadCalendar(grant, scope, month, zone, signal, topic),
+      result => setMonthStatus({ key: monthKey, status: { kind: "ready", days: new Set(result.active_days) } }),
+      failure => {
+        if (failure instanceof HttpError && failure.status === 401) lock();
+        else setMonthStatus({ key: monthKey, status: { kind: "failed" } });
+      },
+    );
+    refreshMonth.current = read.refresh;
+    return () => { refreshMonth.current = null; read.close(); };
+  }, [grant, scope.account, scope.chat, month, zone, lock, topic, monthKey]);
 
-  useEffect(() => () => pendingJump.current?.abort(), []);
+  useEffect(() => { refreshMonth.current?.(); }, [grant, monthKey, lock, revision]);
+
+  useLayoutEffect(() => {
+    setJumpError("");
+    setJumping(false);
+    return jumpRequests.close;
+  }, [grant, scope.account, scope.chat, zone, topic, jumpRequests]);
 
   function select(value: string | null) {
-    pendingJump.current?.abort();
-    const controller = new AbortController();
-    pendingJump.current = controller;
+    const request = jumpRequests.begin();
+    const signal = AbortSignal.any([request, AbortSignal.timeout(10_000)]);
     setJumping(true);
     setJumpError("");
-    void jumpInCalendar(grant, scope, value, zone, controller.signal, topic).then(result => {
-      if (controller.signal.aborted) return;
+    void jumpInCalendar(grant, scope, value, zone, signal, topic).then(result => {
+      signal.throwIfAborted();
       if (result.anchor) jump(result);
       else setJumpError(value ? "No captured messages on or after this date." : "This chat has no captured messages.");
     }).catch((failure: unknown) => {
-      if (controller.signal.aborted) return;
+      if (request.aborted) return;
       if (failure instanceof HttpError && failure.status === 401) lock();
       else setJumpError("Could not find the message. Try again.");
-    }).finally(() => { if (!controller.signal.aborted) setJumping(false); });
+    }).finally(() => {
+      if (jumpRequests.finish(request)) setJumping(false);
+    });
+  }
+
+  function moveFocus(next: string, focusDay: boolean) {
+    if (next === focused) return;
+    jumpRequests.close();
+    setJumping(false);
+    setJumpError("");
+    dateFocus.current = focusDay;
+    setFocused(next);
   }
 
   function move(key: string, year: boolean, focusDay: boolean) {
     const next = shiftCalendarDay(focused, key, year);
     if (next === null) return false;
-    dateFocus.current = focusDay && next !== focused;
-    setFocused(next);
-    setJumpError("");
+    moveFocus(next, focusDay);
     return true;
   }
 
@@ -115,8 +133,7 @@ export function ChatCalendar({ initialDay, grant, scope, revision, lock, cancel,
       grid.current?.querySelector<HTMLButtonElement>('[aria-current="date"]')?.focus();
       return;
     }
-    dateFocus.current = true;
-    setFocused(today);
+    moveFocus(today, true);
   }
 
   return <dialog ref={dialog} className="chat-calendar" aria-labelledby="calendar-heading" onKeyDown={handleModalKeys}
@@ -145,8 +162,14 @@ export function ChatCalendar({ initialDay, grant, scope, revision, lock, cancel,
           onClick={() => { if (!jumping) select(value); }}>{ordinal}</button>;
       })}
     </div>
-    {monthError ? <p className="error" role="alert">{monthError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>
-      : <p className="note" role="status">{activeDays === null ? "Checking captured days…" : "Marked days have captured messages."}</p>}
+    {status?.kind === "failed" ? <p className="error" role="alert">Could not check this month for messages.{" "}
+      <button className="quiet" onClick={() => {
+        grid.current?.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus();
+        setMonthStatus(null);
+        refreshMonth.current?.();
+      }}>Retry</button></p>
+      : <p className="note" role="status">{activeDays === null ? "Checking captured days…"
+        : activeDays.size === 0 ? "No messages captured this month." : "Marked days have captured messages."}</p>}
     {jumpError && <p className="error" role="alert">{jumpError}</p>}
     {jumping && <p role="status">Finding message…</p>}
     <footer><button className="quiet" onClick={focusToday}>Today</button>

@@ -479,7 +479,10 @@ export function loadReactionHistory(grant: BrowserGrant, account: ChatScope["acc
 }
 
 const calendar = z.object({ active_days: z.array(z.int()) });
-const calendarJump = z.object({ anchor: z.nullable(anchor), sent_at: z.nullable(z.int()), following_day: z.boolean() });
+const calendarJump = z.discriminatedUnion("following_day", [
+  z.object({ anchor, sent_at: z.int(), following_day: z.literal(true) }),
+  z.object({ anchor: z.nullable(anchor), sent_at: z.nullable(z.int()), following_day: z.literal(false) }),
+]);
 export type CalendarJump = z.infer<typeof calendarJump>;
 
 export function loadCalendar(grant: BrowserGrant, scope: ChatScope, month: string, zone: string, signal: AbortSignal, topic?: number) {

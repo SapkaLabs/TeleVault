@@ -42,7 +42,7 @@ const logic = build({
       export * from "./reader-wallpaper";
       export * from "./reader-notifications";
       export * from "./archive-audio";
-      export { issueArchivedMessageLink, loadChangeFeed, loadHistory, loadMessageInformation, loadPins, loadProfilePhotos, loadSharedMedia,
+      export { issueArchivedMessageLink, jumpInCalendar, loadCalendar, loadChangeFeed, loadHistory, loadMessageInformation, loadPins, loadProfilePhotos, loadSharedMedia,
         mediaPreview, resolveArchivedMessageLink, resolveTelegramLink, searchArchive } from "./reader-api";
       export * from "./pinned-messages";
       export * from "./forum-topics";
@@ -1471,6 +1471,46 @@ test("The chat calendar starts on today from the injected clock", async () => {
   assert.match(markup, /February 2024/);
   assert.match(markup, /data-day="2024-02-29"[^>]*aria-current="date"[^>]*tabindex="0"/);
   assert.match(markup, /Oldest captured message/);
+});
+
+test("Calendar requests keep their account, chat, topic and display zone across a retry and date jumps", async t => {
+  const { HttpError, jumpInCalendar, loadCalendar } = await logic;
+  const path = "/api/v1/reader/accounts/2/chats/91/calendar";
+  const scope = { account: 2, chat: 91 };
+  const zone = "America/New_York";
+  const topic = 7;
+  const signal = new AbortController().signal;
+  const first = { anchor: { chat: 91, message: 17 }, sent_at: 1706850000, following_day: false };
+  const next = { anchor: { chat: 91, message: 31 }, sent_at: 1707112800, following_day: true };
+  const pending = [
+    [path, { month: "2024-02", zone, topic: "7" }, new Response(null, { status: 503 })],
+    [path, { month: "2024-02", zone, topic: "7" }, Response.json({ active_days: [2, 5] })],
+    [path + "/jump", { zone, day: "2024-02-02", topic: "7" }, Response.json(first)],
+    [path + "/jump", { zone, day: "2024-02-03", topic: "7" }, Response.json(next)],
+    [path + "/jump", { zone, topic: "7" }, Response.json(first)],
+    [path + "/jump", { zone, day: "2024-02-06", topic: "7" }, Response.json({ anchor: null, sent_at: null, following_day: false })],
+    [path + "/jump", { zone, day: "2024-02-07", topic: "7" }, Response.json({ anchor: null, sent_at: null, following_day: true })],
+  ];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const [expectedPath, expectedQuery, response] = pending.shift();
+    const request = new URL(url, "https://archive.example.test");
+    assert.equal(request.pathname, expectedPath);
+    assert.deepEqual(Object.fromEntries(request.searchParams), expectedQuery);
+    assert.equal(init.headers.Authorization, "Bearer synthetic");
+    assert.equal(init.signal, signal);
+    return response;
+  });
+
+  const loadMonth = () => loadCalendar("synthetic", scope, "2024-02", zone, signal, topic);
+  const jump = day => jumpInCalendar("synthetic", scope, day, zone, signal, topic);
+  await assert.rejects(loadMonth(), failure => failure instanceof HttpError && failure.status === 503);
+  assert.deepEqual(await loadMonth(), { active_days: [2, 5] });
+  assert.deepEqual(await jump("2024-02-02"), first);
+  assert.deepEqual(await jump("2024-02-03"), next);
+  assert.deepEqual(await jump(null), first);
+  assert.equal((await jump("2024-02-06")).anchor, null);
+  await assert.rejects(jump("2024-02-07"));
+  assert.equal(pending.length, 0);
 });
 
 test("Captured map and phone actions validate destinations without loading remote content", async () => {
