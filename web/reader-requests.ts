@@ -2,12 +2,17 @@ export function readerRequests() {
   let active: AbortController | null = null;
   let refreshQueued = false;
 
+  function start() {
+    active = new AbortController();
+    return active.signal;
+  }
+
   return {
     begin() {
       active?.abort();
-      active = new AbortController();
-      return active.signal;
+      return start();
     },
+    tryBegin() { return active ? null : start(); },
     finish(signal: AbortSignal) {
       if (active?.signal !== signal) return false;
       active = null;

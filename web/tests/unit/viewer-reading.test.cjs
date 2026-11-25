@@ -16,6 +16,7 @@ const logic = build({
       export * from "./timeline-delivery";
       export * from "./reader-requests";
       export * from "./search-results";
+      export * from "./chat-roster";
       export * from "./message-link";
       export * from "./reader-route";
       export * from "./rich-text";
@@ -50,6 +51,29 @@ const logic = build({
   const module = { exports: {} };
   new Function("require", "module", result.outputFiles[0].text)(require, module);
   return module.exports;
+});
+
+test("Live roster replay refreshes the loaded window from the head with fresh scoped cursors", async () => {
+  const { refreshChatRoster, appendChatRoster } = await logic;
+  const chat = (id, preview) => ({ chat: id, preview });
+  const firstCursor = { chat: 11, time: 50 };
+  const secondCursor = { chat: 5, time: 10 };
+  const requests = [];
+  const roster = await refreshChatRoster(async cursor => {
+    requests.push(cursor);
+    return cursor === null ? { chats: [chat(26, "New chat"), chat(11, "Edited preview")], next: firstCursor }
+      : { chats: [chat(11, "Older duplicate"), chat(5, "Still visible")], next: secondCursor };
+  }, 3);
+  assert.deepEqual(requests, [null, firstCursor]);
+  assert.deepEqual(roster, { chats: [chat(26, "New chat"), chat(11, "Edited preview"), chat(5, "Still visible")], next: secondCursor });
+  assert.deepEqual(appendChatRoster(roster, { chats: [chat(5, "Duplicate"), chat(2, "Older chat")], next: null }), {
+    chats: [...roster.chats, chat(2, "Older chat")], next: null,
+  });
+  const smaller = await refreshChatRoster(async cursor => {
+    assert.equal(cursor, null);
+    return { chats: [chat(5, "Only current chat")], next: null };
+  }, roster.chats.length);
+  assert.deepEqual(smaller.chats, [chat(5, "Only current chat")]);
 });
 
 test("Change feed groups by display day while preserving capture order and chat identity", async () => {
@@ -115,13 +139,15 @@ test("Live commits wait for a selected timeline jump and coalesce into one refre
   for (let event = 0; event < 3; event++) {
     requests.queueRefresh();
     assert.equal(requests.takeRefresh(), false);
+    assert.equal(requests.tryBegin(), null);
     assert.equal(jump.aborted, false);
   }
 
   assert.equal(requests.finish(jump), true);
   assert.equal(requests.takeRefresh(), true);
   assert.equal(requests.takeRefresh(), false);
-  const refresh = requests.begin();
+  const refresh = requests.tryBegin();
+  assert.ok(refresh);
   requests.queueRefresh();
   assert.equal(requests.takeRefresh(), false);
   assert.equal(requests.finish(refresh), true);

@@ -25,12 +25,15 @@ import { ArchiveChanges } from "./archive-changes";
 import { ChatExportDialog } from "./chat-export";
 import { plainWallpaper, WallpaperSettings } from "./reader-wallpaper";
 import { browserNotificationService, readerNotifications, requestReaderNotifications } from "./reader-notifications";
+import { appendChatRoster, refreshChatRoster } from "./chat-roster";
+import { readerRequests } from "./reader-requests";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
 function isLocked(error: unknown) { return error instanceof HttpError && error.status === 401; }
 
-type EntryPosition = { focus: string | undefined; scroll: number; chats: number; anchor?: { chat: ChatScope["chat"]; message: number; offset: number } };
+type EntryPosition = { focus: string | undefined; scroll: number; chats: number; rosterDepth: number;
+  anchor?: { chat: ChatScope["chat"]; message: number; offset: number } };
 
 function useNavigation() {
   const [navigation] = useState(() => readerNavigation(location, history));
@@ -44,7 +47,8 @@ function useNavigation() {
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focus = trigger?.dataset.routeFocus
       ?? trigger?.closest(".action-menu")?.querySelector<HTMLElement>("button[data-route-focus]")?.dataset.routeFocus;
-    const position: EntryPosition = { focus, scroll: body?.scrollTop ?? 0, chats: chats?.scrollTop ?? 0 };
+    const position: EntryPosition = { focus, scroll: body?.scrollTop ?? 0, chats: chats?.scrollTop ?? 0,
+      rosterDepth: chats?.querySelectorAll("[data-roster-chat]").length ?? 0 };
     const frame = document.querySelector<HTMLElement>(".timeline");
     if (frame?.clientHeight) {
       const top = frame.getBoundingClientRect().top;
@@ -417,13 +421,17 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   const { dateTime } = useDisplayTime();
   const { account, chat, search, target, folder, filter, statistics, recording, changes, observation } = route;
   const topic = target?.kind === "topics" ? target.id : route.topic;
-  const [page, setPage] = useState<{ folder: ChatFolder; cursor: RosterCursor | null }>({ folder, cursor: null });
-  const [loaded, setLoaded] = useState<{ folder: ChatFolder; value: Roster } | null>(null);
+  const [rosters, setRosters] = useState(() => new Map<ChatFolder, Roster>());
+  const cachedRosters = useRef(rosters);
+  const [rosterRequests] = useState(readerRequests);
+  const [rosterBusy, setRosterBusy] = useState(false);
+  const [rosterError, setRosterError] = useState<"refresh" | "more" | null>(null);
+  const rosterAction = useRef<((kind: "refresh" | "more") => Promise<void>) | null>(null);
+  const rosterTick = useRef(tick);
+  const rosterAnchor = useRef<{ folder: ChatFolder; chat: string; offset: number } | null>(null);
   const [groups, setGroups] = useState<ChatGroups | null>(null);
-  const roster = loaded?.folder === folder ? loaded.value : null;
-  const after = page.folder === folder ? page.cursor : null;
-  const [rosterError, setRosterError] = useState("");
-  const [retry, setRetry] = useState(0);
+  const roster = rosters.get(folder) ?? null;
+  const restoreDepth = position?.rosterDepth ?? 0;
   const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; search: NonNullable<typeof search> } | null>(null);
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const [expandedTranscripts, setExpandedTranscripts] = useState(new Set<ChatScope["chat"]>());
@@ -458,22 +466,31 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
     setPreferred(current => ({ ...current, [pane]: width }));
   }
 
-  useEffect(() => {
-    if (!position || !roster) return;
+  const rosterRestored = roster !== null && (roster.chats.length >= restoreDepth || !roster.next);
+  useLayoutEffect(() => {
+    if (!rosterRestored) return;
     const frame = list.current?.querySelector(".chat-roster");
-    if (frame) frame.scrollTop = position.chats;
-  }, [position, roster !== null]);
+    if (frame) frame.scrollTop = position?.chats ?? 0;
+  }, [folder, position, rosterRestored]);
+
+  useLayoutEffect(() => {
+    const anchor = rosterAnchor.current;
+    rosterAnchor.current = null;
+    if (!anchor || anchor.folder !== folder) return;
+    const frame = list.current?.querySelector(".chat-roster");
+    const row = frame?.querySelector(`[data-roster-chat="${anchor.chat}"]`);
+    if (frame && row) frame.scrollTop += row.getBoundingClientRect().top - frame.getBoundingClientRect().top - anchor.offset;
+  }, [folder, roster]);
 
   useEffect(() => {
     const button = nextPage.current;
-    const cursor = roster?.next;
-    if (!button || !cursor || rosterError || (after?.time === cursor.time && after.chat === cursor.chat)) return;
+    if (!button || !roster?.next || rosterError || rosterBusy) return;
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) setPage({ folder, cursor });
+      if (entries.some(entry => entry.isIntersecting)) void rosterAction.current?.("more");
     }, { root: button.closest(".chat-roster"), rootMargin: "0px 0px 120px" });
     observer.observe(button);
     return () => observer.disconnect();
-  }, [roster?.next, rosterError, after, folder]);
+  }, [roster?.next, rosterError, rosterBusy, folder]);
 
   useEffect(() => {
     if (search) setSearchOpened(current => current?.chat === chat && current.search === search ? current : { chat, search });
@@ -490,22 +507,59 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
   }, [account, grant, lock, tick]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    setRosterError("");
-    void loadRoster(grant, account, after, controller.signal, folder).then(result => {
-      if (controller.signal.aborted) return;
-      setLoaded(current => {
-        if (!current || current.folder !== folder || !after) return { folder, value: result };
-        const newIds = new Set(result.chats.map(item => item.chat));
-        return { folder, value: { ...result, chats: [...current.value.chats.filter(item => !newIds.has(item.chat)), ...result.chats] } };
-      });
-    }).catch((failure: unknown) => {
-      if (controller.signal.aborted) return;
-      if (isLocked(failure)) lock();
-      else setRosterError("Could not load this account’s chats.");
-    });
-    return () => controller.abort();
-  }, [account, grant, lock, after, tick, retry, folder]);
+    async function read(kind: "refresh" | "more") {
+      const previous = cachedRosters.current.get(folder);
+      if (kind === "more" && !previous?.next) return;
+      const signal = rosterRequests.tryBegin();
+      if (!signal) return;
+      const load = async (after: RosterCursor | null) => {
+        signal.throwIfAborted();
+        const result = await loadRoster(grant, account, after, signal, folder);
+        if (result.chats.some(item => item.account !== account)) throw new Error("Unexpected chat roster scope.");
+        return result;
+      };
+      setRosterBusy(true);
+      setRosterError(null);
+      try {
+        const result = kind === "more" && previous?.next
+          ? appendChatRoster(previous, await load(previous.next))
+          : await refreshChatRoster(load, Math.max(restoreDepth, previous?.chats.length ?? 0));
+        if (signal.aborted) return;
+        if (kind === "refresh" && previous && previous.chats.length >= restoreDepth) {
+          const frame = list.current?.querySelector(".chat-roster");
+          if (frame?.clientHeight && frame.scrollTop > 0) {
+            const top = frame.getBoundingClientRect().top;
+            const row = Array.from(frame.querySelectorAll<HTMLElement>("[data-roster-chat]"))
+              .find(item => item.getBoundingClientRect().bottom > top);
+            if (row?.dataset.rosterChat) rosterAnchor.current = {
+              folder, chat: row.dataset.rosterChat, offset: row.getBoundingClientRect().top - top,
+            };
+          }
+        }
+        const updated = new Map(cachedRosters.current).set(folder, result);
+        cachedRosters.current = updated;
+        setRosters(updated);
+      } catch (failure: unknown) {
+        if (signal.aborted) return;
+        if (isLocked(failure)) lock();
+        else setRosterError(kind);
+      } finally {
+        if (rosterRequests.finish(signal)) setRosterBusy(false);
+      }
+    }
+
+    rosterAction.current = read;
+    void read("refresh");
+    return () => { rosterAction.current = null; rosterRequests.close(); };
+  }, [account, folder, grant, lock, restoreDepth, rosterRequests]);
+
+  useEffect(() => {
+    if (rosterTick.current !== tick) {
+      rosterTick.current = tick;
+      rosterRequests.queueRefresh();
+    }
+    if (rosterAction.current && rosterRequests.takeRefresh()) void rosterAction.current("refresh");
+  }, [tick, rosterBusy, rosterRequests]);
 
   const path = messageInTopic(viewerPath(account, chat, target ?? undefined, folder), route.topic);
   const viewerQuery = (entry: string) => path + (path.includes("?") ? "&" : "?") + entry;
@@ -541,9 +595,9 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           to={viewerPath(account, null, undefined, "archived")} navigate={navigate} focusKey="archived-chats">
           Archived chats <span className="note">{groups?.archived_count}</span>
         </Follow>}
-        {rosterError && <p role="alert" className="error">{rosterError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
+        {rosterError && <p role="alert" className="error">Could not load this account’s chats. <button className="quiet" onClick={() => void rosterAction.current?.(rosterError)}>Retry</button></p>}
         {!roster && !rosterError && <p className="note" role="status">Loading chats…</p>}
-        <ul>{roster?.chats.map(item => <li key={item.chat}>
+        <ul>{roster?.chats.map(item => <li key={item.chat} data-roster-chat={item.chat}>
           <Follow to={viewerPath(account, item.chat, undefined, folder)} navigate={navigate} className="chat" current={item.chat === chat} focusKey={`chat-${item.chat}`}>
             <span className="avatar" aria-hidden="true">{item.name.trim().slice(0, 2).toLocaleUpperCase()}</span>
             <span className="chat-label"><strong>{item.name}</strong>
@@ -553,7 +607,7 @@ function Viewer({ route, position, navigate, grant, tick, lock, mediaReady, medi
           </Follow>
         </li>)}</ul>
         {roster?.chats.length === 0 && <p className="note">No archived or selected chats are available yet.</p>}
-        {roster?.next && <button className="quiet" ref={nextPage} onClick={() => setPage({ folder, cursor: roster.next })}>More chats</button>}
+        {roster?.next && <button className="quiet" ref={nextPage} aria-disabled={rosterBusy} onClick={() => void rosterAction.current?.("more")}>More chats</button>}
       </div>
       <div className="rail-actions">{zoneControl}<Follow to={dashboardPath(account)} navigate={navigate} className="quiet">Capture status</Follow></div>
     </nav>

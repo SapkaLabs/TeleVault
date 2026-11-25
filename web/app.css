@@ -210,7 +210,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .account-picker label { display: grid; gap: .3rem; color: var(--muted); font-size: .875rem; }
 .account-picker select, .reader-options select { padding: .55rem; font: inherit; border: 1px solid var(--line); border-radius: .4rem; width: 100%; }
 .rail-search { text-align: start; color: var(--muted); }
-.chat-roster { min-height: 0; overflow: auto; padding: .3rem; }
+.chat-roster { min-height: 0; overflow: auto; overflow-anchor: none; padding: .3rem; }
 .chat-roster h2 { margin: .2rem 0 .5rem; }
 .chat { grid-template-columns: 2.3rem minmax(0, 1fr); gap: .55rem; align-items: start; }
 .chat:hover { background: var(--canvas); }
