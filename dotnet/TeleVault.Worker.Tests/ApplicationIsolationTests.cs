@@ -345,6 +345,7 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual(ArchiveJobStatus.Complete, completed.Status);
         Assert.AreEqual((long)retained.Bytes.Length, completed.Progress);
         Assert.AreEqual((long?)retained.Bytes.Length, completed.Total);
+        Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), completed.LastSuccessAt);
 
         var current = fixture.ReadWork(owner, account, false);
         Assert.AreEqual(history.Cursor, current.Cursor);
@@ -356,6 +357,35 @@ public sealed class ApplicationIsolationTests
         Assert.IsNotEmpty(granted.Jobs);
         Assert.IsTrue(granted.Jobs.All(job => job.Account == visible));
         Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.ReadWork(reader, account, true));
+    }
+
+    [TestMethod]
+    public void ABackfillRetryPreservesTheLastSuccessfulStepInTheWorkSnapshot()
+    {
+        using var fixture = new ArchiveFixture();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        long account = fixture.First.Scope.AccountId;
+        var archive = fixture.Metadata;
+        var claim = archive.TryClaimTelegramHistory(fixture.First);
+        Assert.IsNotNull(claim);
+        var before = fixture.ReadWork(owner, account, false).Jobs.Single(job => job.Id == claim.Job);
+        Assert.AreEqual(ArchiveJobStatus.Running, before.Status);
+        Assert.IsNull(before.LastSuccessAt);
+        var earlier = new MessageObservation(claim.Request.Peer, 16, null, [1], new PresentMessage("Earlier synthetic message", []));
+        Assert.IsTrue(archive.TryCommitTelegramHistory(claim, new(claim.Request, 16, 16, [earlier])));
+        var succeeded = fixture.ReadWork(owner, account, false).Jobs.Single(job => job.Id == claim.Job);
+        Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), succeeded.LastSuccessAt);
+        Assert.AreEqual(1, succeeded.Progress);
+
+        fixture.AdvanceCaptureClock(TimeSpan.FromMinutes(1));
+        var retry = archive.TryClaimTelegramHistory(fixture.First);
+        Assert.IsNotNull(retry);
+        Assert.AreEqual(claim.Job, retry.Job);
+        archive.RetryTelegramHistory(retry, fixture.DashboardTime.AddMinutes(2));
+        var backedOff = fixture.ReadWork(owner, account, false).Jobs.Single(job => job.Id == claim.Job);
+        Assert.AreEqual(ArchiveJobStatus.RetryScheduled, backedOff.Status);
+        Assert.AreEqual(1, backedOff.Failures);
+        Assert.AreEqual(succeeded.LastSuccessAt, backedOff.LastSuccessAt);
     }
 
     [TestMethod]
@@ -2814,6 +2844,7 @@ public sealed class ApplicationIsolationTests
             return (new(key, bytes), revision, bytes);
         }
         internal DateTimeOffset DashboardTime { get; } = DateTimeOffset.Parse("2030-03-04T05:06:07Z");
+        internal void AdvanceCaptureClock(TimeSpan elapsed) => _captureClock.UtcNow += elapsed;
         internal Principal DashboardPrincipal { get; private set; } = null!;
 
         internal void PrepareDashboardAccounts()

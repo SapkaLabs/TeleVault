@@ -14,6 +14,7 @@ internal sealed class ArchiveJob : IAccountRow
     public ArchiveJobStatus Status { get; set; } = ArchiveJobStatus.Ready;
     public ArchiveJobCondition? Condition { get; set; }
     public long Progress { get; set; }
+    public long? LastSuccessAt { get; set; }
     public int Failures { get; set; }
     public long EligibleAt { get; set; }
     public int Episode { get; set; } = 1;

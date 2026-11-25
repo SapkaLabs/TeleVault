@@ -200,10 +200,9 @@ internal sealed partial class ArchiveOperations
             Notify(db, transfer.Claim.Scope, ArchiveResource.Work);
         });
 
-    private static void AdvanceMedia(ArchiveDbContext db, MediaLease lease, bool complete)
+    private void AdvanceMedia(ArchiveDbContext db, MediaLease lease, bool complete)
     {
-        FinishClaim(lease.Job, lease.Attempt, complete ? AttemptOutcome.Complete : AttemptOutcome.Progress,
-            complete ? ArchiveJobStatus.Complete : ArchiveJobStatus.Ready);
+        FinishSuccessfulClaim(lease.Job, lease.Attempt, complete, CaptureTime);
         lease.Job.Failures = 0;
         if (!complete)
             lease.Job.Episode++;
@@ -378,8 +377,11 @@ internal sealed partial class ArchiveOperations
                 original.VerifiedWidth ??= verified.Width;
                 original.VerifiedHeight ??= verified.Height;
                 if (job.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing)
+                {
                     (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
                         (ArchiveJobStatus.Complete, null, 0, null);
+                    job.LastSuccessAt = CaptureTime;
+                }
             }
             original.Damaged = verified is null;
             Notify(db, scope, ArchiveResource.Archive);

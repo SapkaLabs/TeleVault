@@ -181,7 +181,7 @@ internal sealed partial class ArchiveOperations
         if (photoRecoveries.Count > 0)
             RecordBatch(db, claim.Authority, new(Guid.NewGuid()), null, now, ReaderProvenance.Reconciliation,
                 photoRecoveries.ToImmutable(), verified);
-        FinishClaim(owned.Job, owned.Attempt, AttemptOutcome.Complete, ArchiveJobStatus.Complete);
+        FinishSuccessfulClaim(owned.Job, owned.Attempt, complete: true, now);
         owned.Job.Failures = 0;
         owned.Job.Progress = targets.Length;
         if (recovered)

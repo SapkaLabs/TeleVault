@@ -26,6 +26,7 @@ const job = z.object({
   status: states,
   progress: z.int(),
   total: z.optional(z.nullable(z.int().check(z.nonnegative()))),
+  last_success_at: z.optional(z.nullable(z.int())),
   failures: z.int(),
   eligible_at: z.int(),
   condition: z.nullable(waits),
@@ -43,11 +44,16 @@ export async function loadArchiveWork(grant: BrowserGrant, account: Job["account
   return page.parse(await response.json());
 }
 
-export function WorkJobProgress({ job }: { job: Pick<Job, "kind" | "progress" | "total"> }) {
-  if (job.kind === "backfill") return <p>{job.progress.toLocaleString()} batches captured · Total unknown</p>;
-  if (job.kind !== "media") return null;
-  return <p>{job.total == null ? `${job.progress.toLocaleString()} bytes saved · Total unknown`
-    : `${job.progress.toLocaleString()} of ${job.total.toLocaleString()} bytes saved`}</p>;
+export function WorkJobProgress({ job }: { job: Pick<Job, "kind" | "progress" | "total" | "last_success_at" | "status"> }) {
+  const { dateTime } = useDisplayTime();
+  const completed = job.progress.toLocaleString();
+  return <>
+    {job.kind === "backfill" && <p>{completed} batches captured{job.status !== "complete" && " · Total unknown"}</p>}
+    {job.kind === "media" && <p>{job.total == null ? `${completed} bytes saved · Total unknown`
+      : `${completed} of ${job.total.toLocaleString()} bytes saved`}</p>}
+    {job.kind === "recover_details" && job.status === "complete" && <p>{completed} messages checked</p>}
+    <p className="note">{job.last_success_at == null ? "Last success not recorded" : `Last successful step ${dateTime(job.last_success_at)}`}</p>
+  </>;
 }
 
 const jobLabels: Record<Job["kind"], string> = {

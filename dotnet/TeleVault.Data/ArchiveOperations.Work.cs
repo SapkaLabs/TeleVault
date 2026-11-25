@@ -49,6 +49,13 @@ internal sealed partial class ArchiveOperations
         job.EligibleAt = eligibleAt;
     }
 
+    private static void FinishSuccessfulClaim(ArchiveJob job, JobAttempt attempt, bool complete, long observedAt)
+    {
+        FinishClaim(job, attempt, complete ? AttemptOutcome.Complete : AttemptOutcome.Progress,
+            complete ? ArchiveJobStatus.Complete : ArchiveJobStatus.Ready);
+        job.LastSuccessAt = observedAt;
+    }
+
     private static void Requeue(ArchiveDbContext db, AccountArchive scope)
     {
         var running = db.InAccount<ArchiveJob>(scope).Where(row => row.Status == ArchiveJobStatus.Running);
@@ -223,8 +230,7 @@ internal sealed partial class ArchiveOperations
             cursor.NextBefore = page.NextBefore;
             cursor.UpperBound = page.UpperBound;
             bool complete = page.NextBefore == 0;
-            FinishClaim(job, owned.Attempt, complete ? AttemptOutcome.Complete : AttemptOutcome.Progress,
-                complete ? ArchiveJobStatus.Complete : ArchiveJobStatus.Ready);
+            FinishSuccessfulClaim(job, owned.Attempt, complete, now);
             job.Failures = 0;
             if (!complete)
             {
@@ -311,7 +317,7 @@ internal sealed partial class ArchiveOperations
         return jobs.OrderBy(row => row.Id).Take(100).Select(row => new
         {
             row.Id, row.AccountId, row.Account.Name, row.Kind, row.Status, row.Condition, row.Progress, row.Failures,
-            row.EligibleAt, row.Account.Control.SourceEnabled, row.Account.Control.Paused, row.Peer.Selected,
+            row.EligibleAt, row.LastSuccessAt, row.Account.Control.SourceEnabled, row.Account.Control.Paused, row.Peer.Selected,
             Original = row.Media != null && row.Media.Acquisition != null &&
                 row.Media.Acquisition.Phase == MediaRecoveryPhase.Available && !row.Media.Acquisition.Damaged
                 ? (MediaRevisionId?)row.Media.Id : null,
@@ -332,7 +338,7 @@ internal sealed partial class ArchiveOperations
             long? total = row.Kind == ArchiveJobKind.Media ? row.Original is not null ? row.Progress : row.ExpectedBytes : null;
             return new ArchiveJobView(row.Id.Value, row.AccountId.Value, row.Name, row.Kind, status, condition, row.Progress,
                 row.Failures, row.EligibleAt, row.Original is { } original ? new WorkOriginal(original.Value, row.Preview?.Mime()) : null,
-                total >= row.Progress ? total : null);
+                total >= row.Progress ? total : null, row.LastSuccessAt);
         }).ToArray();
     }
 

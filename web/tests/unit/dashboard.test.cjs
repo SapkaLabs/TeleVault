@@ -88,7 +88,7 @@ test("Account work requests current jobs and renders known media totals and unkn
 
   const base = { id: 18, account: 2, original: null, account_name: "Workshop", failures: 0,
     eligible_at: 0, condition: null };
-  const media = { ...base, kind: "media", progress: 64, total: 128, status: "running" };
+  const media = { ...base, kind: "media", progress: 64, total: 128, status: "running", last_success_at: Date.parse(sample.sampled_at) / 1000 };
   const history = { ...base, kind: "backfill", progress: 3, total: null, status: "paused" };
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json([media, history]));
   const signal = new AbortController().signal;
@@ -100,8 +100,10 @@ test("Account work requests current jobs and renders known media totals and unkn
   assert.equal(fetch.mock.calls[0].arguments[1].signal, signal);
   assert.equal(fetch.mock.calls[0].arguments[1].headers.Authorization, "Bearer synthetic");
   assert.match(progress(media), /64 of 128 bytes saved/);
+  assert.match(progress(media), /Last successful step.*2030/);
   assert.match(progress({ ...media, total: null }), /64 bytes saved · Total unknown/);
   assert.match(progress(history), /3 batches captured · Total unknown/);
+  assert.match(progress(history), /Last success not recorded/);
 });
 
 test("Shared worker metrics show separate owner storage totals and sample times", async () => {

@@ -21,7 +21,7 @@ internal readonly record struct ArchiveWorkQuery(long? Account, long After, bool
 
 /// <summary>A bounded, account-scoped job listing with durable progress and retry state.</summary>
 internal sealed record ArchiveJobView(long Id, long Account, string AccountName, ArchiveJobKind Kind, ArchiveJobStatus Status,
-    ArchiveJobCondition? Condition, long Progress, int Failures, long EligibleAt, WorkOriginal? Original, long? Total);
+    ArchiveJobCondition? Condition, long Progress, int Failures, long EligibleAt, WorkOriginal? Original, long? Total, long? LastSuccessAt);
 internal sealed record ArchiveWorkSnapshot(IReadOnlyList<ArchiveJobView> Jobs, ArchiveCursor Cursor);
 
 internal enum RetryArchiveJob { Accepted, Missing, Blocked }

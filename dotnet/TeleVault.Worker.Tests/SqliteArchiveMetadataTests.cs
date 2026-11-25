@@ -104,6 +104,40 @@ public sealed class SqliteArchiveMetadataTests
     }
 
     [TestMethod]
+    public void VersionSeventeenWorkKeepsItsProgressAndLeavesUnrecordedSuccessUnknown()
+    {
+        using var temporary = new TemporaryArchive();
+        File.WriteAllText(Path.Combine(temporary.Root, "store.id"), temporary.Identity.Value);
+        using (var connection = OpenDatabase(temporary))
+        using (var db = SqliteArchiveDatabase.Context(connection))
+        {
+            db.GetService<IMigrator>().Migrate("20261125033059_StatisticsRefreshPreference");
+            db.Add(new ArchiveStore { Identity = temporary.Identity, LastId = 31 });
+            db.SaveChanges();
+            db.Database.ExecuteSqlRaw("""
+                INSERT INTO TelegramAccount (WorkspaceId, AccountId, Name, SortName)
+                VALUES (1, 11, 'Synthetic account', 'synthetic account');
+                INSERT INTO AccountControl (WorkspaceId, AccountId, Generation, Revision, PolicyRevision, SourceEnabled, Paused)
+                VALUES (1, 11, 1, 0, 0, 1, 0);
+                INSERT INTO TelegramAccountGrant (WorkspaceId, AccountId, UserId) VALUES (1, 11, 1);
+                INSERT INTO Peer (WorkspaceId, AccountId, Id, SearchId, Kind, SourceId, Name, SortName, Selected)
+                VALUES (1, 11, 21, 21, 2, 99, 'Synthetic chat', 'synthetic chat', 1);
+                INSERT INTO ArchiveJob (WorkspaceId, AccountId, Id, Kind, Target, PeerId, Status, Progress, Failures, EligibleAt, Episode)
+                VALUES (1, 11, 31, 4, '21', 21, 3, 5, 1, 1898831267, 2);
+                """);
+        }
+
+        using (SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false)) { }
+        using var reopened = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false);
+        var job = reopened.ReadArchiveJobs(1, 11, 0).Single();
+        Assert.AreEqual(31, job.Id);
+        Assert.AreEqual(5, job.Progress);
+        Assert.AreEqual(1, job.Failures);
+        Assert.AreEqual(ArchiveJobStatus.RetryScheduled, job.Status);
+        Assert.IsNull(job.LastSuccessAt);
+    }
+
+    [TestMethod]
     public void RefusesFutureSchemaWithoutChangingDatabase()
     {
         using var temporary = new TemporaryArchive();
