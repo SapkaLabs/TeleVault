@@ -6,7 +6,7 @@ namespace TeleVault.Worker.Telegram;
 internal static class TelegramOwnMessageHistory
 {
     internal const int PageSize = 100;
-    private const int PageLimit = 100;
+    private const int CandidateLimit = 10_000;
     private static readonly TelegramObservationMapper Observations = new((_, _) => []);
 
     internal static async Task<OwnMessageSourcePreview> ReadAsync(TelegramPeer peer, long user, OwnMessageWindow window,
@@ -19,16 +19,22 @@ internal static class TelegramOwnMessageHistory
         var lastDate = DateTime.MaxValue;
         int cursor = 0;
         int examined = 0;
-        for (int page = 0; page < PageLimit; page++)
+        while (true)
         {
             cancellation.ThrowIfCancellationRequested();
             Messages_MessagesBase response;
             try { response = await getPage(cursor); }
-            catch (TelegramCaptureUnavailableException error)
+            catch (TelegramCaptureUnavailableException error) when (error.FloodWait)
             {
-                var problem = error.FloodWait ? OwnMessagePreviewProblem.TryAgainLater : OwnMessagePreviewProblem.TelegramRefused;
-                return page == 0 ? new OwnMessageSourcePreview.Unavailable(problem)
-                    : new OwnMessageSourcePreview.Read(candidates, OwnMessageCoverage.Interrupted, problem);
+                report?.Invoke(new(examined, candidates.Count, error.RetryAt));
+                var wait = error.RetryAt - DateTimeOffset.UtcNow;
+                await Task.Delay(wait > TimeSpan.Zero ? wait : TimeSpan.FromMilliseconds(100), cancellation);
+                continue;
+            }
+            catch (TelegramCaptureUnavailableException)
+            {
+                return cursor == 0 ? new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.TelegramRefused)
+                    : new OwnMessageSourcePreview.Read(candidates, OwnMessageCoverage.Interrupted, OwnMessagePreviewProblem.TelegramRefused);
             }
 
             if (response is not (Messages_Messages or Messages_MessagesSlice or Messages_ChannelMessages) ||
@@ -65,13 +71,14 @@ internal static class TelegramOwnMessageHistory
                 if (Observations.MapMessage(regular, null, _ => null, peer) is not MessageObservation
                     { State: PresentMessage { SentAt: { } sent } present } observation || sent < window.From || sent >= window.Before)
                     continue;
+                if (candidates.Count == CandidateLimit)
+                    return new OwnMessageSourcePreview.Read(candidates, OwnMessageCoverage.ScanLimit);
+
                 var originals = present.Media.Select((media, index) => (media, index))
                     .Where(item => item.media.Kind is CapturedMediaKind.Photo or CapturedMediaKind.Document ||
                         item.media.SourceId.HasValue && item.media.Length.HasValue)
                     .Select(item => item.index).ToArray();
-                string text = present.Body.Length <= 240 ? present.Body : present.Body[..240] + "…";
-                candidates.Add(new(message.ID, sent, text, regular.media is not null,
-                    observation.SourceIdentity.ToArray(), originals));
+                candidates.Add(new(message.ID, sent, observation.SourceIdentity.ToArray(), originals));
             }
             report?.Invoke(new(examined, candidates.Count));
             if (next is not { } boundary)
@@ -81,7 +88,6 @@ internal static class TelegramOwnMessageHistory
                 return new OwnMessageSourcePreview.Read(candidates, coverage);
             cursor = boundary;
         }
-        return new OwnMessageSourcePreview.Read(candidates, OwnMessageCoverage.ScanLimit);
     }
 
     internal static bool IsOwnMessage(Message message, TelegramPeer peer, long user, bool broadcast)

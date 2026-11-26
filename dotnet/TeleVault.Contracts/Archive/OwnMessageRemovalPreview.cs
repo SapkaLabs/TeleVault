@@ -45,7 +45,7 @@ internal sealed record OwnMessageWindow(OwnMessagePreviewMode Mode, long? From, 
 }
 
 internal sealed record OwnMessagePreviewTarget(long Chat, string Name, TelegramPeer Peer);
-internal sealed record OwnMessageCandidate(int Id, long SentAt, string Text, bool HasAttachments, byte[] Fingerprint,
+internal sealed record OwnMessageCandidate(int Id, long SentAt, byte[] Fingerprint,
     IReadOnlyList<int> OriginalPositions);
 internal sealed record OwnMessageBackup(byte[] Fingerprint, IReadOnlyList<OwnMessageOriginal> Originals);
 internal sealed record OwnMessageOriginal(int Position, MediaObjectKey Key, long Length);
@@ -68,15 +68,16 @@ internal abstract record OwnMessageSourcePreview
 internal abstract record OwnMessagePreviewResponse
 {
     internal sealed record Read(ReaderAccount Account, OwnMessagePreviewGroup Group, OwnMessageWindow Window,
-        OwnMessageCoverage Coverage, OwnMessagePreviewProblem? Problem, IReadOnlyList<OwnMessagePreviewItem> Messages,
+        OwnMessageCoverage Coverage, OwnMessagePreviewProblem? Problem, int Count,
+        OwnMessageBackupCounts? Backups,
         Guid? Cleanup = null)
         : OwnMessagePreviewResponse;
     internal sealed record Unavailable(OwnMessagePreviewProblem Problem) : OwnMessagePreviewResponse;
 }
 
 internal sealed record OwnMessagePreviewGroup(long Id, string Name);
-internal sealed record OwnMessagePreviewItem(int Id, long SentAt, string Text, bool HasAttachments, OwnMessageBackupStatus Backup);
-internal sealed record OwnMessageDiscoveryProgress(int Checked, int Matches);
+internal sealed record OwnMessageBackupCounts(int Missing, int Incomplete);
+internal sealed record OwnMessageDiscoveryProgress(int Checked, int Matches, DateTimeOffset? RetryAt = null);
 
 internal interface IOwnMessagePreviewSource
 {

@@ -134,11 +134,43 @@ public sealed class OwnMessageHistoryTests
         };
         var interrupted = await TelegramOwnMessageHistory.ReadAsync(Group, Self, window, false, before => before == 0
             ? Task.FromResult<Messages_MessagesBase>(new Messages_Messages { messages = [item] })
-            : throw new TelegramCaptureUnavailableException(Start.AddSeconds(15), floodWait: true), TestCancellation);
+            : throw new TelegramCaptureUnavailableException(Start.AddSeconds(15)), TestCancellation);
         var read = (OwnMessageSourcePreview.Read)interrupted;
         Assert.AreEqual(OwnMessageCoverage.Interrupted, read.Coverage);
-        Assert.AreEqual(OwnMessagePreviewProblem.TryAgainLater, read.Problem);
+        Assert.AreEqual(OwnMessagePreviewProblem.TelegramRefused, read.Problem);
         Assert.HasCount(1, read.Candidates);
+    }
+
+    [TestMethod]
+    public async Task OwnMessageCountKeepsItsPlaceDuringFloodWaitAndCompletesSparseHistory()
+    {
+        var window = OwnMessageWindow.Resolve(new OwnMessagePreviewSelection.All(), new PreviewClock(Start));
+        var retryAt = Start.AddSeconds(1);
+        List<int> cursors = [];
+        List<OwnMessageDiscoveryProgress> progress = [];
+        var result = await TelegramOwnMessageHistory.ReadAsync(Group, Self, window, false, cursor =>
+        {
+            cursors.Add(cursor);
+            if (cursors.Count == 18)
+                throw new TelegramCaptureUnavailableException(retryAt, floodWait: true);
+            int id = cursor == 0 ? 105 : cursor - 1;
+            return Task.FromResult<Messages_MessagesBase>(new Messages_ChannelMessages
+            {
+                messages = id == 0 ? [] : [new Message
+                {
+                    id = id, date = Start.AddSeconds(-1).UtcDateTime, message = "Synthetic history",
+                    peer_id = new PeerChannel { channel_id = Group.Id },
+                    from_id = new PeerUser { user_id = id is 105 or 1 ? Self : Self + 1 },
+                }],
+            });
+        }, TestCancellation, progress.Add);
+
+        var read = Assert.IsInstanceOfType<OwnMessageSourcePreview.Read>(result);
+        Assert.AreEqual(OwnMessageCoverage.AccessibleHistory, read.Coverage);
+        Assert.AreEqual(cursors[17], cursors[18]);
+        Assert.HasCount(107, cursors);
+        Assert.AreEqual(new OwnMessageDiscoveryProgress(17, 1, retryAt), progress.Single(sample => sample.RetryAt.HasValue));
+        CollectionAssert.AreEqual(new[] { 105, 1 }, read.Candidates.Select(item => item.Id).ToArray());
     }
 
     [TestMethod]

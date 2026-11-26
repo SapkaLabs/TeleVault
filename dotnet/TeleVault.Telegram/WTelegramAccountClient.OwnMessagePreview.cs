@@ -125,12 +125,31 @@ internal sealed partial class WTelegramAccountClient
         if (hasAccess is not null && !await hasAccess())
             return new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.MembershipUnconfirmed);
 
-        var result = await TelegramOwnMessageHistory.ReadAsync(peer, user, window, limitedHistory, before =>
-            ReadPreviewAsync(() => _client.Messages_GetHistory(input, offset_id: before,
-                offset_date: before == 0 ? DateTimeOffset.FromUnixTimeSeconds(window.Before).UtcDateTime : default,
-                limit: TelegramOwnMessageHistory.PageSize), cancellation), cancellation, report, broadcast);
+        var cutoff = DateTimeOffset.FromUnixTimeSeconds(window.Before).UtcDateTime;
+        // Broadcast posts and direct messages can omit the sender. Their authorship requires the outgoing flag.
+        bool searchBySender = !broadcast && input is InputPeerChat or InputPeerChannel;
+        var result = await TelegramOwnMessageHistory.ReadAsync(peer, user, window, limitedHistory,
+            cursor => ReadPreviewAsync(() => ReadPageAsync(cursor), cancellation), cancellation, report, broadcast);
 
         return hasAccess is null || await hasAccess() ? result : new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.MembershipUnconfirmed);
+
+        async Task<Messages_MessagesBase> ReadPageAsync(int cursor)
+        {
+            if (searchBySender)
+            {
+                try
+                {
+                    return await _client.Messages_Search(input, "", filter: null, max_date: cutoff,
+                        offset_id: cursor, limit: TelegramOwnMessageHistory.PageSize, from_id: new InputPeerSelf());
+                }
+                catch (RpcException error) when (error.Message is "SEARCH_QUERY_EMPTY" or "FROM_ID_INVALID")
+                {
+                    searchBySender = false;
+                }
+            }
+            return await _client.Messages_GetHistory(input, offset_id: cursor,
+                offset_date: cursor == 0 ? cutoff : default, limit: TelegramOwnMessageHistory.PageSize);
+        }
     }
 
     private async Task<T> ReadPreviewAsync<T>(Func<Task<T>> command, CancellationToken cancellation)

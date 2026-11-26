@@ -19,14 +19,15 @@ internal sealed partial class TelegramAccounts
             }
         }, WorkspaceRole.Owner);
 
-    internal Guid CompleteDiscovery(AccountArchive scope, OwnMessageCleanup run, IReadOnlyList<OwnMessagePreviewItem> messages)
+    internal Guid CompleteDiscovery(AccountArchive scope, OwnMessageCleanup run, IReadOnlyList<OwnMessageCandidate> messages,
+        bool acknowledgeMissing)
     {
         var ready = run with
         {
             Phase = OwnMessageCleanupPhase.AwaitingConfirmation,
             Pending = messages.Select(message => message.Id).Distinct().ToArray(),
             Total = messages.Count,
-            AcknowledgeMissing = messages.Any(message => message.Backup != OwnMessageBackupStatus.BackedUp),
+            AcknowledgeMissing = acknowledgeMissing,
             Expires = DateTimeOffset.UtcNow.AddMinutes(10),
         };
         if (ready.Total != ready.Pending.Count || ready.Pending.Any(id => id <= 0))

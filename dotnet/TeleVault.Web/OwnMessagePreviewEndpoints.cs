@@ -52,7 +52,7 @@ internal static class OwnMessagePreviewEndpoints
         try
         {
             await foreach (var progress in samples.Reader.ReadAllAsync(stopped.Token))
-                await WriteFrameAsync(new PreviewFrame.Progress(progress.Checked, progress.Matches));
+                await WriteFrameAsync(new PreviewFrame.Progress(progress.Matches, progress.RetryAt));
             await WriteFrameAsync(new PreviewFrame.Complete(await preview));
             delivered = true;
         }
@@ -98,7 +98,7 @@ internal static class OwnMessagePreviewEndpoints
     [JsonDerivedType(typeof(PreviewFrame.Complete), "complete")]
     private abstract record PreviewFrame
     {
-        internal sealed record Progress(int Checked, int Matches) : PreviewFrame;
+        internal sealed record Progress(int Matches, DateTimeOffset? RetryAt) : PreviewFrame;
         internal sealed record Complete(OwnMessagePreviewResponse Preview) : PreviewFrame;
     }
 }

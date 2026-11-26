@@ -7,18 +7,17 @@ type Selection = { kind: "all" } | { kind: "now"; from: string } | { kind: "rang
 const timeScope = z.enum(["all", "range", "now"]);
 const problem = z.enum(["session_unavailable", "membership_unconfirmed", "unsupported_group", "telegram_refused", "try_again_later", "channel_rights_required"]);
 const coverage = z.enum(["accessible_history", "limited_history", "interrupted", "scan_limit"]);
-const backup = z.enum(["backed_up", "missing", "incomplete"]);
+const count = z.int().check(z.nonnegative());
 const target = z.object({ id: z.int(), name: z.string() });
 const previewResponse = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("unavailable"), problem }),
   z.object({ kind: z.literal("results"), account: target, group: target,
-    window: z.object({ mode: timeScope, from: z.nullable(z.int()), before: z.int(), requested_to: z.nullable(z.int()) }),
     coverage, problem: z.nullable(problem), cleanup: z.optional(z.nullable(z.uuid())),
-    messages: z.array(z.object({ id: z.int(), sent_at: z.int(), text: z.string(), has_attachments: z.boolean(), backup })) }),
+    count, backups: z.nullable(z.object({ missing: count, incomplete: count })) }),
 ]);
 type Preview = z.infer<typeof previewResponse>;
 const progressFrame = z.object({
-  kind: z.literal("progress"), checked: z.int().check(z.nonnegative()), matches: z.int().check(z.nonnegative()),
+  kind: z.literal("progress"), matches: count, retry_at: z.nullable(z.string()),
 });
 const previewFrame = z.discriminatedUnion("kind", [
   progressFrame, z.object({ kind: z.literal("complete"), preview: previewResponse }),
@@ -39,18 +38,11 @@ const problemText: Record<z.infer<typeof problem>, string> = {
   telegram_refused: "Telegram did not return the requested chat history.",
   try_again_later: "The Telegram history check could not finish. Try again later.",
 };
-const coverageText: Record<z.infer<typeof coverage>, string> = {
-  accessible_history: "Read the requested time scope in the history Telegram made available.",
+const coverageText: Record<Exclude<z.infer<typeof coverage>, "accessible_history">, string> = {
   limited_history: "Results may be incomplete. Telegram can limit earlier history, and coverage across forum topics is unverified.",
   interrupted: "Results are incomplete. The history read stopped before TeleVault could verify the end.",
-  scan_limit: "Results are incomplete. The preview reached its scan limit.",
+  scan_limit: "Results are incomplete. The count reached the 10,000-message limit.",
 };
-const backupText: Record<z.infer<typeof backup>, string> = {
-  backed_up: "Backed up",
-  incomplete: "Backup incomplete",
-  missing: "No backup",
-};
-
 function utcInput(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value) || value.startsWith("0000")) return null;
   const seconds = value.length === 16 ? `${value}:00` : value;
@@ -87,8 +79,7 @@ async function readPreviewStream(response: Response, signal: AbortSignal,
   const body = response.body;
   if (!body) throw new Error("The preview response has no stream.");
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
-  // A complete frame may contain up to 10,000 messages with escaped excerpts.
-  const frameLimit = 20 * 1024 * 1024;
+  const frameLimit = 64 * 1024;
   let buffer = "";
   try {
     while (true) {
@@ -114,6 +105,7 @@ async function readPreviewStream(response: Response, signal: AbortSignal,
 }
 
 const utcTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" });
+const messageCount = (value: number) => `${value.toLocaleString()} ${value === 1 ? "message" : "messages"}`;
 const displayUtc = (seconds: number) => `${utcTime.format(seconds * 1000)} UTC`;
 
 function cleanupPath(scope: ChatScope, id?: string) {
@@ -131,7 +123,7 @@ export function OwnMessagePreview({ grant, scope, group, account, lock }: {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   return <>
-    <button className="quiet" type="button" ref={trigger} aria-haspopup="dialog" onClick={() => setOpen(true)}>Preview own messages for removal</button>
+    <button className="quiet" type="button" ref={trigger} aria-haspopup="dialog" onClick={() => setOpen(true)}>Count my messages</button>
     {open && <PreviewDialog grant={grant} scope={scope} group={group} account={account} lock={lock}
       close={() => setOpen(false)} trigger={trigger.current} />}
   </>;
@@ -237,7 +229,7 @@ export function PreviewDialog({ grant, scope, group, account, lock, trigger, clo
         ? "Enter a start time earlier than the end and the current UTC time."
         : failure instanceof HttpError && failure.status === 409
           ? "This account is busy or waiting for Telegram. Try again later."
-          : "TeleVault could not load the preview. Try again.";
+          : "TeleVault could not count your messages. Try again.";
       setError(message);
     } finally {
       pending.current = null;
@@ -288,7 +280,7 @@ export function PreviewDialog({ grant, scope, group, account, lock, trigger, clo
   return <dialog ref={dialog} className="own-message-preview-dialog" aria-labelledby="own-message-preview-title"
     onKeyDown={handleModalKeys} onCancel={event => cancelModal(event, dismiss)}>
     <header>
-      <h2 id="own-message-preview-title">{cleanup ? "Delete messages from the chat" : "Preview own-message removal"}</h2>
+      <h2 id="own-message-preview-title">{cleanup ? "Delete messages from the chat" : "Count my messages"}</h2>
       <button ref={closer} type="button" className="quiet" onClick={dismiss}>{loading ? "Cancel" : "Close"}</button>
     </header>
     <p><strong>{preview?.kind === "results" ? preview.group.name : group}</strong> · {preview?.kind === "results" ? preview.account.name : account}</p>
@@ -308,30 +300,38 @@ export function PreviewDialog({ grant, scope, group, account, lock, trigger, clo
           disabled={loading} onChange={event => { setTo(event.currentTarget.value); clearResult(); }} /></label>}
       </div>}
       {mode === "range" && from && to && !selection && <p className="error" role="alert">Enter an end date and time after From.</p>}
-      <p className="note">Preview uses the chat’s history up to the last full second before it starts.</p>
+      <p className="note">The count includes messages up to the last full second before it starts.</p>
       <button className="primary" type="submit" disabled={!selection || loading || findingRun || run?.phase === "discovering"}>
-        {cleanup ? "Start" : "Preview messages"}
+        {cleanup ? "Start" : "Count messages"}
       </button>
     </form>}
-    {loading && <p role="status">{progress === null ? "Checking Telegram history…" :
-      `${progress.checked.toLocaleString()} history entries checked · ${progress.matches.toLocaleString()} eligible messages found`}</p>}
+    {loading && <p role="status">
+      {progress?.matches ? `${messageCount(progress.matches)} found so far.` : "Counting your messages…"}
+      {progress?.retry_at && ` Telegram asked us to wait. Retrying at ${displayUtc(Date.parse(progress.retry_at) / 1000)}.`}
+    </p>}
     {error && <p className="error" role="alert">{error}</p>}
-    {preview?.kind === "unavailable" && <p className="error" role="alert">{problemText[preview.problem]}</p>}
+    {preview?.kind === "unavailable" && <p className="error" role="alert">
+      {preview.problem === "try_again_later" && !!progress?.matches && `At least ${messageCount(progress.matches)}. `}
+      {problemText[preview.problem]}
+    </p>}
     {awaiting && <section className="own-message-preview-results">
       {matches && ready ? <>
-        <h3>Confirm removing {matches.messages.length.toLocaleString()} messages?</h3>
+        <h3>Confirm removing {messageCount(matches.count)}?</h3>
         <p>Remove these messages from Telegram for everyone. TeleVault keeps its existing backups.</p>
-        {matches.messages.some(message => message.backup !== "backed_up") && <p className="error">
-          <BackupCounts messages={matches.messages} />. Confirm to remove them anyway.
+        {matches.backups && (matches.backups.missing > 0 || matches.backups.incomplete > 0) && <p className="error">
+          {matches.backups.missing.toLocaleString()} without a backup · {matches.backups.incomplete.toLocaleString()} with an incomplete backup.
+          {" "}Confirm to remove them anyway.
         </p>}
         {matches.coverage !== "accessible_history" && <p className="note">{coverageText[matches.coverage]}</p>}
         <button className="primary" type="button" disabled={submitting} onClick={() => void changeRun("confirm")}>Yes, remove</button>{" "}
-      </> : <p>Start again to confirm a cleanup whose preview was closed.</p>}
+      </> : <p>Start again to confirm a cleanup whose count was closed.</p>}
       <button className="quiet" type="button" disabled={submitting} onClick={() => void changeRun("cancel")}>Cancel cleanup</button>
     </section>}
-    {matches && (ready ? <details className="own-message-preview-results">
-      <summary>Messages and backups</summary><PreviewResults preview={matches} checked={progress?.checked} />
-    </details> : <PreviewResults preview={matches} checked={progress?.checked} />)}
+    {matches && !ready && <section className="own-message-preview-results" aria-label="Message count">
+      <h3 aria-live="polite">{matches.coverage === "accessible_history" ? "" : "At least "}{messageCount(matches.count)}</h3>
+      {matches.coverage !== "accessible_history" && <p className="error">{coverageText[matches.coverage]}</p>}
+      {matches.problem && <p className="error" role="alert">{problemText[matches.problem]}</p>}
+    </section>}
     {run && !awaiting && run.phase !== "discovering" && <section className="own-message-preview-results" aria-label="Removal progress">
       <h3 aria-live="polite">Removed {run.removed.toLocaleString()} of {run.total.toLocaleString()}</h3>
       {run.total > 0 && <progress aria-label="Messages removed" max={run.total} value={run.removed} />}
@@ -351,35 +351,4 @@ export function PreviewDialog({ grant, scope, group, account, lock, trigger, clo
         onClick={() => void changeRun("cancel")}>{run.cancel_requested ? "Stopping…" : "Stop cleanup"}</button>}
     </section>}
   </dialog>;
-}
-
-function BackupCounts({ messages }: { messages: Extract<Preview, { kind: "results" }>["messages"] }) {
-  const missing = messages.filter(message => message.backup === "missing").length;
-  const incomplete = messages.filter(message => message.backup === "incomplete").length;
-  return <>{missing.toLocaleString()} without a backup · {incomplete.toLocaleString()} with an incomplete backup</>;
-}
-
-function PreviewResults({ preview, checked }: { preview: Extract<Preview, { kind: "results" }>; checked?: number }) {
-  const { messages, window } = preview;
-  const [visible, setVisible] = useState(50);
-  return <section className="own-message-preview-results" aria-label="Preview results">
-    <h3 aria-live="polite">{messages.length.toLocaleString()} {messages.length === 1 ? "match" : "matches"}</h3>
-    {checked !== undefined && <p className="note">{checked.toLocaleString()} history entries checked</p>}
-    <p>{window.from === null ? "All messages before" : `From ${displayUtc(window.from)} to before`} {displayUtc(window.before)}</p>
-    {window.requested_to !== null && window.before < window.requested_to && <p className="note">Requested end {displayUtc(window.requested_to)}</p>}
-    <p className={preview.coverage === "accessible_history" ? "note" : "error"}>{coverageText[preview.coverage]}</p>
-    {preview.problem && <p className="error" role="alert">{problemText[preview.problem]}</p>}
-    {messages.length > 0 && <>
-      <p><BackupCounts messages={messages} /></p>
-      <ul>
-        {messages.slice(0, visible).map(message => <li key={message.id}>
-          <div><span>{displayUtc(message.sent_at)} · #{message.id}</span>
-            <strong className={message.backup === "backed_up" ? undefined : "error"}>{backupText[message.backup]}</strong></div>
-          {message.text && <p dir="auto">{message.text}</p>}
-          {message.has_attachments && <span>Includes media</span>}
-        </li>)}
-      </ul>
-      {visible < messages.length && <button className="quiet" type="button" onClick={() => setVisible(count => count + 50)}>Show more matches</button>}
-    </>}
-  </section>;
 }

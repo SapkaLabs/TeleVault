@@ -74,14 +74,14 @@ internal static partial class Program
 
             OwnMessageCandidate[] fixture =
             [
-                new(18, 259201, "Uncaptured fixture message", false, [12], []),
-                new(17, 259200, "Retained fixture message", false, [11], []),
+                new(18, 259201, [12], []),
+                new(17, 259200, [11], []),
             ];
             var matches = fixture.Where(item => !_cleanupRemoved.Contains((peer, item.Id)) &&
                 item.SentAt >= (window.From ?? long.MinValue) && item.SentAt < window.Before).ToArray();
             if (report is not null)
             {
-                report(new(3, 0));
+                report(new(3, 0, DateTimeOffset.UtcNow.AddSeconds(1)));
                 await Task.Delay(TimeSpan.FromMilliseconds(750), cancellation);
                 report(new(7, matches.Length));
             }
