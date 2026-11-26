@@ -29,7 +29,7 @@ dotnet test TeleVault.PlatformNeutral.slnx -c Release --no-build
 
 ## Run
 
-Install the Windows x64 ASP.NET Core Runtime and base .NET runtime at 11.0.0 or a compatible servicing patch. Use `dotnet --list-runtimes` to check for `Microsoft.AspNetCore.App` and `Microsoft.NETCore.App`. The package carries Avalonia and its native rendering libraries.
+Install the **.NET 11 Desktop Runtime** and **ASP.NET Core Runtime**, both Windows x64, at 11.0.0 or a compatible servicing patch. The Desktop Runtime includes the base .NET runtime. Use `dotnet --list-runtimes` to check the installed frameworks. The package carries Avalonia and its native rendering libraries.
 
 Unzip the candidate and start `TeleVault.exe`. The Windows apphost reports the missing framework or installation before it loads TeleVault. If the runtimes are available only in an isolated SDK, set `DOTNET_ROOT_X64` to that SDK directory for the process you launch. A locally resolved SDK in `global.json` does not configure the runtime search for a standalone executable.
 
@@ -43,8 +43,29 @@ The default Windows folder is `%LOCALAPPDATA%\TeleVault`. The only startup optio
 .\TeleVault.exe --data-dir 'D:\TeleVault'
 ```
 
-The browser opened by the desktop lets you set the local administrator password. Save the eight recovery codes when shown and sign in. **Use a recovery code** sets a new password, invalidates existing tabs and replaces the entire code set. **Profile → Replace recovery codes** issues another set while signed in. Telegram account authorization follows separately in Settings.
+The browser opened by the desktop lets you set the local administrator password. Save the eight recovery codes when shown and sign in. **Use a recovery code** sets a new password, invalidates existing tabs and replaces the entire code set. **Profile → Replace recovery codes** issues another set while signed in.
+
+Sign-in opens the account dashboard. Use **Configuration → Telegram accounts** to authorize Telegram and **Configuration → Capture policy** to select chats. From the dashboard, choose **Open viewer** on an account and select a captured chat. Keep private Telegram steps in the [owner walkthrough](https://github.com/SapkaLabs/TeleVault/issues/40).
+
+The Viewer build upgrades earlier TeleVault SQLite archives to record captured folder, formatting, and media metadata. An upgraded archive requires a build that supports the new schema. Use separate data directories to run older and newer builds side by side.
 
 The directory holds `config.json`, `database\archive.sqlite3`, managed originals under `media\`, diagnostic files under `logs\` and Windows-user DPAPI-protected Telegram credentials under `secrets\`. Desktop Settings shows the active directory and saves the diagnostic level. One Windows user runs one resident desktop. A second launch reopens the resident instance.
 
 To back up or relocate the data, exit TeleVault from the tray and copy or move the entire directory. Supply a non-default path every time you start the app. Ordinary folder permissions and disk encryption are under the owner's control. DPAPI material needs the same Windows user and protection keys. Earlier split-profile archives stay with the builds that created them.
+
+## Install the Viewer in a browser
+
+Start TeleVault once to initialize the archive. In desktop **Settings**, choose **Set up browser installation**, then approve the TeleVault Viewer certificate for your Windows account. TeleVault restarts the worker and opens the Viewer at its stable local HTTPS address. Sign in and use your browser's install action if supported.
+
+The installed Viewer reuses that address after the worker restarts. Start TeleVault before opening it. When the worker is unreachable, the installed Viewer shows an offline status page. Archive content and credentials stay out of its offline cache.
+
+## Native chat export
+
+Exit the desktop from its tray menu before opening the same archive with the maintenance tool. It needs the archive writer lock and asks for the local administrator password without echoing it. Use the account and chat IDs from the Viewer URL and an output filename that does not exist.
+
+```powershell
+.\tools\TeleVault.Export.exe export-chat --data-dir 'D:\TeleVault' --account 1 --chat 2 --format json --out 'D:\Exports\chat.json'
+.\tools\TeleVault.Export.exe export-chat --data-dir 'D:\TeleVault' --account 1 --chat 2 --format html-zip --out 'D:\Exports\chat.zip' --from 2024-01-01 --through 2024-01-31 --zone UTC --media images,video
+```
+
+The export uses the same archive snapshot and limits as the Viewer. Dates are inclusive and default to no date filter. The native display time zone defaults to UTC. Run `TeleVault.Export.exe --help` for media options. An export becomes visible at the requested destination after generation and verification finish. If the process stops during publication, TeleVault removes the tracked temporary file the next time the archive opens with the destination folder available.

@@ -18,7 +18,7 @@ internal sealed record LiveCaptureBatch(
     ImmutableArray<CaptureInput> Inputs,
     CaptureCoverage? Coverage = null)
 {
-    private const int MaxInputs = 4096;
+    internal const int MaxInputs = 4096;
     private const int MaxProtectedBytes = 16 * 1024 * 1024;
     private const int MaxPositionBytes = 2 * 1024 * 1024;
 
@@ -46,13 +46,27 @@ internal sealed record LiveCaptureBatch(
                         throw new ArgumentException("Invalid source message evidence.");
                     if (message.State is PresentMessage present &&
                         (Encoding.UTF8.GetByteCount(present.Body) > 16 * 1024 ||
-                         present.ReplyTo is <= 0 || present.Media.IsDefault || present.Media.Length > MaxInputs))
+                         present.ReplyTo is <= 0 || present.ReplyTo is null && (present.ReplyPeer is not null || present.ReplyQuote is not null) ||
+                         present.ReplyQuote is { } quote && (quote.Text.Length is 0 or > CapturedReplyQuote.MaxLength || quote.Entities.IsDefault) ||
+                         present.Media.IsDefault || present.Media.Length > MaxInputs ||
+                         present.Topic is <= 0 || present.TopicDetails is { } details && !details.IsValid ||
+                         !CapturedEmojiOriginal.IsValid(present.CustomEmoji)))
                         throw new ArgumentException("Invalid captured message state.");
                     break;
                 case UnresolvedCapture unresolved when unresolved.MessageId is <= 0 ||
                                                        unresolved.ProtectedEvidence.IsDefault ||
                                                        unresolved.ProtectedEvidence.Length > MaxProtectedBytes:
                     throw new ArgumentException("Invalid unresolved source evidence.");
+                case ReactionObservation reaction when reaction.MessageId <= 0 || !CapturedEmojiOriginal.IsValid(reaction.CustomEmoji):
+                    throw new ArgumentException("Invalid reaction observation anchor.");
+                case PinObservation { MessageId: <= 0 } or PinObservation { Pts: <= 0 }:
+                    throw new ArgumentException("Invalid captured pin evidence.");
+                case ForumTopicObservation topic when !topic.Topic.IsValid:
+                    throw new ArgumentException("Invalid captured topic evidence.");
+                case ForumPinOrder order when order.Pinned.IsDefault || order.Pinned.Length > MaxInputs || order.Pinned.Any(id => id <= 0):
+                    throw new ArgumentException("Invalid captured forum pin order.");
+                case PeerProfileObservation profile when !profile.Profile.IsValid:
+                    throw new ArgumentException("Invalid captured peer profile.");
             }
         }
     }
@@ -104,18 +118,53 @@ internal sealed record UnresolvedCapture(
     TelegramPeer? Peer, int? MessageId, ImmutableArray<byte> ProtectedEvidence) : CaptureInput;
 
 internal sealed record OutsideMessageArchive : CaptureInput;
+internal sealed record PollObservation(long Poll, TelegramPeer? Peer, int? MessageId, ArchivedMessageDetail.Poll Details) : CaptureInput;
+internal sealed record ReactionObservation(TelegramPeer Peer, int MessageId, ArchiveReactionSet Reactions,
+    ImmutableArray<CapturedEmojiOriginal> CustomEmoji = default) : CaptureInput;
+internal sealed record PinObservation(TelegramPeer Peer, int MessageId, bool Pinned, int Pts) : CaptureInput;
+internal sealed record ForumTopicObservation(TelegramPeer Peer, CapturedForumTopic Topic) : CaptureInput;
+internal sealed record ForumPinOrder(TelegramPeer Peer, ImmutableArray<int> Pinned) : CaptureInput;
+internal sealed record PeerProfileObservation(TelegramPeer Peer, CapturedPeerProfile Profile) : CaptureInput;
+internal sealed record TelegramArchiveMembership(TelegramPeer Peer, bool Archived) : CaptureInput;
+internal sealed record CapturedPeerProfile(string? Bio, int? Participants)
+{
+    internal bool IsValid => Bio?.Length is not > 4096 && Participants is not < 0;
+}
+
+internal sealed record CapturedForumTopic(int Id, string? Title = null, int? IconColor = null, long? Emoji = null,
+    bool? Closed = null, bool? Pinned = null)
+{
+    internal const int GeneralId = 1;
+    internal bool IsValid => Id > 0 && Title?.Length is not > 512 && IconColor is not (< 0 or > 0xFFFFFF);
+}
 
 internal abstract record CapturedMessageState;
 
 internal sealed record PresentMessage(
     string Body, ImmutableArray<CapturedMedia> Media, long? SentAt = null, long? EditedAt = null,
-    bool? Outgoing = null, int? ReplyTo = null, TelegramPeer? Sender = null, string? SenderDisplay = null)
+    bool? Outgoing = null, int? ReplyTo = null, TelegramPeer? Sender = null, string? SenderDisplay = null,
+    ImmutableArray<ArchivedTextEntity> Entities = default, CapturedForward? Forward = null, long? Album = null,
+    ArchivedMessageDetail? Detail = null, long? PollId = null, ArchiveReactionSet? Reactions = null, bool Pinned = false,
+    int? Topic = null, CapturedForumTopic? TopicDetails = null, ImmutableArray<CapturedEmojiOriginal> CustomEmoji = default,
+    TelegramPeer? ReplyPeer = null, CapturedReplyQuote? ReplyQuote = null)
     : CapturedMessageState;
+
+internal sealed record CapturedForward(TelegramPeer? Peer, int? Post);
+internal sealed record CapturedReplyQuote(string Text, ImmutableArray<ArchivedTextEntity> Entities)
+{
+    internal const int MaxLength = 4096;
+}
+
+internal enum ArchivedTextKind { Bold, Italic, Underline, Strike, Code, Pre, Quote, Mention, Email, Url, TextUrl, Spoiler, Hashtag, Cashtag, CustomEmoji }
+internal sealed record ArchivedTextEntity(ArchivedTextKind Kind, int Offset, int Length, string? Value = null);
 
 internal sealed record DeletedMessage : CapturedMessageState;
 
-internal enum CapturedMediaKind { Photo = 1, Document = 2, Other = 3 }
+internal enum CapturedMediaKind { Photo = 1, Document = 2, Other = 3, CustomEmoji = 4 }
+internal enum ArchivedMediaKind { Photo, Video, Animation, RoundVideo, Sticker, Voice, Audio, File, Other }
 
 internal sealed record CapturedMedia(
     CapturedMediaKind Kind, long? SourceId, string? Mime, string? FileName, long? Length,
-    ImmutableArray<byte> ProtectedLocator = default, ImmutableArray<byte> ProtectedMetadata = default);
+    ImmutableArray<byte> ProtectedLocator = default, ImmutableArray<byte> ProtectedMetadata = default,
+    ArchivedMediaKind? DisplayKind = null, int? Width = null, int? Height = null, double? DurationSeconds = null,
+    RetainedAttachmentThumbnail? Thumbnail = null);

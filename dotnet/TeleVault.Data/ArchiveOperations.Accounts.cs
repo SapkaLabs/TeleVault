@@ -30,12 +30,17 @@ internal sealed partial class ArchiveOperations
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(applicationUser);
         var user = new ApplicationUserId(applicationUser);
         var member = db.InWorkspace<WorkspaceMembership>(key)
+            .Select(row => new { row.UserId, row.Active, row.Role, row.Revision })
             .SingleOrDefault(row => row.UserId == user && row.Active);
         if (member is null || !Enum.IsDefined(member.Role))
             return null;
-        var accounts = db.InWorkspace<TelegramAccountGrant>(key).Where(row => row.UserId == user)
+        var accounts = AccountGrants(db, key, user)
             .Select(row => row.AccountId).ToList().Select(id => id.Value).ToImmutableHashSet();
-        return new WorkspaceAccess(member.Role, member.Revision, accounts);
+        var chats = member.Role == WorkspaceRole.Reader
+            ? ChatGrants(db, key, user).Select(row => new { row.AccountId, row.PeerId }).AsEnumerable()
+                .Select(row => new GrantedChat(row.AccountId.Value, row.PeerId.Value)).ToImmutableHashSet()
+            : [];
+        return new WorkspaceAccess(member.Role, member.Revision, accounts) { Chats = chats };
     });
 
     public Guid? ReadTelegramRegistration(long workspace) =>
@@ -44,8 +49,14 @@ internal sealed partial class ArchiveOperations
     public IReadOnlyList<long> ReadTelegramWorkspaces() => _database.Read(db => db.Set<TelegramAccount>()
         .Select(row => row.WorkspaceId).Distinct().OrderBy(id => id).ToList().Select(id => id.Value).ToArray());
 
-    public TelegramAccountSnapshot? ReadTelegramAccount(AccountArchive scope) =>
-        _database.Read(db => Account(db, scope) is { } row ? Snapshot(row) : null);
+    public TelegramAccountSnapshot? ReadTelegramAccount(AccountArchive scope) => _database.Read(db =>
+    {
+        if (Account(db, scope) is not { } row)
+            return null;
+        var snapshot = Snapshot(row);
+        return snapshot.Authorization.Phase is TelegramAccountPhase.Disconnected
+            ? snapshot with { ErasurePending = db.InAccount<ArchiveErasureFile>(scope).Any() } : snapshot;
+    });
 
     public (Guid? Registration, IReadOnlyList<TelegramAccountSnapshot> Accounts) ReadTelegramSetup(long workspace, long? applicationUser = null) =>
         _database.Read(db =>
@@ -59,7 +70,10 @@ internal sealed partial class ArchiveOperations
                 var grants = db.InWorkspace<TelegramAccountGrant>(key).Where(row => row.UserId == user);
                 accounts = accounts.Where(row => grants.Any(grant => grant.AccountId == row.AccountId));
             }
-            var snapshots = accounts.Include(row => row.Session).OrderBy(row => row.AccountId).ToList().Select(Snapshot).ToArray();
+            var erasures = db.InWorkspace<ArchiveErasureFile>(key);
+            var snapshots = accounts.Include(row => row.Session).OrderBy(row => row.AccountId)
+                .Select(row => new { Account = row, Pending = erasures.Any(file => file.AccountId == row.AccountId) })
+                .AsEnumerable().Select(row => Snapshot(row.Account) with { ErasurePending = row.Pending }).ToArray();
             return (registration?.Revision.Value, (IReadOnlyList<TelegramAccountSnapshot>)snapshots);
         });
 
@@ -124,7 +138,8 @@ internal sealed partial class ArchiveOperations
             if (row is null)
                 return null;
             var current = Authorization(row);
-            if (current.Revision != expected.Authorization.Revision || current.Generation != expected.Authorization.Generation ||
+            if (current.Phase is TelegramAccountPhase.Disconnected && db.InAccount<ArchiveErasureFile>(expected.Scope).Any() ||
+                current.Revision != expected.Authorization.Revision || current.Generation != expected.Authorization.Generation ||
                 current.Attempt != expected.Authorization.Attempt || proposed.Generation < current.Generation ||
                 current.TelegramUser is { } retained && proposed.TelegramUser != retained ||
                 proposed.Registration is { } registration && Registration(db, row.WorkspaceId)?.Revision.Value != registration ||
@@ -148,15 +163,18 @@ internal sealed partial class ArchiveOperations
             var saved = proposed with { Revision = checked(current.Revision + 1) };
             ApplySession(row, saved);
             bool enabled = saved.Phase is TelegramAccountPhase.Connected;
-            if (row.Control.Generation.Value != saved.Generation || row.Control.SourceEnabled != enabled || row.Control.Paused != saved.WasPaused)
+            bool paused = saved.WasPaused || db.InAccount<OwnMessageCleanupRow>(expected.Scope).Any(cleanup => cleanup.HoldsCapture);
+            bool controlChanged = row.Control.Generation.Value != saved.Generation || row.Control.SourceEnabled != enabled ||
+                row.Control.Paused != paused;
+            if (controlChanged)
             {
                 row.Control.Generation = new(saved.Generation);
                 row.Control.SourceEnabled = enabled;
-                row.Control.Paused = saved.WasPaused;
+                row.Control.Paused = paused;
                 row.Control.Revision = new(checked(row.Control.Revision.Value + 1));
                 Requeue(db, expected.Scope);
             }
-            Notify(db, expected.Scope, ArchiveResource.Account);
+            Notify(db, expected.Scope, ArchiveResource.Account, affectsAllChats: controlChanged);
             if (current.Generation != saved.Generation || current.Phase.GetType() != saved.Phase.GetType())
                 Audit(db, row.WorkspaceId, row.AccountId, null, "telegram-authorization-changed", saved.Revision);
             return expected with { Authorization = saved };

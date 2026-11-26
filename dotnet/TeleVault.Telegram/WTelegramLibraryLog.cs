@@ -29,8 +29,14 @@ internal sealed class WTelegramLibraryLog : IDisposable
     {
         message = message.TrimStart();
         int separator = message.IndexOf('>');
-        if (separator is > 0 and <= 4 && !message[..separator].ContainsAnyExceptInRange('0', '9'))
-            message = message[(separator + 1)..].TrimStart();
+        if (separator is > 0 and <= 5)
+        {
+            var prefix = message[..separator];
+            if (prefix[0] == '-')
+                prefix = prefix[1..];
+            if (!prefix.IsEmpty && !prefix.ContainsAnyExceptInRange('0', '9'))
+                message = message[(separator + 1)..].TrimStart();
+        }
 
         if (message.StartsWith("Sending ", StringComparison.Ordinal))
             return FirstWord(message["Sending ".Length..].TrimStart()) is "Messages_GetDialogs"
@@ -63,7 +69,7 @@ internal sealed class WTelegramLibraryLog : IDisposable
         if (message.StartsWith("Alt DC disconnected:", StringComparison.Ordinal))
             return Event(DiagnosticLevel.Warn, DiagnosticEvent.LibraryDisconnected);
         if (message.SequenceEqual("Disposing the client"))
-            return Event(DiagnosticLevel.Debug, DiagnosticEvent.LibraryDisposed);
+            return Event(DiagnosticLevel.Debug, DiagnosticEvent.LibraryDisposing);
         if (message.StartsWith("SocketException ", StringComparison.Ordinal))
             return Event(DiagnosticLevel.Warn, DiagnosticEvent.LibrarySocketError);
         if (message.StartsWith("An exception occured in the reactor:", StringComparison.Ordinal))
@@ -80,8 +86,38 @@ internal sealed class WTelegramLibraryLog : IDisposable
         if (status.Length > 4 || !int.TryParse(status, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int code))
             return entry;
 
-        var reason = FirstWord(message[status.Length..].TrimStart());
-        return entry with { RpcCode = code, RetryAfterSeconds = ReadRetryDelay(reason) };
+        var detail = message[status.Length..].TrimStart();
+        return entry with { RpcCode = code, RpcReason = ReadRpcReason(code, detail), RetryAfterSeconds = ReadRetryDelay(FirstWord(detail)) };
+    }
+
+    internal static TelegramRpcReason? ReadRpcReason(int code, ReadOnlySpan<char> detail)
+    {
+        const string badMessage = "BadMsgNotification ";
+        if (code == -503 && detail.StartsWith(badMessage, StringComparison.Ordinal))
+            return FirstWord(detail[badMessage.Length..].TrimStart()) switch
+            {
+                "16" => TelegramRpcReason.MessageIdTooLow,
+                "17" => TelegramRpcReason.MessageIdTooHigh,
+                "32" => TelegramRpcReason.SequenceTooLow,
+                "33" => TelegramRpcReason.SequenceTooHigh,
+                "48" => TelegramRpcReason.InvalidServerSalt,
+                _ => null
+            };
+
+        var reason = FirstWord(detail);
+        if (code == -503 && (reason.Equals("Timeout", StringComparison.OrdinalIgnoreCase) ||
+            reason.Equals("Timedout", StringComparison.OrdinalIgnoreCase)))
+            return TelegramRpcReason.RpcTimeout;
+        return code switch
+        {
+            400 when reason is "FILE_REFERENCE_EXPIRED" or "FILEREF_UPGRADE_NEEDED" or "FILE_REFERENCE_INVALID"
+                => TelegramRpcReason.StaleFileReference,
+            400 when reason is "CONNECTION_NOT_INITED" => TelegramRpcReason.ConnectionNotInitialized,
+            303 when reason.StartsWith("FILE_MIGRATE_", StringComparison.Ordinal) => TelegramRpcReason.FileMigration,
+            420 when reason.StartsWith("FLOOD_WAIT_", StringComparison.Ordinal) ||
+                     reason.StartsWith("FLOOD_PREMIUM_WAIT_", StringComparison.Ordinal) => TelegramRpcReason.FloodWait,
+            _ => null
+        };
     }
 
     private static int? ReadRetryDelay(ReadOnlySpan<char> reason)

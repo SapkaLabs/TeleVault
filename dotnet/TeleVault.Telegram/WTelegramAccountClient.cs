@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using TeleVault.Worker.Storage;
 using TL;
 using WTelegram;
 using static TeleVault.Worker.Telegram.TelegramLoginReply;
@@ -8,7 +9,8 @@ using static TeleVault.Worker.Telegram.TelegramLoginReply;
 namespace TeleVault.Worker.Telegram;
 
 /// <summary>The qualified client for one authorization generation. Its owner serializes login commands.</summary>
-internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, ITelegramLiveSource, ITelegramHistorySource, ITelegramOriginalSource
+internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, ITelegramLiveSource, ITelegramHistorySource,
+    ITelegramOriginalSource, ITelegramDetailSource, ITelegramFolderSource, IOwnMessagePreviewSource, IOwnMessageCleanupSource
 {
     private readonly Client _client;
     private readonly ProtectedTelegramSession _session;
@@ -44,6 +46,7 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
             {
                 FloodRetryThreshold = 0,
             };
+            _client.OnUpdates += ObserveFolderUpdates;
         }
         catch (WTException error)
         {
@@ -263,7 +266,11 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
     public async ValueTask DisposeAsync()
     {
         _challenge = null;
-        try { await _client.DisposeAsync(); }
+        try
+        {
+            await _client.DisposeAsync();
+            _diagnostics?.Write(new(DiagnosticLevel.Debug, DiagnosticComponent.WTelegram, DiagnosticEvent.LibraryDisposed));
+        }
         finally { _peerLookupTurn.Dispose(); }
     }
 }

@@ -10,9 +10,10 @@ internal sealed class OwnerLoopback : IDisposable
     private readonly Socket _v4;
     private readonly Socket _v6;
 
-    internal OwnerLoopback()
+    internal OwnerLoopback(StableViewerOrigin? stable = null)
     {
-        HostName = $"tv-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16))}.localhost";
+        HostName = stable?.HostName ?? $"tv-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16))}.localhost";
+        Secure = stable is not null;
         for (int attempt = 0; ; attempt++)
         {
             var v4 = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
@@ -20,7 +21,7 @@ internal sealed class OwnerLoopback : IDisposable
             try
             {
                 v4.ExclusiveAddressUse = true;
-                v4.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+                v4.Bind(new IPEndPoint(IPAddress.Loopback, stable?.Port ?? 0));
                 var endpoint = (IPEndPoint)v4.LocalEndPoint!;
                 v6 = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp)
                 {
@@ -33,10 +34,17 @@ internal sealed class OwnerLoopback : IDisposable
                 Port = endpoint.Port;
                 return;
             }
-            catch (SocketException error) when (error.SocketErrorCode == SocketError.AddressAlreadyInUse && attempt < 4)
+            catch (SocketException error) when (stable is null && error.SocketErrorCode == SocketError.AddressAlreadyInUse && attempt < 4)
             {
                 v6?.Dispose();
                 v4.Dispose();
+            }
+            catch (SocketException error) when (stable is not null &&
+                error.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied)
+            {
+                v6?.Dispose();
+                v4.Dispose();
+                throw new IOException("The saved Viewer port is unavailable. Free the port and retry.", error);
             }
             catch
             {
@@ -49,8 +57,9 @@ internal sealed class OwnerLoopback : IDisposable
 
     internal string HostName { get; }
     internal int Port { get; }
+    internal bool Secure { get; }
     internal string Host => $"{HostName}:{Port}";
-    internal string Origin => $"http://{Host}";
+    internal string Origin => $"{(Secure ? "https" : "http")}://{Host}";
 
     internal Socket SocketFor(EndPoint endpoint)
     {

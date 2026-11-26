@@ -98,13 +98,21 @@ internal sealed class LocalMediaStore : IBinaryStore
         var pins = Pin();
         try
         {
-            return new PinnedOriginal(OpenOriginal(Path.Combine(_originals, key.Value), length), pins);
+            string path = Path.Combine(_originals, key.Value);
+            return new PinnedOriginal(OpenOriginal(path, length), pins, path);
         }
         catch
         {
             pins.Dispose();
             throw;
         }
+    }
+
+    public void DeleteErasedObject(MediaObjectKey key)
+    {
+        using var pins = Pin();
+        File.Delete(Path.Combine(_staging, key.Value));
+        File.Delete(Path.Combine(_originals, key.Value));
     }
 
     public void MoveVerifiedStage(MediaObjectKey key, long length)
@@ -226,8 +234,10 @@ internal sealed class LocalMediaStore : IBinaryStore
         }
     }
 
-    private sealed class PinnedOriginal(FileStream file, StorePins pins) : IPublishedOriginal
+    private sealed class PinnedOriginal(FileStream file, StorePins pins, string path) : ILocalPublishedOriginal
     {
+        public string ManagedPath => path;
+
         public void ReadVerified(MediaChunk chunk, Span<byte> destination) => ReadVerifiedChunk(file, chunk, destination);
 
         public void Dispose()

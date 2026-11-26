@@ -10,7 +10,7 @@ namespace TeleVault.Worker.Storage;
 internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
 {
     internal const int ApplicationId = 0x54564145;
-    internal const int SchemaVersion = 2;
+    internal const int SchemaVersion = 26;
     private readonly object _writes = new();
     private readonly object _reads = new();
     private readonly SqliteConnection _writer;
@@ -25,7 +25,8 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
         _identityLease = identityLease;
     }
 
-    internal static IArchiveMetadata Open(string directory, ArchiveIdentity identity, bool create, IArchiveWriterLease? lease = null)
+    internal static IArchiveMetadata Open(string directory, ArchiveIdentity identity, bool create, IArchiveWriterLease? lease = null,
+        TimeProvider? captureClock = null)
     {
         if (OperatingSystem.IsMacOS())
             throw new PlatformNotSupportedException("The local SQLite adapter needs an archive writer lock.");
@@ -66,7 +67,7 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
                     bootstrap.Commit();
                 }
             }
-            return new ArchiveOperations(new SqliteArchiveDatabase(writer, fileLease, identityLease), identity);
+            return new ArchiveOperations(new SqliteArchiveDatabase(writer, fileLease, identityLease), identity, captureClock);
         }
         catch
         {
@@ -139,6 +140,16 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
             db.Database.UseTransaction(snapshot);
             return operation(db);
         }
+    }
+
+    public T ReadSnapshot<T>(Func<ArchiveDbContext, T> operation)
+    {
+        // A long-running export keeps its own WAL snapshot without holding the interactive read lock.
+        using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
+        using var snapshot = reader.BeginTransaction(deferred: true);
+        using var db = Context(reader, readOnly: true);
+        db.Database.UseTransaction(snapshot);
+        return operation(db);
     }
 
     public T Write<T>(Func<ArchiveDbContext, T> operation, Action<T>? committed = null)

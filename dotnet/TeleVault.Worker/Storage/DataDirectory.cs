@@ -32,7 +32,11 @@ public sealed class DataDirectory
     internal string LockFile => Path.Combine(Root, "data.lock");
 
     /// <summary>Accepts a missing folder, an empty folder, or a folder that already holds TeleVault data.</summary>
-    public static DataDirectory Open(string path)
+    public static DataDirectory Open(string path) => Open(path, allowCreate: true);
+
+    internal static DataDirectory OpenExisting(string path) => Open(path, allowCreate: false);
+
+    private static DataDirectory Open(string path, bool allowCreate)
     {
         if (!Path.IsPathFullyQualified(path))
             throw new ArgumentException("Give the data folder as a full path, for example D:\\TeleVault.");
@@ -44,6 +48,8 @@ public sealed class DataDirectory
         string config = Path.Combine(data.Root, ConfigFile);
         if (!File.Exists(config))
         {
+            if (!allowCreate)
+                throw new FileNotFoundException("This folder does not contain an initialized TeleVault archive.");
             if (Directory.Exists(data.Root) && Directory.EnumerateFileSystemEntries(data.Root).Any())
                 throw new IOException(
                     $"The data folder must be empty or already hold TeleVault data: {data.Root}");
@@ -61,9 +67,12 @@ public sealed class DataDirectory
         if (current.ArchiveId is not null)
             _ = new ArchiveIdentity(current.ArchiveId);
 
-        Directory.CreateDirectory(data.Database);
-        Directory.CreateDirectory(data.Logs);
-        Directory.CreateDirectory(data.Secrets);
+        if (allowCreate)
+        {
+            Directory.CreateDirectory(data.Database);
+            Directory.CreateDirectory(data.Logs);
+            Directory.CreateDirectory(data.Secrets);
+        }
         return data;
     }
 

@@ -1,6 +1,7 @@
 using TeleVault.Application;
 using TeleVault.Platform;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using TeleVault.Worker.Browser;
@@ -40,6 +41,8 @@ public sealed class LocalArchive
                 metadata.TrySaveTelegramRegistration, _protector, _files);
         });
         services.AddHostedService<MountGuard>();
+        services.AddSingleton(_ => new CaptureLiveness(TimeProvider.System));
+        services.AddSingleton(_ => new RecentMediaDownloads(TimeProvider.System));
         services.AddSingleton(provider =>
         {
             var mounted = provider.GetRequiredService<MountedArchive>();
@@ -57,34 +60,64 @@ public sealed class LocalArchive
                     return new WTelegramAccountClient(registration, SessionFor(owner), requireExistingSession, diagnostics);
                 },
                 owner => SessionFor(owner).DeleteRevokedSession(),
-                new ArchiveMediaDownloader(metadata, mounted.BinaryStore, diagnostics), diagnostics);
+                new ArchiveMediaDownloader(metadata, mounted.BinaryStore, diagnostics,
+                    provider.GetRequiredService<RecentMediaDownloads>()), diagnostics,
+                provider.GetRequiredService<CaptureLiveness>());
         });
         services.AddHostedService(provider => provider.GetRequiredService<TelegramAccounts>());
     }
 
-    public void RegisterBrowser(IServiceCollection services, string assetDirectory)
+    public void RegisterBrowser(IServiceCollection services, string assetDirectory, IArchiveDesktopShell? shell = null)
     {
         services.AddHostedService(provider => new BrowserReplayMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
+        services.AddSingleton(provider =>
+        {
+            var archive = provider.GetRequiredService<MountedArchive>();
+            return new PreparedChatExports(new ChatExportWriter(archive.Metadata,
+                originals: new OriginalOperations(archive.Metadata, archive.BinaryStore)), _data.Root);
+        });
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();
             var api = new TelegramOperations(archive.Metadata, provider.GetRequiredService<ProtectedTelegramRegistration>(),
                 provider.GetRequiredService<TelegramAccounts>());
             string version = typeof(ArchiveWorkerHost).Assembly.GetName().Version!.ToString(3);
-            var reader = new ReaderOperations(archive.Metadata, archive.BinaryStore, version, _data.Root);
+            var reader = new ReaderOperations(archive.Metadata, archive.BinaryStore, version, _data.Root,
+                captureLiveness: provider.GetRequiredService<CaptureLiveness>(),
+                mediaDownloads: provider.GetRequiredService<RecentMediaDownloads>());
             var work = new WorkOperations(archive.Metadata, archive.BinaryStore);
             var originals = new OriginalOperations(archive.Metadata, archive.BinaryStore);
+            var localFiles = shell is null ? null : new DesktopOriginals(originals, shell);
+            var repair = new OriginalRepairOperations(archive.Metadata, archive.BinaryStore);
+            var recovery = new DetailRecoveryOperations(archive.Metadata);
+            var exports = provider.GetRequiredService<PreparedChatExports>();
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
-                app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata));
+                app.MapLocalReaders(access, new LocalReaders(archive.Metadata, access, TimeProvider.System));
+                app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata),
+                    new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports));
                 app.MapArchiveWork(access, work);
-                app.MapArchiveReader(access, reader);
+                app.MapArchiveReader(access, reader, localFiles, repair, recovery);
+                app.MapArchiveChatExports(access, exports);
+                app.MapOwnMessagePreview(access, new OwnMessagePreviewOperations(archive.Metadata, archive.BinaryStore,
+                    provider.GetRequiredService<TelegramAccounts>(), provider.GetService<TimeProvider>() ?? TimeProvider.System));
+                app.MapOwnMessageCleanup(access, provider.GetRequiredService<TelegramAccounts>());
                 new ArchiveMediaEndpoint(originals, access).Map(app);
                 new BrowserEventStream(reader, access).Map(app);
-            }, archive.Metadata.ReadWorkspaceAccess, access => new LocalAdministrator(archive.Metadata, access, TimeProvider.System));
+            }, archive.Metadata.ReadWorkspaceAccess, access => new LocalAdministrator(archive.Metadata, access, TimeProvider.System),
+                () => ViewerOriginFor(archive.Metadata.Identity).Read());
         });
         services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());
     }
+
+    internal void EnableViewerInstallation(Action<X509Certificate2> trust)
+    {
+        if (_data.Read() is not { ArchiveReady: true, ArchiveId: { } id })
+            throw new InvalidOperationException("Start TeleVault once before setting up browser installation.");
+        ViewerOriginFor(new ArchiveIdentity(id)).Enroll(trust);
+    }
+
+    private ViewerOriginStore ViewerOriginFor(ArchiveIdentity identity) => new(_data.Secrets, identity, _protector, _files, TimeProvider.System);
 
     internal MountedArchive Open()
     {
@@ -119,6 +152,23 @@ public sealed class LocalArchive
         }
     }
 
+    internal MountedArchive OpenExisting()
+    {
+        var held = Acquire();
+        try
+        {
+            var config = _data.Read();
+            if (config.ArchiveId is null || !config.ArchiveReady)
+                throw new FileNotFoundException("This folder does not contain an initialized TeleVault archive.");
+            return new MountedArchive(held, OpenStorage(new(config.ArchiveId), create: false));
+        }
+        catch
+        {
+            held.Dispose();
+            throw;
+        }
+    }
+
     private MountedStorage OpenStorage(ArchiveIdentity identity, bool create)
     {
         var pins = _files.PinFolder(_data.Root, create: false);
@@ -127,6 +177,7 @@ public sealed class LocalArchive
             var metadata = _metadata.Open(_data.Database, identity, create);
             try
             {
+                new NativeExportRecovery(_data.Secrets, identity, _protector, _files).Recover();
                 bool initializeMedia = !metadata.IsMediaStoreInitialized();
                 var media = LocalMediaStore.Open(_data.Root, identity, create: initializeMedia, _files);
                 if (initializeMedia)

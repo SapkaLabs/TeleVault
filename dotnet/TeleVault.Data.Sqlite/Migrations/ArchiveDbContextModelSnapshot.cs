@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124153656_LocalAdministrator";
+    public override string LastMigrationId => "20261126130132_OwnMessageCleanup";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -55,6 +55,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("Id")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("LocalReaderName")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("PasswordHash")
                     .HasColumnType("TEXT");
 
@@ -63,6 +66,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("LocalReaderName")
+                    .IsUnique();
+
                 b.ToTable("ApplicationUser");
 
                 b.HasData(
@@ -70,6 +76,22 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     {
                         Id = 1L
                     });
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchiveErasureFile", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("StorageKey")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "AccountId", "StorageKey");
+
+                b.ToTable("ArchiveErasureFile");
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchiveJob", b =>
@@ -99,6 +121,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("Kind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("LastSuccessAt")
                     .HasColumnType("INTEGER");
 
                 b.Property<long?>("MediaId")
@@ -154,6 +179,256 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("ArchiveStore");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedForumTopic", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("BatchId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool?>("Closed")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("Emoji")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("IconColor")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool?>("Pinned")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Title")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Topic")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "BatchId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId", "Topic", "Id");
+
+                b.ToTable("ArchivedForumTopic");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPeerPhoto", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("ObservedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("SourcePhoto")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("Thumbnail")
+                    .HasColumnType("BLOB");
+
+                b.HasKey("WorkspaceId", "AccountId", "PeerId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId", "SourcePhoto", "Id");
+
+                b.ToTable("ArchivedPeerPhoto");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPeerProfile", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Bio")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("ObservedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Participants")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "PeerId", "Id");
+
+                b.ToTable("ArchivedPeerProfile");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPin", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("BatchId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Changed")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Pinned")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Pts")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("SourceId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "BatchId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId", "SourceId", "Id");
+
+                b.ToTable("ArchivedPin");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPollSnapshot", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PollId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("BatchId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Ordinal")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Detail")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "AccountId", "PollId", "BatchId", "Ordinal");
+
+                b.HasIndex("WorkspaceId", "AccountId", "BatchId");
+
+                b.ToTable("ArchivedPollSnapshot");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedReactionSnapshot", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("SourceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("BatchId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Ordinal")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Counts")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Earlier")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "PeerId", "SourceId", "BatchId", "Ordinal");
+
+                b.HasIndex("WorkspaceId", "AccountId", "BatchId");
+
+                b.ToTable("ArchivedReactionSnapshot");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedTranscript", b =>
+            {
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Body")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("Delivery")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Language")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("MediaId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("ObservedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("State")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "MediaId", "Delivery")
+                    .IsUnique();
+
+                b.HasIndex("WorkspaceId", "AccountId", "MediaId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "ObservedAt", "Id")
+                    .HasFilter("State = 1");
+
+                b.ToTable("ArchivedTranscript");
             });
 
         modelBuilder.Entity("TeleVault.Data.BackfillCursor", b =>
@@ -212,6 +487,11 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long?>("AccountId")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool>("AffectsAllChats")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
                 b.Property<long>("CommittedAt")
                     .HasColumnType("INTEGER");
 
@@ -225,6 +505,27 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "CommittedAt", "Id");
 
                 b.ToTable("BrowserNotification");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.BrowserNotificationChat", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("NotificationId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "NotificationId", "AccountId", "PeerId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId");
+
+                b.ToTable("BrowserNotificationChat");
             });
 
         modelBuilder.Entity("TeleVault.Data.BrowserStream", b =>
@@ -294,6 +595,8 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("WorkspaceId", "AccountId", "Receipt")
                     .IsUnique();
+
+                b.HasIndex("WorkspaceId", "AccountId", "ObservedAt", "Id");
 
                 b.ToTable("CaptureBatch");
             });
@@ -488,6 +791,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("SourceId")
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("TopicId")
+                    .HasColumnType("INTEGER");
+
                 b.HasKey("WorkspaceId", "AccountId", "MessageId");
 
                 b.HasIndex("WorkspaceId", "AccountId", "ObservationId");
@@ -496,7 +802,58 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("WorkspaceId", "AccountId", "PeerId", "SourceId");
 
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId", "TopicId", "SourceId");
+
                 b.ToTable("CurrentConversation");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.DetailRecoveryRun", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("JobId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("NextBefore")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "JobId");
+
+                b.ToTable("DetailRecoveryRun");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.DetailRecoveryTarget", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("JobId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("ObservationId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("CheckedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Detail")
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("Outcome")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "JobId", "ObservationId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "ObservationId", "Outcome");
+
+                b.ToTable("DetailRecoveryTarget");
             });
 
         modelBuilder.Entity("TeleVault.Data.JobAttempt", b =>
@@ -567,6 +924,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("BLOB");
 
+                b.Property<string>("DisplayAlt")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("JobId")
                     .HasColumnType("INTEGER");
 
@@ -583,6 +943,12 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("BLOB");
 
                 b.Property<long>("Reserved")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("VerifiedHeight")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("VerifiedWidth")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("WorkspaceId", "AccountId", "MediaId");
@@ -605,8 +971,17 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("Id")
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("DisplayKind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double?>("DurationSeconds")
+                    .HasColumnType("REAL");
+
                 b.Property<string>("FileName")
                     .HasColumnType("TEXT");
+
+                b.Property<int?>("Height")
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("Kind")
                     .HasColumnType("INTEGER");
@@ -632,7 +1007,16 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long?>("SourceId")
                     .HasColumnType("INTEGER");
 
+                b.Property<byte[]>("Thumbnail")
+                    .HasColumnType("BLOB");
+
+                b.Property<int?>("Width")
+                    .HasColumnType("INTEGER");
+
                 b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "Kind", "SourceId")
+                    .HasFilter("\"Kind\" = 4");
 
                 b.HasIndex("WorkspaceId", "AccountId", "ObservationId", "Position")
                     .IsUnique();
@@ -654,10 +1038,17 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("PeerId")
                     .HasColumnType("INTEGER");
 
+                b.Property<Guid?>("ReaderLink")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("SourceId")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "ReaderLink")
+                    .IsUnique()
+                    .HasFilter("\"ReaderLink\" IS NOT NULL");
 
                 b.HasIndex("WorkspaceId", "AccountId", "PeerId", "SourceId")
                     .IsUnique();
@@ -676,6 +1067,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("Id")
                     .HasColumnType("INTEGER");
 
+                b.Property<long?>("Album")
+                    .HasColumnType("INTEGER");
+
                 b.Property<long>("BatchId")
                     .HasColumnType("INTEGER");
 
@@ -685,10 +1079,25 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("Deleted")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("Detail")
+                    .HasColumnType("TEXT");
+
                 b.Property<int>("Disposition")
                     .HasColumnType("INTEGER");
 
                 b.Property<long?>("EditedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("ForwardKind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("ForwardPeer")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("ForwardPost")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Forwarded")
                     .HasColumnType("INTEGER");
 
                 b.Property<long>("MessageId")
@@ -700,8 +1109,20 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool?>("Outgoing")
                     .HasColumnType("INTEGER");
 
+                b.Property<long?>("PollId")
+                    .HasColumnType("INTEGER");
+
                 b.Property<int?>("Pts")
                     .HasColumnType("INTEGER");
+
+                b.Property<long?>("ReplyPeer")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("ReplyPeerKind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ReplyQuote")
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("ReplyTo")
                     .HasColumnType("INTEGER");
@@ -728,7 +1149,18 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("StreamKind")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("TextEntities")
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("TopicId")
+                    .HasColumnType("INTEGER");
+
                 b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PollId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "BatchId", "Id")
+                    .HasFilter("Deleted = 1 OR EditedAt IS NOT NULL");
 
                 b.HasIndex("WorkspaceId", "AccountId", "BatchId", "Ordinal")
                     .IsUnique();
@@ -769,6 +1201,37 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ObservationResolution");
             });
 
+        modelBuilder.Entity("TeleVault.Data.OwnMessageCleanupRow", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Chat")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("HoldsCapture")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Order")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "HoldsCapture");
+
+                b.ToTable("OwnMessageCleanupRow");
+            });
+
         modelBuilder.Entity("TeleVault.Data.Peer", b =>
             {
                 b.Property<long>("WorkspaceId")
@@ -800,6 +1263,21 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("SourceId")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool?>("TelegramArchived")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool?>("TelegramBroadcast")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool?>("TelegramForum")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("TelegramParticipants")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("TelegramUsername")
+                    .HasColumnType("TEXT");
+
                 b.HasKey("WorkspaceId", "AccountId", "Id");
 
                 b.HasIndex("SearchId")
@@ -811,6 +1289,68 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "AccountId", "Selected", "Id");
 
                 b.ToTable("Peer");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ReaderChangeSettings", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Period")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("SeenThrough")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "UserId");
+
+                b.HasIndex("WorkspaceId", "UserId");
+
+                b.ToTable("ReaderChangeSettings");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ReaderPersonalSettings", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Notifications")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("StatisticsMenuHidden")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
+                b.Property<int>("StatisticsRefreshMinutes")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(0);
+
+                b.Property<int>("Wallpaper")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("WallpaperImage")
+                    .HasColumnType("BLOB");
+
+                b.Property<string>("WallpaperMime")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "UserId");
+
+                b.ToTable("ReaderPersonalSettings");
             });
 
         modelBuilder.Entity("TeleVault.Data.ReaderSettings", b =>
@@ -868,6 +1408,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<long>("SourceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("TopicId")
                     .HasColumnType("INTEGER");
 
                 b.Property<long>("WorkspaceId")
@@ -996,6 +1539,95 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "UserId");
 
                 b.ToTable("TelegramAccountGrant");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramChatFolder", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Emoji")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Position")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.ToTable("TelegramChatFolder");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramChatFolderMember", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("FolderId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "FolderId", "PeerId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId");
+
+                b.ToTable("TelegramChatFolderMember");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramChatGrant", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "UserId", "AccountId", "PeerId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId");
+
+                b.ToTable("TelegramChatGrant");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramPeerAlias", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "Name", "PeerId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId");
+
+                b.ToTable("TelegramPeerAlias");
             });
 
         modelBuilder.Entity("TeleVault.Data.TelegramRegistration", b =>
@@ -1131,6 +1763,15 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("TeleVault.Data.ArchiveErasureFile", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("TeleVault.Data.ArchiveJob", b =>
             {
                 b.HasOne("TeleVault.Data.TelegramAccount", "Account")
@@ -1155,6 +1796,137 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Media");
 
                 b.Navigation("Peer");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedForumTopic", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.CaptureBatch", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "BatchId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPeerPhoto", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPeerProfile", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPin", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.CaptureBatch", "Batch")
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "BatchId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Batch");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedPollSnapshot", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.CaptureBatch", "Batch")
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "BatchId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Batch");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedReactionSnapshot", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.CaptureBatch", "Batch")
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "BatchId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Batch");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedTranscript", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.MediaRevision", "Media")
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "MediaId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Media");
             });
 
         modelBuilder.Entity("TeleVault.Data.BackfillCursor", b =>
@@ -1193,6 +1965,27 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("TeleVault.Data.BrowserNotificationChat", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.BrowserNotification", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "NotificationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("TeleVault.Data.BrowserStream", b =>
@@ -1344,6 +2137,46 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Observation");
             });
 
+        modelBuilder.Entity("TeleVault.Data.DetailRecoveryRun", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.ArchiveJob", "Job")
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "JobId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Job");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.DetailRecoveryTarget", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.DetailRecoveryRun", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "JobId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.MessageObservationRow", "Observation")
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "ObservationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Observation");
+            });
+
         modelBuilder.Entity("TeleVault.Data.JobAttempt", b =>
             {
                 b.HasOne("TeleVault.Data.TelegramAccount", null)
@@ -1466,11 +2299,50 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("TeleVault.Data.OwnMessageCleanupRow", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("TeleVault.Data.Peer", b =>
             {
                 b.HasOne("TeleVault.Data.TelegramAccount", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ReaderChangeSettings", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ReaderPersonalSettings", b =>
+            {
+                b.HasOne("TeleVault.Data.Workspace", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "UserId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
@@ -1575,6 +2447,66 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.WorkspaceMembership", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramChatFolder", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramChatFolderMember", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.TelegramChatFolder", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "FolderId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramChatGrant", b =>
+            {
+                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.TelegramPeerAlias", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

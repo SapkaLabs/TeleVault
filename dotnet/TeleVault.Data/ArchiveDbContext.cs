@@ -39,7 +39,9 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
     {
         foreach (var entry in ChangeTracker.Entries())
             if (entry.State is EntityState.Modified or EntityState.Deleted &&
-                entry.Entity is MessageObservationRow or ObservationResolution or MediaRevision or SecurityAuditEvent)
+                entry.Entity is MessageObservationRow or ObservationResolution or MediaRevision or SecurityAuditEvent or
+                    ArchivedPollSnapshot or ArchivedReactionSnapshot or ArchivedTranscript or ArchivedPin or ArchivedForumTopic or
+                    ArchivedPeerProfile or ArchivedPeerPhoto)
                 throw new InvalidOperationException("Captured history and audit evidence are append-only.");
 
         return base.SaveChanges(acceptAllChangesOnSuccess);
@@ -87,6 +89,7 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<ArchiveStore>().HasKey(row => row.Id);
         model.Entity<Workspace>().HasData(new Workspace { Id = LocalWorkspace });
         model.Entity<ApplicationUser>().HasData(new ApplicationUser { Id = LocalUser });
+        model.Entity<ApplicationUser>().HasIndex(row => row.LocalReaderName).IsUnique();
         model.Entity<WorkspaceMembership>(b =>
         {
             b.HasKey(row => new { row.WorkspaceId, row.UserId });
@@ -102,7 +105,19 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             b.HasIndex(row => new { row.WorkspaceId, row.SortName, row.AccountId });
         });
         Scoped<TelegramAccountGrant>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.UserId });
+        Scoped<ArchiveErasureFile>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.StorageKey });
+        Scoped<OwnMessageCleanupRow>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        model.Entity<OwnMessageCleanupRow>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.HoldsCapture });
         model.Entity<TelegramAccountGrant>().HasOne<WorkspaceMembership>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.UserId });
+        model.Entity<TelegramChatGrant>(grant =>
+        {
+            grant.HasKey(row => new { row.WorkspaceId, row.UserId, row.AccountId, row.PeerId });
+            grant.HasOne<WorkspaceMembership>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.UserId });
+            grant.HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        });
+        Scoped<ReaderChangeSettings>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.UserId });
+        model.Entity<ReaderChangeSettings>().HasOne<WorkspaceMembership>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.UserId });
         WorkspaceRow<SecurityAuditEvent>(model).HasKey(row => new { row.WorkspaceId, row.Id });
         model.Entity<SecurityAuditEvent>().HasOne<WorkspaceMembership>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.ActorId });
         model.Entity<SecurityAuditEvent>().HasOne<TelegramAccount>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId });
@@ -130,6 +145,14 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<Peer>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Kind, row.SourceId }).IsUnique();
         model.Entity<Peer>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Selected, row.Id });
         model.Entity<Peer>().HasIndex(row => row.SearchId).IsUnique(); // FTS5 rowid
+        Scoped<TelegramPeerAlias>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Name, row.PeerId });
+        model.Entity<TelegramPeerAlias>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        Scoped<TelegramChatFolder>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        Scoped<TelegramChatFolderMember>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.FolderId, row.PeerId });
+        model.Entity<TelegramChatFolderMember>().HasOne<TelegramChatFolder>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.FolderId });
+        model.Entity<TelegramChatFolderMember>().HasOne<Peer>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
         Scoped<ChatMigration>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PredecessorId });
         model.Entity<ChatMigration>().HasOne(row => row.Predecessor).WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PredecessorId });
         model.Entity<ChatMigration>().HasOne(row => row.Successor).WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.SuccessorId });
@@ -148,14 +171,40 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         Scoped<Message>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
         model.Entity<Message>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
         model.Entity<Message>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SourceId }).IsUnique();
+        model.Entity<Message>().HasIndex(row => new { row.WorkspaceId, row.ReaderLink }).IsUnique().HasFilter("\"ReaderLink\" IS NOT NULL");
         Scoped<CaptureBatch>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
         model.Entity<CaptureBatch>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Delivery }).IsUnique();
         model.Entity<CaptureBatch>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Receipt }).IsUnique();
+        model.Entity<CaptureBatch>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.ObservedAt, row.Id });
         Scoped<CaptureInputRow>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId, row.Ordinal });
         model.Entity<CaptureInputRow>().HasOne<CaptureBatch>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId });
         model.Entity<CaptureInputRow>().HasOne<MessageObservationRow>().WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.RepeatedObservationId });
         Scoped<MessageObservationRow>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        model.Entity<MessageObservationRow>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PollId });
+        model.Entity<MessageObservationRow>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.BatchId, row.Id })
+            .HasFilter("Deleted = 1 OR EditedAt IS NOT NULL");
+        Scoped<ArchivedPollSnapshot>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PollId, row.BatchId, row.Ordinal });
+        model.Entity<ArchivedPollSnapshot>().HasOne(row => row.Batch).WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId });
+        Scoped<ArchivedReactionSnapshot>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SourceId, row.BatchId, row.Ordinal });
+        model.Entity<ArchivedReactionSnapshot>().HasOne<Peer>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        model.Entity<ArchivedReactionSnapshot>().HasOne(row => row.Batch).WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId });
+        Scoped<ArchivedPin>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        model.Entity<ArchivedPin>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SourceId, row.Id });
+        model.Entity<ArchivedPin>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        model.Entity<ArchivedPin>().HasOne(row => row.Batch).WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId });
+        Scoped<ArchivedForumTopic>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        model.Entity<ArchivedForumTopic>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.Topic, row.Id });
+        model.Entity<ArchivedForumTopic>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        model.Entity<ArchivedForumTopic>().HasOne<CaptureBatch>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId });
+        Scoped<ArchivedPeerProfile>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.Id });
+        model.Entity<ArchivedPeerProfile>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        Scoped<ArchivedPeerPhoto>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.Id });
+        model.Entity<ArchivedPeerPhoto>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        model.Entity<ArchivedPeerPhoto>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SourcePhoto, row.Id });
         model.Entity<MessageObservationRow>().HasOne(row => row.Message).WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MessageId });
         model.Entity<MessageObservationRow>().HasOne(row => row.Batch).WithMany()
@@ -175,6 +224,7 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.ObservationId });
         model.Entity<CurrentConversation>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
         model.Entity<CurrentConversation>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SourceId });
+        model.Entity<CurrentConversation>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.TopicId, row.SourceId });
         model.Entity<CurrentConversation>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SentAt });
         Scoped<SearchDocument>(model).HasKey(row => row.Id);
         model.Entity<SearchDocument>().HasOne<Message>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MessageId });
@@ -187,6 +237,15 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<MediaRevision>().HasOne(row => row.Observation).WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.ObservationId });
         model.Entity<MediaRevision>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.ObservationId, row.Position }).IsUnique();
+        model.Entity<MediaRevision>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Kind, row.SourceId })
+            .HasFilter("\"Kind\" = 4");
+        Scoped<ArchivedTranscript>(model).HasKey(row => row.Id);
+        model.Entity<ArchivedTranscript>().HasOne(row => row.Media).WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
+        model.Entity<ArchivedTranscript>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.MediaId, row.Id });
+        model.Entity<ArchivedTranscript>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.MediaId, row.Delivery }).IsUnique();
+        model.Entity<ArchivedTranscript>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        model.Entity<ArchivedTranscript>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.ObservedAt, row.Id }).HasFilter("State = 1");
         Scoped<Blob>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
         model.Entity<Blob>().HasIndex(row => row.StorageKey).IsUnique();
         Scoped<MediaAcquisition>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
@@ -211,6 +270,15 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         Scoped<BackfillCursor>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.JobId });
         model.Entity<BackfillCursor>().HasOne<ArchiveJob>().WithOne(row => row.Cursor)
             .HasForeignKey<BackfillCursor>(row => new { row.WorkspaceId, row.AccountId, row.JobId });
+        Scoped<DetailRecoveryRun>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.JobId });
+        model.Entity<DetailRecoveryRun>().HasOne(row => row.Job).WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.JobId });
+        Scoped<DetailRecoveryTarget>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.JobId, row.ObservationId });
+        model.Entity<DetailRecoveryTarget>().HasOne<DetailRecoveryRun>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.JobId });
+        model.Entity<DetailRecoveryTarget>().HasOne(row => row.Observation).WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.ObservationId });
+        model.Entity<DetailRecoveryTarget>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.ObservationId, row.Outcome });
         Scoped<JobAttempt>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.JobId, row.Id });
         model.Entity<JobAttempt>().HasOne<ArchiveJob>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.JobId });
         model.Entity<JobAttempt>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.JobId }).IsUnique().HasFilter("\"Result\" IS NULL");
@@ -221,7 +289,15 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         WorkspaceRow<BrowserNotification>(model).HasKey(row => new { row.WorkspaceId, row.Id });
         model.Entity<BrowserNotification>().HasOne<TelegramAccount>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId });
         model.Entity<BrowserNotification>().HasIndex(row => new { row.WorkspaceId, row.CommittedAt, row.Id });
+        model.Entity<BrowserNotification>().Property(row => row.AffectsAllChats).HasDefaultValue(false);
+        var browserChats = Scoped<BrowserNotificationChat>(model);
+        browserChats.HasKey(row => new { row.WorkspaceId, row.NotificationId, row.AccountId, row.PeerId });
+        browserChats.HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
         WorkspaceRow<ReaderSettings>(model).HasKey(row => new { row.WorkspaceId, row.UserId });
+        WorkspaceRow<ReaderPersonalSettings>(model).HasKey(row => new { row.WorkspaceId, row.UserId });
+        model.Entity<ReaderPersonalSettings>().Property(row => row.StatisticsMenuHidden).HasDefaultValue(false);
+        model.Entity<ReaderPersonalSettings>().Property(row => row.StatisticsRefreshMinutes).HasDefaultValue(0);
+        model.Entity<ReaderPersonalSettings>().HasOne<WorkspaceMembership>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.UserId });
         model.Entity<ReaderSettings>().HasOne<WorkspaceMembership>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.UserId });
         model.Entity<ReaderSettings>().HasOne<TelegramAccount>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId });
         model.Entity<ReaderSettings>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
@@ -234,6 +310,10 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             foreach (var property in entity.FindPrimaryKey()!.Properties)
                 property.ValueGenerated = ValueGenerated.Never;
         }
+
+        // Chat scopes are part of the bounded replay log and expire with their notification.
+        browserChats.HasOne<BrowserNotification>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.NotificationId }).OnDelete(DeleteBehavior.Cascade);
     }
 
     private static EntityTypeBuilder<T> Scoped<T>(ModelBuilder model) where T : class, IAccountRow

@@ -6,7 +6,7 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Telegram;
 
-internal sealed class TelegramLiveCapture(ICaptureArchive archive, WorkerDiagnostics? diagnostics = null)
+internal sealed class TelegramLiveCapture(ICaptureArchive archive, WorkerDiagnostics? diagnostics = null, CaptureLiveness? liveness = null)
 {
     internal async Task ReceiveAsync(Principal principal, LiveCaptureAuthority authority, ITelegramLiveSource source, Guid operation = default)
     {
@@ -18,14 +18,21 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive, WorkerDiagnos
             ValidatePosition(initial);
             var initialized = new EligibleCheckpoint((checkpoint with { Common = initial }).Write(), resume.ProtectedPeers);
             Commit(principal, new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), initialized, [], CaptureCoverage.Unverified), operation);
+            liveness?.Record(authority);
             return;
         }
 
         var difference = await source.ReadCommonDifferenceAsync(checkpoint.Common);
         if (resume.Receiving && difference.Eligible == checkpoint.Common && difference.Inputs.IsEmpty && difference.Coverage is null)
+        {
+            liveness?.Record(authority);
             return;
+        }
         if (difference.Eligible is null && difference.RecoveryFloor is null && checkpoint.CommonHole)
+        {
+            liveness?.Record(authority);
             return;
+        }
 
         var position = difference.Eligible ?? checkpoint.Common;
         if (difference.RecoveryFloor is { } floor)
@@ -43,6 +50,7 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive, WorkerDiagnos
         };
         var proposed = new EligibleCheckpoint(next.Write(), resume.ProtectedPeers);
         Commit(principal, new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, difference.Inputs, difference.Coverage), operation);
+        liveness?.Record(authority);
     }
 
     internal async Task ReceiveChannelAsync(Principal principal, LiveCaptureAuthority authority, ITelegramLiveSource source, TelegramPeer channel,
@@ -57,7 +65,11 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive, WorkerDiagnos
         var page = recovered.Page;
         if (resume.Receiving && saved == page.Eligible && page.Inputs.IsEmpty && page.Coverage is null &&
             recovered.ProtectedPeers.AsSpan().SequenceEqual(resume.ProtectedPeers.AsSpan()))
+        {
+            if (saved.HasValue)
+                liveness?.Record(authority);
             return;
+        }
         if (page.Eligible is null && page.RecoveryFloor is null && checkpoint.ChannelHoles.Contains(channel.Id))
             return;
 
@@ -68,6 +80,8 @@ internal sealed class TelegramLiveCapture(ICaptureArchive archive, WorkerDiagnos
             next = next with { ChannelHoles = checkpoint.ChannelHoles.Add(channel.Id) };
         var proposed = new EligibleCheckpoint(next.Write(), recovered.ProtectedPeers);
         Commit(principal, new LiveCaptureBatch(authority, resume.Receipt, Guid.NewGuid(), proposed, page.Inputs, page.Coverage), operation);
+        if (page.Eligible.HasValue || page.RecoveryFloor.HasValue || !page.Inputs.IsEmpty)
+            liveness?.Record(authority);
     }
 
     private void Commit(Principal principal, LiveCaptureBatch batch, Guid operation)

@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -12,7 +13,8 @@ using TeleVault.Contracts;
 namespace TeleVault.Worker.Browser;
 
 internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerBrowserAccess> mapArchiveEndpoints,
-    Func<long, long, WorkspaceAccess?> resolveMembership, Func<OwnerBrowserAccess, LocalAdministrator> createAdministrator) : IHostedService
+    Func<long, long, WorkspaceAccess?> resolveMembership, Func<OwnerBrowserAccess, LocalAdministrator> createAdministrator,
+    Func<StableViewerOrigin?> openStableOrigin) : IHostedService
 {
     private Run? _running;
 
@@ -21,11 +23,13 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        var loopback = new OwnerLoopback();
+        var stable = openStableOrigin();
+        OwnerLoopback? reserved = null;
         var access = new OwnerBrowserAccess(workspace: 1, TimeProvider.System, resolveMembership);
         WebApplication? app = null;
         try
         {
+            var loopback = reserved = new OwnerLoopback(stable);
             var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
             {
                 Args = [],
@@ -40,9 +44,15 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
                 options.Limits.MaxRequestBodySize = BrowserAccessEndpoints.BodyLimit;
                 options.Limits.MaxConcurrentConnections = 64;
                 options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(5);
-                options.Listen(IPAddress.Loopback, loopback.Port, endpoint => endpoint.Protocols = HttpProtocols.Http1);
-                options.Listen(IPAddress.IPv6Loopback, loopback.Port, endpoint => endpoint.Protocols = HttpProtocols.Http1);
+                options.Listen(IPAddress.Loopback, loopback.Port, ConfigureEndpoint);
+                options.Listen(IPAddress.IPv6Loopback, loopback.Port, ConfigureEndpoint);
             });
+            void ConfigureEndpoint(ListenOptions endpoint)
+            {
+                endpoint.Protocols = HttpProtocols.Http1;
+                if (stable is not null)
+                    endpoint.UseHttps(new HttpsConnectionAdapterOptions { ServerCertificate = stable.Certificate });
+            }
             builder.Services.ConfigureHttpJsonOptions(options =>
             {
                 var serialization = options.SerializerOptions;
@@ -61,14 +71,21 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
             app.MapBrowserAccess(access, administrator, loopback, assets);
             mapArchiveEndpoints(app, access);
             await app.StartAsync(cancellationToken).ConfigureAwait(false);
-            Volatile.Write(ref _running, new Run(app, loopback, access, administrator));
+            Volatile.Write(ref _running, new Run(app, loopback, access, administrator, stable));
         }
         catch
         {
             access.Close();
-            loopback.Dispose();
-            if (app is not null)
-                await app.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                if (app is not null)
+                    await app.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                reserved?.Dispose();
+                stable?.Dispose();
+            }
             throw;
         }
     }
@@ -83,9 +100,14 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
         finally
         {
             try { await active.App.DisposeAsync().ConfigureAwait(false); }
-            finally { active.Loopback.Dispose(); }
+            finally
+            {
+                active.Loopback.Dispose();
+                active.Stable?.Dispose();
+            }
         }
     }
 
-    private sealed record Run(WebApplication App, OwnerLoopback Loopback, OwnerBrowserAccess Access, LocalAdministrator Administrator);
+    private sealed record Run(WebApplication App, OwnerLoopback Loopback, OwnerBrowserAccess Access, LocalAdministrator Administrator,
+        StableViewerOrigin? Stable);
 }

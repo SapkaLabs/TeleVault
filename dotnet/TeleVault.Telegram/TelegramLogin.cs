@@ -37,4 +37,5 @@ internal interface ITelegramAccountClient : IAsyncDisposable
     Task<TelegramLoginReply> VerifyAsync();
     Task<TelegramLoginReply> RevokeAsync(bool unconfirmedLogin);
     Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish);
+    IReadOnlyList<DiscoveredTelegramFolder>? DiscoveredFolders => null;
 }

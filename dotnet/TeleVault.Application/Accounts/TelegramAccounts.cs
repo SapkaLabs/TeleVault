@@ -23,16 +23,21 @@ internal abstract record TelegramLoginAction
 }
 
 /// <summary>Owns account commands and one client per authorization generation for the mounted archive.</summary>
-internal sealed class TelegramAccounts(IArchiveMetadata archive,
+internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
     Func<TelegramSessionOwner, bool, ITelegramAccountClient> mount,
     Action<TelegramSessionOwner>? deleteRevokedSession = null, ArchiveMediaDownloader? media = null,
-    WorkerDiagnostics? diagnostics = null) : IHostedService
+    WorkerDiagnostics? diagnostics = null, CaptureLiveness? liveness = null) : IHostedService
 {
     private readonly Lock _state = new();
     private readonly Dictionary<AccountArchive, AccountRuntime> _accounts = [];
     private readonly CancellationTokenSource _captureStop = new();
-    private readonly TelegramLiveCapture _capture = new(archive, diagnostics);
+    private readonly SemaphoreSlim _captureWake = new(0, 1);
+    private readonly SemaphoreSlim _mediaSlots = new(MediaTransferLimits.ConcurrentFiles, MediaTransferLimits.ConcurrentFiles);
+    private readonly TelegramLiveCapture _capture = new(archive, diagnostics, liveness);
+    private readonly DetailRecoveryOperations _details = new(archive);
     private static readonly TimeSpan ReconciliationInterval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan CapturePollInterval = TimeSpan.FromSeconds(1);
+    private const int ForegroundTurnLimit = 4;
     private Task? _captureLoop;
     private bool _stopping;
     private int _nextBulkAccount;
@@ -185,7 +190,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
                 try
                 {
                     bool saved = AccessAdmission.InAccount(principal, account.Scope,
-                        () => archive.TryPublishTelegramDiscovery(authority, chats), WorkspaceRole.Operator);
+                        () => archive.TryPublishTelegramDiscovery(authority, chats, client.DiscoveredFolders), WorkspaceRole.Operator);
                     if (saved)
                         published = chats.Count;
                     return saved;
@@ -224,6 +229,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
             foreach (long workspace in archive.ReadTelegramWorkspaces())
             foreach (var account in archive.ReadTelegramSetup(workspace).Accounts)
             {
+                RecoverCleanup(account.Scope);
                 archive.RecoverBulkWork(account.Scope);
                 var record = account.Authorization;
                 switch (record.Phase)
@@ -265,24 +271,29 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
         }
         finally
         {
-            _captureStop.Dispose();
-            await Task.WhenAll(runtimes.Select(item => StopAccountAsync(item.Key, item.Value)));
+            try { await Task.WhenAll(runtimes.Select(item => StopAccountAsync(item.Key, item.Value))); }
+            finally { _captureStop.Dispose(); }
         }
     }
 
     private async Task RunCaptureAsync(CancellationToken stopping)
     {
-        using var cadence = new PeriodicTimer(TimeSpan.FromSeconds(1));
         try
         {
-            while (await cadence.WaitForNextTickAsync(stopping))
+            long lastMaintenance = Stopwatch.GetTimestamp();
+            bool maintenance = true;
+            while (!stopping.IsCancellationRequested)
             {
                 lock (_state)
                 {
                     if (_stopping)
                         return;
-                    ScheduleCaptureTurns();
+                    ScheduleCaptureTurns(maintenance);
                 }
+                if (maintenance)
+                    lastMaintenance = Stopwatch.GetTimestamp();
+                await _captureWake.WaitAsync(CapturePollInterval, stopping);
+                maintenance = Stopwatch.GetElapsedTime(lastMaintenance) >= CapturePollInterval;
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -290,7 +301,7 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
         }
     }
 
-    private void ScheduleCaptureTurns()
+    private void ScheduleCaptureTurns(bool maintenance)
     {
         var accounts = _accounts.ToArray();
         int bulkSlots = 2 - accounts.Count(item => item.Value.Bulk is { IsCompleted: false });
@@ -299,6 +310,8 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
         {
             int index = (first + offset) % accounts.Length;
             var (scope, runtime) = accounts[index];
+            if (maintenance)
+                MaintainCleanup(scope, runtime);
             if (runtime.LiveRetryAt > DateTimeOffset.UtcNow ||
                 runtime.Client is not ITelegramLiveSource source ||
                 archive.ReadTelegramLivePlan(scope) is not { } plan || !plan.HasSelection && !plan.PolicyPending)
@@ -313,10 +326,24 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
             if (bulkSlots <= 0 || !plan.HasSelection || runtime.Bulk is { IsCompleted: false } || runtime.Client is not { } client)
                 continue;
 
-            runtime.Bulk = Task.Run(() => RunBulkTurnAsync(plan.Authority, client, runtime));
+            var turn = Task.Run(() => RunBulkTurnAsync(plan.Authority, client, runtime));
+            runtime.Bulk = turn;
+            _ = turn.ContinueWith(completed =>
+            {
+                if (completed.Result)
+                    WakeCapture();
+            }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion |
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             bulkSlots--;
             _nextBulkAccount = index + 1;
         }
+    }
+
+    private void WakeCapture()
+    {
+        lock (_state)
+            if (!_stopping && _captureWake.CurrentCount == 0)
+                _captureWake.Release();
     }
 
     private async Task<bool> ReceiveLiveAsync(TelegramLivePlan plan, ITelegramLiveSource source, AccountRuntime runtime)
@@ -337,6 +364,8 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
                 await _capture.ReceiveAsync(principal, plan.Authority, source, operation);
             if (plan.PolicyPending)
                 archive.TryApplyTelegramPolicy(plan.Authority);
+            if (plan.HasSelection && !plan.PolicyPending && source is ITelegramFolderSource folders)
+                await RefreshFoldersAsync(plan.Authority, folders, runtime);
             if (plan.HasSelection && runtime.NextReconciliationAt <= DateTimeOffset.UtcNow)
             {
                 archive.ScheduleTelegramReconciliation(plan.Authority);
@@ -380,25 +409,43 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
         return true;
     }
 
-    private async Task RunBulkTurnAsync(LiveCaptureAuthority authority, ITelegramAccountClient client, AccountRuntime runtime)
+    private async Task RefreshFoldersAsync(LiveCaptureAuthority authority, ITelegramFolderSource source, AccountRuntime runtime)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now < runtime.NextFolderAttempt)
+            return;
+        try
+        {
+            await source.RefreshFoldersAsync(now, page => archive.TryPublishTelegramFolders(authority, page));
+        }
+        catch (TelegramCaptureUnavailableException failure) when (failure.FloodWait)
+        {
+            DelayCapture(runtime, failure.RetryAt);
+        }
+        catch (Exception error) when (error is TelegramCaptureUnavailableException or InvalidDataException or DbException or TimeoutException)
+        {
+            runtime.NextFolderAttempt = error is TelegramCaptureUnavailableException unavailable ? unavailable.RetryAt : now.AddSeconds(10);
+        }
+    }
+
+    private async Task<bool> RunBulkTurnAsync(LiveCaptureAuthority authority, ITelegramAccountClient client, AccountRuntime runtime)
     {
         var principal = AccessAdmission.ResolveRuntime(authority);
         try
         {
-            bool historyTurn = runtime.ForegroundTurns == 4;
-            var history = client as ITelegramHistorySource;
-            if (historyTurn && history is not null && await ReceiveHistoryAsync(principal, authority, history, runtime))
+            if (!CanRunBulk(runtime))
+                return false;
+            if (client is ITelegramDetailSource details && await _details.ReceiveAsync(principal, authority, details))
+                return true;
+            if (media is not null && client is ITelegramOriginalSource originals &&
+                await RunMediaTurnsAsync(media, principal, authority, client, originals, runtime))
+                return true;
+            if (client is ITelegramHistorySource history && CanRunBulk(runtime) &&
+                await ReceiveHistoryAsync(principal, authority, history, runtime))
             {
                 runtime.ForegroundTurns = 0;
-                return;
+                return true;
             }
-            if (media is not null && client is ITelegramOriginalSource originals && await media.DownloadAsync(principal, authority, originals))
-            {
-                runtime.ForegroundTurns = Math.Min(runtime.ForegroundTurns + 1, 4);
-                return;
-            }
-            if (!historyTurn && history is not null && await ReceiveHistoryAsync(principal, authority, history, runtime))
-                runtime.ForegroundTurns = 0;
         }
         catch (TelegramSourceAuthorizationLostException)
         {
@@ -414,6 +461,74 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
             DelayCapture(runtime, DateTimeOffset.UtcNow.AddSeconds(10));
             archive.MarkTelegramCaptureInterrupted(authority);
         }
+        return false;
+    }
+
+    private async Task<bool> RunMediaTurnsAsync(ArchiveMediaDownloader downloader, Principal principal,
+        LiveCaptureAuthority authority, ITelegramAccountClient client, ITelegramOriginalSource source, AccountRuntime runtime)
+    {
+        var active = new List<Task<bool>>(MediaTransferLimits.ConcurrentFiles);
+        bool progressed = false;
+        try
+        {
+            FillSlots();
+            while (active.Count > 0)
+            {
+                var turn = await Task.WhenAny(active);
+                active.Remove(turn);
+                if (!await turn)
+                    continue;
+                progressed = true;
+                runtime.ForegroundTurns = Math.Min(runtime.ForegroundTurns + 1, ForegroundTurnLimit);
+                if (!CanRunBulk(runtime))
+                    continue;
+                if (runtime.ForegroundTurns == ForegroundTurnLimit)
+                {
+                    runtime.ForegroundTurns = 0;
+                    if (client is ITelegramDetailSource details)
+                        await _details.ReceiveAsync(principal, authority, details);
+                    if (client is ITelegramHistorySource history && CanRunBulk(runtime))
+                        await ReceiveHistoryAsync(principal, authority, history, runtime);
+                }
+                FillSlots();
+            }
+        }
+        finally
+        {
+            await Task.WhenAll(active);
+        }
+        return progressed;
+
+        void FillSlots()
+        {
+            while (active.Count < MediaTransferLimits.ConcurrentFiles && CanRunBulk(runtime) && _mediaSlots.Wait(0))
+                active.Add(RunMediaTurnAsync(downloader, principal, authority, source, runtime));
+        }
+    }
+
+    private async Task<bool> RunMediaTurnAsync(ArchiveMediaDownloader downloader, Principal principal,
+        LiveCaptureAuthority authority, ITelegramOriginalSource source, AccountRuntime runtime)
+    {
+        try
+        {
+            return CanRunBulk(runtime) && await downloader.DownloadAsync(principal, authority, source);
+        }
+        catch (TelegramCaptureUnavailableException failure) when (failure.FloodWait)
+        {
+            DelayCapture(runtime, failure.RetryAt);
+            archive.MarkTelegramCaptureInterrupted(authority);
+            return false;
+        }
+        finally
+        {
+            _mediaSlots.Release();
+        }
+    }
+
+    private bool CanRunBulk(AccountRuntime runtime)
+    {
+        lock (_state)
+            return !_stopping && runtime.LiveRetryAt <= DateTimeOffset.UtcNow;
     }
 
     private void DelayCapture(AccountRuntime runtime, DateTimeOffset retryAt)
@@ -511,11 +626,29 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
         try
         {
             try { archive.SuspendBulkWork(scope); }
-            finally { await Task.WhenAll(DrainCommandAsync(runtime.Pending), DrainCommandAsync(runtime.Bulk)); }
+            catch (Exception error)
+            {
+                diagnostics?.TeardownFailed(DiagnosticPhase.SuspendBulkWork, error);
+                throw;
+            }
+            finally
+            {
+                try { await Task.WhenAll(DrainCommandAsync(runtime.Pending), DrainCommandAsync(runtime.Bulk)); }
+                catch (Exception error)
+                {
+                    diagnostics?.TeardownFailed(DiagnosticPhase.DrainAccountWork, error);
+                    throw;
+                }
+            }
         }
         finally
         {
-            await runtime.RetireAsync();
+            try { await runtime.RetireAsync(); }
+            catch (Exception error)
+            {
+                diagnostics?.TeardownFailed(DiagnosticPhase.DisposeTelegramClient, error);
+                throw;
+            }
         }
     }
 
@@ -729,10 +862,13 @@ internal sealed class TelegramAccounts(IArchiveMetadata archive,
     {
         internal ITelegramAccountClient? Client { get; set; }
         internal Task? Pending { get; set; }
+        internal Task? OwnMessagePreview { get; set; }
+        internal OwnMessageCleanup? CleanupRecovery { get; set; }
         internal Task? Bulk { get; set; }
         internal string? Phone { get; set; }
         internal DateTimeOffset LiveRetryAt { get; set; }
         internal DateTimeOffset NextLiveTurn { get; set; }
+        internal DateTimeOffset NextFolderAttempt { get; set; }
         internal DateTimeOffset NextReconciliationAt { get; set; } = DateTimeOffset.UtcNow.Add(ReconciliationInterval);
         internal int NextLiveStream { get; set; }
         internal int ForegroundTurns { get; set; }

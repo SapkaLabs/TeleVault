@@ -20,6 +20,6 @@ internal enum ReplayRejection { Malformed, Foreign, Expired, Future, SlowReader 
 
 internal abstract record ArchiveReplay
 {
-    internal sealed record Available(ImmutableArray<ArchiveNotification> Events) : ArchiveReplay;
+    internal sealed record Available(ImmutableArray<ArchiveNotification> Events, ArchiveCursor Through) : ArchiveReplay;
     internal sealed record Rejected(ReplayRejection Reason) : ArchiveReplay;
 }

@@ -61,6 +61,12 @@ internal sealed class DiagnosticFileWriter : IDisposable
             properties.Add(Text("discoveryProblem", problem.ToString()));
         if (entry.RpcCode is { } rpcCode)
             properties.Add(Number("rpcCode", rpcCode));
+        if (entry.RpcReason is { } rpcReason)
+            properties.Add(Text("rpcReason", rpcReason.ToString()));
+        if (entry.Phase is { } phase)
+            properties.Add(Text("phase", phase.ToString()));
+        if (entry.ExceptionKind is { } exceptionKind)
+            properties.Add(Text("exceptionKind", exceptionKind.ToString()));
         if (entry.RetryAfterSeconds is { } retryAfterSeconds)
             properties.Add(Number("retryAfterSeconds", retryAfterSeconds));
         if (entry.ReplyShape is { } shape)

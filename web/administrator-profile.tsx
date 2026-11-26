@@ -24,7 +24,7 @@ export function AdministratorProfile({ grant, lock }: { grant: BrowserGrant; loc
     } finally { setBusy(false); }
   }
   return <section className="account-settings reader-options">
-    <h1>Administrator profile</h1>
+    <h1 tabIndex={-1} data-page-heading>Administrator profile</h1>
     {codes.length ? <RecoveryCodes codes={codes} dismiss={() => setCodes([])} /> : <>
       <p>Replacing the recovery codes immediately invalidates the previous set.</p>
       <button className="quiet" disabled={busy} onClick={rotate}>Replace recovery codes</button>

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TeleVault.Worker.Storage;
 
@@ -53,13 +54,13 @@ internal sealed partial class ArchiveOperations
             if ((resume?.Receipt.Value ?? 0) != batch.PreviousReceipt)
                 return CaptureCommit.Fenced;
 
-            long now = Now;
+            long now = CaptureTime;
             var record = RecordBatch(db, batch.Authority, delivery, receipt, now, ReaderProvenance.Live, batch.Inputs);
             var coverage = batch.Coverage ?? (record.Ambiguous ? CaptureCoverage.Ambiguous : null);
             if (coverage is { } reason)
                 RecordCoverage(db, scope, record.Id, reason, now);
             if (record.Changed || coverage.HasValue || resume?.Connection != CaptureConnection.Receiving)
-                Notify(db, scope, ArchiveResource.Archive);
+                Notify(db, scope, ArchiveResource.Archive, record.ChangedChats);
 
             resume ??= NewCheckpoint(db, scope);
             resume.Receipt = receipt;
@@ -121,8 +122,10 @@ internal sealed partial class ArchiveOperations
     private static SourceCheckpoint NewCheckpoint(ArchiveDbContext db, AccountArchive scope) => db.Add(
         new SourceCheckpoint { WorkspaceId = new(scope.WorkspaceId), AccountId = new(scope.AccountId) }).Entity;
 
-    private static (CaptureBatchId Id, bool Changed, bool Ambiguous) RecordBatch(ArchiveDbContext db, LiveCaptureAuthority authority,
-        CaptureDeliveryId delivery, CaptureReceipt? receipt, long now, ReaderProvenance origin, ImmutableArray<CaptureInput> inputs)
+    private static (CaptureBatchId Id, bool Changed, bool Ambiguous, HashSet<PeerId> ChangedChats) RecordBatch(
+        ArchiveDbContext db, LiveCaptureAuthority authority,
+        CaptureDeliveryId delivery, CaptureReceipt? receipt, long now, ReaderProvenance origin, ImmutableArray<CaptureInput> inputs,
+        IReadOnlySet<ObservationId>? verifiedRecoveries = null)
     {
         var scope = authority.Scope;
         var batch = db.Add(new CaptureBatch
@@ -132,42 +135,104 @@ internal sealed partial class ArchiveOperations
             ControlRevision = new(authority.ControlRevision), Delivery = delivery, Receipt = receipt, Origin = origin, ObservedAt = now,
         }).Entity;
         if (inputs.IsEmpty)
-            return (batch.Id, false, false);
+            return (batch.Id, false, false, []);
 
         var peerIds = inputs.Select(InputPeer).Where(peer => peer is not null)
             .Select(peer => new SourcePeerId(peer!.Id)).Distinct().ToArray();
         var peers = db.InAccount<Peer>(scope).Where(row => row.Selected && peerIds.Contains(row.SourceId))
             .ToDictionary(row => new TelegramPeer(row.Kind, row.SourceId.Value));
-        var sourceIds = inputs.OfType<MessageObservation>().Select(row => new SourceMessageId(row.MessageId)).Distinct().ToArray();
+        var movedPeers = inputs.OfType<TelegramArchiveMembership>().Select(input => new SourcePeerId(input.Peer.Id)).Distinct().ToArray();
+        var visibleMoves = movedPeers.Length == 0 ? null : ReaderPeers(db, scope).Where(row => movedPeers.Contains(row.SourceId))
+            .ToDictionary(row => new TelegramPeer(row.Kind, row.SourceId.Value));
+        var sourceIds = inputs.OfType<MessageObservation>().Select(row => row.MessageId)
+            .Concat(inputs.OfType<ReactionObservation>().Where(row => !row.CustomEmoji.IsDefaultOrEmpty).Select(row => row.MessageId))
+            .Distinct().Select(id => new SourceMessageId(id)).ToArray();
         var chatIds = peers.Values.Select(row => row.Id).ToArray();
         var messages = db.InAccount<Message>(scope).Where(row => chatIds.Contains(row.PeerId) && sourceIds.Contains(row.SourceId))
             .Include(row => row.Current).ThenInclude(row => row!.Observation)
             .ToDictionary(row => (row.PeerId, row.SourceId));
         var observed = new Dictionary<MessageId, List<MessageObservationRow>>();
         var search = new Dictionary<MessageId, SearchDocument>();
+        var pollUpdates = inputs.OfType<PollObservation>().Select(row => row.Poll).Where(id => id != 0).Distinct().ToArray();
+        var pollIds = pollUpdates.Concat(inputs.OfType<MessageObservation>().Select(row => (row.State as PresentMessage)?.PollId ?? 0))
+            .Where(id => id != 0).Distinct().ToArray();
+        var polls = pollIds.Length == 0 ? null : new PollCapture(db, scope, batch, pollIds, pollUpdates);
+        var reactionKeys = new HashSet<ReaderAnchor>();
+        foreach (var input in inputs)
+            if (ReactionEvidence(input) is { } evidence && InputPeer(input) is { } peer && peers.TryGetValue(peer, out var chat))
+                reactionKeys.Add(new(chat.Id.Value, evidence.Message));
+        var reactions = reactionKeys.Count == 0 ? null : new ReactionCapture(db, batch,
+            ReadReactionHeads(db, scope, reactionKeys).ToDictionary(row => new ReaderAnchor(row.Peer, row.Message), row => row.Counts));
+        var pins = LoadPinHeads(db, scope, inputs, peers);
+        var emoji = EmojiCapture.Start(db, scope, inputs, messages.Values.Select(item => item.Current?.ObservationId));
+        var forumPeers = inputs.Where(input => input is ForumTopicObservation or ForumPinOrder or
+                MessageObservation { State: PresentMessage { TopicDetails: not null } }).Select(InputPeer).OfType<TelegramPeer>()
+            .Distinct().Where(peers.ContainsKey).Select(peer => peers[peer].Id).ToArray();
+        var forums = forumPeers.Length == 0 ? null : new ForumCapture(db, scope, batch, forumPeers);
         bool changed = false, ambiguous = false;
+        var changedChats = new HashSet<PeerId>();
 
         for (int ordinal = 0; ordinal < inputs.Length; ordinal++)
         {
             var input = inputs[ordinal];
             var peer = InputPeer(input);
             Peer? chat = peer is not null && peers.TryGetValue(peer, out var matched) ? matched : null;
+            bool chatChanged = false;
             var outcome = input switch
             {
                 OutsideMessageArchive => InputOutcome.OutsideMessageArchive,
                 UnresolvedCapture when peer is null || chat is not null => InputOutcome.Unresolved,
                 MessageObservation when chat is not null => InputOutcome.Captured,
+                PollObservation poll when polls is not null && polls.IsCaptured(poll) => RecordPoll(polls, poll, ordinal),
+                ReactionObservation when chat is not null => InputOutcome.OutsideMessageArchive,
+                PinObservation when chat is not null => InputOutcome.OutsideMessageArchive,
+                ForumTopicObservation or ForumPinOrder when chat is not null => InputOutcome.OutsideMessageArchive,
+                PeerProfileObservation profile when chat is not null && RecordPeerProfile(db, scope, chat.Id, profile.Profile, now)
+                    => InputOutcome.Captured,
+                PeerProfileObservation when chat is not null => InputOutcome.OutsideMessageArchive,
+                TelegramArchiveMembership move => RecordTelegramArchiveMove(move),
                 _ => InputOutcome.OutsidePolicy,
             };
             int? sourceMessage = input switch
             {
                 MessageObservation message => message.MessageId,
                 UnresolvedCapture unresolved => unresolved.MessageId,
+                PollObservation poll => poll.MessageId,
+                ReactionObservation reaction => reaction.MessageId,
+                PinObservation pin => pin.MessageId,
                 _ => null,
             };
             ObservationId? repeated = null;
+            if (chat is not null && forums?.Record(chat, input) == true)
+            {
+                if (input is ForumTopicObservation or ForumPinOrder)
+                    outcome = InputOutcome.Captured;
+                chatChanged = true;
+            }
             if (chat is not null && input is MessageObservation incoming)
+            {
+                if (incoming.State is PresentMessage { Topic: not null } && (chat.TelegramForum is null || origin == ReaderProvenance.Live))
+                    chat.TelegramForum = true;
                 (outcome, repeated) = ObserveMessage(chat, incoming, ordinal);
+            }
+            if (chat is not null && reactions is not null && ReactionEvidence(input) is { } evidence &&
+                reactions.Record(chat.Id, evidence.Message, evidence.Set, ordinal))
+            {
+                if (input is ReactionObservation)
+                    outcome = InputOutcome.Captured;
+                chatChanged = true;
+            }
+            if (chat is not null && emoji is not null && sourceMessage is { } emojiMessage &&
+                messages.TryGetValue((chat.Id, new(emojiMessage)), out var emojiOwner) &&
+                (observed.GetValueOrDefault(emojiOwner.Id)?.LastOrDefault(row => !row.Deleted) ?? emojiOwner.Current?.Observation) is { } target &&
+                emoji.Record(chat, target, input))
+                chatChanged = true;
+            if (chat is not null && PinEvidence(input) is { } pinEvidence && RecordPin(db, batch, chat.Id, pinEvidence, pins))
+            {
+                if (input is PinObservation)
+                    outcome = InputOutcome.Captured;
+                chatChanged = true;
+            }
 
             var keepIdentity = outcome != InputOutcome.OutsidePolicy;
             db.Add(new CaptureInputRow
@@ -180,10 +245,31 @@ internal sealed partial class ArchiveOperations
                     ? unresolvedInput.ProtectedEvidence.ToArray() : null,
                 RepeatedObservationId = repeated,
             });
-            changed |= outcome == InputOutcome.Captured;
+            changed |= chatChanged || outcome == InputOutcome.Captured;
+            if (chat is not null && (chatChanged || outcome is InputOutcome.Captured or InputOutcome.Unresolved))
+                changedChats.Add(chat.Id);
             ambiguous |= outcome == InputOutcome.Unresolved;
         }
-        return (batch.Id, changed, ambiguous);
+        return (batch.Id, changed, ambiguous, changedChats);
+
+        InputOutcome RecordPoll(PollCapture capture, PollObservation poll, int ordinal)
+        {
+            if (!capture.Record(poll.Poll, poll.Details, ordinal))
+                return InputOutcome.OutsideMessageArchive;
+            changedChats.UnionWith(capture.Chats(poll.Poll));
+            return InputOutcome.Captured;
+        }
+
+        InputOutcome RecordTelegramArchiveMove(TelegramArchiveMembership move)
+        {
+            if (visibleMoves is null || !visibleMoves.TryGetValue(move.Peer, out var moved))
+                return InputOutcome.OutsidePolicy;
+            if (moved.TelegramArchived == move.Archived)
+                return InputOutcome.OutsideMessageArchive;
+            moved.TelegramArchived = move.Archived;
+            changedChats.Add(moved.Id);
+            return InputOutcome.Captured;
+        }
 
         (InputOutcome, ObservationId?) ObserveMessage(Peer chat, MessageObservation incoming, int ordinal)
         {
@@ -204,8 +290,11 @@ internal sealed partial class ArchiveOperations
             bool history = origin != ReaderProvenance.Live;
             var identityBytes = incoming.SourceIdentity.ToArray();
             var stream = transition is null ? (SourceStreamId?)null : new(transition.ChannelId);
+            var current = message.Current?.Observation;
+            // The recovery job already matched this source payload to the original current observation in this transaction.
+            bool verifiedRecovery = current is not null && verifiedRecoveries?.Contains(current.Id) == true;
             ObservationId? repeated = null;
-            if (history || transition is not null)
+            if (!verifiedRecovery && (history || transition is not null))
             {
                 repeated = priorInBatch.FirstOrDefault(row => row.SourceIdentity.AsSpan().SequenceEqual(identityBytes) &&
                     (history || row.StreamKind == transition!.Kind && row.StreamId == stream && row.Pts == transition.Pts))?.Id;
@@ -223,8 +312,7 @@ internal sealed partial class ArchiveOperations
 
             var present = incoming.State as PresentMessage;
             bool deleted = incoming.State is DeletedMessage;
-            var current = message.Current?.Observation;
-            var disposition = history && current is { Deleted: true }
+            var disposition = verifiedRecovery ? ObservationDisposition.Current : history && current is { Deleted: true }
                 ? ObservationDisposition.Historical : ChooseDisposition(current, transition, deleted);
             var observation = db.Add(new MessageObservationRow
             {
@@ -232,20 +320,35 @@ internal sealed partial class ArchiveOperations
                 MessageId = message.Id, BatchId = batch.Id, Ordinal = ordinal, Disposition = disposition,
                 StreamId = stream, StreamKind = transition?.Kind, Pts = transition?.Pts,
                 SourceIdentity = identityBytes, Deleted = deleted, Body = present?.Body, SentAt = present?.SentAt,
+                TextEntities = present is { } content && !content.Entities.IsDefaultOrEmpty ? JsonSerializer.Serialize(content.Entities) : null,
+                Detail = present?.Detail is { } detail ? ArchivedDetailJson.Write(detail) : null,
+                PollId = present?.PollId,
+                TopicId = present is null ? null : present.Topic ?? message.Current?.TopicId ??
+                    (chat.TelegramForum == true ? CapturedForumTopic.GeneralId : null),
+                Album = present?.Album, Forwarded = present?.Forward is not null, ForwardKind = present?.Forward?.Peer?.Kind,
+                ForwardPeer = present?.Forward?.Peer is { } forward ? new(forward.Id) : null,
+                ForwardPost = present?.Forward?.Post is > 0 and { } post ? new(post) : null,
                 EditedAt = present?.EditedAt, SenderKind = present?.Sender?.Kind,
                 SenderId = present?.Sender is { } sender ? new(sender.Id) : null, SenderDisplay = present?.SenderDisplay,
                 Outgoing = present?.Outgoing, ReplyTo = present?.ReplyTo is { } reply ? new(reply) : null,
+                ReplyPeerKind = present?.ReplyPeer?.Kind, ReplyPeer = present?.ReplyPeer is { } replyPeer ? new(replyPeer.Id) : null,
+                ReplyQuote = present?.ReplyQuote is { } quote ? JsonSerializer.Serialize(quote) : null,
             }).Entity;
             priorInBatch.Add(observation);
             if (disposition == ObservationDisposition.Current)
             {
+                polls?.ChangeOwner(current?.PollId, present?.PollId, incoming.Peer, chat.Id, incoming.MessageId);
                 if (!search.TryGetValue(message.Id, out var document) && current is not null)
                     document = db.InAccount<SearchDocument>(scope).SingleOrDefault(row => row.MessageId == message.Id);
                 search[message.Id] = Project(db, message, observation, document);
+                if (present?.Detail is ArchivedMessageDetail.Service { Event: ArchivedServiceKind.Migration, RelatedId: { } counterpart })
+                    RecordObservedMigration(db, scope, chat, counterpart, observation, now);
             }
 
             if (present is not null)
             {
+                if (present.PollId is { } poll && present.Detail is ArchivedMessageDetail.Poll details)
+                    polls?.Record(poll, details, ordinal);
                 for (int position = 0; position < present.Media.Length; position++)
                 {
                     var media = present.Media[position];
@@ -255,6 +358,8 @@ internal sealed partial class ArchiveOperations
                         ObservationId = observation.Id, Position = position, Kind = media.Kind,
                         SourceId = media.SourceId is { } source ? new(source) : null,
                         Mime = media.Mime, FileName = media.FileName, Length = media.Length,
+                        DisplayKind = media.DisplayKind, Width = media.Width, Height = media.Height, DurationSeconds = media.DurationSeconds,
+                        Thumbnail = media.Thumbnail?.Jpeg.ToArray(),
                         ProtectedLocator = Bytes(media.ProtectedLocator), ProtectedMetadata = Bytes(media.ProtectedMetadata),
                     };
                     db.Add(revision);
@@ -271,8 +376,49 @@ internal sealed partial class ArchiveOperations
     {
         MessageObservation message => message.Peer,
         UnresolvedCapture unresolved => unresolved.Peer,
+        PollObservation poll => poll.Peer,
+        ReactionObservation reaction => reaction.Peer,
+        PinObservation pin => pin.Peer,
+        ForumTopicObservation topic => topic.Peer,
+        ForumPinOrder order => order.Peer,
+        PeerProfileObservation profile => profile.Peer,
+        TelegramArchiveMembership archive => archive.Peer,
         _ => null,
     };
+
+    private static (int Message, ArchiveReactionSet Set)? ReactionEvidence(CaptureInput input) => input switch
+    {
+        ReactionObservation reaction => (reaction.MessageId, reaction.Reactions),
+        MessageObservation { State: PresentMessage { Reactions: { } set } } message => (message.MessageId, set),
+        _ => null,
+    };
+
+    private static void RecordObservedMigration(ArchiveDbContext db, AccountArchive scope, Peer peer, string counterpart,
+        MessageObservationRow observation, long now)
+    {
+        if (!long.TryParse(counterpart, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                out long id) || id <= 0 || peer.Kind is not (TelegramPeerKind.Group or TelegramPeerKind.Channel))
+            return;
+        bool predecessor = peer.Kind == TelegramPeerKind.Group;
+        var kind = predecessor ? TelegramPeerKind.Channel : TelegramPeerKind.Group;
+        var source = new SourcePeerId(id);
+        var matched = db.InAccount<Peer>(scope).SingleOrDefault(row => row.Kind == kind && row.SourceId == source);
+        if (matched is null)
+            return;
+        var before = predecessor ? peer : matched;
+        var after = predecessor ? matched : peer;
+        var changes = db.InAccount<ChatMigration>(scope);
+        if (db.Set<ChatMigration>().Local.Any(row => row.WorkspaceId == peer.WorkspaceId && row.AccountId == peer.AccountId &&
+                (row.PredecessorId == before.Id || row.SuccessorId == after.Id)) ||
+            changes.Any(row => row.PredecessorId == before.Id || row.SuccessorId == after.Id))
+            return;
+        db.Add(new ChatMigration
+        {
+            WorkspaceId = peer.WorkspaceId, AccountId = peer.AccountId, PredecessorId = before.Id, SuccessorId = after.Id,
+            State = after.Selected ? ReaderMigrationState.Verified : ReaderMigrationState.KeptUnselected, ObservedAt = now,
+            Evidence = JsonSerializer.SerializeToUtf8Bytes(new { Observation = observation.Id.Value, Side = peer.Kind }),
+        });
+    }
 
     private static byte[]? Bytes(ImmutableArray<byte> bytes) => bytes.IsDefaultOrEmpty ? null : bytes.ToArray();
 
@@ -303,6 +449,7 @@ internal sealed partial class ArchiveOperations
                 WorkspaceId = message.WorkspaceId, AccountId = message.AccountId, MessageId = message.Id,
                 PeerId = message.PeerId, SourceId = message.SourceId,
                 ObservationId = observation.Id, Observation = observation, SentAt = observation.SentAt,
+                TopicId = observation.TopicId,
             };
             db.Add(current);
             message.Current = current;
@@ -312,6 +459,7 @@ internal sealed partial class ArchiveOperations
             current.ObservationId = observation.Id;
             current.Observation = observation;
             current.SentAt = observation.SentAt ?? (observation.Deleted ? current.SentAt : null);
+            current.TopicId = observation.TopicId ?? current.TopicId;
         }
 
         document ??= db.Add(new SearchDocument
@@ -326,6 +474,7 @@ internal sealed partial class ArchiveOperations
         }
         document.Deleted = observation.Deleted;
         document.SentAt = current.SentAt;
+        document.TopicId = current.TopicId;
         return document;
     }
 

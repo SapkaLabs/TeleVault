@@ -9,6 +9,7 @@ internal sealed class Message : IAccountRow
     public MessageId Id { get; init; }
     public PeerId PeerId { get; init; }
     public SourceMessageId SourceId { get; init; }
+    public Guid? ReaderLink { get; set; }
     public CurrentConversation? Current { get; set; }
 }
 
@@ -59,6 +60,14 @@ internal sealed class MessageObservationRow : IAccountRow
     public byte[] SourceIdentity { get; init; } = [];
     public bool Deleted { get; init; }
     public string? Body { get; init; }
+    public string? TextEntities { get; init; }
+    public string? Detail { get; init; }
+    public long? PollId { get; init; }
+    public long? Album { get; init; }
+    public bool Forwarded { get; init; }
+    public TelegramPeerKind? ForwardKind { get; init; }
+    public SourcePeerId? ForwardPeer { get; init; }
+    public SourceMessageId? ForwardPost { get; init; }
     public long? SentAt { get; init; }
     public long? EditedAt { get; init; }
     public TelegramPeerKind? SenderKind { get; init; }
@@ -66,8 +75,51 @@ internal sealed class MessageObservationRow : IAccountRow
     public string? SenderDisplay { get; init; }
     public bool? Outgoing { get; init; }
     public SourceMessageId? ReplyTo { get; init; }
+    public TelegramPeerKind? ReplyPeerKind { get; init; }
+    public SourcePeerId? ReplyPeer { get; init; }
+    public string? ReplyQuote { get; init; }
+    public int? TopicId { get; init; }
     public CaptureBatch Batch { get; init; } = null!;
     public Message Message { get; init; } = null!;
+}
+
+internal sealed class ArchivedPollSnapshot : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public long PollId { get; init; }
+    public CaptureBatchId BatchId { get; init; }
+    public int Ordinal { get; init; }
+    public string Detail { get; init; } = "";
+    public CaptureBatch Batch { get; init; } = null!;
+}
+
+internal sealed class ArchivedReactionSnapshot : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public PeerId PeerId { get; init; }
+    public SourceMessageId SourceId { get; init; }
+    public CaptureBatchId BatchId { get; init; }
+    public int Ordinal { get; init; }
+    public bool Earlier { get; init; }
+    public string Counts { get; init; } = "";
+    public CaptureBatch Batch { get; init; } = null!;
+}
+
+internal sealed class ArchivedTranscript : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public long Id { get; init; }
+    public MediaRevisionId MediaId { get; init; }
+    public Guid Delivery { get; init; }
+    public TranscriptState State { get; init; }
+    public string Source { get; init; } = "";
+    public string? Body { get; init; }
+    public string? Language { get; init; }
+    public long ObservedAt { get; init; }
+    public MediaRevision Media { get; init; } = null!;
 }
 
 internal sealed class ObservationResolution : IAccountRow
@@ -90,6 +142,7 @@ internal sealed class CurrentConversation : IAccountRow
     public SourceMessageId SourceId { get; init; }
     public ObservationId ObservationId { get; set; }
     public long? SentAt { get; set; }
+    public int? TopicId { get; set; }
     public MessageObservationRow Observation { get; set; } = null!;
 }
 
@@ -105,6 +158,7 @@ internal sealed class SearchDocument : IAccountRow
     public string Body { get; set; } = "";
     public bool Deleted { get; set; }
     public long? SentAt { get; set; }
+    public int? TopicId { get; set; }
 }
 
 internal sealed class MediaRevision : IAccountRow
@@ -119,6 +173,11 @@ internal sealed class MediaRevision : IAccountRow
     public string? Mime { get; init; }
     public string? FileName { get; init; }
     public long? Length { get; init; }
+    public ArchivedMediaKind? DisplayKind { get; init; }
+    public int? Width { get; init; }
+    public int? Height { get; init; }
+    public double? DurationSeconds { get; init; }
+    public byte[]? Thumbnail { get; init; }
     public byte[]? ProtectedLocator { get; init; }
     public byte[]? ProtectedMetadata { get; init; }
     public MessageObservationRow Observation { get; init; } = null!;
@@ -140,6 +199,9 @@ internal sealed class MediaAcquisition : IAccountRow
     public bool Damaged { get; set; }
     public byte[]? RefreshedLocator { get; set; }
     public OriginalPreviewType? Preview { get; set; }
+    public int? VerifiedWidth { get; set; }
+    public int? VerifiedHeight { get; set; }
+    public string? DisplayAlt { get; set; }
     public Blob Blob { get; init; } = null!;
 }
 

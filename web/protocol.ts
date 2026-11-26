@@ -2,6 +2,8 @@ import { z } from "zod/mini";
 
 export const accountId = z.int().brand<"AccountId">();
 export const chatId = z.int().brand<"ChatId">();
+export const messageLinkHandle = z.string().check(z.regex(/^[a-f0-9]{32}$/i)).brand<"MessageLinkHandle">();
+export type MessageLinkHandle = z.infer<typeof messageLinkHandle>;
 const bearer = z.string().check(z.regex(/^[a-f0-9]{64}$/)).brand<"BrowserGrant">();
 export const chatView = z.object({
   account: accountId,
@@ -44,7 +46,11 @@ export type Chat = z.infer<typeof chatView>;
 export type ChatScope = Pick<Chat, "account" | "chat">;
 export type Snapshot = z.infer<typeof snapshot>;
 export type ReplayCursor = z.infer<typeof cursor>;
+export type ArchiveNotification = z.infer<typeof notification>;
 export type BrowserGrant = z.infer<typeof bearer>;
+export type ViewerSession =
+  | { kind: "administrator"; bearer: BrowserGrant }
+  | { kind: "reader"; bearer: BrowserGrant; name: string };
 
 export class HttpError extends Error {
   constructor(public readonly status: number, public readonly response?: Response) {
@@ -73,6 +79,7 @@ function conversationPath(scope: ChatScope) {
 }
 
 const authorizedTab = z.object({ bearer });
+const authorizedReader = z.extend(authorizedTab, { name: z.string() });
 const recoverySet = z.object({ codes: z.array(z.string()) });
 const adminStatus = z.object({ configured: z.boolean() });
 
@@ -92,6 +99,10 @@ export async function signIn(password: string) {
   return authorizedTab.parse(await response.json()).bearer;
 }
 
+export async function signInAsReader(name: string, password: string) {
+  const response = await postAccess("reader-login", { name, password });
+  return authorizedReader.parse(await response.json());
+}
 export async function configureAdministrator(password: string, setupToken: string) {
   const response = await postAccess("setup", { password, setup_token: setupToken });
   return recoverySet.parse(await response.json()).codes;
@@ -129,39 +140,67 @@ export class ReplayReset extends Error {
   constructor() { super("The retained event window requires a fresh snapshot."); }
 }
 
+const replayIdleMs = 30_000;
+
 export async function followChanges({
-  grant, mark, signal, connected, changed,
+  grant, mark, signal, connected, changed, heartbeat,
 }: {
   grant: BrowserGrant;
   mark: ReplayCursor;
   signal: AbortSignal;
   connected: () => void;
-  changed: (position: ReplayCursor) => Promise<void>;
+  changed: (event: ArchiveNotification) => Promise<void>;
+  heartbeat?: () => void;
 }) {
   const query = new URLSearchParams({
     archive: mark.archive, epoch: mark.epoch,
     workspace: String(mark.workspace), sequence: String(mark.sequence),
   });
-  const response = await request(`/api/v1/events?${query}`, { headers: auth(grant), signal }).catch((failure: unknown) => {
-    if (failure instanceof HttpError && failure.status === 410) throw new ReplayReset();
-    throw failure;
-  });
-  if (!response.body) throw new Error("Browser does not support live updates.");
-
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  const idle = new AbortController();
+  const attempt = AbortSignal.any([signal, idle.signal]);
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let reader: ReadableStreamDefaultReader<string> | undefined;
   let buffer = "";
   let last = mark.sequence;
+  let started = false;
+
+  function expectFrame() {
+    clearTimeout(deadline);
+    deadline = setTimeout(() => idle.abort(new Error("Live archive updates timed out.")), replayIdleMs);
+  }
+
+  function received() {
+    expectFrame();
+    if (!started) {
+      started = true;
+      connected();
+    }
+  }
+
+  expectFrame();
   try {
-    connected();
-    while (!signal.aborted) {
+    const response = await request(`/api/v1/events?${query}`, { headers: auth(grant), signal: attempt }).catch((failure: unknown) => {
+      if (failure instanceof HttpError && failure.status === 410) throw new ReplayReset();
+      throw failure;
+    });
+    if (!response.body) throw new Error("Browser does not support live updates.");
+    reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    while (true) {
+      attempt.throwIfAborted();
       const chunk = await reader.read();
+      attempt.throwIfAborted();
       if (chunk.done) break;
       buffer += chunk.value;
       let boundary = buffer.indexOf("\n\n");
       while (boundary >= 0) {
+        attempt.throwIfAborted();
         if (boundary > 16_384) throw new Error("Browser event exceeded the size limit.");
         const frame = buffer.slice(0, boundary);
         buffer = buffer.slice(boundary + 2);
+        if (frame === ": connected") {
+          received();
+          heartbeat?.();
+        }
         if (frame.startsWith("event: resnapshot\n")) throw new ReplayReset();
         if (frame.startsWith("event: archive\n")) {
           const data = frame.split("\n").find(line => line.startsWith("data: "));
@@ -170,8 +209,9 @@ export async function followChanges({
           if (position.archive !== mark.archive || position.epoch !== mark.epoch || position.workspace !== mark.workspace) {
             throw new ReplayReset();
           }
+          received();
           if (position.sequence > last) {
-            await changed(position);
+            await changed(event);
             last = position.sequence;
           }
         }
@@ -180,6 +220,7 @@ export async function followChanges({
       if (buffer.length > 16_384) throw new Error("Invalid browser event.");
     }
   } finally {
-    await reader.cancel().catch(() => undefined);
+    clearTimeout(deadline);
+    await reader?.cancel().catch(() => undefined);
   }
 }

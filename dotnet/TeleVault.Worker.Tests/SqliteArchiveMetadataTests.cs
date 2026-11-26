@@ -72,7 +72,116 @@ public sealed class SqliteArchiveMetadataTests
         command.CommandText = "SELECT LastId FROM ArchiveStore";
         Assert.AreEqual(51L, command.ExecuteScalar());
         command.CommandText = "PRAGMA user_version";
-        Assert.AreEqual(2L, command.ExecuteScalar());
+        Assert.AreEqual((long)SqliteArchiveDatabase.SchemaVersion, command.ExecuteScalar());
+    }
+
+    [TestMethod]
+    public void StatisticsRefreshMigrationPreservesExistingPersonalSettings()
+    {
+        using var temporary = new TemporaryArchive();
+        File.WriteAllText(Path.Combine(temporary.Root, "store.id"), temporary.Identity.Value);
+        using (var connection = OpenDatabase(temporary))
+        using (var db = SqliteArchiveDatabase.Context(connection))
+        {
+            db.GetService<IMigrator>().Migrate("20261124233503_StatisticsMenuPreference");
+            db.Add(new ArchiveStore { Identity = temporary.Identity });
+            db.SaveChanges();
+            db.Database.ExecuteSqlRaw("""
+                INSERT INTO ReaderPersonalSettings (WorkspaceId, UserId, Wallpaper, Notifications, StatisticsMenuHidden)
+                VALUES (1, 1, 0, 1, 1)
+                """);
+        }
+
+        using (var upgraded = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false))
+        {
+            Assert.AreEqual(new ReaderStatisticsPreference(true, 0), upgraded.ReadStatisticsPreference(1, 1));
+            Assert.IsTrue(upgraded.ReadNotifications(1, 1));
+            upgraded.WriteStatisticsPreference(1, 1, new(RefreshMinutes: 15));
+        }
+
+        using var reopened = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false);
+        Assert.AreEqual(new ReaderStatisticsPreference(true, 15), reopened.ReadStatisticsPreference(1, 1));
+    }
+
+    [TestMethod]
+    public void VersionSeventeenWorkKeepsItsProgressAndLeavesUnrecordedSuccessUnknown()
+    {
+        using var temporary = new TemporaryArchive();
+        File.WriteAllText(Path.Combine(temporary.Root, "store.id"), temporary.Identity.Value);
+        using (var connection = OpenDatabase(temporary))
+        using (var db = SqliteArchiveDatabase.Context(connection))
+        {
+            db.GetService<IMigrator>().Migrate("20261125033059_StatisticsRefreshPreference");
+            db.Add(new ArchiveStore { Identity = temporary.Identity, LastId = 31 });
+            db.SaveChanges();
+            db.Database.ExecuteSqlRaw("""
+                INSERT INTO TelegramAccount (WorkspaceId, AccountId, Name, SortName)
+                VALUES (1, 11, 'Synthetic account', 'synthetic account');
+                INSERT INTO AccountControl (WorkspaceId, AccountId, Generation, Revision, PolicyRevision, SourceEnabled, Paused)
+                VALUES (1, 11, 1, 0, 0, 1, 0);
+                INSERT INTO TelegramAccountGrant (WorkspaceId, AccountId, UserId) VALUES (1, 11, 1);
+                INSERT INTO Peer (WorkspaceId, AccountId, Id, SearchId, Kind, SourceId, Name, SortName, Selected)
+                VALUES (1, 11, 21, 21, 2, 99, 'Synthetic chat', 'synthetic chat', 1);
+                INSERT INTO ArchiveJob (WorkspaceId, AccountId, Id, Kind, Target, PeerId, Status, Progress, Failures, EligibleAt, Episode)
+                VALUES (1, 11, 31, 4, '21', 21, 3, 5, 1, 1898831267, 2);
+                """);
+        }
+
+        using (SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false)) { }
+        using var reopened = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false);
+        var job = reopened.ReadArchiveJobs(1, 11, 0).Single();
+        Assert.AreEqual(31, job.Id);
+        Assert.AreEqual(5, job.Progress);
+        Assert.AreEqual(1, job.Failures);
+        Assert.AreEqual(ArchiveJobStatus.RetryScheduled, job.Status);
+        Assert.IsNull(job.LastSuccessAt);
+    }
+
+    [TestMethod]
+    public void VersionEighteenRepliesKeepTheirOriginalLocalTargetsAfterUpgrade()
+    {
+        using var temporary = new TemporaryArchive();
+        File.WriteAllText(Path.Combine(temporary.Root, "store.id"), temporary.Identity.Value);
+        using (var connection = OpenDatabase(temporary))
+        using (var db = SqliteArchiveDatabase.Context(connection))
+        {
+            db.GetService<IMigrator>().Migrate("20261125042432_ArchiveJobLastSuccess");
+            db.Add(new ArchiveStore { Identity = temporary.Identity, LastId = 51 });
+            db.SaveChanges();
+            db.Database.ExecuteSqlRaw("""
+                INSERT INTO TelegramAccount (WorkspaceId, AccountId, Name, SortName) VALUES (1, 11, 'Synthetic account', 'synthetic account');
+                INSERT INTO CapturePolicy (WorkspaceId, AccountId, Desired, Applied) VALUES (1, 11, 0, 0);
+                INSERT INTO TelegramAccountGrant (WorkspaceId, AccountId, UserId) VALUES (1, 11, 1);
+                INSERT INTO Peer (WorkspaceId, AccountId, Id, SearchId, Kind, SourceId, Name, SortName, Selected)
+                VALUES (1, 11, 21, 21, 2, 99, 'Synthetic chat', 'synthetic chat', 1);
+                INSERT INTO Message (WorkspaceId, AccountId, Id, PeerId, SourceId) VALUES (1, 11, 31, 21, 17), (1, 11, 32, 21, 18);
+                INSERT INTO CaptureBatch (WorkspaceId, AccountId, Id, Delivery, Generation, PolicyRevision, ControlRevision, Origin, ObservedAt)
+                VALUES (1, 11, 41, '01112233-4455-6677-8899-AABBCCDDEEFF', 1, 0, 0, 1, 1898831267);
+                INSERT INTO CaptureInputRow (WorkspaceId, AccountId, BatchId, Ordinal, Outcome)
+                VALUES (1, 11, 41, 0, 1), (1, 11, 41, 1, 1);
+                INSERT INTO MessageObservationRow (WorkspaceId, AccountId, Id, MessageId, BatchId, Ordinal, Disposition, SourceIdentity,
+                    Deleted, Body, ReplyTo, SenderDisplay)
+                VALUES (1, 11, 50, 31, 41, 0, 1, X'01', 0, 'Retained original', NULL, 'Synthetic sender'),
+                    (1, 11, 51, 32, 41, 1, 1, X'02', 0, 'Retained reply', 17, NULL);
+                """);
+        }
+
+        var scope = new AccountArchive(1, 11);
+        Guid handle;
+        using (var archive = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false))
+        {
+            archive.RebuildProjections(scope);
+            var reply = archive.ReadReaderTimeline(scope, 21, new(ReaderTimelinePage.Latest)).Rows.Single(row => row.Anchor.Message == 18);
+            Assert.AreEqual(new ReaderReply(new(21, 17), "Synthetic sender", "Retained original", false), reply.Reply);
+            handle = archive.GetOrCreateReaderMessageLink(scope, new(21, 17));
+        }
+        using var reopened = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false);
+        Assert.AreEqual(new ReaderArchivedLinkTarget(11, 21, 17, null), reopened.ResolveReaderMessageLink(1, 1, handle));
+        Assert.AreEqual(handle, reopened.GetOrCreateReaderMessageLink(scope, new(21, 17)));
+        using var inspect = OpenDatabase(temporary);
+        using var command = inspect.CreateCommand();
+        command.CommandText = "PRAGMA user_version";
+        Assert.AreEqual((long)SqliteArchiveDatabase.SchemaVersion, command.ExecuteScalar());
     }
 
     [TestMethod]

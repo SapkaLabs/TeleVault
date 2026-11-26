@@ -1,39 +1,73 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod/mini";
 
 import { HttpError, accountId, auth, request, type BrowserGrant } from "./protocol";
 import { mediaUrl } from "./media";
+import { useDisplayTime } from "./display-time";
+import { coalescedReaderRead } from "./reader-requests";
 
-const kinds = z.enum(["projection", "reconciliation", "media", "backfill"]);
+const kinds = z.enum(["projection", "reconciliation", "media", "backfill", "recover_details"]);
 const states = z.enum([
   "ready", "running", "retry_scheduled", "waiting", "paused", "needs_attention",
   "source_unavailable", "complete", "cancelled",
 ]);
 const waits = z.enum([
-  "offline", "telegram", "storage_pressure", "storage_missing", "authorization", "historical_bytes", "integrity_repair",
+  "offline", "telegram", "storage_pressure", "storage_missing", "authorization", "historical_bytes", "integrity_repair", "original_missing",
+  "source_size_limit",
 ]);
 const job = z.object({
   id: z.int(),
   account: accountId,
   original: z.nullable(z.object({
     id: z.int(),
-    mime: z.nullable(z.enum(["image/jpeg", "image/png", "audio/wav", "audio/ogg", "video/mp4"])),
+    name: z.optional(z.nullable(z.string())),
+    mime: z.nullable(z.enum(["image/jpeg", "image/png", "image/gif", "image/webp", "audio/wav", "audio/ogg", "audio/mpeg",
+      "audio/mp4", "video/mp4", "video/webm"])),
   })),
   account_name: z.string(),
   kind: kinds,
   status: states,
   progress: z.int(),
+  total: z.optional(z.nullable(z.int().check(z.nonnegative()))),
+  last_success_at: z.optional(z.nullable(z.int())),
   failures: z.int(),
+  eligible_at: z.int(),
   condition: z.nullable(waits),
 });
 const page = z.array(job);
 type Job = z.infer<typeof job>;
+type WorkView = "current" | "all" | "downloaded";
+
+export async function loadArchiveWork(grant: BrowserGrant, account: Job["account"] | null, after: number, view: WorkView,
+  signal: AbortSignal) {
+  const filters = new URLSearchParams({ after: String(after) });
+  if (account !== null) filters.set("account", String(account));
+  filters.set("includeFinished", String(view !== "current"));
+  if (view === "downloaded") filters.set("downloadedOnly", "true");
+  const response = await request(`/api/v1/work?${filters}`, { headers: auth(grant), signal });
+  const jobs = page.parse(await response.json());
+  if (account !== null && jobs.some(item => item.account !== account)) throw new Error("Unexpected account in the work page.");
+  return jobs;
+}
+
+export function WorkJobProgress({ job }: { job: Pick<Job, "kind" | "progress" | "total" | "last_success_at" | "status"> }) {
+  const { dateTime } = useDisplayTime();
+  const completed = job.progress.toLocaleString();
+  return <>
+    {job.kind === "backfill" && <p>{completed} batches captured{job.status !== "complete" && " · Total unknown"}</p>}
+    {job.kind === "media" && <p>{job.total == null ? `${completed} bytes saved · Total unknown`
+      : `${completed} of ${job.total.toLocaleString()} bytes saved`}</p>}
+    {job.kind === "recover_details" && job.status === "complete" && <p>{completed} messages checked</p>}
+    <p className="note">{job.last_success_at == null ? "Last success not recorded" : `Last successful step ${dateTime(job.last_success_at)}`}</p>
+  </>;
+}
 
 const jobLabels: Record<Job["kind"], string> = {
   projection: "Update archive view",
   reconciliation: "Check capture coverage",
   media: "Save original media",
   backfill: "Capture earlier messages",
+  recover_details: "Recover older message details",
 };
 
 const statusLabels: Record<Job["status"], string> = {
@@ -56,7 +90,14 @@ const conditionLabels: Record<NonNullable<Job["condition"]>, string> = {
   authorization: "Telegram authorization required",
   historical_bytes: "Historical bytes are unavailable",
   integrity_repair: "Verified storage requires repair",
+  original_missing: "Original missing from the archive volume",
+  source_size_limit: "Exceeds the Telegram web-file size limit",
 };
+
+export function workStatusLabel({ status, condition, failures }: Pick<Job, "status" | "condition" | "failures">) {
+  return status === "needs_attention" && condition === null && failures > 0
+    ? "Automatic retries exhausted" : statusLabels[status];
+}
 
 export function WorkPanel({
   grant, sequence, lock, mediaReady, account, backendKnown,
@@ -68,27 +109,42 @@ export function WorkPanel({
   backendKnown: boolean;
   account: Job["account"] | null;
 }) {
+  const { dateTime } = useDisplayTime();
   const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [view, setView] = useState<WorkView>("current");
   const [after, setAfter] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [retrying, setRetrying] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [preview, setPreview] = useState<number | null>(null);
+  const refreshWork = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    request(`/api/v1/work?after=${after}${account === null ? "" : `&account=${account}`}`, { headers: auth(grant), signal: controller.signal })
-      .then(async response => {
-        const results = page.parse(await response.json());
-        if (!controller.signal.aborted) setJobs(results);
-      })
-      .catch((failure: unknown) => {
-        if (controller.signal.aborted) return;
-        if (failure instanceof HttpError && failure.status === 401) lock();
-        else setError("Could not load archive work. Try opening this view again.");
-      });
-    return () => controller.abort();
-  }, [grant, sequence, after, refresh, lock, account]);
+    const read = coalescedReaderRead(signal => loadArchiveWork(grant, account, after, view, signal), results => {
+      setJobs(results);
+      setLoadError("");
+    }, failure => {
+      if (failure instanceof HttpError && failure.status === 401) lock();
+      else setLoadError("Could not load archive work.");
+    });
+    refreshWork.current = read.refresh;
+    return () => { refreshWork.current = null; read.close(); };
+  }, [grant, after, lock, account, view]);
+
+  useEffect(() => {
+    refreshWork.current?.();
+  }, [grant, sequence, after, refresh, lock, account, view]);
+
+  function openPage(cursor: number, nextView = view) {
+    if (after === cursor && view === nextView) return;
+    setJobs(null);
+    setError("");
+    setLoadError("");
+    setPreview(null);
+    setAfter(cursor);
+    setView(nextView);
+  }
 
   async function retry(item: Job, recheck = false) {
     setError("");
@@ -109,16 +165,32 @@ export function WorkPanel({
 
   const last = jobs?.at(-1);
   return <section className="work-panel" aria-label="Capture status">
-    <h1>Capture status</h1>
-    {!backendKnown && <p className="note" role="status">Current capture status is unknown. Showing the last loaded work.</p>}
+    <div className="work-heading">
+      <h2>Capture work</h2>
+      <div className="account-filters" role="group" aria-label="Work to show">
+        <button type="button" aria-pressed={view === "current"} onClick={() => openPage(0, "current")}>Current work</button>
+        <button type="button" aria-pressed={view === "all"} onClick={() => openPage(0, "all")}>All work</button>
+        <button type="button" aria-pressed={view === "downloaded"} onClick={() => openPage(0, "downloaded")}>Downloaded media</button>
+      </div>
+    </div>
+    {!backendKnown && <p className="note" role="status">Current capture status is unknown.{jobs && " Showing the last loaded work."}</p>}
     {error && <p className="error" role="alert">{error}</p>}
-    {!jobs ? <p role="status">Loading archive work…</p> :
-      jobs.length === 0 ? <p>No work on this page.</p> :
+    {loadError && <p className="error" role="alert">{loadError}{" "}
+      <button type="button" className="quiet" onClick={() => setRefresh(value => value + 1)}>Retry</button></p>}
+    {view === "downloaded" && Boolean(jobs?.length) && !mediaReady &&
+      <p className="note">Preview and download are unavailable in this tab.</p>}
+    {!jobs ? !loadError && <p role="status">Loading archive work…</p> :
+      jobs.length === 0 ? <p>{after > 0 ? "No work on this page."
+        : view === "current" ? "No current work."
+          : view === "downloaded" ? "No verified originals yet." : "No work on this page."}</p> :
         <ul className="work-list">
           {jobs.map(item => <li key={item.id}>
-            <strong>{jobLabels[item.kind]}</strong>
+            <strong>{view === "downloaded" ? item.original?.name || "Original media" : jobLabels[item.kind]}</strong>
             <p>{item.account_name}</p>
-            <p role="status">{statusLabels[item.status]}</p>
+            <p role="status">{workStatusLabel(item)}</p>
+            <WorkJobProgress job={item} />
+            {item.failures > 0 && <p>{item.failures} {item.failures === 1 ? "failed attempt" : "failed attempts"} in this retry episode</p>}
+            {item.status === "retry_scheduled" && item.eligible_at > 0 && <p>Eligible to retry {dateTime(item.eligible_at)}</p>}
             {item.condition && <p>{conditionLabels[item.condition]}</p>}
             {item.original && mediaReady && <>
               <a href={mediaUrl(item.account, item.original.id)}>Save original</a>
@@ -135,16 +207,16 @@ export function WorkPanel({
                 {retrying === item.id ? "Checking storage…" : "Recheck storage"}
               </button>}
             {(item.status === "needs_attention" || item.status === "source_unavailable") &&
-              item.condition !== "integrity_repair" &&
+              item.condition !== "integrity_repair" && item.condition !== "original_missing" &&
               <button className="quiet" disabled={retrying !== null} onClick={() => void retry(item)}>
                 {retrying === item.id ? "Retrying…" : "Retry"}
               </button>}
           </li>)}
         </ul>
     }
-    {after > 0 && <button className="quiet" onClick={() => setAfter(0)}>First page</button>}
+    {after > 0 && <button className="quiet" onClick={() => openPage(0)}>First page</button>}
     {jobs?.length === 100 && last &&
-      <button className="quiet" onClick={() => setAfter(last.id)}>More work</button>}
+      <button className="quiet" onClick={() => openPage(last.id)}>More work</button>}
   </section>;
 }
 
@@ -156,11 +228,16 @@ function OriginalPreview({ source, mime }: {
   switch (mime) {
     case "image/jpeg":
     case "image/png":
+    case "image/gif":
+    case "image/webp":
       return <img className="original-preview" src={source} alt="Retained original" />;
     case "audio/wav":
     case "audio/ogg":
+    case "audio/mpeg":
+    case "audio/mp4":
       return <audio className="original-preview" src={source} controls preload="metadata" />;
     case "video/mp4":
+    case "video/webm":
       return <video className="original-preview" src={source} controls preload="metadata" />;
   }
 }

@@ -21,8 +21,7 @@ internal sealed class ArchiveOriginals(IArchiveOriginals metadata, IBinaryStore 
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            MediaManifest? original = principal.Admit(() => principal.Workspace == scope.WorkspaceId &&
-                principal.RuntimeAuthority is null ? metadata.FindAvailableOriginal(scope, revision) : null);
+            var original = AccessAdmission.InAccount(principal, scope, () => metadata.FindAvailableOriginal(scope, revision));
             if (original is null)
                 return false;
             using var grant = principal.OpenStream();
@@ -31,11 +30,12 @@ internal sealed class ArchiveOriginals(IArchiveOriginals metadata, IBinaryStore 
                 .ConfigureAwait(false);
             return true;
         }
-        catch (Exception error) when (error is FileNotFoundException or InvalidDataException)
+        catch (KeyNotFoundException) { return false; }
+        catch (Exception error) when ((error is FileNotFoundException or InvalidDataException) && OriginalOperations.VolumeAvailable(binaryStore))
         {
             AccessAdmission.InAccount(principal, scope, () =>
             {
-                metadata.MarkOriginalDamaged(scope, revision);
+                metadata.MarkOriginalDamaged(scope, revision, error is FileNotFoundException);
                 return true;
             });
             throw;

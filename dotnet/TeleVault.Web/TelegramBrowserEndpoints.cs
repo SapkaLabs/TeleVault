@@ -13,7 +13,7 @@ namespace TeleVault.Worker.Browser;
 internal static class TelegramBrowserEndpoints
 {
     internal static void MapTelegramBrowser(this WebApplication app, OwnerBrowserAccess access, TelegramOperations operations,
-        CapturePolicyOperations policy)
+        CapturePolicyOperations policy, ArchiveErasure erasure)
     {
         var telegram = app.MapGroup("/api/v1/telegram");
 
@@ -81,6 +81,18 @@ internal static class TelegramBrowserEndpoints
             return TypedResults.Accepted((string?)null, operations.Control(grant, Scope(grant, account), control));
         }).WithName("ControlTelegramAccount").WithSummary("Pause, resume or disconnect one Telegram account");
 
+        telegram.MapPost("/accounts/{account:long}/archive-erasure", async (long account, HttpRequest request, CancellationToken cancellation) =>
+        {
+            var grant = access.ResolvePrincipal(Bearer(request));
+            var input = await ReadBodyAsync<EraseArchiveRequest>(request, cancellation, 2048);
+            var result = new EraseArchiveResponse(erasure.Delete(grant, Scope(grant, account), input.Revision, input.Confirmation, cancellation));
+            return result.State == ArchiveErasureResult.Complete ? (IResult)TypedResults.Ok(result)
+                : TypedResults.Accepted((string?)null, result);
+        }).WithName("EraseDisconnectedAccountArchive").WithSummary("Erase one confirmed, disconnected account archive and its local files")
+            .Produces<EraseArchiveResponse>(StatusCodes.Status200OK).Produces<EraseArchiveResponse>(StatusCodes.Status202Accepted)
+            .Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
+
         telegram.MapGet("/accounts/{account:long}/policy", (long account, long? after, string? search,
             HttpRequest request, CancellationToken _) =>
         {
@@ -133,6 +145,8 @@ internal static class TelegramBrowserEndpoints
 
     /// <summary>The display name for a new Telegram account.</summary>
     private sealed record CreateAccountRequest(string Name);
+    private sealed record EraseArchiveRequest(long Revision, string Confirmation);
+    private sealed record EraseArchiveResponse(ArchiveErasureResult State);
 
     /// <summary>The phone number for a new Telegram sign-in attempt.</summary>
     private sealed record BeginLoginRequest(string Phone)

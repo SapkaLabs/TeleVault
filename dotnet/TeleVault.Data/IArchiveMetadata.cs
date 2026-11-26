@@ -10,6 +10,11 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     AdministratorCredentials? ReadAdministrator();
     bool TrySetAdministrator(AdministratorCredentials? expected, AdministratorCredentials updated);
     WorkspaceAccess? ReadWorkspaceAccess(long workspace, long applicationUser);
+    IReadOnlyList<LocalReaderAccount> ReadLocalReaders(long workspace, long? reader = null);
+    LocalReaderCredentials? ReadLocalReaderCredentials(long workspace, string name);
+    LocalReaderAccount CreateLocalReader(long workspace, long owner, string name, string passwordHash, IReadOnlyList<LocalReaderGrant> grants);
+    LocalReaderAccount UpdateLocalReader(long workspace, long owner, long reader, long revision, bool active,
+        string? passwordHash, IReadOnlyList<LocalReaderGrant> grants);
 
     void RecoverBulkWork(AccountArchive scope);
     void SuspendBulkWork(AccountArchive scope);
@@ -24,29 +29,83 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ArchiveMediaTransfer? TryClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes);
     RetryArchiveJob RecheckMediaStorage(long workspace, long job, long freeBytes);
     bool TryCommitMediaChunk(ArchiveMediaTransfer transfer, MediaChunk? chunk, bool complete, ImmutableArray<byte> reference,
-        OriginalPreviewType? preview = null);
+        OriginalPreviewType? preview = null, string? displayAlt = null);
     bool TryCommitMediaVerification(ArchiveMediaTransfer transfer);
     void DeferMediaTransfer(ArchiveMediaTransfer transfer, ArchiveJobCondition? condition, DateTimeOffset? retryAt = null);
-    IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace);
-    ReaderSnapshot ReadReaderSnapshot(long workspace, (long Account, long Chat)? conversation = null);
-    ReaderRoster ReadReaderRoster(AccountArchive scope, ReaderRosterCursor? after);
-    ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query);
-    ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after);
+    DateTimeOffset? DeferTimedOutMediaTransfer(ArchiveMediaTransfer transfer, DateTimeOffset retryAt);
+    IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace, long applicationUser);
+    Guid GetOrCreateReaderMessageLink(AccountArchive scope, ReaderAnchor anchor);
+    ReaderArchivedLinkTarget ResolveReaderMessageLink(long workspace, long applicationUser, Guid handle);
+    IReadOnlyList<DashboardAccount> ReadDashboardAccounts(long workspace, long applicationUser);
+    ReaderSnapshot ReadReaderSnapshot(long workspace, long applicationUser, (long Account, long Chat)? conversation = null);
+    ReaderRoster ReadReaderRoster(AccountArchive scope, long applicationUser, ReaderRosterCursor? after, int? folder = null, bool archived = false);
+    ReaderChatGroups ReadReaderChatGroups(AccountArchive scope, long applicationUser);
+    ReaderPollHistory ReadReaderPollHistory(AccountArchive scope, ReaderAnchor anchor, ReaderPollCursor? after);
+    ReaderReactionHistory ReadReaderReactionHistory(AccountArchive scope, ReaderAnchor anchor, ReaderReactionCursor? after);
+    ReaderChangePage ReadChanges(AccountArchive scope, long user, ReaderChangeQuery query, DateTimeOffset now);
+    void SaveChangeFilters(AccountArchive scope, long user, ReaderChangeFilters filters);
+    void MarkChangesSeen(AccountArchive scope, long user, long throughCommit);
+    long? TryRetainTranscript(LiveCaptureAuthority authority, MediaRevisionId revision, Guid delivery, long? expected, TranscriptResult result);
+    ReaderTranscriptPage ReadTranscript(AccountArchive scope, ReaderAnchor anchor, MediaRevisionId revision, long? after);
+    long? FirstExportDate(AccountArchive scope, long chat);
+    OwnMessagePreviewTarget ReadOwnMessagePreviewTarget(AccountArchive scope, long chat);
+    OwnMessageCleanup BeginOwnMessageCleanup(AccountArchive scope, long chat, long actor, OwnMessageWindow window, DateTimeOffset now);
+    OwnMessageCleanup? ReadOwnMessageCleanup(AccountArchive scope, long? chat = null, Guid? id = null);
+    OwnMessageCleanup? ReadActiveOwnMessageCleanup(AccountArchive scope);
+    OwnMessageCleanup? TrySaveOwnMessageCleanup(AccountArchive scope, OwnMessageCleanup expected, OwnMessageCleanup proposed);
+    IReadOnlyDictionary<int, IReadOnlyList<OwnMessageBackup>> ReadOwnMessageBackups(
+        AccountArchive scope, long chat, IReadOnlyList<OwnMessageCandidate> candidates);
+    void VisitChatExport(AccountArchive scope, long chat, ChatExportSelection selection, int maximum,
+        Action<ChatExportHeader> header, Action<ChatExportMessage> message, CancellationToken cancellation,
+        Action<IReadOnlyList<ReaderAnchor>>? anchors = null);
+    ReaderArchiveCounts ReadReaderArchiveCounts(AccountArchive scope, long? chat, int? topic = null);
+    (ArchiveCursor Cursor, ReaderArchiveCounts? Counts, bool Cacheable) ReadReaderStatistics(AccountArchive scope, long? chat,
+        ArchiveCursor? cached, long applicationUser);
+    ReaderTelegramLinkTarget ResolveTelegramMessageLink(AccountArchive scope, TelegramMessageLink link, long? chat = null, int? topic = null,
+        long? applicationUser = null);
+    ReaderEditPreview? ReadPreviousEdit(AccountArchive scope, ReaderAnchor anchor, long current);
+    ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after, long? applicationUser = null);
+    ReaderDeletedPage ReadDeletedMessages(AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after, long? applicationUser = null);
+    ReaderHistoryCounts ReadHistoryCounts(AccountArchive scope, long chat, long? applicationUser = null);
+    ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query, long? applicationUser = null);
+    ReaderCalendar ReadReaderCalendar(AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic, long? applicationUser = null);
+    ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone, int? topic, long? applicationUser = null);
+    ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null);
     ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation);
-    ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after);
-    ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision);
+    ReaderSharedMedia ReadSharedMedia(AccountArchive scope, long chat, long? after, ReaderMediaCategory? category, string? filter, int? topic,
+        long? applicationUser = null);
+    ReaderPinPage ReadPins(AccountArchive scope, long chat, bool current, long? before, int? topic);
+    ReaderForum ReadForum(AccountArchive scope, long chat);
+    ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic, long? applicationUser = null);
+    ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot, long? applicationUser = null);
+    ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor, long? applicationUser = null);
+    ReaderWallpaper ReadWallpaper(long workspace, long user);
+    void WriteWallpaper(long workspace, long user, ReaderWallpaper value);
+    bool ReadNotifications(long workspace, long user);
+    void WriteNotifications(long workspace, long user, bool enabled);
+    ReaderStatisticsPreference ReadStatisticsPreference(long workspace, long user);
+    void WriteStatisticsPreference(long workspace, long user, ReaderStatisticsPreferenceChange value);
+    long ReadVerifiedMediaBytes(long workspace);
+    ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null);
+    byte[]? ReadReaderThumbnail(AccountArchive scope, MediaRevisionId revision, long applicationUser);
+    MediaManifest? FindOriginalForRepair(AccountArchive scope, ReaderAnchor attachment, MediaRevisionId revision);
+    bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest,
+        VerifiedDisplayMetadata? verified, bool originalMissing);
     MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
-    ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query);
+    ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query, long? applicationUser = null);
     void RebuildProjections(AccountArchive scope);
-    ReaderPreferences ReadReaderPreferences(long workspace);
-    ReaderPreferences SaveReaderPreferences(long workspace, ReaderPreferenceChange change);
+    ReaderPreferences ReadReaderPreferences(long workspace, long applicationUser);
+    ReaderPreferences SaveReaderPreferences(long workspace, long applicationUser, ReaderPreferenceChange change);
     ArchiveCursor ReadArchiveCursor(long workspace);
-    ArchiveReplay ReadArchiveReplay(long workspace, ArchiveCursor after);
+    ArchiveReplay ReadArchiveReplay(long workspace, ArchiveCursor after, long applicationUser);
     void MaintainBrowserReplay(long workspace);
     Guid? ReadTelegramRegistration(long workspace);
     bool TrySaveTelegramRegistration(long workspace, Guid? expected, Guid revision);
     IReadOnlyList<long> ReadTelegramWorkspaces();
     TelegramAccountSnapshot? ReadTelegramAccount(AccountArchive scope);
+    void BeginArchiveErasure(AccountArchive scope, long actor, long revision, string confirmation);
+    IReadOnlyList<MediaObjectKey> ReadArchiveErasureFiles(AccountArchive scope, int limit);
+    void CompleteArchiveErasureFiles(AccountArchive scope, IReadOnlyList<MediaObjectKey> removed);
     (Guid? Registration, IReadOnlyList<TelegramAccountSnapshot> Accounts) ReadTelegramSetup(long workspace, long? applicationUser = null);
     TelegramAccountSnapshot CreateTelegramAccount(long workspace, string name);
     bool IsTelegramSessionCurrent(TelegramSessionOwner owner);
@@ -55,13 +114,22 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     TelegramHistoryClaim? TryClaimTelegramHistory(LiveCaptureAuthority authority);
     bool TryCommitTelegramHistory(TelegramHistoryClaim claim, TelegramHistoryPage page);
     void RetryTelegramHistory(TelegramHistoryClaim claim, DateTimeOffset retryAt, ArchiveJobCondition? condition = null);
+    DetailRecoveryReport? ReadDetailRecovery(AccountArchive scope, long chat);
+    DetailRecoveryReport QueueDetailRecovery(AccountArchive scope, long chat, DetailRecoverySelection selection);
+    DetailRecoveryClaim? TryClaimDetailRecovery(LiveCaptureAuthority authority);
+    bool TryCommitDetailRecovery(DetailRecoveryClaim claim, IReadOnlyList<MessageObservation> observations);
+    void RetryDetailRecovery(DetailRecoveryClaim claim, DateTimeOffset retryAt, ArchiveJobCondition? condition = null);
     TelegramCatalogPage ReadTelegramCatalog(AccountArchive scope, long after, string search);
     TelegramPolicyRevisions? TrySetTelegramSelection(AccountArchive scope, long expected, IReadOnlyList<TelegramSelectionEdit> edits);
     TelegramLivePlan? ReadTelegramLivePlan(AccountArchive scope);
-    bool TryPublishTelegramDiscovery(LiveCaptureAuthority authority, IReadOnlyList<DiscoveredTelegramChat> chats);
+    bool TryPublishTelegramDiscovery(LiveCaptureAuthority authority, IReadOnlyList<DiscoveredTelegramChat> chats,
+        IReadOnlyList<DiscoveredTelegramFolder>? folders = null);
+    bool TryPublishTelegramFolders(LiveCaptureAuthority authority, TelegramFolderPage page);
     IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long? account, long after);
-    ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long? account, long after);
+    IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long applicationUser, ArchiveWorkQuery query);
+    ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long applicationUser, ArchiveWorkQuery query);
     RetryArchiveJob RetryJob(long workspace, long job);
 }
 
 internal sealed record AdministratorCredentials(string PasswordHash, string RecoveryHashes);
+internal sealed record LocalReaderCredentials(long ApplicationUser, string PasswordHash, long Revision);

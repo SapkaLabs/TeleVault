@@ -3,17 +3,22 @@ import { useEffect, useState } from "react";
 import type { BrowserGrant } from "./protocol";
 
 const workerPath = "/media-worker.js";
+export type MediaClientState = "connecting" | "ready" | "unavailable";
 
-export function useMediaClient(grant: BrowserGrant) {
-  const [ready, setReady] = useState(false);
+export function registerViewerWorker() {
+  return navigator.serviceWorker?.register(workerPath, { scope: "/", updateViaCache: "none" });
+}
+
+export function useMediaClient(grant: BrowserGrant | null) {
+  const [state, setState] = useState<MediaClientState>(() => navigator.serviceWorker ? "connecting" : "unavailable");
 
   useEffect(() => {
     const service = navigator.serviceWorker;
-    if (!service) return;
+    if (!service || !grant) return;
     let active = true;
     const workerUrl = new URL(workerPath, location.origin).href;
     const controllerChanged = () => {
-      if (active) setReady(service.controller?.scriptURL === workerUrl);
+      if (active) setState(service.controller?.scriptURL === workerUrl ? "ready" : "connecting");
     };
     const reply = ({ source, data, ports }: MessageEvent<unknown>) => {
       const controller = service.controller;
@@ -24,16 +29,22 @@ export function useMediaClient(grant: BrowserGrant) {
 
     service.addEventListener("message", reply);
     service.addEventListener("controllerchange", controllerChanged);
-    void service.register(workerPath, { scope: "/" }).then(controllerChanged, () => {
-      if (active) setReady(false);
+    const activation = window.setTimeout(() => {
+      if (active && service.controller?.scriptURL !== workerUrl) setState("unavailable");
+    }, 5_000);
+    void registerViewerWorker()?.then(() => {
+      if (service.controller?.scriptURL === workerUrl) controllerChanged();
+    }, () => {
+      if (active) setState("unavailable");
     });
     return () => {
       active = false;
+      window.clearTimeout(activation);
       service.removeEventListener("message", reply);
       service.removeEventListener("controllerchange", controllerChanged);
     };
   }, [grant]);
-  return ready;
+  return state;
 }
 
 export function mediaUrl(account: number, media: number, preview = false) {

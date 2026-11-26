@@ -1,6 +1,8 @@
 using TeleVault.Application;
 using TeleVault.Platform.Windows;
 using System.Collections.Immutable;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -37,9 +39,23 @@ public sealed class ArchiveMediaTransferTests
         fixture.Pause(false);
 
         var source = new SyntheticOriginalSource(initial, tail);
-        var downloader = new ArchiveMediaDownloader(archive, store);
+        var clock = new ManualDownloadClock();
+        var downloads = new RecentMediaDownloads(clock);
+        var downloader = new ArchiveMediaDownloader(archive, store, mediaDownloads: downloads);
+        var downloadAuthority = fixture.Authority;
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
+        Assert.AreEqual((initial.Length / 30L, (DateTimeOffset?)clock.GetUtcNow()), downloads.Read(downloadAuthority));
+        Assert.AreEqual((0L, (DateTimeOffset?)null), downloads.Read(downloadAuthority with { Scope = new AccountArchive(1, 999) }));
+        var reader = new ReaderOperations(archive, store, "synthetic", "", clock, mediaDownloads: downloads);
+        DashboardMediaWork ReadMedia() => reader.Dashboard(PrincipalFixture.Local(1), 1).Accounts.Single().Media!;
+        var receiving = ReadMedia();
+        Assert.AreEqual(0, receiving.Verified);
+        Assert.AreEqual(initial.Length / 30L, receiving.BytesPerSecond);
+        Assert.AreEqual(new DashboardMediaActivity(DashboardMediaPhase.Receiving, initial.Length, expected.Length, clock.GetUtcNow()),
+            receiving.Activity);
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
+        Assert.AreEqual(DashboardMediaPhase.Verifying, ReadMedia().Activity!.Phase);
+        Assert.AreEqual(0, ReadMedia().Verified);
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         var publishing = archive.TryClaimMediaTransfer(fixture.Authority, store.AvailableBytes)!;
@@ -51,6 +67,7 @@ public sealed class ArchiveMediaTransferTests
         Assert.IsNull(archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision));
 
         fixture.Pause(false);
+        Assert.AreEqual((0L, (DateTimeOffset?)null), downloads.Read(fixture.Authority));
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         Assert.IsNull(archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision));
@@ -65,6 +82,11 @@ public sealed class ArchiveMediaTransferTests
         Assert.AreEqual(ArchiveJobStatus.Complete, job.Status);
         Assert.AreEqual(publishing.Claim.Revision.Value, job.Original?.Id);
         Assert.AreEqual("image/png", job.Original?.Mime);
+        Assert.AreEqual(1, ReadMedia().Verified);
+        Assert.AreEqual(DashboardMediaPhase.Idle, ReadMedia().Activity!.Phase);
+        var lastData = clock.GetUtcNow();
+        clock.Now += TimeSpan.FromSeconds(30).Ticks;
+        Assert.AreEqual((0L, (DateTimeOffset?)lastData), downloads.Read(downloadAuthority));
 
         string published = fixture.OriginalPath(available.Key);
         File.Move(published, published + ".missing");
@@ -77,7 +99,7 @@ public sealed class ArchiveMediaTransferTests
         Assert.IsNull(archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision));
         var damaged = archive.ReadArchiveJobs(1, null, 0).Single(item => item.Id == job.Id);
         Assert.AreEqual(ArchiveJobStatus.NeedsAttention, damaged.Status);
-        Assert.AreEqual(ArchiveJobCondition.IntegrityRepair, damaged.Condition);
+        Assert.AreEqual(ArchiveJobCondition.OriginalMissing, damaged.Condition);
         Assert.AreEqual(RetryArchiveJob.Blocked, archive.RetryJob(1, job.Id));
     }
 
@@ -168,6 +190,273 @@ public sealed class ArchiveMediaTransferTests
         }
     }
 
+    [TestMethod]
+    public async Task SchedulerDownloadsThreeDistinctOriginalsAndWakesAfterProgress()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(512, 512, 512, 512);
+        var archive = fixture.Archive.Metadata;
+        var source = new BlockingOriginalClient();
+        var owner = new TelegramAccounts(archive, (_, _) => source,
+            media: new(archive, fixture.Archive.BinaryStore));
+        await owner.StartAsync(CancellationToken.None);
+        try
+        {
+            await source.ThreeDownloadsStarted.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            Assert.AreEqual(3, source.Requests.Distinct().Count());
+            Assert.AreEqual(3, archive.ReadArchiveJobs(1, null, 0)
+                .Count(job => job is { Kind: ArchiveJobKind.Media, Status: ArchiveJobStatus.Running }));
+
+            long released = Stopwatch.GetTimestamp();
+            source.AllowDownload.TrySetResult();
+            while (archive.ReadArchiveJobs(1, null, 0)
+                       .Count(job => job is { Kind: ArchiveJobKind.Media, Status: ArchiveJobStatus.Complete }) < 4 &&
+                   Stopwatch.GetElapsedTime(released) < TimeSpan.FromSeconds(4))
+                await Task.Delay(15);
+
+            Assert.AreEqual(4, archive.ReadArchiveJobs(1, null, 0)
+                .Count(job => job is { Kind: ArchiveJobKind.Media, Status: ArchiveJobStatus.Complete, Original: not null }));
+            CollectionAssert.AreEquivalent(new long[] { 777, 778, 779, 780 }, source.Requests.ToArray());
+        }
+        finally
+        {
+            source.AllowDownload.TrySetResult();
+            await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [TestMethod]
+    public async Task SlowOriginalDoesNotHoldTwoDownloadSlotsIdle()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(512, 512, 512, 512, 512, 512);
+        var archive = fixture.Archive.Metadata;
+        var slow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var enteredSlow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new BlockingOriginalClient(async (request, _) =>
+        {
+            if (request.SourceId == 777)
+            {
+                enteredSlow.TrySetResult();
+                await slow.Task;
+            }
+            return new TelegramOriginalChunk(new byte[512], true, [1]);
+        });
+        var owner = new TelegramAccounts(archive, (_, _) => source,
+            media: new(archive, fixture.Archive.BinaryStore));
+        await owner.StartAsync(CancellationToken.None);
+        try
+        {
+            await enteredSlow.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            long started = Stopwatch.GetTimestamp();
+            int verified;
+            do
+            {
+                verified = archive.ReadArchiveJobs(1, null, 0)
+                    .Count(job => job is { Kind: ArchiveJobKind.Media, Status: ArchiveJobStatus.Complete, Original: not null });
+                if (verified == 5)
+                    break;
+                await Task.Delay(15);
+            } while (Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(5));
+            Assert.AreEqual(5, verified, "A blocked original must leave the other slots available until the queue is drained.");
+        }
+        finally
+        {
+            slow.TrySetResult();
+            await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [TestMethod]
+    public async Task FloodWaitStopsRefillingTheAccountsDownloadSlots()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(512, 512, 512, 512);
+        var archive = fixture.Archive.Metadata;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var raiseFlood = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retryAt = DateTimeOffset.UtcNow.AddMinutes(10);
+        var source = new BlockingOriginalClient(async (request, _) =>
+        {
+            if (request.SourceId == 777)
+            {
+                await raiseFlood.Task;
+                throw new TelegramCaptureUnavailableException(retryAt, floodWait: true);
+            }
+            await release.Task;
+            return new TelegramOriginalChunk(new byte[512], true, [1]);
+        });
+        var owner = new TelegramAccounts(archive, (_, _) => source,
+            media: new(archive, fixture.Archive.BinaryStore));
+        await owner.StartAsync(CancellationToken.None);
+        try
+        {
+            await source.ThreeDownloadsStarted.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            raiseFlood.TrySetResult();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            ArchiveJobView[] ReadMediaJobs() => archive.ReadArchiveJobs(1, null, 0)
+                .Where(job => job.Kind == ArchiveJobKind.Media).ToArray();
+            while (!ReadMediaJobs().Any(job => job.Condition == ArchiveJobCondition.Telegram))
+                await Task.Delay(15, deadline.Token);
+
+            release.TrySetResult();
+            while (ReadMediaJobs().Any(job => job.Status == ArchiveJobStatus.Running))
+                await Task.Delay(15, deadline.Token);
+
+            var jobs = ReadMediaJobs();
+            Assert.AreEqual(3, source.Requests.Count);
+            Assert.AreEqual(2, jobs.Count(job => job.Progress == 512));
+            Assert.AreEqual(1, jobs.Count(job => job is { Status: ArchiveJobStatus.Ready, Progress: 0 }));
+            Assert.IsTrue(jobs.Single(job => job.Condition == ArchiveJobCondition.Telegram).EligibleAt >= retryAt.ToUnixTimeSeconds());
+        }
+        finally
+        {
+            raiseFlood.TrySetResult();
+            release.TrySetResult();
+            await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [TestMethod]
+    public async Task RepeatedFileTimeoutsBackOffAndLeaveOtherOriginalsRunnable()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(MediaChunk.MaximumLength + 512, 512);
+        var archive = fixture.Archive.Metadata;
+        var store = fixture.Archive.BinaryStore;
+        var downloader = new ArchiveMediaDownloader(archive, store);
+        bool timeOut = true;
+        var source = new BlockingOriginalClient((request, offset) =>
+        {
+            if (request.Length > MediaChunk.MaximumLength && offset == 0)
+                return Task.FromResult(new TelegramOriginalChunk(new byte[MediaChunk.MaximumLength], false, [1]));
+            if (request.Length > MediaChunk.MaximumLength && timeOut)
+                throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddMinutes(1), phase: DiagnosticPhase.FileRequest,
+                    rpcCode: -503, rpcReason: TelegramRpcReason.RpcTimeout);
+            return Task.FromResult(new TelegramOriginalChunk(new byte[512], true, [1]));
+        });
+        Task<bool> Turn() => downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source);
+        ArchiveJobView[] MediaJobs() => archive.ReadArchiveJobs(1, null, 0).Where(job => job.Kind == ArchiveJobKind.Media).ToArray();
+
+        Assert.IsTrue(await Turn());
+        long failing = MediaJobs().Single(job => job.Progress == MediaChunk.MaximumLength).Id;
+        int[] delays = [60, 300, 900, 3600];
+        for (int failure = 0; failure <= delays.Length; failure++)
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            Assert.IsTrue(await Turn());
+            var job = MediaJobs().Single(job => job.Id == failing);
+            Assert.AreEqual(failure + 1, job.Failures);
+            Assert.AreEqual((long)MediaChunk.MaximumLength, job.Progress);
+            if (failure == delays.Length)
+            {
+                Assert.AreEqual(ArchiveJobStatus.NeedsAttention, job.Status);
+                Assert.AreEqual(0L, job.EligibleAt);
+                break;
+            }
+
+            Assert.AreEqual(ArchiveJobStatus.RetryScheduled, job.Status);
+            Assert.IsTrue(job.EligibleAt >= now + delays[failure] && job.EligibleAt <= now + delays[failure] * 6 / 5 + 2);
+            if (failure == 0)
+            {
+                fixture.Restart();
+                archive = fixture.Archive.Metadata;
+                downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
+                Assert.AreEqual(job.EligibleAt, MediaJobs().Single(item => item.Id == failing).EligibleAt);
+                for (int i = 0; i < 4; i++)
+                    Assert.IsTrue(await Turn());
+                Assert.AreEqual(ArchiveJobStatus.Complete, MediaJobs().Single(item => item.Id != failing).Status);
+            }
+            else
+            {
+                Assert.IsFalse(await Turn());
+            }
+            fixture.MakeRetryDue(failing);
+        }
+
+        Assert.IsFalse(await Turn());
+        Assert.AreEqual(RetryArchiveJob.Accepted, archive.RetryJob(1, failing));
+        timeOut = false;
+        Assert.IsTrue(await Turn());
+        var resumed = MediaJobs().Single(job => job.Id == failing);
+        Assert.AreEqual(0, resumed.Failures);
+        Assert.AreEqual(MediaChunk.MaximumLength + 512L, resumed.Progress);
+    }
+
+    [TestMethod]
+    public void FloodWaitSurvivesRestartAndResumesAtTheCommittedOffset()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(MediaChunk.MaximumLength + 512, 512);
+        var archive = fixture.Archive.Metadata;
+        DashboardMediaActivity ReadActivity() => archive.ReadDashboardAccounts(1, PrincipalFixture.Local(1).ApplicationUser)
+            .Single().Media!.Activity!;
+        Assert.AreEqual(DashboardMediaPhase.Queued, ReadActivity().Phase);
+        var first = archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue)!;
+        var initial = MediaChunk.FromBytes(0, new byte[MediaChunk.MaximumLength]);
+        fixture.Archive.BinaryStore.Stage(first.Prefix.Key, initial, new byte[MediaChunk.MaximumLength]);
+        Assert.IsTrue(archive.TryCommitMediaChunk(first, initial, complete: false, [1]));
+
+        var next = archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue)!;
+        var until = DateTimeOffset.UtcNow.AddHours(1);
+        archive.DeferMediaTransfer(next, ArchiveJobCondition.Telegram, until);
+        Assert.IsNull(archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue));
+        var scheduled = ReadActivity();
+        Assert.AreEqual(DashboardMediaPhase.RetryWait, scheduled.Phase);
+        Assert.AreEqual(until.ToUnixTimeSeconds() + (until.Ticks % TimeSpan.TicksPerSecond == 0 ? 0 : 1),
+            scheduled.RetryAt!.Value.ToUnixTimeSeconds());
+        fixture.Restart();
+        archive = fixture.Archive.Metadata;
+        Assert.IsNull(archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue));
+        Assert.AreEqual(scheduled, ReadActivity());
+        fixture.MakeRetryDue(next.Claim.JobId);
+
+        var resumed = archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue)!;
+        Assert.AreEqual(next.Prefix.Key, resumed.Prefix.Key);
+        CollectionAssert.AreEqual(next.Prefix.Digest.ToArray(), resumed.Prefix.Digest.ToArray());
+        Assert.AreEqual((long)MediaChunk.MaximumLength, resumed.Prefix.Length);
+        Assert.AreNotEqual(next.Claim.AttemptId, resumed.Claim.AttemptId);
+        Assert.IsNotNull(archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue));
+        Assert.AreEqual(new DashboardMediaActivity(DashboardMediaPhase.Receiving, MediaChunk.MaximumLength,
+            MediaChunk.MaximumLength + 1024), ReadActivity());
+    }
+
+    [TestMethod]
+    public void PausingFencesEachParallelMediaClaim()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(512, 512, 512, 512);
+        var archive = fixture.Archive.Metadata;
+        var authority = fixture.Authority;
+        var claims = Enumerable.Range(0, 3)
+            .Select(_ => archive.TryClaimMediaTransfer(authority, long.MaxValue)!).ToArray();
+        Assert.AreEqual(3, claims.Select(claim => claim.Claim.JobId).Distinct().Count());
+        Assert.IsNull(archive.TryClaimMediaTransfer(authority, long.MaxValue));
+
+        fixture.Pause(true);
+        var chunk = MediaChunk.FromBytes(0, new byte[512]);
+        foreach (var claim in claims)
+            Assert.IsFalse(archive.TryCommitMediaChunk(claim, chunk, complete: true, [1]));
+        Assert.IsNull(archive.TryClaimMediaTransfer(authority, long.MaxValue));
+
+        fixture.Pause(false);
+        foreach (var prior in claims)
+        {
+            var resumed = archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue)!;
+            Assert.AreEqual(prior.Prefix.Key, resumed.Prefix.Key);
+            Assert.AreNotEqual(prior.Claim.AttemptId, resumed.Claim.AttemptId);
+        }
+    }
+
+    private sealed class ManualDownloadClock : TimeProvider
+    {
+        private static readonly DateTimeOffset Epoch = new(2030, 3, 4, 5, 6, 7, TimeSpan.Zero);
+        public long Now { get; set; }
+        public override DateTimeOffset GetUtcNow() => Epoch.AddTicks(Now);
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Now;
+    }
+
     private sealed class SyntheticOriginalSource(byte[] first, byte[] second) : ITelegramOriginalSource
     {
         internal List<long> Offsets { get; } = [];
@@ -178,11 +467,14 @@ public sealed class ArchiveMediaTransferTests
         }
     }
 
-    private sealed class BlockingOriginalClient : ITelegramAccountClient, ITelegramLiveSource, ITelegramOriginalSource
+    private sealed class BlockingOriginalClient(Func<TelegramOriginalRequest, long, Task<TelegramOriginalChunk>>? read = null)
+        : ITelegramAccountClient, ITelegramLiveSource, ITelegramOriginalSource
     {
         internal TaskCompletionSource DownloadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource LiveReadDuringDownload { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource AllowDownload { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource ThreeDownloadsStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal ConcurrentQueue<long> Requests { get; } = new();
 
         public Task<TelegramLoginReply> VerifyAsync() => Task.FromResult<TelegramLoginReply>(new TelegramLoginReply.Authorized(101));
         public Task<TelegramLoginReply> SendCodeAsync(string phone) => throw new NotSupportedException();
@@ -208,7 +500,12 @@ public sealed class ArchiveMediaTransferTests
 
         public async Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
         {
+            Requests.Enqueue(request.SourceId);
+            if (Requests.Count == 3)
+                ThreeDownloadsStarted.TrySetResult();
             DownloadStarted.TrySetResult();
+            if (read is not null)
+                return await read(request, offset);
             await AllowDownload.Task;
             return new TelegramOriginalChunk(new byte[512], true, [1]);
         }
@@ -263,11 +560,12 @@ public sealed class ArchiveMediaTransferTests
             command.ExecuteNonQuery();
         }
 
-        internal void Enqueue(long length)
+        internal void Enqueue(long length, params long[] additionalLengths)
         {
-            var original = new CapturedMedia(CapturedMediaKind.Document, 777, "application/octet-stream", "synthetic.bin", length,
-                ImmutableArray.Create<byte>(1));
-            var observed = new MessageObservation(_peer, 1, new SourceTransition(0, 10), [9], new PresentMessage("Synthetic", [original]));
+            long[] lengths = [length, .. additionalLengths];
+            var originals = lengths.Select((size, index) => new CapturedMedia(CapturedMediaKind.Document, 777 + index,
+                "application/octet-stream", "synthetic.bin", size, ImmutableArray.Create<byte>(1)));
+            var observed = new MessageObservation(_peer, 1, new SourceTransition(0, 10), [9], new PresentMessage("Synthetic", [.. originals]));
             Assert.AreEqual(CaptureCommit.Committed, Archive.Metadata.CommitLive(new LiveCaptureBatch(Authority, 0, Guid.NewGuid(), null, [observed])));
         }
 

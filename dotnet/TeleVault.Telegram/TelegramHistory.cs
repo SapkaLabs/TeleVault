@@ -24,10 +24,13 @@ internal sealed class TelegramHistory(TelegramObservationMapper observations)
         var messages = response.Messages;
         if (messages.Length > PageSize || request.Before < 0 || request.UpperBound < 0)
             throw new InvalidDataException("Telegram returned an invalid history page.");
+        ImmutableArray<CapturedForumTopic> topics = request.Peer.Kind == TelegramPeerKind.Channel && response.Topics is { Length: > 0 } catalog
+            ? [.. TelegramForumCatalog.ForPeer(request.Peer, catalog).DistinctBy(topic => topic.id).Take(PageSize).Select(TelegramForumCatalog.ReadTopic)]
+            : [];
 
         int upperBound = request.UpperBound != 0 ? request.UpperBound : messages.Select(message => message.ID).DefaultIfEmpty().Max();
         if (messages.Length == 0)
-            return new TelegramHistoryPage(request, NextBefore: 0, upperBound, []);
+            return new TelegramHistoryPage(request, NextBefore: 0, upperBound, [], Topics: topics);
         int next = messages.Min(message => message.ID);
         if (next <= 0 || messages.Any(message => message.ID > upperBound || request.Before != 0 && message.ID >= request.Before))
             throw new InvalidDataException("Telegram history did not advance within the requested snapshot.");
@@ -37,6 +40,6 @@ internal sealed class TelegramHistory(TelegramObservationMapper observations)
             : chats?.GetValueOrDefault(peer.ID)?.Title;
 
         var inputs = messages.Select(message => observations.MapMessage(message, position: null, Display, request.Peer));
-        return new TelegramHistoryPage(request, next, upperBound, [.. inputs]);
+        return new TelegramHistoryPage(request, next, upperBound, [.. inputs], Topics: topics);
     }
 }

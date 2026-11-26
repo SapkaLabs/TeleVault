@@ -24,6 +24,10 @@ public sealed class WTelegramAccountClientTests
             Helpers.Log(1, "2>Sending   Messages_GetDialogs                     #88FF");
             Helpers.Log(1, "             → Messages_DialogsSlice                 #88FF");
             Helpers.Log(4, "             → RpcError 420 FLOOD_WAIT_19            #88FF");
+            Helpers.Log(4, "-2>          → RpcError -503 BadMsgNotification 33 synthetic detail");
+            Helpers.Log(4, "-2>          → RpcError 400 UNKNOWN_SYNTHETIC_REASON");
+            Helpers.Log(4, "-2>          → RpcError -503 Timedout #88FF");
+            Helpers.Log(2, "-2>Disposing the client");
             Helpers.Log(4, "SocketException ConnectionReset (10054): synthetic details");
             Helpers.Log(3, "Mismatched phone_number (synthetic private detail)");
         }
@@ -35,11 +39,61 @@ public sealed class WTelegramAccountClientTests
             DiagnosticEvent.LibraryDialogsRequested,
             DiagnosticEvent.LibraryDialogsSliceReceived,
             DiagnosticEvent.LibraryRpcError,
+            DiagnosticEvent.LibraryRpcError,
+            DiagnosticEvent.LibraryRpcError,
+            DiagnosticEvent.LibraryRpcError,
+            DiagnosticEvent.LibraryDisposing,
             DiagnosticEvent.LibrarySocketError
         }, sink.Events.Select(item => item.Entry.Event).ToArray());
         Assert.IsTrue(sink.Events.All(item => item.Run == run && item.Entry.Component == DiagnosticComponent.WTelegram));
         Assert.AreEqual(420, sink.Events[3].Entry.RpcCode);
         Assert.AreEqual(19, sink.Events[3].Entry.RetryAfterSeconds);
+        Assert.AreEqual(TelegramRpcReason.FloodWait, sink.Events[3].Entry.RpcReason);
+        Assert.AreEqual(-503, sink.Events[4].Entry.RpcCode);
+        Assert.AreEqual(TelegramRpcReason.SequenceTooHigh, sink.Events[4].Entry.RpcReason);
+        Assert.IsNull(sink.Events[5].Entry.RpcReason);
+        Assert.AreEqual(TelegramRpcReason.RpcTimeout, sink.Events[6].Entry.RpcReason);
+    }
+
+    [TestMethod]
+    public async Task FileMigrationRetriesTheReadOnTheReportedDataCenter()
+    {
+        List<int> calls = [];
+        byte[] expected = [1, 2, 3];
+        var result = await WTelegramAccountClient.ReadFileWithMigrationAsync(2, dc =>
+        {
+            calls.Add(dc);
+            return dc == 2 ? Task.FromException<byte[]?>(new RpcException(303, "FILE_MIGRATE_X", 4))
+                : Task.FromResult<byte[]?>(expected);
+        });
+        CollectionAssert.AreEqual(new[] { 2, 4 }, calls);
+        Assert.AreEqual(4, result.DataCenter);
+        CollectionAssert.AreEqual(expected, result.Bytes);
+    }
+
+    [TestMethod]
+    public async Task FileMigrationCannotLoop()
+    {
+        List<int> calls = [];
+        await Assert.ThrowsExactlyAsync<RpcException>(() => WTelegramAccountClient.ReadFileWithMigrationAsync(2, dc =>
+        {
+            calls.Add(dc);
+            return Task.FromException<byte[]?>(new RpcException(303, "FILE_MIGRATE_X", dc == 2 ? 4 : 2));
+        }));
+        CollectionAssert.AreEqual(new[] { 2, 4 }, calls);
+    }
+
+    [TestMethod]
+    public void DialogFolderListCanContainAnEmptyEntryAlongsideRealFolders()
+    {
+        DialogFilterBase folder = new DialogFilter
+        {
+            id = 7,
+            title = new TextWithEntities { text = "Synthetic folder", entities = [] }
+        };
+        var folders = WTelegramAccountClient.ValidFolders([null, folder, new DialogFilter { id = 8 }, folder]);
+        CollectionAssert.AreEqual(new[] { folder }, folders.ToArray());
+        Assert.ThrowsExactly<InvalidDataException>(() => WTelegramAccountClient.ValidFolders(null));
     }
 
     private sealed class LibraryLogSink : IWorkerDiagnostics
@@ -158,14 +212,45 @@ public sealed class WTelegramAccountClientTests
         {
             dialogs = [new Dialog { peer = new PeerUser { user_id = 123 } }, new Dialog { peer = new PeerChat { chat_id = 123 } }],
             users = new() { [123] = new User { id = 123, first_name = "Synthetic", last_name = "Discussion" } },
-            chats = new() { [123] = new Chat { id = 123, title = "Synthetic Discussion" } },
+            chats = new() { [123] = new Chat { id = 123, title = "Synthetic Discussion", participants_count = 12 } },
         };
         var discovered = WTelegramAccountClient.ReadDiscoveredChats(response);
         CollectionAssert.AreEqual(new[]
         {
-            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.User, 123), "Synthetic Discussion"),
-            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.Group, 123), "Synthetic Discussion"),
+            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.User, 123), "Synthetic Discussion", Archived: false),
+            new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.Group, 123), "Synthetic Discussion", Archived: false, Participants: 12),
         }, discovered.ToArray());
+    }
+
+    [TestMethod]
+    public void FolderRefreshReevaluatesExplicitAndDynamicMembership()
+    {
+        var now = DateTime.UnixEpoch.AddDays(1);
+        var group = new Dialog { peer = new PeerChat { chat_id = 123 }, unread_count = 1 };
+        var muted = new Dialog { peer = new PeerChat { chat_id = 124 }, unread_count = 1,
+            notify_settings = new PeerNotifySettings { mute_until = now.AddMinutes(5) } };
+        var person = new Dialog { peer = new PeerUser { user_id = 123 }, unread_count = 1 };
+        var dialogs = new Messages_Dialogs
+        {
+            dialogs = [group, muted, person],
+            chats = new() { [123] = new Chat { id = 123 }, [124] = new Chat { id = 124 } },
+            users = new() { [123] = new User { id = 123 } },
+        };
+        var dynamic = new DialogFilter { id = 5, flags = DialogFilter.Flags.groups | DialogFilter.Flags.exclude_archived |
+            DialogFilter.Flags.exclude_read | DialogFilter.Flags.exclude_muted };
+        var explicitPeers = new DialogFilterChatlist { id = 8, include_peers = [new InputPeerUser(123, 456)], pinned_peers = [] };
+
+        var initial = WTelegramAccountClient.ReadFolderMemberships(dialogs, [dynamic, explicitPeers], now);
+        CollectionAssert.AreEqual(new[] { 5 }, initial[0].Folders.ToArray());
+        Assert.IsEmpty(initial[1].Folders);
+        CollectionAssert.AreEqual(new[] { 8 }, initial[2].Folders.ToArray());
+
+        group.folder_id = 1;
+        explicitPeers.include_peers = [new InputPeerChat(123)];
+        var changed = WTelegramAccountClient.ReadFolderMemberships(dialogs, [explicitPeers, dynamic], now.AddMinutes(5));
+        CollectionAssert.AreEqual(new[] { 8 }, changed[0].Folders.ToArray());
+        CollectionAssert.AreEqual(new[] { 5 }, changed[1].Folders.ToArray());
+        Assert.IsEmpty(changed[2].Folders);
     }
 
 }

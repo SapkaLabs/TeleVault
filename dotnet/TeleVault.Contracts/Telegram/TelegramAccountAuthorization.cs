@@ -4,7 +4,8 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Telegram;
 
-internal sealed record TelegramAccountSnapshot(AccountArchive Scope, string Name, TelegramAccountAuthorization Authorization);
+internal sealed record TelegramAccountSnapshot(AccountArchive Scope, string Name, TelegramAccountAuthorization Authorization,
+    bool ErasurePending = false);
 
 internal sealed record TelegramAccountAuthorization(
     long Generation, Guid? Attempt, Guid? Registration, long? TelegramUser, bool WasPaused,

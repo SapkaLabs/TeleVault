@@ -29,6 +29,7 @@ internal sealed class Workspace
 internal sealed class ApplicationUser
 {
     public ApplicationUserId Id { get; init; }
+    public string? LocalReaderName { get; init; }
     public string? PasswordHash { get; set; }
     public string? RecoveryHashes { get; set; }
 }
@@ -49,6 +50,24 @@ internal sealed class TelegramAccountGrant : IAccountRow
     public ApplicationUserId UserId { get; init; }
 }
 
+internal sealed class TelegramChatGrant : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public ApplicationUserId UserId { get; init; }
+    public PeerId PeerId { get; init; }
+}
+
+internal sealed class ReaderChangeSettings : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public ApplicationUserId UserId { get; init; }
+    public ReaderChangeKind Kind { get; set; }
+    public ReaderChangePeriod Period { get; set; } = ReaderChangePeriod.Week;
+    public long SeenThrough { get; set; }
+}
+
 internal sealed class SecurityAuditEvent : IWorkspaceRow
 {
     public WorkspaceId WorkspaceId { get; init; }
@@ -64,6 +83,13 @@ internal sealed class TelegramRegistration : IWorkspaceRow
 {
     public WorkspaceId WorkspaceId { get; init; }
     public RegistrationRevision Revision { get; set; }
+}
+
+internal sealed class ArchiveErasureFile : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public MediaObjectKey StorageKey { get; init; } = null!;
 }
 
 internal sealed class TelegramAccount : IAccountRow
@@ -103,6 +129,17 @@ internal sealed class AccountControl : IAccountRow
     public bool Paused { get; set; }
 }
 
+internal sealed class OwnMessageCleanupRow : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public Guid Id { get; init; }
+    public long Chat { get; init; }
+    public long Order { get; init; }
+    public bool HoldsCapture { get; set; }
+    public string State { get; set; } = "";
+}
+
 internal sealed class Peer : IAccountRow
 {
     public WorkspaceId WorkspaceId { get; init; }
@@ -114,6 +151,37 @@ internal sealed class Peer : IAccountRow
     public string Name { get; set; } = "";
     public string SortName { get; set; } = "";
     public bool Selected { get; set; }
+    public bool? TelegramArchived { get; set; }
+    public bool? TelegramForum { get; set; }
+    public string? TelegramUsername { get; set; }
+    public int? TelegramParticipants { get; set; }
+    public bool? TelegramBroadcast { get; set; }
+}
+
+internal sealed class TelegramPeerAlias : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public PeerId PeerId { get; init; }
+    public string Name { get; init; } = "";
+}
+
+internal sealed class TelegramChatFolder : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public int Id { get; init; }
+    public string Name { get; set; } = "";
+    public string? Emoji { get; set; }
+    public int Position { get; set; }
+}
+
+internal sealed class TelegramChatFolderMember : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public int FolderId { get; init; }
+    public PeerId PeerId { get; init; }
 }
 
 internal sealed class ChatMigration : IAccountRow

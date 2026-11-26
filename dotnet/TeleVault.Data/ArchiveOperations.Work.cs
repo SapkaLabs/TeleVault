@@ -11,17 +11,18 @@ internal sealed partial class ArchiveOperations
     private const int ClaimSeconds = 30;
     private static readonly int[] RetryDelays = [1, 5, 30, 120];
     private readonly JobOwnerId _owner = new(Guid.NewGuid());
-    private readonly ConcurrentDictionary<AccountArchive, (JobAttemptId Attempt, long Renewed)> _live = new();
+    private readonly ConcurrentDictionary<(AccountArchive Scope, JobAttemptId Attempt), long> _live = new();
 
     private bool IsLive(AccountArchive scope, JobAttemptId attempt) =>
-        _live.TryGetValue(scope, out var live) && live.Attempt == attempt &&
-        Stopwatch.GetElapsedTime(live.Renewed) < TimeSpan.FromSeconds(ClaimSeconds);
+        _live.TryGetValue((scope, attempt), out var renewed) && ClaimIsFresh(renewed);
 
-    private static long RetryAt(long now, int failures)
-    {
-        int delay = RetryDelays[failures];
-        return now + delay + Random.Shared.Next(delay / 5 + 1);
-    }
+    private static bool ClaimIsFresh(long renewed) =>
+        Stopwatch.GetElapsedTime(renewed) < TimeSpan.FromSeconds(ClaimSeconds);
+
+    private void TrackClaim(AccountArchive scope, long attempt) =>
+        _live[(scope, new(attempt))] = Stopwatch.GetTimestamp();
+
+    private static long RetryAt(long now, int delay) => now + delay + Random.Shared.Next(delay / 5 + 1);
 
     private JobAttempt StartClaim(ArchiveDbContext db, ArchiveJob job, LiveCaptureAuthority authority)
     {
@@ -49,9 +50,17 @@ internal sealed partial class ArchiveOperations
         job.EligibleAt = eligibleAt;
     }
 
+    private static void FinishSuccessfulClaim(ArchiveJob job, JobAttempt attempt, bool complete, long observedAt)
+    {
+        FinishClaim(job, attempt, complete ? AttemptOutcome.Complete : AttemptOutcome.Progress,
+            complete ? ArchiveJobStatus.Complete : ArchiveJobStatus.Ready);
+        job.LastSuccessAt = observedAt;
+    }
+
     private static void Requeue(ArchiveDbContext db, AccountArchive scope)
     {
-        var running = db.InAccount<ArchiveJob>(scope).Where(row => row.Status == ArchiveJobStatus.Running);
+        var running = db.InAccount<ArchiveJob>(scope).Where(row => row.Status == ArchiveJobStatus.Running &&
+            row.Kind != ArchiveJobKind.Projection);
         db.InAccount<JobAttempt>(scope).Where(row => row.Result == null && running.Any(job => job.Id == row.JobId))
             .ExecuteUpdate(setters => setters.SetProperty(row => row.Result, AttemptOutcome.Cancelled));
         running.ExecuteUpdate(setters => setters.SetProperty(row => row.Status, ArchiveJobStatus.Ready)
@@ -65,7 +74,8 @@ internal sealed partial class ArchiveOperations
 
     public void SuspendBulkWork(AccountArchive scope) => Write(db =>
     {
-        if (_live.TryRemove(scope, out _))
+        if (db.InAccount<ArchiveJob>(scope).Any(row => row.Status == ArchiveJobStatus.Running &&
+            row.Kind != ArchiveJobKind.Projection))
             Requeue(db, scope);
     });
 
@@ -74,10 +84,17 @@ internal sealed partial class ArchiveOperations
         var running = db.InAccount<ArchiveJob>(scope).Where(row => row.Status == ArchiveJobStatus.Running &&
             row.Kind != ArchiveJobKind.Projection);
         var open = db.InAccount<JobAttempt>(scope).Where(row => row.Result == null);
-        var liveId = _live.TryGetValue(scope, out var live) && IsLive(scope, live.Attempt) ? live.Attempt : default;
+        var liveIds = new List<JobAttemptId>();
+        foreach (var entry in _live)
+        {
+            if (!ClaimIsFresh(entry.Value))
+                _live.TryRemove(entry);
+            else if (entry.Key.Scope == scope)
+                liveIds.Add(entry.Key.Attempt);
+        }
         var interrupted = (from job in running
             join attempt in open on new { JobId = job.Id, job.AttemptId } equals new { attempt.JobId, AttemptId = (JobAttemptId?)attempt.Id }
-            where attempt.Owner != _owner || attempt.Id != liveId || attempt.ExpiresAt <= now
+            where attempt.Owner != _owner || !liveIds.Contains(attempt.Id) || attempt.ExpiresAt <= now
             orderby job.Id
             select new { job, attempt }).Take(100).ToList();
         foreach (var match in interrupted)
@@ -85,7 +102,7 @@ internal sealed partial class ArchiveOperations
             bool attention = match.job.Failures >= RetryDelays.Length;
             FinishClaim(match.job, match.attempt, AttemptOutcome.Interrupted,
                 attention ? ArchiveJobStatus.NeedsAttention : ArchiveJobStatus.RetryScheduled,
-                eligibleAt: attention ? 0 : RetryAt(now, match.job.Failures));
+                eligibleAt: attention ? 0 : RetryAt(now, RetryDelays[match.job.Failures]));
             match.job.Failures = Math.Min(match.job.Failures + 1, RetryDelays.Length + 1);
         }
         if (interrupted.Count == 0)
@@ -97,13 +114,18 @@ internal sealed partial class ArchiveOperations
         db.SaveChanges();
     }
 
-    private static bool HasClaimSlot(ArchiveDbContext db, AccountArchive scope)
+    private static bool HasClaimSlot(ArchiveDbContext db, AccountArchive scope, bool media = false)
     {
         var workspace = new WorkspaceId(scope.WorkspaceId);
         var account = new TelegramAccountId(scope.AccountId);
-        var running = db.Set<ArchiveJob>().Where(row => row.Status == ArchiveJobStatus.Running)
+        var running = db.Set<ArchiveJob>().Where(row => row.Status == ArchiveJobStatus.Running &&
+            row.Kind != ArchiveJobKind.Projection);
+        if (media)
+            return running.Where(row => row.Kind == ArchiveJobKind.Media).Take(MediaTransferLimits.ConcurrentFiles).Count() <
+                MediaTransferLimits.ConcurrentFiles;
+        var other = running.Where(row => row.Kind != ArchiveJobKind.Media)
             .Select(row => new { row.WorkspaceId, row.AccountId }).Take(2).ToList();
-        return running.Count < 2 && !running.Any(row => row.WorkspaceId == workspace && row.AccountId == account);
+        return other.Count < 2 && !other.Any(row => row.WorkspaceId == workspace && row.AccountId == account);
     }
 
     public async Task RenewBulkClaimUntilAsync(LiveCaptureAuthority authority, long job, long attempt, CancellationToken completed)
@@ -123,13 +145,14 @@ internal sealed partial class ArchiveOperations
                 }, success =>
                 {
                     if (success)
-                        _live[authority.Scope] = (new(attempt), Stopwatch.GetTimestamp());
+                        TrackClaim(authority.Scope, attempt);
                 });
                 if (!renewed)
                     return;
             }
         }
         catch (OperationCanceledException) when (completed.IsCancellationRequested) { }
+        finally { _live.TryRemove((authority.Scope, new(attempt)), out _); }
     }
 
     private (ArchiveJob Job, JobAttempt Attempt)? OwnedJob(ArchiveDbContext db, LiveCaptureAuthority authority, long jobId, long attemptId)
@@ -185,7 +208,7 @@ internal sealed partial class ArchiveOperations
         }, claimed =>
         {
             if (claimed is not null)
-                _live[scope] = (new(claimed.Attempt), Stopwatch.GetTimestamp());
+                TrackClaim(scope, claimed.Attempt);
         });
     }
 
@@ -199,16 +222,29 @@ internal sealed partial class ArchiveOperations
                 return false;
             var scope = claim.Authority.Scope;
             var job = owned.Job;
-            if (!page.Inputs.IsEmpty)
+            var inputs = page.Profile is { } profile
+                ? page.Inputs.Insert(0, new PeerProfileObservation(page.Request.Peer, profile)) : page.Inputs;
+            if (!page.Topics.IsDefaultOrEmpty)
+                inputs = inputs.InsertRange(0, page.Topics.Select(topic => new ForumTopicObservation(page.Request.Peer, topic)));
+            long now = CaptureTime;
+            var affected = new HashSet<PeerId>();
+            bool archiveChanged = page.Avatar is { } avatar && RecordPeerPhoto(db, scope, job.PeerId, avatar, now);
+            if (archiveChanged)
+                affected.Add(job.PeerId);
+            if (!inputs.IsEmpty)
             {
-                long now = Now;
                 var record = RecordBatch(db, claim.Authority, new(Guid.NewGuid()), null, now,
-                    claim.Backfill ? ReaderProvenance.Backfill : ReaderProvenance.Reconciliation, page.Inputs);
+                    claim.Backfill ? ReaderProvenance.Backfill : ReaderProvenance.Reconciliation, inputs);
                 if (record.Ambiguous)
+                {
                     RecordCoverage(db, scope, record.Id, CaptureCoverage.Ambiguous, now);
-                if (record.Changed || record.Ambiguous)
-                    Notify(db, scope, ArchiveResource.Archive);
+                    affected.Add(job.PeerId);
+                }
+                affected.UnionWith(record.ChangedChats);
+                archiveChanged |= record.Changed || record.Ambiguous;
             }
+            if (archiveChanged)
+                Notify(db, scope, ArchiveResource.Archive, affected);
 
             var cursor = JobCursor(db, job) ?? db.Add(new BackfillCursor
             {
@@ -217,8 +253,7 @@ internal sealed partial class ArchiveOperations
             cursor.NextBefore = page.NextBefore;
             cursor.UpperBound = page.UpperBound;
             bool complete = page.NextBefore == 0;
-            FinishClaim(job, owned.Attempt, complete ? AttemptOutcome.Complete : AttemptOutcome.Progress,
-                complete ? ArchiveJobStatus.Complete : ArchiveJobStatus.Ready);
+            FinishSuccessfulClaim(job, owned.Attempt, complete, now);
             job.Failures = 0;
             if (!complete)
             {
@@ -256,53 +291,80 @@ internal sealed partial class ArchiveOperations
     private static BackfillCursor? JobCursor(ArchiveDbContext db, ArchiveJob job) =>
         db.InAccount<BackfillCursor>(Scope(job)).SingleOrDefault(row => row.JobId == job.Id);
 
-    private static void FailClaim(ArchiveJob job, JobAttempt attempt, ArchiveJobCondition? condition, DateTimeOffset? retryAt)
+    private static void FailClaim(ArchiveJob job, JobAttempt attempt, ArchiveJobCondition? condition, DateTimeOffset? retryAt,
+        ReadOnlySpan<int> retryDelays = default)
     {
+        if (retryDelays.IsEmpty)
+            retryDelays = RetryDelays;
         long now = Now;
-        bool attention = job.Failures >= RetryDelays.Length;
+        bool attention = job.Failures >= retryDelays.Length;
         var (outcome, status, eligible) = condition switch
         {
-            ArchiveJobCondition.HistoricalBytes => (AttemptOutcome.Unavailable, ArchiveJobStatus.SourceUnavailable, 0L),
+            ArchiveJobCondition.HistoricalBytes or ArchiveJobCondition.SourceSizeLimit =>
+                (AttemptOutcome.Unavailable, ArchiveJobStatus.SourceUnavailable, 0L),
             ArchiveJobCondition.IntegrityRepair => (AttemptOutcome.Damaged, ArchiveJobStatus.NeedsAttention, 0L),
             { } => (AttemptOutcome.Waiting, ArchiveJobStatus.Waiting, retryAt?.ToUnixTimeSeconds() ?? now + ClaimSeconds),
             _ when attention => (AttemptOutcome.Failed, ArchiveJobStatus.NeedsAttention, 0L),
             _ => (AttemptOutcome.Failed, ArchiveJobStatus.RetryScheduled,
-                Math.Max(RetryAt(now, job.Failures), retryAt?.ToUnixTimeSeconds() ?? 0)),
+                Math.Max(RetryAt(now, retryDelays[job.Failures]), retryAt?.ToUnixTimeSeconds() ?? 0)),
         };
         if (condition is null)
-            job.Failures = Math.Min(job.Failures + 1, RetryDelays.Length + 1);
+            job.Failures = Math.Min(job.Failures + 1, retryDelays.Length + 1);
         FinishClaim(job, attempt, outcome, status, condition, eligible);
     }
 
     public IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long? account, long after) =>
-        _database.Read(db => JobPage(db, WorkspaceKey(workspace), account, after));
+        ReadArchiveJobs(workspace, ArchiveDbContext.LocalUser.Value, new ArchiveWorkQuery(account, after));
 
-    public ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long? account, long after) =>
+    public IReadOnlyList<ArchiveJobView> ReadArchiveJobs(long workspace, long applicationUser, ArchiveWorkQuery query) =>
+        _database.Read(db => JobPage(db, WorkspaceKey(workspace), new(applicationUser), query));
+
+    public ArchiveWorkSnapshot ReadWorkSnapshot(long workspace, long applicationUser, ArchiveWorkQuery query) =>
         _database.Read(db =>
         {
             var key = WorkspaceKey(workspace);
-            return new ArchiveWorkSnapshot(JobPage(db, key, account, after), Cursor(db, key));
+            return new ArchiveWorkSnapshot(JobPage(db, key, new(applicationUser), query), Cursor(db, key));
         });
 
-    private static IReadOnlyList<ArchiveJobView> JobPage(ArchiveDbContext db, WorkspaceId workspace, long? account, long after)
+    private static IReadOnlyList<ArchiveJobView> JobPage(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId user,
+        ArchiveWorkQuery query)
     {
-        if (account is <= 0 || after < 0)
+        if (query.Account is <= 0 || query.After < 0)
             throw new ArgumentException("Invalid archive work page.");
-        var start = new ArchiveJobId(after);
-        var jobs = VisibleJobs(db, workspace).Where(row => row.Id > start);
-        if (account.HasValue)
+        var start = new ArchiveJobId(query.After);
+        var grants = AccountGrants(db, workspace, user);
+        var jobs = db.InWorkspace<ArchiveJob>(workspace).Where(row => grants.Any(grant => grant.AccountId == row.AccountId));
+        if (query.Account is { } account)
         {
-            var key = new TelegramAccountId(account.Value);
+            var key = new TelegramAccountId(account);
             jobs = jobs.Where(row => row.AccountId == key);
         }
-        return jobs.OrderBy(row => row.Id).Take(100).Select(row => new
+        if (query.DownloadedOnly)
+        {
+            jobs = jobs.Where(row => row.Kind == ArchiveJobKind.Media && row.Status == ArchiveJobStatus.Complete &&
+                row.Media != null && row.Media.Acquisition != null &&
+                row.Media.Acquisition.Phase == MediaRecoveryPhase.Available && !row.Media.Acquisition.Damaged);
+            if (query.After > 0)
+                jobs = jobs.Where(row => row.Id < start);
+            jobs = jobs.OrderByDescending(row => row.Id);
+        }
+        else
+        {
+            jobs = jobs.Where(row => row.Id > start);
+            if (!query.IncludeFinished)
+                jobs = jobs.Where(row => row.Status != ArchiveJobStatus.Complete && row.Status != ArchiveJobStatus.Cancelled);
+            jobs = jobs.OrderBy(row => row.Id);
+        }
+        return jobs.Take(100).Select(row => new
         {
             row.Id, row.AccountId, row.Account.Name, row.Kind, row.Status, row.Condition, row.Progress, row.Failures,
-            row.EligibleAt, row.Account.Control.SourceEnabled, row.Account.Control.Paused, row.Peer.Selected,
+            row.EligibleAt, row.LastSuccessAt, row.Account.Control.SourceEnabled, row.Account.Control.Paused, row.Peer.Selected,
             Original = row.Media != null && row.Media.Acquisition != null &&
                 row.Media.Acquisition.Phase == MediaRecoveryPhase.Available && !row.Media.Acquisition.Damaged
                 ? (MediaRevisionId?)row.Media.Id : null,
-            Preview = row.Media == null || row.Media.Acquisition == null ? null : row.Media.Acquisition.Preview
+            Preview = row.Media == null || row.Media.Acquisition == null ? null : row.Media.Acquisition.Preview,
+            FileName = row.Media == null ? null : row.Media.FileName,
+            ExpectedBytes = row.Media == null ? null : row.Media.Length,
         }).AsEnumerable().Select(row =>
         {
             var status = row.Status;
@@ -315,8 +377,11 @@ internal sealed partial class ArchiveOperations
                     (status, condition) = (ArchiveJobStatus.Waiting, ArchiveJobCondition.Authorization);
             }
 
+            long? total = row.Kind == ArchiveJobKind.Media ? row.Original is not null ? row.Progress : row.ExpectedBytes : null;
             return new ArchiveJobView(row.Id.Value, row.AccountId.Value, row.Name, row.Kind, status, condition, row.Progress,
-                row.Failures, row.EligibleAt, row.Original is { } original ? new WorkOriginal(original.Value, row.Preview?.Mime()) : null);
+                row.Failures, row.EligibleAt,
+                row.Original is { } original ? new WorkOriginal(original.Value, row.Preview?.Mime(), row.FileName) : null,
+                total >= row.Progress ? total : null, row.LastSuccessAt);
         }).ToArray();
     }
 
@@ -329,7 +394,8 @@ internal sealed partial class ArchiveOperations
         if (row is null)
             return RetryArchiveJob.Missing;
         if (row.Status is not (ArchiveJobStatus.NeedsAttention or ArchiveJobStatus.SourceUnavailable) ||
-            row.Condition == ArchiveJobCondition.IntegrityRepair || row.Kind != ArchiveJobKind.Projection && !CanRun(row))
+            row.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing ||
+            row.Kind != ArchiveJobKind.Projection && !CanRun(row))
             return RetryArchiveJob.Blocked;
         (row.Status, row.Failures, row.Condition, row.EligibleAt, row.AttemptId) = (ArchiveJobStatus.Ready, 0, null, 0, null);
         row.Episode++;
@@ -351,6 +417,10 @@ internal sealed partial class ArchiveOperations
             page.UpperBound < 0 || expected.UpperBound != 0 && page.UpperBound != expected.UpperBound ||
             page.NextBefore < 0 || page.NextBefore > page.UpperBound ||
             (page.NextBefore == 0) != page.Inputs.IsEmpty ||
+            page.Profile is { } profile && (expected.Before != 0 || !profile.IsValid) ||
+            page.Avatar is { } avatar && (expected.Before != 0 || !ValidPeerPhoto(avatar)) ||
+            !page.Topics.IsDefaultOrEmpty && (expected.Peer.Kind != TelegramPeerKind.Channel ||
+                page.Topics.Length > TelegramHistoryLimits.PageSize || page.Topics.Any(topic => !topic.IsValid)) ||
             page.NextBefore != 0 && expected.Before != 0 && page.NextBefore >= expected.Before)
             throw new InvalidDataException("Invalid Telegram history continuation.");
         foreach (var input in page.Inputs)

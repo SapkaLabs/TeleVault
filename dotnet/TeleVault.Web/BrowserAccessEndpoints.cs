@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -11,7 +12,7 @@ internal static class BrowserAccessEndpoints
 {
     internal const int BodyLimit = 16 * 1024;
     private const string Policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self'; " +
-        "img-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+        "img-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
     internal static void MapBrowserAccess(this WebApplication app, OwnerBrowserAccess access, LocalAdministrator administrator, OwnerLoopback loopback, string assets)
     {
@@ -28,13 +29,15 @@ internal static class BrowserAccessEndpoints
             var request = context.Request;
             var target = context.Features.Get<IHttpRequestFeature>()?.RawTarget;
             bool readOnly = HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method);
-            if (!ExactHeader(request, "Host", loopback.Host) || target is null || !target.StartsWith('/') ||
+            if ((loopback.Secure && !request.IsHttps) || !ExactHeader(request, "Host", loopback.Host) || target is null || !target.StartsWith('/') ||
                 target.StartsWith("//", StringComparison.Ordinal) || EndpointIsRemote(context) ||
                 !readOnly && !ExactHeader(request, "Origin", loopback.Origin))
             {
                 response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
+            if (loopback.Secure)
+                response.Headers.StrictTransportSecurity = "max-age=31536000";
             if (!budget.Admit())
             {
                 response.StatusCode = StatusCodes.Status429TooManyRequests;
@@ -52,7 +55,8 @@ internal static class BrowserAccessEndpoints
                     Microsoft.AspNetCore.Http.BadHttpRequestException badRequest => badRequest.StatusCode,
                     JsonException or ArgumentException => StatusCodes.Status400BadRequest,
                     KeyNotFoundException => StatusCodes.Status404NotFound,
-                    Telegram.TelegramAccountConflictException or Storage.ReaderPreferenceConflictException => StatusCodes.Status409Conflict,
+                    Telegram.TelegramAccountConflictException or Storage.ReaderPreferenceConflictException or Storage.LocalReaderConflictException =>
+                        StatusCodes.Status409Conflict,
                     TimeoutException => StatusCodes.Status408RequestTimeout,
                     _ => StatusCodes.Status503ServiceUnavailable,
                 };
@@ -62,11 +66,7 @@ internal static class BrowserAccessEndpoints
             }
         });
 
-        app.MapGet("/", (CancellationToken _) => Asset(assets, "index.html", "text/html; charset=utf-8"))
-            .WithName("ReaderPage").WithSummary("Get the local reader shell");
-        app.MapGet("/app.js", (CancellationToken _) => Asset(assets, "app.js", "text/javascript; charset=utf-8"));
-        app.MapGet("/app.css", (CancellationToken _) => Asset(assets, "app.css", "text/css; charset=utf-8"));
-        app.MapGet("/media-worker.js", (CancellationToken _) => Asset(assets, "media-worker.js", "text/javascript; charset=utf-8"));
+        app.MapBrowserShell(assets, loopback.Secure);
 
         app.MapGet("/api/v1/access/status", () => new { configured = administrator.Configured });
         app.MapPost("/api/v1/access/setup", async (HttpRequest request, CancellationToken cancellation) =>
@@ -117,6 +117,52 @@ internal static class BrowserAccessEndpoints
         {
             throw new TimeoutException("The reader request timed out.");
         }
+    }
+
+    internal static void MapBrowserShell(this WebApplication app, string assets, bool installable)
+    {
+        const string versionPlaceholder = "__TELEVAULT_VIEWER_VERSION__";
+        const string manifestLink = """<link rel="manifest" href="/manifest.webmanifest">""";
+        var revision = new Lazy<string>(() =>
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            foreach (string name in new[] { "index.html", "app.js", "app.css", "media-worker.js" })
+            {
+                using var file = File.OpenRead(Path.Combine(assets, name));
+                hash.AppendData(SHA256.HashData(file));
+            }
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        });
+        var shell = new Lazy<string>(() =>
+        {
+            string html = File.ReadAllText(Path.Combine(assets, "index.html"));
+            if (html.Contains(versionPlaceholder, StringComparison.Ordinal))
+                html = html.Replace(versionPlaceholder, revision.Value, StringComparison.Ordinal);
+            return installable ? html : html.Replace(manifestLink, "", StringComparison.Ordinal);
+        });
+
+        foreach (var path in new[]
+        {
+            "/", "/configuration/telegram-accounts", "/configuration/capture-policy", "/configuration/local-readers",
+            "/configuration/storage", "/profile",
+            "/message-links/{handle:length(32):guid}",
+            "/{account:long:min(1)}", "/{account:long:min(1)}/{chat:long:min(1)}",
+            "/{account:long:min(1)}/{chat:long:min(1)}/messages/{message:long:min(1)}",
+            "/{account:long:min(1)}/{chat:long:min(1)}/topics/{topic:long:min(1)}",
+        })
+        {
+            app.MapGet(path, (CancellationToken _) => TypedResults.Text(shell.Value, "text/html; charset=utf-8"))
+                .WithSummary("Get the local TeleVault browser shell");
+        }
+        app.MapGet("/app.js", (CancellationToken _) => Asset(assets, "app.js", "text/javascript; charset=utf-8"));
+        app.MapGet("/app.css", (CancellationToken _) => Asset(assets, "app.css", "text/css; charset=utf-8"));
+        app.MapGet("/media-worker.js", (CancellationToken _) => Asset(assets, "media-worker.js", "text/javascript; charset=utf-8"));
+        if (installable)
+            app.MapGet("/manifest.webmanifest", (CancellationToken _) => Asset(assets, "manifest.webmanifest", "application/manifest+json"));
+        app.MapGet("/viewer-192.png", (CancellationToken _) => Asset(assets, "viewer-192.png", "image/png"));
+        app.MapGet("/viewer-512.png", (CancellationToken _) => Asset(assets, "viewer-512.png", "image/png"));
+        app.MapGet("/viewer-version", () => TypedResults.Text(revision.Value, "text/plain"))
+            .WithSummary("Read the public revision of the installed Viewer shell");
     }
 
     private static bool ExactHeader(HttpRequest request, string header, string expected) =>

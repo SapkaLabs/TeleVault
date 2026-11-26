@@ -50,7 +50,7 @@ The authoritative observations are protected archive content, **not operational 
 
 ## Retention, deletion and later scope
 
-Retain captured history and its referenced originals through source edits/deletions, deselection, pause, disconnect and ordinary restart. Full-disk pressure does not authorize automatic pruning. Explicit owner-confirmed archive deletion remains a separate lifecycle operation; its exact erasure/retention mechanics must be specified before exposing it. Append-only normal capture is not a promise that an owner can never intentionally delete their archive.
+Retain captured history and its referenced originals through source edits/deletions, deselection, pause, disconnect and ordinary restart. Full-disk pressure does not authorize automatic pruning. The local owner may permanently erase a disconnected account’s archive through the separate [account settings action](local-access.md#account-controls). It removes that account’s history and managed files while preserving other accounts’ archives. TeleVault records interrupted file cleanup and lets the owner retry it before reconnecting the account.
 
 Advanced sender/media selectors, inherited-rule precedence, date/MIME/size options, external processing permission, transcode/derivative retirement and configurable retention follow the MVP. Keep them in a later decision rather than treating them as selected defaults. Source-deletion retention and the required captured-history model are already decided; later automation must respect them or explicitly reopen the choice.
 

@@ -9,6 +9,7 @@ internal sealed partial class ArchiveOperations
 {
     private const long ReserveBytes = ArchiveStorageFacts.VolumeReserve;
     private const long ResumeMargin = 128L * 1024 * 1024;
+    private static readonly int[] MediaTimeoutRetryDelays = [60, 300, 900, 3600];
 
     public ArchiveMediaTransfer? TryClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes)
     {
@@ -19,16 +20,15 @@ internal sealed partial class ArchiveOperations
                 return null;
             long now = Now;
             RecoverInterrupted(db, scope, now);
-            if (!HasClaimSlot(db, scope))
+            if (!HasClaimSlot(db, scope, media: true))
                 return null;
 
-            var job = db.InAccount<ArchiveJob>(scope).Where(row => row.Kind == ArchiveJobKind.Media && row.Peer.Selected &&
-                row.Media != null && row.Media.SourceId != null && row.Media.ProtectedLocator != null &&
-                (row.Media.Acquisition == null || !row.Media.Acquisition.Damaged &&
-                    row.Media.Acquisition.Phase != MediaRecoveryPhase.Available) &&
-                (row.Status == ArchiveJobStatus.Ready || row.EligibleAt <= now &&
-                    (row.Status == ArchiveJobStatus.RetryScheduled || row.Status == ArchiveJobStatus.Waiting &&
-                     row.Condition >= ArchiveJobCondition.Offline && row.Condition <= ArchiveJobCondition.Authorization)))
+            var mediaJobs = db.InAccount<ArchiveJob>(scope).Where(row => row.Kind == ArchiveJobKind.Media);
+            if (mediaJobs.Any(row => row.Status == ArchiveJobStatus.Waiting &&
+                row.Condition == ArchiveJobCondition.Telegram && row.EligibleAt > now))
+                return null;
+
+            var job = ScheduledMediaJobs(mediaJobs).Where(row => row.Status == ArchiveJobStatus.Ready || row.EligibleAt <= now)
                 .Include(row => row.Peer).Include(row => row.Media).ThenInclude(row => row!.Observation).ThenInclude(row => row.Message)
                 .Include(row => row.Media).ThenInclude(row => row!.Acquisition).ThenInclude(row => row!.Blob)
                 .OrderBy(row => row.Id).FirstOrDefault();
@@ -85,9 +85,18 @@ internal sealed partial class ArchiveOperations
         }, transfer =>
         {
             if (transfer is not null)
-                _live[scope] = (new(transfer.Claim.AttemptId), System.Diagnostics.Stopwatch.GetTimestamp());
+                TrackClaim(scope, transfer.Claim.AttemptId);
         });
     }
+
+    private static IQueryable<ArchiveJob> ScheduledMediaJobs(IQueryable<ArchiveJob> mediaJobs) =>
+        mediaJobs.Where(row => row.Peer.Selected &&
+            row.Media != null && row.Media.SourceId != null && row.Media.ProtectedLocator != null &&
+            (row.Media.Acquisition == null || !row.Media.Acquisition.Damaged &&
+                row.Media.Acquisition.Phase != MediaRecoveryPhase.Available) &&
+            (row.Status == ArchiveJobStatus.Ready || row.Status == ArchiveJobStatus.RetryScheduled ||
+                row.Status == ArchiveJobStatus.Waiting &&
+                row.Condition >= ArchiveJobCondition.Offline && row.Condition <= ArchiveJobCondition.Authorization));
 
     public RetryArchiveJob RecheckMediaStorage(long workspace, long job, long freeBytes) => _database.Write(db =>
     {
@@ -125,7 +134,7 @@ internal sealed partial class ArchiveOperations
     }
 
     public bool TryCommitMediaChunk(ArchiveMediaTransfer transfer, MediaChunk? chunk, bool complete, ImmutableArray<byte> reference,
-        OriginalPreviewType? preview = null)
+        OriginalPreviewType? preview = null, string? displayAlt = null)
     {
         if (transfer.Phase != MediaRecoveryPhase.Receiving || !complete && chunk is null || reference.IsDefaultOrEmpty ||
             chunk is not null && chunk.Offset != transfer.Prefix.Length)
@@ -153,6 +162,9 @@ internal sealed partial class ArchiveOperations
             original.Phase = complete ? MediaRecoveryPhase.VerifyStage : MediaRecoveryPhase.Receiving;
             original.RefreshedLocator = reference.ToArray();
             original.Preview ??= preview;
+            if (transfer.Source.Kind == CapturedMediaKind.CustomEmoji && displayAlt is { Length: > 0 and <= 32 } &&
+                !displayAlt.Any(char.IsControl))
+                original.DisplayAlt ??= displayAlt;
             lease.Job.Progress = length;
             AdvanceMedia(db, lease, false);
             return true;
@@ -181,24 +193,35 @@ internal sealed partial class ArchiveOperations
             lease.Original.Phase = phase;
             lease.Original.Checked = transfer.Phase == MediaRecoveryPhase.Publish ? 0 : verified;
             AdvanceMedia(db, lease, phase == MediaRecoveryPhase.Available);
+            if (phase == MediaRecoveryPhase.Available)
+                Notify(db, transfer.Claim.Scope, ArchiveResource.Archive, [lease.Job.PeerId]);
             return true;
         });
     }
 
     public void DeferMediaTransfer(ArchiveMediaTransfer transfer, ArchiveJobCondition? condition, DateTimeOffset? retryAt = null) =>
-        Write(db =>
+        FinishMediaFailure(transfer, condition, retryAt);
+
+    public DateTimeOffset? DeferTimedOutMediaTransfer(ArchiveMediaTransfer transfer, DateTimeOffset retryAt) =>
+        FinishMediaFailure(transfer, null, retryAt, MediaTimeoutRetryDelays);
+
+    private DateTimeOffset? FinishMediaFailure(ArchiveMediaTransfer transfer, ArchiveJobCondition? condition, DateTimeOffset? retryAt,
+        int[]? retryDelays = null) => _database.Write<DateTimeOffset?>(db =>
         {
             if (OwnedMedia(db, transfer) is not { } lease)
-                return;
+                return null;
             lease.Original.Reserved = 0;
-            FailClaim(lease.Job, lease.Attempt, condition, retryAt);
+            if (condition == ArchiveJobCondition.Telegram && retryAt is { } until && until.Ticks % TimeSpan.TicksPerSecond != 0)
+                retryAt = until.AddSeconds(1);
+            FailClaim(lease.Job, lease.Attempt, condition, retryAt, retryDelays);
+            Notify(db, transfer.Claim.Scope, ArchiveResource.Archive, [lease.Job.PeerId]);
             Notify(db, transfer.Claim.Scope, ArchiveResource.Work);
+            return lease.Job.Status == ArchiveJobStatus.RetryScheduled ? DateTimeOffset.FromUnixTimeSeconds(lease.Job.EligibleAt) : null;
         });
 
-    private static void AdvanceMedia(ArchiveDbContext db, MediaLease lease, bool complete)
+    private void AdvanceMedia(ArchiveDbContext db, MediaLease lease, bool complete)
     {
-        FinishClaim(lease.Job, lease.Attempt, complete ? AttemptOutcome.Complete : AttemptOutcome.Progress,
-            complete ? ArchiveJobStatus.Complete : ArchiveJobStatus.Ready);
+        FinishSuccessfulClaim(lease.Job, lease.Attempt, complete, CaptureTime);
         lease.Job.Failures = 0;
         if (!complete)
             lease.Job.Episode++;
@@ -246,6 +269,7 @@ internal sealed partial class ArchiveOperations
         original.Checked = original.Received;
         job.Progress = original.Received;
         AdvanceMedia(db, new(job, attempt, original), true);
+        Notify(db, claim.Scope, ArchiveResource.Archive, [job.PeerId]);
         return true;
     });
 
@@ -279,9 +303,10 @@ internal sealed partial class ArchiveOperations
     private static MediaAcquisition? Acquisition(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision) =>
         db.InAccount<MediaAcquisition>(scope).Include(row => row.Blob).SingleOrDefault(row => row.MediaId == revision);
 
-    private static IQueryable<MediaAcquisition> Available(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision) =>
+    private static IQueryable<MediaAcquisition> Available(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision,
+        bool includeDamaged = false) =>
         db.InAccount<MediaAcquisition>(scope).Where(row => row.MediaId == revision &&
-            row.Phase == MediaRecoveryPhase.Available && !row.Damaged);
+            row.Phase == MediaRecoveryPhase.Available && (includeDamaged || !row.Damaged));
 
     public MediaManifest? FindAvailableOriginal(AccountArchive scope, MediaRevisionId revision) => _database.Read(db =>
     {
@@ -299,41 +324,106 @@ internal sealed partial class ArchiveOperations
         return manifest;
     }
 
-    public void MarkOriginalDamaged(AccountArchive scope, MediaRevisionId revision) => Write(db =>
+    public void MarkOriginalDamaged(AccountArchive scope, MediaRevisionId revision, bool originalMissing = false, ReaderOriginal? expected = null) => Write(db =>
     {
-        var original = Available(db, scope, revision).SingleOrDefault();
+        var originals = Available(db, scope, revision);
+        if (expected is not null)
+        {
+            var digest = expected.Digest.ToArray();
+            originals = originals.Where(row => row.Blob.StorageKey == expected.Key && row.Digest == digest && row.Received == expected.Length);
+        }
+        var original = originals.SingleOrDefault();
         if (original is null)
             return;
         original.Damaged = true;
         var job = db.InAccount<ArchiveJob>(scope).Single(row => row.Id == original.JobId);
         (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
-            (ArchiveJobStatus.NeedsAttention, ArchiveJobCondition.IntegrityRepair, 0, null);
+            (ArchiveJobStatus.NeedsAttention, originalMissing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair, 0, null);
+        Notify(db, scope, ArchiveResource.Archive, [job.PeerId]);
         Notify(db, scope, ArchiveResource.Work);
     });
 
-    public ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision) => _database.Read(db =>
+    public ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) =>
+        _database.Read(db => ReadReaderOriginal(db, scope, revision, attachment));
+
+    private static ReaderOriginal? ReadReaderOriginal(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null)
     {
         var originals = Available(db, scope, revision);
         var row = (from original in originals
-                   join media in db.InAccount<MediaRevision>(scope) on original.MediaId equals media.Id
+                   join media in InAttachment(db, scope, attachment) on original.MediaId equals media.Id
                    select new { original.Blob.StorageKey, original.Received, original.Digest, original.Preview, media.FileName })
             .SingleOrDefault();
         return row is null ? null : new ReaderOriginal(row.StorageKey, row.Received,
             ImmutableArray.Create(row.Digest), row.Preview, row.FileName);
-    });
+    }
 
-    public MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset) =>
+    private static IQueryable<MediaRevision> InAttachment(ArchiveDbContext db, AccountArchive scope, ReaderAnchor? attachment)
+    {
+        var revisions = db.InAccount<MediaRevision>(scope);
+        if (attachment is not { } anchor)
+            return revisions;
+        var chat = new PeerId(anchor.Chat);
+        var message = new SourceMessageId(anchor.Message);
+        return revisions.Where(row => row.Observation.Message.PeerId == chat && row.Observation.Message.SourceId == message);
+    }
+
+    public MediaManifest? FindOriginalForRepair(AccountArchive scope, ReaderAnchor attachment, MediaRevisionId revision) =>
         _database.Read(db =>
         {
-            var digest = original.Digest.ToArray();
-            var originals = Available(db, scope, revision).Where(row => row.Blob.StorageKey == original.Key && row.Digest == digest);
-            var row = (from chunk in db.InAccount<VerifiedChunk>(scope)
-                       join saved in originals on chunk.BlobId equals saved.BlobId
-                       where chunk.Offset <= offset
-                       orderby chunk.Offset descending
-                       select chunk).FirstOrDefault();
-            if (row is null || row.Length > original.Length - row.Offset || offset - row.Offset >= row.Length)
-                throw new InvalidDataException("The original's expected chunk does not cover the requested range.");
-            return row.ToChunk();
+            var revisions = InAttachment(db, scope, attachment);
+            var original = Available(db, scope, revision, includeDamaged: true)
+                .Include(row => row.Blob).SingleOrDefault(row => revisions.Any(media => media.Id == row.MediaId));
+            return original is null ? null : ReadManifest(db, original);
         });
+
+    public bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest,
+        VerifiedDisplayMetadata? verified, bool originalMissing) =>
+        _database.Write(db =>
+        {
+            byte[] digest = manifest.Digest.ToArray();
+            var original = Available(db, scope, revision, includeDamaged: true).SingleOrDefault(row =>
+                row.Blob.StorageKey == manifest.Key && row.Digest == digest && row.Received == manifest.Length);
+            if (original is null)
+                return false;
+            var job = db.InAccount<ArchiveJob>(scope).Single(row => row.Id == original.JobId);
+            if (job.Status == ArchiveJobStatus.Running)
+                return false;
+            if (verified is null)
+                (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
+                    (ArchiveJobStatus.NeedsAttention, originalMissing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair, 0, null);
+            else
+            {
+                original.Preview ??= verified.Preview;
+                original.VerifiedWidth ??= verified.Width;
+                original.VerifiedHeight ??= verified.Height;
+                if (job.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing)
+                {
+                    (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
+                        (ArchiveJobStatus.Complete, null, 0, null);
+                    job.LastSuccessAt = CaptureTime;
+                }
+            }
+            original.Damaged = verified is null;
+            Notify(db, scope, ArchiveResource.Archive, [job.PeerId]);
+            Notify(db, scope, ArchiveResource.Work);
+            return true;
+        });
+
+    public MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset) =>
+        _database.Read(db => ReadReaderOriginalChunk(db, scope, revision, original, offset));
+
+    private static MediaChunk ReadReaderOriginalChunk(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision,
+        ReaderOriginal original, long offset)
+    {
+        var digest = original.Digest.ToArray();
+        var originals = Available(db, scope, revision).Where(row => row.Blob.StorageKey == original.Key && row.Digest == digest);
+        var row = (from chunk in db.InAccount<VerifiedChunk>(scope)
+                   join saved in originals on chunk.BlobId equals saved.BlobId
+                   where chunk.Offset <= offset
+                   orderby chunk.Offset descending
+                   select chunk).FirstOrDefault();
+        if (row is null || row.Length > original.Length - row.Offset || offset - row.Offset >= row.Length)
+            throw new InvalidDataException("The original's expected chunk does not cover the requested range.");
+        return row.ToChunk();
+    }
 }
