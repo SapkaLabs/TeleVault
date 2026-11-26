@@ -44,7 +44,8 @@ function mediaActivityLabel(media: NonNullable<DashboardAccount["media"]>, now: 
       const saved = formattedBytes(activity.received);
       const amount = activity.expected != null ? `${saved} of ${formattedBytes(activity.expected)} saved`
         : activity.received > 0 ? `${saved} saved` : null;
-      return [recent ? "Downloading" : "Waiting for download data", amount, average,
+      const inFlight = media.uncommitted_bytes ? `${formattedBytes(media.uncommitted_bytes)} received, pending commit` : null;
+      return [recent || inFlight ? "Downloading" : "Waiting for download data", amount, inFlight, average,
         age !== null && !recent ? `Last data ${formatMediaDuration(age)} ago` : null,
       ].filter(Boolean).join(" · ");
     }
@@ -72,7 +73,7 @@ function MediaDownloadProgress({ media, now }: { media: DashboardAccount["media"
       <span>({media.verified.toLocaleString()}/{total.toLocaleString()})</span>
     </div>
     <progress max={total} value={media.verified} aria-label="Verified originals out of media discovered so far" />
-    {label && <small>{label}</small>}
+    {media.reports_stale ? <small>Download reports are stale</small> : label && <small>{label}</small>}
   </div>;
 }
 
@@ -254,6 +255,13 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
           <div><dt>Source unavailable</dt><dd>{account.media.source_unavailable.toLocaleString()}</dd></div>
           <div><dt>Needs attention</dt><dd>{account.media.attention.toLocaleString()}</dd></div>
         </dl> : <p className="note">Processing counts unavailable.</p>}
+        {account.processing && <p className="note">
+          {account.processing.kind === "transcription" ? "Transcription" : "Compression"}
+          {" · "}{{
+            processing: "Processing", complete: "Complete", no_savings: "No space saved",
+            superseded: "Source changed", canceled: "Canceled", failed: "Failed",
+          }[account.processing.state]}
+        </p>}
         <p className="note">{sample?.transcript_connector_ready === undefined ? "Transcript connector status unavailable"
           : sample.transcript_connector_ready ? "Transcript connector ready" : "No transcript connector configured"}</p>
         <p className="note">{account.last_statistics_at ? `Statistics calculated ${displayTime(account.last_statistics_at)}` : "Statistics have not been calculated yet."}</p>

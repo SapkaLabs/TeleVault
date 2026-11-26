@@ -99,21 +99,22 @@ internal sealed partial class WTelegramAccountClient
             TelegramPeerKind.Channel => new PeerChannel { channel_id = request.Peer.Id },
             _ => throw new InvalidDataException("Invalid Telegram history peer."),
         };
-        var avatar = result.UserOrChat(peer) is IPeerInfo entity ? await ReadEmbeddedAvatarAsync(entity) : null;
-        var profile = input is InputPeerChannel ? null : await ReadProfileAsync(input);
-        return history with { Profile = profile, Avatar = avatar };
+        var entity = result.UserOrChat(peer);
+        var avatar = entity is not null ? await ReadEmbeddedAvatarAsync(entity) : null;
+        var (profile, roster) = input switch
+        {
+            InputPeerChat group => await ReadBasicGroupAsync(request.Peer, group),
+            InputPeerChannel channel when entity is Channel group && group.flags.HasFlag(Channel.Flags.megagroup) =>
+                (null, await ReadSupergroupRosterAsync(request.Peer, channel)),
+            _ => (await ReadProfileAsync(input), null),
+        };
+        return history with { Profile = profile, Avatar = avatar, Roster = roster };
     }
 
     private async Task<CapturedPeerProfile?> ReadProfileAsync(InputPeer peer)
     {
         try
         {
-            if (peer is InputPeerChat group)
-            {
-                var result = await ReadCaptureAsync(() => _client.Messages_GetFullChat(group.chat_id));
-                return result.full_chat is ChatFull full ? new(ClipBio(full.about),
-                    full.participants is ChatParticipants participants ? participants.participants.Length : null) : null;
-            }
             InputUserBase? user = peer switch
             {
                 InputPeerUser direct => new InputUser(direct.user_id, direct.access_hash),

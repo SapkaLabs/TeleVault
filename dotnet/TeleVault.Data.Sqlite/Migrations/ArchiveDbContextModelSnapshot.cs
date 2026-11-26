@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261126130132_OwnMessageCleanup";
+    public override string LastMigrationId => "20261126211823_VerifiedCompressedCopy";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -179,6 +179,38 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("ArchiveStore");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchivedCompressedCopy", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("MediaId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("BLOB");
+
+                b.Property<Guid>("Delivery")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("InputBytes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("OutputBytes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("VerifiedAt")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "MediaId");
+
+                b.ToTable("ArchivedCompressedCopy");
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchivedForumTopic", b =>
@@ -854,6 +886,129 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "AccountId", "ObservationId", "Outcome");
 
                 b.ToTable("DetailRecoveryTarget");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.GroupProfile", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("GroupId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Bio")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("LastKnownMembership")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("MembershipBatch")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("MembershipEffectiveAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("PhotoId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("ProfileHistoryStarted")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("SeenInMembership")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("SeenInMessages")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("Thumbnail")
+                    .HasColumnType("BLOB");
+
+                b.Property<string>("Username")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "AccountId", "GroupId", "UserId");
+
+                b.ToTable("GroupProfile");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.GroupProfileChange", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("GroupId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Bio")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Evidence")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Membership")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("ObservedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("SourceAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("Thumbnail")
+                    .HasColumnType("BLOB");
+
+                b.Property<string>("Username")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "AccountId", "GroupId", "UserId", "Id");
+
+                b.ToTable("GroupProfileChange");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.GroupRosterState", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("GroupId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Batch")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Coverage")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "GroupId");
+
+                b.ToTable("GroupRosterState");
             });
 
         modelBuilder.Entity("TeleVault.Data.JobAttempt", b =>
@@ -1798,6 +1953,21 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Peer");
             });
 
+        modelBuilder.Entity("TeleVault.Data.ArchivedCompressedCopy", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.MediaRevision", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "MediaId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("TeleVault.Data.ArchivedForumTopic", b =>
             {
                 b.HasOne("TeleVault.Data.TelegramAccount", null)
@@ -2175,6 +2345,51 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Observation");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.GroupProfile", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "GroupId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.GroupProfileChange", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.GroupProfile", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "GroupId", "UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.GroupRosterState", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "GroupId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("TeleVault.Data.JobAttempt", b =>

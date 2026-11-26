@@ -184,12 +184,20 @@ internal static class ArchiveReaderEndpoints
             .WithName("ReadCapturedForumTopics").WithSummary("Read captured forum topics, message counts and verified topic icons for an authorized chat");
 
         chatReader.MapGet("/information", (HttpRequest request, long account, long chat, long? message, int? topic) =>
-            Read(access, request, principal => operations.PeerInformation(principal, Scope(principal, account), chat, message, topic)))
+            Read(access, request, principal => operations.PeerInformation(principal, Scope(principal, account), chat, message, topic, request.HttpContext.RequestAborted)))
             .WithName("ReadArchivePeerInformation").WithSummary("Read captured chat or sender information from its granted account");
 
         chatReader.MapGet("/profile-photos", (HttpRequest request, long account, long chat, long? message, long? before, long? snapshot) =>
             Read(access, request, principal => operations.ProfilePhotos(principal, Scope(principal, account), chat, message, before, snapshot)))
             .WithName("ReadArchiveProfilePhotos").WithSummary("Read retained profile photos for a granted chat or captured sender");
+
+        chatReader.MapGet("/group-profiles", (HttpRequest request, long account, long chat, long? after) =>
+            Read(access, request, principal => operations.GroupProfiles(principal, Scope(principal, account), chat, after, request.HttpContext.RequestAborted)))
+            .WithName("ReadArchivedGroupProfiles").WithSummary("Read archived profiles linked to an authorized Telegram group");
+
+        chatReader.MapGet("/group-profiles/{user:long}/history", (HttpRequest request, long account, long chat, long user, long? before) =>
+            Read(access, request, principal => operations.GroupProfileHistory(principal, Scope(principal, account), chat, user, before, request.HttpContext.RequestAborted)))
+            .WithName("ReadArchivedGroupProfileHistory").WithSummary("Read profile and membership observations for an authorized Telegram group");
 
         if (recovery is not null)
         {
@@ -209,13 +217,21 @@ internal static class ArchiveReaderEndpoints
             Read(access, request, principal =>
             {
                 var scope = Scope(principal, account);
-                return operations.MessageInformation(principal, scope, new(chat, message)) with
+                return operations.MessageInformation(principal, scope, new(chat, message), request.HttpContext.RequestAborted) with
                 {
                     LocalFileActions = localFiles?.Available(principal, scope) == true,
                     CanVerifyOriginal = repair?.Available(principal, scope) == true,
                 };
             }))
             .WithName("ReadArchiveMessageInformation").WithSummary("Read retained message provenance and authorized attachment metadata");
+
+        chatReader.MapGet("/messages/{message:long}/media/{media:long}/compressed-copy",
+            (HttpRequest request, long account, long chat, long message, long media, CancellationToken cancellation) =>
+            {
+                var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
+                var bytes = operations.CompressedCopy(grant, Scope(grant, account), new(chat, message), new(media), cancellation);
+                return grant.Admit(() => TypedResults.File(bytes, "application/gzip", "archive-copy.gz"));
+            }).WithName("ReadVerifiedCompressedCopy").WithSummary("Read a verified compressed copy for an authorized attachment");
 
         if (localFiles is not null)
             chatReader.MapPost("/messages/{message:long}/media/{media:long}/desktop", async Task<Results<Ok<DesktopOriginalResult>, NotFound, Conflict>> (
@@ -345,7 +361,7 @@ internal static class ArchiveReaderEndpoints
         {
             var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
             var query = await BrowserAccessEndpoints.ReadBodyAsync<ReaderSearchQuery>(request, cancellation, 2048);
-            var matches = operations.Search(grant, Scope(grant, account), query);
+            var matches = operations.Search(grant, Scope(grant, account), query, cancellation);
             return grant.Admit(() => TypedResults.Ok(matches));
         }).WithName("SearchArchive").WithSummary("Search retained messages, chat names or tags within one account");
 

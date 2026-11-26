@@ -22,7 +22,7 @@ internal sealed partial class ArchiveOperations
             .Select(row => new { row.AccountId, row.Name }).AsEnumerable()
             .Select(row => new ReaderAccount(row.AccountId.Value, row.Name)).ToArray());
 
-    public IReadOnlyList<DashboardAccount> ReadDashboardAccounts(long workspace, long applicationUser) => _database.Read(db =>
+    public IReadOnlyList<DashboardAccount> ReadDashboardAccounts(long workspace, long applicationUser) => _database.ReadSnapshot(db =>
     {
         var key = WorkspaceKey(workspace);
         var user = new ApplicationUserId(applicationUser);
@@ -32,9 +32,61 @@ internal sealed partial class ArchiveOperations
         var checkpoints = db.InWorkspace<SourceCheckpoint>(key);
         var captures = db.InWorkspace<CaptureBatch>(key);
         var coverage = db.InWorkspace<CoverageInterval>(key);
-        long now = Now;
-        var mediaJobs = jobs.Where(job => job.Kind == ArchiveJobKind.Media &&
-            grants.Any(grant => grant.AccountId == job.AccountId));
+
+        return db.InWorkspace<TelegramAccount>(key).Where(account => grants.Any(grant => grant.AccountId == account.AccountId))
+            .OrderBy(account => account.SortName).ThenBy(account => account.AccountId)
+            .Select(account => new
+            {
+                account.AccountId, account.Name, account.Session.Phase, account.Control.Generation,
+                ControlRevision = account.Control.Revision, account.Control.PolicyRevision,
+                Selected = peers.Count(peer => peer.AccountId == account.AccountId),
+                Connection = checkpoints.Where(checkpoint => checkpoint.AccountId == account.AccountId &&
+                    checkpoint.Generation == account.Control.Generation)
+                    .Select(checkpoint => (CaptureConnection?)checkpoint.Connection).FirstOrDefault(),
+                Attention = jobs.Any(job => job.AccountId == account.AccountId && job.Kind != ArchiveJobKind.Media &&
+                    job.Status == ArchiveJobStatus.NeedsAttention),
+                Backfill = jobs.Where(job => job.AccountId == account.AccountId && job.Kind == ArchiveJobKind.Backfill &&
+                    job.Status == ArchiveJobStatus.Running && job.Peer.Selected)
+                    .OrderByDescending(job => job.Id).Select(job => (long?)job.Progress).FirstOrDefault(),
+                // Scalar lookups reach the last observation using the account key.
+                LastCaptureAt = captures.Where(batch => batch.AccountId == account.AccountId).OrderByDescending(batch => batch.Id)
+                    .Select(batch => (long?)batch.ObservedAt).FirstOrDefault(),
+                LastCaptureOrigin = captures.Where(batch => batch.AccountId == account.AccountId).OrderByDescending(batch => batch.Id)
+                    .Select(batch => (ReaderProvenance?)batch.Origin).FirstOrDefault(),
+                LastCaptureCoverage = coverage.Where(row => row.AccountId == account.AccountId && row.BatchId.HasValue &&
+                        row.BatchId == captures.Where(batch => batch.AccountId == account.AccountId).OrderByDescending(batch => batch.Id)
+                            .Select(batch => (CaptureBatchId?)batch.Id).FirstOrDefault())
+                    .OrderByDescending(row => row.Id).Select(row => (CaptureCoverage?)row.Reason).FirstOrDefault(),
+            }).AsEnumerable().Select(account =>
+            {
+                var (connection, capture) = DashboardStatus(TelegramAuthorizationJson.ReadPhase(account.Phase),
+                    account.Selected, account.Connection, account.Backfill.HasValue);
+                return new DashboardAccount(account.AccountId.Value, account.Name, connection, capture, account.Selected,
+                    account.Attention || connection is DashboardConnection.Interrupted or DashboardConnection.Revoking ||
+                    capture == DashboardCaptureState.Interrupted,
+                    capture == DashboardCaptureState.Backfilling ? account.Backfill : null,
+                    account.LastCaptureAt is { } observed ? DateTimeOffset.FromUnixTimeSeconds(observed) : null,
+                    account.LastCaptureOrigin,
+                    LastCaptureCoverage: account.LastCaptureCoverage,
+                    CaptureAuthority: new(new AccountArchive(workspace, account.AccountId.Value), account.Generation.Value,
+                        account.PolicyRevision.Value, account.ControlRevision.Value));
+            }).ToArray();
+    });
+
+    public long DownloadRevision => _database.DownloadCommitRevision;
+
+    public IReadOnlyDictionary<long, DashboardMediaWork> ReadDownloadWork(long workspace, int maximumAccounts = 256) => _database.ReadSnapshot(db =>
+    {
+        var key = WorkspaceKey(workspace);
+        var accounts = db.InWorkspace<TelegramAccount>(key).OrderBy(row => row.AccountId)
+            .Take(maximumAccounts).Select(row => row.AccountId).ToArray();
+        var jobs = db.InWorkspace<ArchiveJob>(key).Where(job => job.Kind == ArchiveJobKind.Media && accounts.Contains(job.AccountId));
+        var work = BuildDownloadWork(jobs, Now);
+        return accounts.ToDictionary(account => account.Value, account => work.GetValueOrDefault(account) ?? DashboardMediaWork.Empty);
+    });
+
+    private static IReadOnlyDictionary<TelegramAccountId, DashboardMediaWork> BuildDownloadWork(IQueryable<ArchiveJob> mediaJobs, long now)
+    {
         var mediaWork = mediaJobs
             .GroupBy(job => job.AccountId).Select(items => new
             {
@@ -64,69 +116,35 @@ internal sealed partial class ArchiveOperations
             .Select(items => new
             {
                 items.Key.AccountId, items.Key.Status, items.Key.Receiving,
+                Files = items.Count(),
                 Received = items.Sum(job => job.Media!.Acquisition!.Received),
                 Expected = items.Sum(job => job.Media!.Length),
                 Unknown = items.Count(job => job.Media!.Length == null),
             }).AsEnumerable().ToLookup(row => row.AccountId);
 
-        return db.InWorkspace<TelegramAccount>(key).Where(account => grants.Any(grant => grant.AccountId == account.AccountId))
-            .OrderBy(account => account.SortName).ThenBy(account => account.AccountId)
-            .Select(account => new
+        return mediaWork.ToDictionary(entry => entry.Key, entry =>
+        {
+            var counts = entry.Value;
+            var scheduled = schedule.GetValueOrDefault(entry.Key);
+            long? retry = counts.TelegramWait ?? (scheduled is { Ready: false } ? scheduled.Retry : null);
+            // A completed turn releases its claim before the next turn can resume the same original.
+            var current = inProgress[entry.Key].Where(row => retry is null || row.Status == ArchiveJobStatus.Running).ToArray();
+            var receiving = current.Where(row => row.Receiving).ToArray();
+            var activity = receiving.Length switch
             {
-                account.AccountId, account.Name, account.Session.Phase, account.Control.Generation,
-                ControlRevision = account.Control.Revision, account.Control.PolicyRevision,
-                Selected = peers.Count(peer => peer.AccountId == account.AccountId),
-                Connection = checkpoints.Where(checkpoint => checkpoint.AccountId == account.AccountId &&
-                    checkpoint.Generation == account.Control.Generation)
-                    .Select(checkpoint => (CaptureConnection?)checkpoint.Connection).FirstOrDefault(),
-                Attention = jobs.Any(job => job.AccountId == account.AccountId && job.Status == ArchiveJobStatus.NeedsAttention),
-                Backfill = jobs.Where(job => job.AccountId == account.AccountId && job.Kind == ArchiveJobKind.Backfill &&
-                    job.Status == ArchiveJobStatus.Running && job.Peer.Selected)
-                    .OrderByDescending(job => job.Id).Select(job => (long?)job.Progress).FirstOrDefault(),
-                LastCapture = captures.Where(batch => batch.AccountId == account.AccountId)
-                    .OrderByDescending(batch => batch.Id).Select(batch => new
-                    {
-                        batch.ObservedAt,
-                        batch.Origin,
-                        Coverage = coverage.Where(row => row.AccountId == batch.AccountId && row.BatchId == batch.Id)
-                            .OrderByDescending(row => row.Id).Select(row => (CaptureCoverage?)row.Reason).FirstOrDefault(),
-                    }).FirstOrDefault(),
-            }).AsEnumerable().Select(account =>
-            {
-                var (connection, capture) = DashboardStatus(TelegramAuthorizationJson.ReadPhase(account.Phase),
-                    account.Selected, account.Connection, account.Backfill.HasValue);
-                var counts = mediaWork.GetValueOrDefault(account.AccountId);
-                var scheduled = schedule.GetValueOrDefault(account.AccountId);
-                long? retry = counts?.TelegramWait ?? (scheduled is { Ready: false } ? scheduled.Retry : null);
-                // A completed turn releases its claim before the next turn can resume the same original.
-                var current = inProgress[account.AccountId].Where(row => retry is null || row.Status == ArchiveJobStatus.Running).ToArray();
-                var receiving = current.Where(row => row.Receiving).ToArray();
-                var activity = capture switch
-                {
-                    DashboardCaptureState.Paused => new DashboardMediaActivity(DashboardMediaPhase.Paused),
-                    DashboardCaptureState.Off => new DashboardMediaActivity(DashboardMediaPhase.Idle),
-                    _ when receiving.Length != 0 => new DashboardMediaActivity(DashboardMediaPhase.Receiving,
-                        receiving.Sum(row => row.Received), receiving.All(row => row.Unknown == 0)
-                            ? receiving.Sum(row => row.Expected) : null),
-                    _ when current.Length != 0 => new DashboardMediaActivity(DashboardMediaPhase.Verifying),
-                    _ when retry is { } deadline => new DashboardMediaActivity(DashboardMediaPhase.RetryWait,
-                        RetryAt: DateTimeOffset.FromUnixTimeSeconds(deadline)),
-                    _ when counts?.Queued > 0 => new DashboardMediaActivity(DashboardMediaPhase.Queued),
-                    _ => new DashboardMediaActivity(DashboardMediaPhase.Idle)
-                };
-                var media = new DashboardMediaWork(counts?.Queued ?? 0, counts?.Running ?? 0, counts?.Verified ?? 0,
-                    counts?.Unavailable ?? 0, counts?.Attention ?? 0, Activity: activity);
-                return new DashboardAccount(account.AccountId.Value, account.Name, connection, capture, account.Selected,
-                    account.Attention || connection is DashboardConnection.Interrupted or DashboardConnection.Revoking ||
-                    capture == DashboardCaptureState.Interrupted,
-                    capture == DashboardCaptureState.Backfilling ? account.Backfill : null,
-                    account.LastCapture is { } last ? DateTimeOffset.FromUnixTimeSeconds(last.ObservedAt) : null,
-                    account.LastCapture?.Origin, media,
-                    LastCaptureCoverage: account.LastCapture?.Coverage,
-                    CaptureAuthority: new(new AccountArchive(workspace, account.AccountId.Value), account.Generation.Value,
-                        account.PolicyRevision.Value, account.ControlRevision.Value));
-            }).ToArray();
-    });
+                > 0 => new DashboardMediaActivity(DashboardMediaPhase.Receiving,
+                    receiving.Sum(row => row.Received), receiving.All(row => row.Unknown == 0)
+                        ? receiving.Sum(row => row.Expected) : null, ReceivingFiles: receiving.Sum(row => row.Files)),
+                _ when current.Length != 0 => new DashboardMediaActivity(DashboardMediaPhase.Verifying),
+                _ when retry is { } deadline => new DashboardMediaActivity(DashboardMediaPhase.RetryWait,
+                    RetryAt: DateTimeOffset.FromUnixTimeSeconds(deadline)),
+                _ when counts.Queued > 0 => new DashboardMediaActivity(DashboardMediaPhase.Queued),
+                _ => new DashboardMediaActivity(DashboardMediaPhase.Idle)
+            };
+            return new DashboardMediaWork(counts.Queued, counts.Running, counts.Verified,
+                counts.Unavailable, counts.Attention, Activity: activity);
+        });
+    }
 
     private static (DashboardConnection, DashboardCaptureState) DashboardStatus(TelegramAccountPhase phase,
         int selected, CaptureConnection? connection, bool backfill) => phase switch
@@ -1080,7 +1098,7 @@ internal sealed partial class ArchiveOperations
         };
     }
 
-    public ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query, long? applicationUser = null)
+    public ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query, long? applicationUser = null, CancellationToken cancellation = default)
     {
         if (query.Text is null)
             throw new ArgumentException("Enter an archive search term.");
@@ -1098,7 +1116,7 @@ internal sealed partial class ArchiveOperations
                 throw new ArgumentException("Invalid archive tag or tag scope.");
             terms = [prefix];
         }
-        return _database.Read(db =>
+        return _database.ReadViewer(db =>
         {
             var effective = query;
             if (query.Chat is { } chat)
@@ -1118,7 +1136,7 @@ internal sealed partial class ArchiveOperations
                 Messages = results.Messages.Select(item => item with { Topic = topics.GetValueOrDefault(item.Anchor) }).ToArray(),
                 Transcripts = results.Transcripts?.Select(item => item with { Topic = topics.GetValueOrDefault(item.Anchor) }).ToArray(),
             };
-        });
+        }, cancellation);
     }
 
     public ReaderPreferences ReadReaderPreferences(long workspace, long applicationUser) => _database.Read(db =>

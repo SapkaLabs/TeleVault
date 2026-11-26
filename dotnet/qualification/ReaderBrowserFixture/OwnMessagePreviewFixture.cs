@@ -42,9 +42,12 @@ internal static partial class Program
 
         authority = archive.ReadTelegramLivePlan(account.Scope)!.Authority;
         var message = new MessageObservation(peer, 17, new(0, 11), [11],
-            new PresentMessage("Retained fixture message", [], SentAt: 259200));
+            new PresentMessage("Retained fixture message", [], SentAt: 259200, Sender: new(TelegramPeerKind.User, 730)),
+            new CapturedGroupProfile("Synthetic group author", "fixture_author"));
         var supergroupMessage = message with { Peer = CleanupSupergroup, Transition = new(558, 11) };
-        if (archive.CommitLive(new(authority, 0, Guid.NewGuid(), null, [message, supergroupMessage])) != CaptureCommit.Committed)
+        var roster = new GroupRosterObservation(peer, GroupRosterCoverage.Partial,
+            [new GroupRosterMember(731, new("Synthetic roster member", null))]);
+        if (archive.CommitLive(new(authority, 0, Guid.NewGuid(), null, [message, supergroupMessage, roster])) != CaptureCommit.Committed)
             throw new InvalidOperationException("Could not prepare the preview fixture.");
     }
 

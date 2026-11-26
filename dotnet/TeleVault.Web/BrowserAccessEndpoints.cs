@@ -61,6 +61,8 @@ internal static class BrowserAccessEndpoints
                     _ => StatusCodes.Status503ServiceUnavailable,
                 };
                 // The request body may still be unread when the endpoint rejects it.
+                if (error is Storage.ArchiveQueryBusyException)
+                    response.Headers.RetryAfter = "1";
                 if (response.StatusCode == StatusCodes.Status413PayloadTooLarge)
                     response.Headers.Connection = "close";
             }

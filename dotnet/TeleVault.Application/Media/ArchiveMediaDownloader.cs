@@ -9,7 +9,7 @@ namespace TeleVault.Worker.Storage;
 
 /// <summary>Moves one authorized original through staging or verified publication.</summary>
 internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinaryStore store, WorkerDiagnostics? diagnostics = null,
-    RecentMediaDownloads? mediaDownloads = null)
+    DownloadService? downloadService = null)
 {
     private readonly ConcurrentDictionary<(AccountArchive Scope, long Job), DiagnosticTransfer> _operations = new();
 
@@ -19,6 +19,10 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         long free = store.AvailableBytes;
         if (AccessAdmission.InRuntime(principal, authority, () => archive.TryClaimMediaTransfer(authority, free)) is not { } transfer)
             return false;
+        var attempt = new MediaAgentAttempt(authority, transfer.Claim.JobId, transfer.Claim.AttemptId);
+        bool report = downloadService?.Begin(attempt) == true;
+        long sequence = 0;
+        Report(MediaAgentStage.Active);
         var key = (authority.Scope, transfer.Claim.JobId);
         var operation = _operations.AddOrUpdate(key, _ => new(Guid.NewGuid(), 1),
             (_, prior) => prior with { Attempt = prior.Attempt + 1 });
@@ -56,6 +60,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             if (bytes.Bytes.Length != 0)
             {
                 chunk = MediaChunk.FromBytes(transfer.Prefix.Length, bytes.Bytes);
+                Report(MediaAgentStage.Received, chunk.Length);
                 store.Stage(transfer.Prefix.Key, chunk, bytes.Bytes);
             }
             var preview = transfer.Prefix.Length == 0 ? OriginalPreviewTypes.FromPrefix(bytes.Bytes) : null;
@@ -63,7 +68,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
                 () => archive.TryCommitMediaChunk(transfer, chunk, bytes.Complete, bytes.ProtectedReference, preview, bytes.DisplayAlt)))
             {
                 if (chunk is not null)
-                    mediaDownloads?.Record(authority, chunk.Length);
+                    Report(MediaAgentStage.Committed, chunk.Length);
                 Record(DiagnosticLevel.Trace, DiagnosticEvent.OriginalProgress, DiagnosticOutcome.Complete, chunk?.Length);
             }
         }
@@ -128,10 +133,17 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         }
         finally
         {
+            Report(MediaAgentStage.Finished);
             await finished.CancelAsync();
             await renewal;
         }
         return true;
+
+        void Report(MediaAgentStage stage, int bytes = 0)
+        {
+            if (report)
+                downloadService!.Report(new(attempt, ++sequence, stage, bytes));
+        }
 
         void Record(DiagnosticLevel level, DiagnosticEvent step, DiagnosticOutcome? outcome = null, long? count = null,
             TelegramCaptureUnavailableException? delay = null, DateTimeOffset? scheduledAt = null)

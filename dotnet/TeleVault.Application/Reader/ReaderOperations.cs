@@ -5,8 +5,10 @@ using TeleVault.Worker.Telegram;
 namespace TeleVault.Application;
 
 internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore store, string version, string dataFolder,
-    TimeProvider? clock = null, CaptureLiveness? captureLiveness = null, RecentMediaDownloads? mediaDownloads = null)
+    TimeProvider? clock = null, CaptureLiveness? captureLiveness = null, DownloadService? downloadService = null,
+    MediaProcessingService? mediaProcessing = null)
 {
+    private readonly ArchiveQueryService _queries = new(archive);
     private static readonly TimeSpan StorageDetailsLifetime = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan StatisticsLifetime = TimeSpan.FromMinutes(5);
     private readonly Lock _statisticsLock = new();
@@ -26,6 +28,11 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
                 return new ReaderDashboard(accounts.Select(savedAccount =>
                 {
                     var account = WithCaptureCheck(savedAccount);
+                    if (mediaProcessing is not null)
+                    {
+                        try { account = account with { Processing = mediaProcessing.Read(principal, new(workspace, account.Id)) }; }
+                        catch (KeyNotFoundException) { }
+                    }
                     return samples.TryGetValue(account.Id, out var sampledAt) ? account with { LastStatisticsAt = sampledAt } : account;
                 }).ToArray(), Now);
             }
@@ -41,15 +48,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
             DashboardCaptureState.Waiting when fresh => DashboardCaptureState.Receiving,
             _ => account.Capture,
         };
-        var media = account.Media;
-        if (media?.Activity is { Phase: DashboardMediaPhase.Receiving or DashboardMediaPhase.Queued or DashboardMediaPhase.Verifying } activity &&
-            account.CaptureAuthority is { } current && mediaDownloads is not null)
-        {
-            var speed = mediaDownloads.Read(current);
-            media = media with { BytesPerSecond = speed.BytesPerSecond, Activity = activity with { LastDataAt = speed.LastDataAt } };
-        }
+        var media = account.CaptureAuthority is { } active ? downloadService?.Read(active, account.Capture) : null;
         return account with { Capture = status, LastCaptureCheckAt = check?.CheckedAt, Media = media,
-            NeedsAttention = account.NeedsAttention || status == DashboardCaptureState.Stale };
+            NeedsAttention = account.NeedsAttention || media is { Attention: > 0 } || status == DashboardCaptureState.Stale };
     }
 
     internal ReaderSnapshot Snapshot(Principal principal, long workspace) =>
@@ -171,15 +172,39 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderForum Forum(Principal principal, AccountArchive scope, long chat) =>
         AccessAdmission.InChat(principal, scope, chat, () => archive.ReadForum(scope, chat));
 
-    internal ReaderPeerInfo PeerInformation(Principal principal, AccountArchive scope, long chat, long? message, int? topic) =>
-        AccessAdmission.InChat(principal, scope, chat, () => archive.ReadPeerInformation(scope, chat, message, topic, principal.ApplicationUser));
+    internal ReaderPeerInfo PeerInformation(Principal principal, AccountArchive scope, long chat, long? message, int? topic,
+        CancellationToken cancellation = default) => _queries.PeerInformation(principal, scope, chat, message, topic, cancellation);
+
+    internal ReaderGroupProfiles GroupProfiles(Principal principal, AccountArchive scope, long chat, long? after,
+        CancellationToken cancellation = default) => _queries.GroupProfiles(principal, scope, chat, after, cancellation);
+
+    internal ReaderGroupProfileHistory GroupProfileHistory(Principal principal, AccountArchive scope, long chat, long user,
+        long? before, CancellationToken cancellation = default) =>
+        _queries.GroupProfileHistory(principal, scope, chat, user, before, cancellation);
 
     internal ReaderProfilePhotos ProfilePhotos(Principal principal, AccountArchive scope, long chat, long? message, long? before,
         long? snapshot = null) => AccessAdmission.InChat(principal, scope, chat,
             () => archive.ReadPeerPhotos(scope, chat, message, before, snapshot, principal.ApplicationUser));
 
-    internal ReaderMessageInformation MessageInformation(Principal principal, AccountArchive scope, ReaderAnchor anchor) =>
-        AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadMessageInformation(scope, anchor, principal.ApplicationUser));
+    internal ReaderMessageInformation MessageInformation(Principal principal, AccountArchive scope, ReaderAnchor anchor,
+        CancellationToken cancellation = default)
+    {
+        var result = _queries.MessageInformation(principal, scope, anchor, cancellation);
+        if (result.CompressedCopies is not { Count: > 0 })
+            return result;
+        try
+        {
+            return AccessAdmission.InAccount(principal, scope, () => result with { CanSaveCompressedCopy = true },
+                WorkspaceRole.Operator);
+        }
+        catch (KeyNotFoundException)
+        {
+            return result;
+        }
+    }
+
+    internal byte[] CompressedCopy(Principal principal, AccountArchive scope, ReaderAnchor anchor, MediaRevisionId revision,
+        CancellationToken cancellation) => _queries.CompressedCopy(principal, scope, anchor, revision, cancellation);
 
     internal ReaderHistory History(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null) =>
         AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadReaderHistory(scope, anchor, after, around));
@@ -187,13 +212,8 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderHistory Retained(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? observation) =>
         AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadRetainedObservation(scope, anchor, observation));
 
-    internal ReaderSearchResult Search(Principal principal, AccountArchive scope, ReaderSearchQuery query)
-    {
-        ReaderSearchResult Read() => archive.SearchReader(scope, query, principal.ApplicationUser);
-        return query.Chat is { } chat
-            ? AccessAdmission.InChat(principal, scope, chat, Read)
-            : AccessAdmission.InVisibleAccount(principal, scope, Read);
-    }
+    internal ReaderSearchResult Search(Principal principal, AccountArchive scope, ReaderSearchQuery query,
+        CancellationToken cancellation = default) => _queries.Search(principal, scope, query, cancellation);
 
     internal ReaderChangePage Changes(Principal principal, AccountArchive scope, ReaderChangeQuery query)
     {

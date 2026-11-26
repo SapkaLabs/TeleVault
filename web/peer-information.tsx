@@ -5,8 +5,9 @@ import { useDisplayTime } from "./display-time";
 import { CopyMessageLink } from "./message-link";
 import { OwnMessagePreview } from "./own-message-preview";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { loadPeerInformation, loadProfilePhotos, type Anchor, type PeerInformation, type ProfilePhoto,
-  type ProfilePhotoContinuation, type ProfilePhotos } from "./reader-api";
+import { loadGroupProfileHistory, loadGroupProfiles, loadPeerInformation, loadProfilePhotos, type Anchor, type GroupProfileHistory,
+  type GroupProfiles, type PeerInformation,
+  type ProfilePhoto, type ProfilePhotoContinuation, type ProfilePhotos } from "./reader-api";
 import { coalescedReaderRead } from "./reader-requests";
 import { ReaderSettingsDialog } from "./reader-settings";
 import { peerKind } from "./timeline-groups";
@@ -23,12 +24,15 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
   const [info, setInfo] = useState<PeerInformation | null>(null);
   const [failed, setFailed] = useState(false);
   const [photos, setPhotos] = useState(false);
+  const [profiles, setProfiles] = useState(false);
   const photoTrigger = useRef<HTMLButtonElement>(null);
+  const profileTrigger = useRef<HTMLButtonElement>(null);
   const refreshInfo = useRef<(() => void) | null>(null);
   useEffect(() => {
     setInfo(null);
     setFailed(false);
     setPhotos(false);
+    setProfiles(false);
     const read = coalescedReaderRead(signal => loadPeerInformation(grant, scope, signal, message, topic), value => {
       setInfo(value);
       setFailed(false);
@@ -37,6 +41,7 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
       if (failure instanceof HttpError && failure.status === 404) {
         setInfo(null);
         setPhotos(false);
+        setProfiles(false);
       }
       setFailed(true);
     });
@@ -51,11 +56,139 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
     {info && <PeerSummary info={info} open={info.peer.has_photos ? () => setPhotos(true) : undefined} trigger={photoTrigger}
       first={first} media={media} edited={edited} deleted={deleted}
       sourceMessage={message === undefined ? undefined : { grant, lock, scope, message }} />}
+    {message === undefined && info?.peer.kind === "group" &&
+      <button className="quiet" type="button" ref={profileTrigger} onClick={() => setProfiles(true)}>Group profiles</button>}
     {administrator && message === undefined && info?.peer.kind === "group" &&
       <OwnMessagePreview key={`${scope.account}:${scope.chat}`} grant={grant} scope={scope} lock={lock}
         group={info.peer.name} account={info.account} />}
     {info && photos && <ProfilePhotoHistory key={`${scope.account}:${scope.chat}:${message ?? ""}`} close={() => setPhotos(false)}
       trigger={photoTrigger.current} grant={grant} scope={scope} message={message} lock={lock} name={info.peer.name} />}
+    {profiles && message === undefined && info?.peer.kind === "group" &&
+      <GroupProfilesDialog key={`${scope.account}:${scope.chat}`} grant={grant} scope={scope} lock={lock}
+        close={() => setProfiles(false)} trigger={profileTrigger.current} />}
+  </>;
+}
+
+const membershipLabels = { unknown: "Unknown", current: "Current member", former: "Former member" };
+const rosterLabels = {
+  complete: "Complete roster observed",
+  partial: "Partial roster observed",
+  hidden: "Telegram limits visibility of this roster",
+  unavailable: "Roster unavailable",
+};
+
+function GroupProfilesDialog({ grant, scope, lock, close, trigger }: ProfileScope & {
+  close: () => void; trigger: HTMLButtonElement | null;
+}) {
+  const [page, setPage] = useState<GroupProfiles | null>(null);
+  const [after, setAfter] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [history, setHistory] = useState<{ user: string; name: string } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatus("loading");
+    void loadGroupProfiles(grant, scope, controller.signal, after).then(result => {
+      if (controller.signal.aborted) return;
+      setPage(previous => after === null || previous === null ? result : {
+        ...result, profiles: [...previous.profiles, ...result.profiles],
+      });
+      setStatus("ready");
+    }).catch((failure: unknown) => {
+      if (controller.signal.aborted) return;
+      if (failure instanceof HttpError && failure.status === 401) { lock(); return; }
+      if (failure instanceof HttpError && [403, 404].includes(failure.status)) setPage(null);
+      setStatus("error");
+    });
+    return () => controller.abort();
+  }, [grant, scope.account, scope.chat, lock, after, retry]);
+
+  return <ReaderSettingsDialog title="Group profiles" close={close} trigger={trigger}>
+    {history ? <GroupProfileHistoryPanel grant={grant} scope={scope} user={history.user} name={history.name}
+      lock={lock} back={() => setHistory(null)} /> : <>
+    {page && <p className="note">{page.coverage ? rosterLabels[page.coverage] : "Roster coverage has not been established"}</p>}
+    {status === "loading" && <p role="status">Loading captured profiles…</p>}
+    {status === "error" && <p role="alert" className="error">Could not load group profiles.
+      <button className="quiet" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
+    {status === "ready" && page?.profiles.length === 0 && <p className="note">No group profiles captured yet.</p>}
+    {page && page.profiles.length > 0 && <div className="group-profile-table">
+      <table aria-label="Captured group profiles">
+        <thead><tr><th scope="col">Profile</th><th scope="col">Link evidence</th><th scope="col">Membership</th></tr></thead>
+        <tbody>{page.profiles.map(profile => {
+          const name = profile.name ?? (profile.username ? `@${profile.username}` : "Unknown name");
+          return <tr key={profile.telegram_id}>
+            <td><div className="peer-profile-heading"><Avatar bytes={profile.avatar} name={name} />
+              <div><button className="quiet" type="button" aria-label={`History for ${name}`}
+                onClick={() => setHistory({ user: profile.telegram_id, name })}>{name}</button>
+                {profile.name && profile.username && <p className="note">@{profile.username}</p>}
+                <p className="note">Telegram ID <code>{profile.telegram_id}</code></p>
+              </div></div>{profile.bio && <p className="group-profile-bio">{profile.bio}</p>}</td>
+            <td>{profile.seen_in_messages && <div>Seen in messages</div>}
+              {profile.seen_in_membership && <div>Membership evidence</div>}</td>
+            <td>{membershipLabels[profile.membership]}
+              {profile.membership === "unknown" && profile.last_known_membership !== "unknown" &&
+                <div className="note">Last known: {membershipLabels[profile.last_known_membership]}</div>}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>}
+    {page?.next && status === "ready" && <button className="quiet" type="button" onClick={() => {
+      setStatus("loading");
+      setAfter(page.next);
+    }}>Load more profiles</button>}
+    </>}
+  </ReaderSettingsDialog>;
+}
+
+const evidenceLabels = { message: "Group message", roster: "Group roster", membership_event: "Telegram membership event" };
+
+function GroupProfileHistoryPanel({ grant, scope, user, name, lock, back }: ProfileScope & {
+  user: string; name: string; back: () => void;
+}) {
+  const { dateTime } = useDisplayTime();
+  const [page, setPage] = useState<GroupProfileHistory | null>(null);
+  const [before, setBefore] = useState<number | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatus("loading");
+    void loadGroupProfileHistory(grant, scope, user, controller.signal, before).then(result => {
+      if (controller.signal.aborted) return;
+      setPage(previous => before === null || previous === null ? result : {
+        ...result, changes: [...previous.changes, ...result.changes],
+      });
+      setStatus("ready");
+    }).catch((failure: unknown) => {
+      if (controller.signal.aborted) return;
+      if (failure instanceof HttpError && failure.status === 401) { lock(); return; }
+      if (failure instanceof HttpError && [403, 404].includes(failure.status)) setPage(null);
+      setStatus("error");
+    });
+    return () => controller.abort();
+  }, [grant, scope.account, scope.chat, user, lock, before, retry]);
+
+  return <>
+    <button className="quiet" type="button" onClick={back}>Back to profiles</button>
+    <h3>History for {name}</h3>
+    {status === "loading" && <p role="status">Loading profile history…</p>}
+    {status === "error" && <p role="alert" className="error">Could not load profile history.
+      <button className="quiet" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
+    {status === "ready" && page?.changes.length === 0 && <p className="note">No profile changes captured yet.</p>}
+    {page && page.changes.length > 0 && <ol className="group-profile-history">
+      {page.changes.map(change => <li key={change.id}>
+        <strong>{change.membership ? membershipLabels[change.membership] : "Profile observed"}</strong>
+        <p className="note">{evidenceLabels[change.evidence]} · Observed {dateTime(Date.parse(change.observed_at) / 1000)}</p>
+        {change.source_at && <p className="note">Telegram event {dateTime(Date.parse(change.source_at) / 1000)}</p>}
+        {!change.membership && <div className="peer-profile-heading"><Avatar bytes={change.avatar} name={change.name ?? name} />
+          <div>{change.name && <div>{change.name}</div>}{change.username && <div className="note">@{change.username}</div>}
+            {change.bio && <p className="group-profile-bio">{change.bio}</p>}</div></div>}
+      </li>)}
+    </ol>}
+    {page?.next && status === "ready" && <button className="quiet" type="button" onClick={() => {
+      setStatus("loading");
+      setBefore(page.next);
+    }}>Load older observations</button>}
   </>;
 }
 
