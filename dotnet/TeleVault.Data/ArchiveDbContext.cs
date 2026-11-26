@@ -106,6 +106,8 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         });
         Scoped<TelegramAccountGrant>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.UserId });
         Scoped<ArchiveErasureFile>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.StorageKey });
+        Scoped<OwnMessageCleanupRow>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        model.Entity<OwnMessageCleanupRow>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.HoldsCapture });
         model.Entity<TelegramAccountGrant>().HasOne<WorkspaceMembership>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.UserId });
         model.Entity<TelegramChatGrant>(grant =>
         {

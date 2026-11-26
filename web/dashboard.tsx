@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { loadStorage, type DashboardAccount, type DashboardSample, type ReaderAccount, type Storage } from "./reader-api";
 import { changeFeedPath, configurationPath, dashboardPath, viewerPath } from "./reader-route";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
@@ -24,6 +24,73 @@ const coverageLabels: Record<NonNullable<DashboardAccount["last_capture_coverage
   unverified: "Coverage could not be verified", interrupted: "Capture coverage interrupted", ambiguous: "Ambiguous source changes",
 };
 const active = (account: DashboardAccount) => account.capture === "receiving" || account.capture === "backfilling";
+
+function formatMediaDuration(seconds: number) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds % 3600 / 60);
+  const remainingSeconds = seconds % 60;
+  return [hours && `${hours} hr`, minutes && `${minutes} min`, remainingSeconds && `${remainingSeconds} sec`]
+    .filter(Boolean).join(" ");
+}
+
+function mediaActivityLabel(media: NonNullable<DashboardAccount["media"]>, now: number) {
+  const { activity, bytes_per_second = 0 } = media;
+  const rate = bytes_per_second > 0 ? `${formattedBytes(bytes_per_second)}/s` : null;
+  const age = activity?.last_data_at ? Math.max(0, Math.floor((now - Date.parse(activity.last_data_at)) / 1000)) : null;
+  const recent = age !== null && age < 10;
+  const average = rate && recent ? `${rate} (30s avg)` : null;
+  switch (activity?.phase) {
+    case "receiving": {
+      const saved = formattedBytes(activity.received);
+      const amount = activity.expected != null ? `${saved} of ${formattedBytes(activity.expected)} saved`
+        : activity.received > 0 ? `${saved} saved` : null;
+      return [recent ? "Downloading" : "Waiting for download data", amount, average,
+        age !== null && !recent ? `Last data ${formatMediaDuration(age)} ago` : null,
+      ].filter(Boolean).join(" · ");
+    }
+    case "verifying": return average ? `Verifying files · ${average}` : "Verifying files";
+    case "retry_wait": {
+      const seconds = activity.retry_at ? Math.ceil((Date.parse(activity.retry_at) - now) / 1000) : 0;
+      return seconds > 0 ? `Retry in ${formatMediaDuration(seconds)}` : "Waiting to retry";
+    }
+    case "queued": return average ? `Queued for download · ${average}` : "Queued for download";
+    case "paused": return "Downloads paused";
+    case "idle": return null;
+    case undefined: return rate;
+  }
+}
+
+function MediaDownloadProgress({ media, now }: { media: DashboardAccount["media"]; now: number | null }) {
+  if (!media) return <span className="note">Unavailable</span>;
+  const total = media.verified + media.queued + media.running + media.source_unavailable + media.attention;
+  if (!total) return <span className="note">No media discovered yet</span>;
+  const percent = Math.floor(media.verified / total * 100);
+  const label = now === null ? null : mediaActivityLabel(media, now);
+  return <div className="media-download-progress">
+    <div>
+      <strong>{percent}%</strong>{" "}
+      <span>({media.verified.toLocaleString()}/{total.toLocaleString()})</span>
+    </div>
+    <progress max={total} value={media.verified} aria-label="Verified originals out of media discovered so far" />
+    {label && <small>{label}</small>}
+  </div>;
+}
+
+function useMediaClock(sample: DashboardSample | null, live: boolean) {
+  const anchor = useRef<{ sample: DashboardSample; started: number } | null>(null);
+  const [elapsed, setElapsed] = useState<{ sample: DashboardSample; milliseconds: number } | null>(null);
+  useEffect(() => {
+    if (!sample || !sample.accounts.some(account =>
+      account.media?.activity?.last_data_at || account.media?.activity?.retry_at)) return;
+    if (anchor.current?.sample !== sample) anchor.current = { sample, started: performance.now() };
+    if (!live) return;
+    const { started } = anchor.current;
+    const timer = window.setInterval(() => setElapsed({ sample, milliseconds: performance.now() - started }), 1000);
+    return () => window.clearInterval(timer);
+  }, [sample, live]);
+  if (!sample || !live) return null;
+  return Date.parse(sample.sampled_at) + (elapsed?.sample === sample ? elapsed.milliseconds : 0);
+}
 
 export function Follow({ to, navigate, children, className, current, focusKey, menu }: {
   to: string; navigate: Navigate; children: React.ReactNode; className?: string;
@@ -139,6 +206,7 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
   const { dateTime } = useDisplayTime();
   const displayTime = (value: string) => dateTime(Date.parse(value) / 1000);
   const [filter, setFilter] = useState<Filter>("all");
+  const mediaNow = useMediaClock(sample, !stale && !error);
   const accounts = sample?.accounts ?? [];
   const account = selected === null ? null : accounts.find(item => item.id === selected);
   const visible = accounts.filter(item => filter === "all" || (filter === "active" ? active(item) : item.needs_attention));
@@ -175,6 +243,10 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
       </section>
       <section className="dashboard-panel account-summary" aria-label="Processing summary">
         <h2>Processing</h2>
+        {account.media && <div className="account-media-progress">
+          <h3>Media downloading</h3>
+          <MediaDownloadProgress media={account.media} now={mediaNow} />
+        </div>}
         {account.media ? <dl className="worker-metrics">
           <div><dt>Queued or waiting</dt><dd>{account.media.queued.toLocaleString()}</dd></div>
           <div><dt>Running</dt><dd>{account.media.running.toLocaleString()}</dd></div>
@@ -210,13 +282,15 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
           : visible.length === 0 ? <p className="note panel-empty">No accounts match this filter.</p>
           : <div className="dashboard-table"><table>
             <thead><tr><th scope="col">Account</th><th scope="col">Authorization</th><th scope="col">Capture</th>
-              <th scope="col">Last capture</th><th scope="col"><span className="visually-hidden">Viewer</span></th></tr></thead>
+              <th scope="col">Media downloading</th><th scope="col">Last capture</th>
+              <th scope="col"><span className="visually-hidden">Viewer</span></th></tr></thead>
             <tbody>{visible.map(item => <tr key={item.id}>
               <th scope="row"><Follow to={dashboardPath(item.id)} navigate={navigate} focusKey={`work-${item.id}`}><AccountIdentity account={item} /></Follow>
                 <small>{item.selected_chats} selected {item.selected_chats === 1 ? "chat" : "chats"}</small></th>
               <td>{connectionLabels[item.connection]}</td>
               <td><CaptureStatus account={item} />{item.needs_attention && <small className="error">Needs attention</small>}
                 {item.backfill_batches !== null && <small>{item.backfill_batches.toLocaleString()} batches in current job</small>}</td>
+              <td><MediaDownloadProgress media={item.media} now={mediaNow} /></td>
               <td>{item.last_capture_at ? <time dateTime={item.last_capture_at}>{displayTime(item.last_capture_at)}</time>
                 : <span className="note">No capture recorded</span>}
                 {item.last_capture_coverage && <small>{coverageLabels[item.last_capture_coverage]}</small>}</td>

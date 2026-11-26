@@ -14,7 +14,11 @@ internal sealed record DashboardAccount(long Id, string Name, DashboardConnectio
     ReaderProvenance? LastCaptureKind = null, DashboardMediaWork? Media = null, DateTimeOffset? LastStatisticsAt = null,
     DateTimeOffset? LastCaptureCheckAt = null, CaptureCoverage? LastCaptureCoverage = null,
     [property: JsonIgnore] LiveCaptureAuthority? CaptureAuthority = null);
-internal sealed record DashboardMediaWork(int Queued, int Running, int Verified, int SourceUnavailable, int Attention);
+internal sealed record DashboardMediaWork(int Queued, int Running, int Verified, int SourceUnavailable, int Attention,
+    long BytesPerSecond = 0, DashboardMediaActivity? Activity = null);
+internal enum DashboardMediaPhase { Receiving, Verifying, RetryWait, Queued, Paused, Idle }
+internal sealed record DashboardMediaActivity(DashboardMediaPhase Phase, long Received = 0, long? Expected = null,
+    DateTimeOffset? LastDataAt = null, DateTimeOffset? RetryAt = null);
 
 /// <summary>A sample of the authorized accounts in the current workspace.</summary>
 internal sealed record ReaderDashboard(IReadOnlyList<DashboardAccount> Accounts, DateTimeOffset SampledAt, bool TranscriptConnectorReady = false);

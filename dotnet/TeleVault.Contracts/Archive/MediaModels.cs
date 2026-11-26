@@ -16,6 +16,11 @@ internal sealed record MediaObjectKey
         new(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)));
 }
 
+internal static class MediaTransferLimits
+{
+    internal const int ConcurrentFiles = 3;
+}
+
 internal sealed record MediaChunk
 {
     internal const int MaximumLength = 512 * 1024;

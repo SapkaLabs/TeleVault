@@ -3,12 +3,14 @@ import { formattedBytes } from "./format-bytes";
 import { historyFilterLabel } from "./changed-messages";
 import { useDisplayTime } from "./display-time";
 import { CopyMessageLink } from "./message-link";
+import { OwnMessagePreview } from "./own-message-preview";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
 import { loadPeerInformation, loadProfilePhotos, type Anchor, type PeerInformation, type ProfilePhoto,
   type ProfilePhotoContinuation, type ProfilePhotos } from "./reader-api";
 import { coalescedReaderRead } from "./reader-requests";
 import { ReaderSettingsDialog } from "./reader-settings";
 import { peerKind } from "./timeline-groups";
+import { useViewerAdministrator } from "./viewer-access";
 import { viewerKey } from "./viewer-keys";
 
 type ProfileScope = { grant: BrowserGrant; scope: ChatScope; message?: number; lock: () => void };
@@ -17,6 +19,7 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
   topic?: number; revision?: number; first?: (anchor: Anchor) => void;
   media?: (trigger: HTMLButtonElement) => void; edited?: () => void; deleted?: () => void;
 }) {
+  const administrator = useViewerAdministrator();
   const [info, setInfo] = useState<PeerInformation | null>(null);
   const [failed, setFailed] = useState(false);
   const [photos, setPhotos] = useState(false);
@@ -48,6 +51,9 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
     {info && <PeerSummary info={info} open={info.peer.has_photos ? () => setPhotos(true) : undefined} trigger={photoTrigger}
       first={first} media={media} edited={edited} deleted={deleted}
       sourceMessage={message === undefined ? undefined : { grant, lock, scope, message }} />}
+    {administrator && message === undefined && info?.peer.kind === "group" &&
+      <OwnMessagePreview key={`${scope.account}:${scope.chat}`} grant={grant} scope={scope} lock={lock}
+        group={info.peer.name} account={info.account} />}
     {info && photos && <ProfilePhotoHistory key={`${scope.account}:${scope.chat}:${message ?? ""}`} close={() => setPhotos(false)}
       trigger={photoTrigger.current} grant={grant} scope={scope} message={message} lock={lock} name={info.peer.name} />}
   </>;

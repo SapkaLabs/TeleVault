@@ -32,8 +32,10 @@ internal sealed partial class ArchiveOperations
         var checkpoints = db.InWorkspace<SourceCheckpoint>(key);
         var captures = db.InWorkspace<CaptureBatch>(key);
         var coverage = db.InWorkspace<CoverageInterval>(key);
-        var mediaWork = jobs.Where(job => job.Kind == ArchiveJobKind.Media &&
-                grants.Any(grant => grant.AccountId == job.AccountId))
+        long now = Now;
+        var mediaJobs = jobs.Where(job => job.Kind == ArchiveJobKind.Media &&
+            grants.Any(grant => grant.AccountId == job.AccountId));
+        var mediaWork = mediaJobs
             .GroupBy(job => job.AccountId).Select(items => new
             {
                 Account = items.Key,
@@ -43,8 +45,29 @@ internal sealed partial class ArchiveOperations
                 Verified = items.Count(job => job.Status == ArchiveJobStatus.Complete),
                 Unavailable = items.Count(job => job.Status == ArchiveJobStatus.SourceUnavailable),
                 Attention = items.Count(job => job.Status == ArchiveJobStatus.NeedsAttention),
-            }).AsEnumerable().ToDictionary(row => row.Account, row =>
-                new DashboardMediaWork(row.Queued, row.Running, row.Verified, row.Unavailable, row.Attention));
+                TelegramWait = items.Where(job => job.Status == ArchiveJobStatus.Waiting &&
+                    job.Condition == ArchiveJobCondition.Telegram && job.EligibleAt > now)
+                    .Max(job => (long?)job.EligibleAt),
+            }).AsEnumerable().ToDictionary(row => row.Account);
+        var schedule = ScheduledMediaJobs(mediaJobs).GroupBy(job => job.AccountId).Select(items => new
+        {
+            Account = items.Key,
+            Ready = items.Any(job => job.Status == ArchiveJobStatus.Ready || job.EligibleAt <= now),
+            Retry = items.Where(job => job.Status != ArchiveJobStatus.Ready && job.EligibleAt > now)
+                .Min(job => (long?)job.EligibleAt),
+        }).AsEnumerable().ToDictionary(row => row.Account);
+        var inProgress = mediaJobs.Where(job => job.Peer.Selected && job.Media != null && job.Media.Acquisition != null &&
+                !job.Media.Acquisition.Damaged && job.Media.Acquisition.Phase != MediaRecoveryPhase.Available &&
+                (job.Status == ArchiveJobStatus.Running || job.Status == ArchiveJobStatus.Ready &&
+                    (job.Media.Acquisition.Received > 0 || job.Media.Acquisition.Phase != MediaRecoveryPhase.Receiving)))
+            .GroupBy(job => new { job.AccountId, job.Status, Receiving = job.Media!.Acquisition!.Phase == MediaRecoveryPhase.Receiving })
+            .Select(items => new
+            {
+                items.Key.AccountId, items.Key.Status, items.Key.Receiving,
+                Received = items.Sum(job => job.Media!.Acquisition!.Received),
+                Expected = items.Sum(job => job.Media!.Length),
+                Unknown = items.Count(job => job.Media!.Length == null),
+            }).AsEnumerable().ToLookup(row => row.AccountId);
 
         return db.InWorkspace<TelegramAccount>(key).Where(account => grants.Any(grant => grant.AccountId == account.AccountId))
             .OrderBy(account => account.SortName).ThenBy(account => account.AccountId)
@@ -72,12 +95,33 @@ internal sealed partial class ArchiveOperations
             {
                 var (connection, capture) = DashboardStatus(TelegramAuthorizationJson.ReadPhase(account.Phase),
                     account.Selected, account.Connection, account.Backfill.HasValue);
+                var counts = mediaWork.GetValueOrDefault(account.AccountId);
+                var scheduled = schedule.GetValueOrDefault(account.AccountId);
+                long? retry = counts?.TelegramWait ?? (scheduled is { Ready: false } ? scheduled.Retry : null);
+                // A completed turn releases its claim before the next turn can resume the same original.
+                var current = inProgress[account.AccountId].Where(row => retry is null || row.Status == ArchiveJobStatus.Running).ToArray();
+                var receiving = current.Where(row => row.Receiving).ToArray();
+                var activity = capture switch
+                {
+                    DashboardCaptureState.Paused => new DashboardMediaActivity(DashboardMediaPhase.Paused),
+                    DashboardCaptureState.Off => new DashboardMediaActivity(DashboardMediaPhase.Idle),
+                    _ when receiving.Length != 0 => new DashboardMediaActivity(DashboardMediaPhase.Receiving,
+                        receiving.Sum(row => row.Received), receiving.All(row => row.Unknown == 0)
+                            ? receiving.Sum(row => row.Expected) : null),
+                    _ when current.Length != 0 => new DashboardMediaActivity(DashboardMediaPhase.Verifying),
+                    _ when retry is { } deadline => new DashboardMediaActivity(DashboardMediaPhase.RetryWait,
+                        RetryAt: DateTimeOffset.FromUnixTimeSeconds(deadline)),
+                    _ when counts?.Queued > 0 => new DashboardMediaActivity(DashboardMediaPhase.Queued),
+                    _ => new DashboardMediaActivity(DashboardMediaPhase.Idle)
+                };
+                var media = new DashboardMediaWork(counts?.Queued ?? 0, counts?.Running ?? 0, counts?.Verified ?? 0,
+                    counts?.Unavailable ?? 0, counts?.Attention ?? 0, Activity: activity);
                 return new DashboardAccount(account.AccountId.Value, account.Name, connection, capture, account.Selected,
                     account.Attention || connection is DashboardConnection.Interrupted or DashboardConnection.Revoking ||
                     capture == DashboardCaptureState.Interrupted,
                     capture == DashboardCaptureState.Backfilling ? account.Backfill : null,
                     account.LastCapture is { } last ? DateTimeOffset.FromUnixTimeSeconds(last.ObservedAt) : null,
-                    account.LastCapture?.Origin, mediaWork.GetValueOrDefault(account.AccountId) ?? new(0, 0, 0, 0, 0),
+                    account.LastCapture?.Origin, media,
                     LastCaptureCoverage: account.LastCapture?.Coverage,
                     CaptureAuthority: new(new AccountArchive(workspace, account.AccountId.Value), account.Generation.Value,
                         account.PolicyRevision.Value, account.ControlRevision.Value));

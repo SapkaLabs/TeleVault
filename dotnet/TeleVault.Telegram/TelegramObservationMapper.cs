@@ -366,7 +366,7 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             ProtectedMetadata: protect(TelegramCaptureSecret.Evidence, raw)), digest));
     }
 
-    private static byte[] Encode(IObject value, int? dataCenter = null)
+    internal static byte[] Encode(IObject value, int? dataCenter = null)
     {
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);

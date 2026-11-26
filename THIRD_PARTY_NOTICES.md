@@ -18,6 +18,8 @@ TeleVault is implemented independently. The snapshot is research material, and i
 
 The [alternative-project report](docs/research/alternatives.md) links original sources and records observed licenses. No code from those other projects was imported. FFmpeg's actual distributed build, enabled codecs, and transitive dependencies need their own inventory when packaging begins.
 
+TeleVault's media scheduling also draws on observations of [Telegram Desktop's GPL-3.0-licensed download manager](https://github.com/telegramdesktop/tdesktop/blob/1fdd0ea143accc8b5d917e95144cfc5f73e06395/Telegram/SourceFiles/storage/download_manager_mtproto.cpp), its [export file pipeline](https://github.com/telegramdesktop/tdesktop/blob/1fdd0ea143accc8b5d917e95144cfc5f73e06395/Telegram/SourceFiles/export/export_api_wrap.cpp), and the [pinned Telegram-Archive flood-wait handling](https://github.com/GeiserX/Telegram-Archive/blob/f12a676785f0b8dae75feab53ac1d4217cc27bfe/telegram_archive/telegram_backup.py). TeleVault independently implements completion-driven scheduling and honors server retry deadlines using its own durable checkpoints.
+
 ## Original TeleVault material
 
 Original TeleVault code and documentation use the root [MIT license](LICENSE), except material carrying its own license or third-party notice.

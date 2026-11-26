@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261125154608_ConfirmedArchiveErasure";
+    public override string LastMigrationId => "20261126130132_OwnMessageCleanup";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1201,6 +1201,37 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ObservationResolution");
             });
 
+        modelBuilder.Entity("TeleVault.Data.OwnMessageCleanupRow", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Chat")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("HoldsCapture")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Order")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "HoldsCapture");
+
+                b.ToTable("OwnMessageCleanupRow");
+            });
+
         modelBuilder.Entity("TeleVault.Data.Peer", b =>
             {
                 b.Property<long>("WorkspaceId")
@@ -2264,6 +2295,15 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.MessageObservationRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId", "ObservationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.OwnMessageCleanupRow", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

@@ -111,7 +111,7 @@ internal sealed partial class ArchiveOperations
         }, claim =>
         {
             if (claim is not null)
-                _live[scope] = (new(claim.Attempt), Stopwatch.GetTimestamp());
+                TrackClaim(scope, claim.Attempt);
         });
     }
 

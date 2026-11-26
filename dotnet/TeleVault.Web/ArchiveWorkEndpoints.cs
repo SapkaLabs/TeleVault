@@ -11,12 +11,12 @@ internal static class ArchiveWorkEndpoints
     internal static void MapArchiveWork(this WebApplication app, OwnerBrowserAccess access, WorkOperations operations)
     {
         var work = app.MapGroup("/api/v1/work");
-        work.MapGet("", (HttpRequest request, long? account, long? after, bool? includeFinished) =>
+        work.MapGet("", (HttpRequest request, long? account, long? after, bool? includeFinished, bool? downloadedOnly) =>
         {
             var grant = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
-            var jobs = operations.ReadJobs(grant, grant.Workspace, account, after ?? 0, includeFinished ?? true);
+            var jobs = operations.ReadJobs(grant, grant.Workspace, account, after ?? 0, includeFinished ?? true, downloadedOnly ?? false);
             return grant.Admit(() => TypedResults.Ok(jobs));
-        }).WithName("ReadArchiveWork").WithSummary("List authorized archive jobs, optionally excluding completed and cancelled work");
+        }).WithName("ReadArchiveWork").WithSummary("List authorized archive jobs, with filters for current work or verified originals");
 
         work.MapGet("/snapshot", (HttpRequest request, long? account, long? after, bool? includeFinished) =>
         {

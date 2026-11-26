@@ -40,6 +40,7 @@ internal sealed partial class ArchiveOperations
         // operation uses scoped statements in dependency order so the database checks every reference.
         EraseRows<TelegramChatGrant>(db, scope);
         EraseRows<ReaderChangeSettings>(db, scope);
+        EraseRows<OwnMessageCleanupRow>(db, scope);
         EraseRows<CurrentConversation>(db, scope);
         EraseRows<SearchDocument>(db, scope);
         EraseRows<ArchivedTranscript>(db, scope);

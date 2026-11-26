@@ -5,7 +5,7 @@ using TeleVault.Worker.Telegram;
 namespace TeleVault.Application;
 
 internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore store, string version, string dataFolder,
-    TimeProvider? clock = null, CaptureLiveness? captureLiveness = null)
+    TimeProvider? clock = null, CaptureLiveness? captureLiveness = null, RecentMediaDownloads? mediaDownloads = null)
 {
     private static readonly TimeSpan StorageDetailsLifetime = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan StatisticsLifetime = TimeSpan.FromMinutes(5);
@@ -41,7 +41,14 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
             DashboardCaptureState.Waiting when fresh => DashboardCaptureState.Receiving,
             _ => account.Capture,
         };
-        return account with { Capture = status, LastCaptureCheckAt = check?.CheckedAt,
+        var media = account.Media;
+        if (media?.Activity is { Phase: DashboardMediaPhase.Receiving or DashboardMediaPhase.Queued or DashboardMediaPhase.Verifying } activity &&
+            account.CaptureAuthority is { } current && mediaDownloads is not null)
+        {
+            var speed = mediaDownloads.Read(current);
+            media = media with { BytesPerSecond = speed.BytesPerSecond, Activity = activity with { LastDataAt = speed.LastDataAt } };
+        }
+        return account with { Capture = status, LastCaptureCheckAt = check?.CheckedAt, Media = media,
             NeedsAttention = account.NeedsAttention || status == DashboardCaptureState.Stale };
     }
 

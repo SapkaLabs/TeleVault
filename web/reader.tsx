@@ -23,6 +23,7 @@ import { DisplayTimeProvider, useDisplayTime } from "./display-time";
 import { peerKind } from "./timeline-groups";
 import { ChangedMessages } from "./changed-messages";
 import { ChatActionsMenu, ViewerMenu, type ViewerSetting } from "./viewer-menu";
+import { PreviewDialog } from "./own-message-preview";
 import { useRouteOverlay } from "./viewer-overlays";
 import { ArchiveStatistics } from "./archive-statistics";
 import { ArchiveAudio } from "./archive-audio";
@@ -486,6 +487,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
   const [groupsError, setGroupsError] = useState(false);
   const groupsRead = useRef<(() => void) | null>(null);
   const roster = rosters.get(folder) ?? null;
+  const rosterChat = roster?.chats.find(item => item.chat === chat);
   const restoreDepth = position?.rosterDepth ?? 0;
   const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; search: NonNullable<typeof search> } | null>(null);
   const [lastFilter, setLastFilter] = useState<{ chat: ChatScope["chat"]; kind: NonNullable<typeof filter>; back: string; folder: ChatFolder } | null>(null);
@@ -493,6 +495,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const [expandedTranscripts, setExpandedTranscripts] = useState(new Set<ChatScope["chat"]>());
   const [exportChat, setExportChat] = useRouteOverlay<HTMLButtonElement>(route);
+  const [cleanupChat, setCleanupChat] = useRouteOverlay<HTMLButtonElement>(route);
   const list = useRef<HTMLElement>(null);
   const nextPage = useRef<HTMLButtonElement>(null);
   const layout = useRef<HTMLDivElement>(null);
@@ -685,7 +688,8 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
           <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">{topic ? "Search this topic" : "Search this chat"}</Follow>
           <ChatActionsMenu key={scope.chat} route={route} scope={scope} folder={folder} back={conversationPath} grant={grant}
             lock={lock} sequence={tick} navigate={navigate} statisticsPath={hideStatistics ? undefined : viewerQuery("view=statistics")}
-            openExport={setExportChat} expandTranscripts={expandTranscripts} toggleTranscripts={() => setExpandedTranscripts(current => {
+            openExport={setExportChat} openCleanup={setCleanupChat} chatKind={rosterChat?.peer_kind}
+            expandTranscripts={expandTranscripts} toggleTranscripts={() => setExpandedTranscripts(current => {
               const next = new Set(current);
               if (next.has(scope.chat)) next.delete(scope.chat);
               else next.add(scope.chat);
@@ -720,6 +724,9 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
       {administrator && scope && exportChat && !search && !filter && !statistics && !changes &&
         <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} trigger={exportChat}
           close={() => setExportChat(null)} />}
+      {administrator && scope && cleanupChat && !search && !filter && !statistics && !changes &&
+        <PreviewDialog cleanup grant={grant} scope={scope} group={rosterChat?.name ?? "Selected chat"}
+          account={rosterChat?.account_name ?? ""} lock={lock} trigger={cleanupChat} close={() => setCleanupChat(null)} />}
       {filterView && <div hidden={!filterActive}>
         <ChangedMessages key={`${filterView.chat}:${filterView.kind}`} grant={grant} scope={{ account, chat: filterView.chat }}
           folder={filterView.folder} back={filterView.back} lock={lock} navigate={navigate} sequence={tick} kind={filterView.kind}

@@ -16,7 +16,13 @@ const dashboardAccount = z.object({
   last_capture_coverage: z.optional(z.nullable(z.enum(["unverified", "interrupted", "ambiguous"]))),
   last_statistics_at: z.optional(z.nullable(z.string())),
   media: z.optional(z.nullable(z.object({ queued: z.int(), running: z.int(), verified: z.int(),
-    source_unavailable: z.int(), attention: z.int() }))),
+    source_unavailable: z.int(), attention: z.int(), bytes_per_second: z.optional(z.int().check(z.nonnegative())),
+    activity: z.optional(z.nullable(z.object({
+      phase: z.enum(["receiving", "verifying", "retry_wait", "queued", "paused", "idle"]),
+      received: z.int().check(z.nonnegative()), expected: z.optional(z.nullable(z.int().check(z.nonnegative()))),
+      last_data_at: z.optional(z.nullable(z.string())), retry_at: z.optional(z.nullable(z.string())),
+    }))),
+  }))),
 });
 const dashboard = z.object({ accounts: z.array(dashboardAccount), sampled_at: z.string(), transcript_connector_ready: z.optional(z.boolean()) });
 const rosterChat = z.extend(chatView, { preview: z.nullable(z.string()), source_time: z.nullable(z.int()) });

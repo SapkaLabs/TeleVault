@@ -32,6 +32,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
         OriginalPreviewType? preview = null, string? displayAlt = null);
     bool TryCommitMediaVerification(ArchiveMediaTransfer transfer);
     void DeferMediaTransfer(ArchiveMediaTransfer transfer, ArchiveJobCondition? condition, DateTimeOffset? retryAt = null);
+    DateTimeOffset? DeferTimedOutMediaTransfer(ArchiveMediaTransfer transfer, DateTimeOffset retryAt);
     IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace, long applicationUser);
     Guid GetOrCreateReaderMessageLink(AccountArchive scope, ReaderAnchor anchor);
     ReaderArchivedLinkTarget ResolveReaderMessageLink(long workspace, long applicationUser, Guid handle);
@@ -47,6 +48,13 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     long? TryRetainTranscript(LiveCaptureAuthority authority, MediaRevisionId revision, Guid delivery, long? expected, TranscriptResult result);
     ReaderTranscriptPage ReadTranscript(AccountArchive scope, ReaderAnchor anchor, MediaRevisionId revision, long? after);
     long? FirstExportDate(AccountArchive scope, long chat);
+    OwnMessagePreviewTarget ReadOwnMessagePreviewTarget(AccountArchive scope, long chat);
+    OwnMessageCleanup BeginOwnMessageCleanup(AccountArchive scope, long chat, long actor, OwnMessageWindow window, DateTimeOffset now);
+    OwnMessageCleanup? ReadOwnMessageCleanup(AccountArchive scope, long? chat = null, Guid? id = null);
+    OwnMessageCleanup? ReadActiveOwnMessageCleanup(AccountArchive scope);
+    OwnMessageCleanup? TrySaveOwnMessageCleanup(AccountArchive scope, OwnMessageCleanup expected, OwnMessageCleanup proposed);
+    IReadOnlyDictionary<int, IReadOnlyList<OwnMessageBackup>> ReadOwnMessageBackups(
+        AccountArchive scope, long chat, IReadOnlyList<OwnMessageCandidate> candidates);
     void VisitChatExport(AccountArchive scope, long chat, ChatExportSelection selection, int maximum,
         Action<ChatExportHeader> header, Action<ChatExportMessage> message, CancellationToken cancellation,
         Action<IReadOnlyList<ReaderAnchor>>? anchors = null);

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using TeleVault.Worker.Storage;
@@ -7,6 +8,13 @@ namespace TeleVault.Worker.Telegram;
 
 internal sealed partial class WTelegramAccountClient
 {
+    private const long LargeOriginalBytes = 20L * 1024 * 1024;
+    private readonly ConcurrentDictionary<(int DataCenter, bool Large), SemaphoreSlim> _originalQueues = new();
+    private readonly SemaphoreSlim _originalConfigLoad = new(1, 1);
+    private OriginalQueueLimits? _originalQueueLimits;
+    private readonly Lock _originalWait = new();
+    private DateTimeOffset _originalRetryAt;
+
     public async Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
     {
         if (offset < 0 || offset % MediaChunk.MaximumLength != 0 || request.Length is { } length && offset > length)
@@ -24,29 +32,38 @@ internal sealed partial class WTelegramAccountClient
         }
         if (original.Location is InputDocument)
             throw new TelegramOriginalUnavailableException();
-        byte[]? bytes = await DownloadChunkAsync(original, offset, request.Length);
-        if (bytes is null)
+        var downloaded = await DownloadChunkAsync(original, offset, request.Length);
+        if (downloaded.Bytes is null)
         {
             encrypted = await RefreshOriginalAsync(request, original);
-            bytes = await DownloadChunkAsync(ReadOriginalLocation(encrypted), offset, request.Length)
-                ?? throw new TelegramOriginalUnavailableException();
+            original = ReadOriginalLocation(encrypted);
+            downloaded = await DownloadChunkAsync(original, offset, request.Length);
         }
 
+        byte[] bytes = downloaded.Bytes ?? throw new TelegramOriginalUnavailableException();
         if (bytes.Length > MediaChunk.MaximumLength || request.Length is { } expected &&
             bytes.Length != Math.Min(MediaChunk.MaximumLength, expected - offset))
             throw new TelegramOriginalUnavailableException();
+        if (original.Location is InputFileLocationBase && downloaded.DataCenter != original.DataCenter)
+        {
+            encrypted = _session.ProtectCaptureRecord(TelegramCaptureSecret.OriginalReference,
+                TelegramObservationMapper.Encode(original.Location, downloaded.DataCenter));
+            _diagnostics?.Write(new(DiagnosticLevel.Debug, DiagnosticComponent.Media, DiagnosticEvent.OriginalFileRedirected,
+                Outcome: DiagnosticOutcome.Complete, RpcCode: 303, RpcReason: TelegramRpcReason.FileMigration,
+                Phase: DiagnosticPhase.FileRequest));
+        }
         bool complete = request.Length is { } size ? offset + bytes.Length == size : bytes.Length < MediaChunk.MaximumLength;
         return new TelegramOriginalChunk(bytes, complete, encrypted);
     }
 
     private async Task<TelegramOriginalChunk> DownloadEmojiAsync(long id, ImmutableArray<byte> reference)
     {
-        var documents = await ReadCaptureAsync(() => _client.Messages_GetCustomEmojiDocuments([id]));
+        var documents = await ReadOriginalRpcAsync(() => _client.Messages_GetCustomEmojiDocuments([id]), DiagnosticPhase.FileReferenceRefresh);
         var matching = documents.OfType<Document>().Where(document => document.id == id).Take(2).ToArray();
         if (matching is not [{ dc_id: > 0, size: > 0 and <= CapturedEmojiOriginal.MaximumBytes } document] ||
             document.attributes?.OfType<DocumentAttributeCustomEmoji>().FirstOrDefault() is not { } classification)
             throw new TelegramOriginalUnavailableException();
-        var bytes = await DownloadChunkAsync(TelegramOriginalLocation.ForDocument(document), 0, document.size);
+        var (bytes, _) = await DownloadChunkAsync(TelegramOriginalLocation.ForDocument(document), 0, document.size);
         if (bytes is null || bytes.Length != document.size)
             throw new TelegramOriginalUnavailableException();
         bool recognized = (document.mime_type, OriginalPreviewTypes.FromPrefix(bytes)) switch
@@ -62,42 +79,135 @@ internal sealed partial class WTelegramAccountClient
         return new(bytes, true, reference, alt);
     }
 
-    private Task<byte[]?> DownloadChunkAsync(TelegramOriginalLocation original, long offset, long? length) =>
-        ReadCaptureAsync<byte[]?>(async () =>
+    private Task<(byte[]? Bytes, int DataCenter)> DownloadChunkAsync(TelegramOriginalLocation original, long offset, long? length) =>
+        ReadOriginalRpcAsync(async () =>
         {
-            try
-            {
-                if (original.Location is InputFileLocationBase location)
-                {
-                    var transport = await _client.GetClientForDC(original.DataCenter);
-                    var response = await transport.Upload_GetFile(location, offset, MediaChunk.MaximumLength, cdn_supported: false);
-                    return response is Upload_File { bytes: { } bytes } ? bytes : throw new TelegramOriginalUnavailableException();
-                }
+            if (original.Location is InputFileLocationBase)
+                return await ReadFileWithMigrationAsync(original.DataCenter,
+                    dc => DownloadChunkAtCenterAsync(original, dc, offset, length));
+            int webCenter = _client.TLConfig.webfile_dc_id;
+            return (await DownloadChunkAtCenterAsync(original, webCenter, offset, length), webCenter);
+        }, DiagnosticPhase.FileRequest);
 
-                var web = (InputWebFileLocationBase)original.Location;
-                int webOffset = TelegramOriginalLocation.WebFileOffset(offset, length);
-                if (_client.TLConfig.webfile_dc_id <= 0)
-                    throw new TelegramOriginalUnavailableException();
-                var proxy = await _client.GetClientForDC(_client.TLConfig.webfile_dc_id);
-                var returned = await proxy.Upload_GetWebFile(web, webOffset, MediaChunk.MaximumLength);
-                if (returned is null || length is { } expected && returned.size != expected)
-                    throw new TelegramOriginalUnavailableException();
-                if (web is InputWebFileGeoPointLocation &&
-                    (offset != 0 || returned.bytes is not { Length: > 0 and < MediaChunk.MaximumLength } map ||
-                     returned.size != map.Length || OriginalPreviewTypes.FromPrefix(map) is not
-                         (OriginalPreviewType.Jpeg or OriginalPreviewType.Png or OriginalPreviewType.Webp)))
-                    throw new TelegramOriginalUnavailableException();
-                return returned.bytes ?? throw new TelegramOriginalUnavailableException();
-            }
-            catch (RpcException error) when (error.Message is "FILE_REFERENCE_EXPIRED" or "FILEREF_UPGRADE_NEEDED" or "FILE_REFERENCE_INVALID")
+    internal static async Task<(byte[]? Bytes, int DataCenter)> ReadFileWithMigrationAsync(int dataCenter, Func<int, Task<byte[]?>> read)
+    {
+        try { return (await read(dataCenter), dataCenter); }
+        catch (RpcException error) when (error.Code == 303 && error.Message == "FILE_MIGRATE_X" &&
+            error.X > 0 && error.X != dataCenter)
+        {
+            return (await read(error.X), error.X);
+        }
+    }
+
+    private async Task<byte[]?> DownloadChunkAtCenterAsync(TelegramOriginalLocation original, int dc, long offset, long? length)
+    {
+        if (dc <= 0)
+            throw new TelegramOriginalUnavailableException();
+        bool large = length is null or >= LargeOriginalBytes;
+        var limits = await ReadOriginalLimitsAsync();
+        var queue = _originalQueues.GetOrAdd((dc, large),
+            key => new SemaphoreSlim(key.Large ? limits.Large : limits.Small));
+        await queue.WaitAsync();
+        try
+        {
+            CheckOriginalWait(DiagnosticPhase.FileRequest);
+            if (original.Location is InputFileLocationBase location)
             {
-                return null;
+                var transport = await ReadOriginalRpcAsync(() => _client.GetClientForDC(-dc), DiagnosticPhase.MediaDataCenter);
+                transport.FloodRetryThreshold = 0;
+                CheckOriginalWait(DiagnosticPhase.FileRequest);
+                var response = await transport.Upload_GetFile(location, offset, MediaChunk.MaximumLength, cdn_supported: false);
+                return response is Upload_File { bytes: { } bytes } ? bytes : throw new TelegramOriginalUnavailableException();
             }
-            catch (RpcException error) when (error.Message is "FILE_ID_INVALID" or "LOCATION_INVALID" or "CHANNEL_PRIVATE")
-            {
+
+            var web = (InputWebFileLocationBase)original.Location;
+            int webOffset = TelegramOriginalLocation.WebFileOffset(offset, length);
+            var proxy = await ReadOriginalRpcAsync(() => _client.GetClientForDC(dc), DiagnosticPhase.MediaDataCenter);
+            proxy.FloodRetryThreshold = 0;
+            CheckOriginalWait(DiagnosticPhase.FileRequest);
+            var returned = await proxy.Upload_GetWebFile(web, webOffset, MediaChunk.MaximumLength);
+            if (returned is null || length is { } expected && returned.size != expected)
                 throw new TelegramOriginalUnavailableException();
-            }
-        });
+            if (web is InputWebFileGeoPointLocation &&
+                (offset != 0 || returned.bytes is not { Length: > 0 and < MediaChunk.MaximumLength } map ||
+                 returned.size != map.Length || OriginalPreviewTypes.FromPrefix(map) is not
+                     (OriginalPreviewType.Jpeg or OriginalPreviewType.Png or OriginalPreviewType.Webp)))
+                throw new TelegramOriginalUnavailableException();
+            return returned.bytes ?? throw new TelegramOriginalUnavailableException();
+        }
+        catch (RpcException error) when (error.Message is "FILE_REFERENCE_EXPIRED" or "FILEREF_UPGRADE_NEEDED" or "FILE_REFERENCE_INVALID")
+        {
+            return null;
+        }
+        catch (RpcException error) when (error.Message is "FILE_ID_INVALID" or "LOCATION_INVALID" or "CHANNEL_PRIVATE")
+        {
+            throw new TelegramOriginalUnavailableException();
+        }
+        catch (RpcException error) when (error.Code == 420 && error.X > 0)
+        {
+            // Publish the cooldown before a queued transfer can take this slot.
+            throw RecordOriginalWait(DateTimeOffset.UtcNow.AddSeconds(error.X), DiagnosticPhase.FileRequest, error.Code);
+        }
+        finally { queue.Release(); }
+    }
+
+    private async Task<OriginalQueueLimits> ReadOriginalLimitsAsync()
+    {
+        await _originalConfigLoad.WaitAsync();
+        try
+        {
+            if (_originalQueueLimits is not null)
+                return _originalQueueLimits;
+            var appConfig = await ReadOriginalRpcAsync(() => _client.Help_GetAppConfig(), DiagnosticPhase.MediaConfiguration);
+            return _originalQueueLimits = new(
+                ReadLimit(appConfig?.config, "small_queue_max_active_operations_count"),
+                ReadLimit(appConfig?.config, "large_queue_max_active_operations_count"));
+        }
+        finally { _originalConfigLoad.Release(); }
+
+        static int ReadLimit(JsonObject? config, string key) =>
+            config?.value?.FirstOrDefault(field => field.key == key)?.value is JsonNumber { value: >= 1 } number
+                ? (int)Math.Min(number.value, MediaTransferLimits.ConcurrentFiles)
+                : 1;
+    }
+
+    private async Task<T> ReadOriginalRpcAsync<T>(Func<Task<T>> request, DiagnosticPhase phase)
+    {
+        CheckOriginalWait(phase);
+        try
+        {
+            return await ReadCaptureAsync(() =>
+            {
+                CheckOriginalWait(phase);
+                return request();
+            }, phase);
+        }
+        catch (TelegramCaptureUnavailableException wait) when (wait.FloodWait)
+        {
+            throw RecordOriginalWait(wait.RetryAt, wait.Phase ?? phase, wait.RpcCode);
+        }
+    }
+
+    private void CheckOriginalWait(DiagnosticPhase phase)
+    {
+        lock (_originalWait)
+            if (_originalRetryAt > DateTimeOffset.UtcNow)
+                throw new TelegramCaptureUnavailableException(_originalRetryAt, floodWait: true, phase: phase,
+                    rpcReason: TelegramRpcReason.FloodWait);
+    }
+
+    private TelegramCaptureUnavailableException RecordOriginalWait(DateTimeOffset retryAt, DiagnosticPhase phase, int? rpcCode)
+    {
+        lock (_originalWait)
+        {
+            if (retryAt > _originalRetryAt)
+                _originalRetryAt = retryAt;
+            return new TelegramCaptureUnavailableException(_originalRetryAt, floodWait: true, phase: phase,
+                rpcCode: rpcCode, rpcReason: TelegramRpcReason.FloodWait);
+        }
+    }
+
+    private sealed record OriginalQueueLimits(int Small, int Large);
 
     private async Task<ImmutableArray<byte>> RefreshOriginalAsync(TelegramOriginalRequest request, TelegramOriginalLocation original)
     {
@@ -113,12 +223,12 @@ internal sealed partial class WTelegramAccountClient
             }
             if (peer is not InputPeerChannel channel)
                 throw new TelegramOriginalUnavailableException();
-            response = await ReadCaptureAsync(() => _client.Channels_GetMessages(
-                new InputChannel(channel.channel_id, channel.access_hash), [message]));
+            response = await ReadOriginalRpcAsync(() => _client.Channels_GetMessages(
+                new InputChannel(channel.channel_id, channel.access_hash), [message]), DiagnosticPhase.FileReferenceRefresh);
         }
         else
         {
-            response = await ReadCaptureAsync(() => _client.Messages_GetMessages([message]));
+            response = await ReadOriginalRpcAsync(() => _client.Messages_GetMessages([message]), DiagnosticPhase.FileReferenceRefresh);
         }
 
         if (response.Messages.SingleOrDefault(item => item.ID == request.Message && TelegramObservationMapper.ReadPeer(item.Peer) == request.Peer)

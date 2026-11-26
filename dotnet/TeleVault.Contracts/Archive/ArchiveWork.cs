@@ -15,9 +15,9 @@ internal enum ArchiveJobCondition
 }
 
 /// <summary>An available original and its approved preview type, when one exists.</summary>
-internal sealed record WorkOriginal(long Id, string? Mime);
+internal sealed record WorkOriginal(long Id, string? Mime, string? Name);
 
-internal readonly record struct ArchiveWorkQuery(long? Account, long After, bool IncludeFinished = true);
+internal readonly record struct ArchiveWorkQuery(long? Account, long After, bool IncludeFinished = true, bool DownloadedOnly = false);
 
 /// <summary>A bounded, account-scoped job listing with durable progress and retry state.</summary>
 internal sealed record ArchiveJobView(long Id, long Account, string AccountName, ArchiveJobKind Kind, ArchiveJobStatus Status,

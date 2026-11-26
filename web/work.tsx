@@ -20,6 +20,7 @@ const job = z.object({
   account: accountId,
   original: z.nullable(z.object({
     id: z.int(),
+    name: z.optional(z.nullable(z.string())),
     mime: z.nullable(z.enum(["image/jpeg", "image/png", "image/gif", "image/webp", "audio/wav", "audio/ogg", "audio/mpeg",
       "audio/mp4", "video/mp4", "video/webm"])),
   })),
@@ -35,13 +36,14 @@ const job = z.object({
 });
 const page = z.array(job);
 type Job = z.infer<typeof job>;
-type WorkView = "current" | "all";
+type WorkView = "current" | "all" | "downloaded";
 
 export async function loadArchiveWork(grant: BrowserGrant, account: Job["account"] | null, after: number, view: WorkView,
   signal: AbortSignal) {
   const filters = new URLSearchParams({ after: String(after) });
   if (account !== null) filters.set("account", String(account));
-  filters.set("includeFinished", String(view === "all"));
+  filters.set("includeFinished", String(view !== "current"));
+  if (view === "downloaded") filters.set("downloadedOnly", "true");
   const response = await request(`/api/v1/work?${filters}`, { headers: auth(grant), signal });
   const jobs = page.parse(await response.json());
   if (account !== null && jobs.some(item => item.account !== account)) throw new Error("Unexpected account in the work page.");
@@ -168,17 +170,22 @@ export function WorkPanel({
       <div className="account-filters" role="group" aria-label="Work to show">
         <button type="button" aria-pressed={view === "current"} onClick={() => openPage(0, "current")}>Current work</button>
         <button type="button" aria-pressed={view === "all"} onClick={() => openPage(0, "all")}>All work</button>
+        <button type="button" aria-pressed={view === "downloaded"} onClick={() => openPage(0, "downloaded")}>Downloaded media</button>
       </div>
     </div>
     {!backendKnown && <p className="note" role="status">Current capture status is unknown.{jobs && " Showing the last loaded work."}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {loadError && <p className="error" role="alert">{loadError}{" "}
       <button type="button" className="quiet" onClick={() => setRefresh(value => value + 1)}>Retry</button></p>}
+    {view === "downloaded" && Boolean(jobs?.length) && !mediaReady &&
+      <p className="note">Preview and download are unavailable in this tab.</p>}
     {!jobs ? !loadError && <p role="status">Loading archive work…</p> :
-      jobs.length === 0 ? <p>{view === "current" && after === 0 ? "No current work." : "No work on this page."}</p> :
+      jobs.length === 0 ? <p>{after > 0 ? "No work on this page."
+        : view === "current" ? "No current work."
+          : view === "downloaded" ? "No verified originals yet." : "No work on this page."}</p> :
         <ul className="work-list">
           {jobs.map(item => <li key={item.id}>
-            <strong>{jobLabels[item.kind]}</strong>
+            <strong>{view === "downloaded" ? item.original?.name || "Original media" : jobLabels[item.kind]}</strong>
             <p>{item.account_name}</p>
             <p role="status">{workStatusLabel(item)}</p>
             <WorkJobProgress job={item} />

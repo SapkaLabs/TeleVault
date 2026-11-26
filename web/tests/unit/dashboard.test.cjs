@@ -2,6 +2,8 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { test } = require("node:test");
 const { build } = require("esbuild");
+const { JSDOM } = require("jsdom");
+const { act } = require("react");
 
 const render = build({
   stdin: {
@@ -9,22 +11,25 @@ const render = build({
       import { createElement } from "react";
       import { renderToStaticMarkup } from "react-dom/server";
       import { Dashboard, WorkerResourceSample } from "./dashboard";
+      import { loadDashboard } from "./reader-api";
       import { loadArchiveWork, WorkJobProgress, workStatusLabel } from "./work";
       import { AccountCard } from "./telegram-settings";
       export { loadCatalog } from "./discovery";
       export { loadArchiveWork, workStatusLabel };
+      export function readDashboard(grant) { return loadDashboard(grant); }
       export function settingsAccount(account) {
         return renderToStaticMarkup(createElement(AccountCard, {
           account, configured: true, now: 1_900_000_000, disabled: false, navigate() {},
         }));
       }
       export function progress(job) { return renderToStaticMarkup(createElement(WorkJobProgress, { job })); }
-      export function dashboard(props) {
-        return renderToStaticMarkup(createElement(Dashboard, {
+      export function dashboardElement(props) {
+        return createElement(Dashboard, {
           grant: {}, selected: null, sample: null, stale: false, error: "", navigate() {},
           lock() {}, retry() {}, mediaReady: false, ...props,
-        }));
+        });
       }
+      export function dashboard(props) { return renderToStaticMarkup(dashboardElement(props)); }
       export function worker(props) {
         return renderToStaticMarkup(createElement(WorkerResourceSample, { navigate() {}, ...props }));
       }
@@ -84,6 +89,76 @@ test("A stale Telegram capture check is separate from Paused and Off", async () 
   assert.match(dashboard({ sample, selected: 1 }), /Last successful Telegram check/);
 });
 
+test("Account rows show verified files, saved bytes and the current media activity", async t => {
+  const { dashboard, readDashboard } = await render;
+  const sampled_at = "2030-03-04T05:06:07Z";
+  const base = { connection: "connected", capture: "receiving", selected_chats: 1, needs_attention: false,
+    backfill_batches: null, last_capture_at: sampled_at };
+  const media = { queued: 130, running: 1, verified: 123, source_unavailable: 1, attention: 1, bytes_per_second: 12_400_000,
+    activity: { phase: "receiving", received: 42_000_000, expected: 60_000_000, last_data_at: "2030-03-04T05:06:05Z", retry_at: null } };
+  const account = (id, name, activity) => ({ ...base, id, name, media: { ...media, activity } });
+  t.mock.method(globalThis, "fetch", async () => Response.json({ sampled_at, accounts: [
+    { ...base, id: 1, name: "Studio", media },
+    { ...base, id: 2, name: "Workshop", media: { ...media, queued: 0, running: 0, verified: 2,
+      source_unavailable: 0, attention: 0, bytes_per_second: 0, activity: { phase: "idle", received: 0 } } },
+    account(3, "Print room", { phase: "receiving", received: 650, expected: null, last_data_at: "2030-03-04T05:05:50Z" }),
+    account(4, "Gallery", { phase: "retry_wait", received: 0, retry_at: "2030-03-04T05:07:19Z" }),
+    account(5, "Library", { phase: "verifying", received: 0 }),
+    account(6, "Reception", { phase: "queued", received: 0 }),
+    account(7, "Meeting room", { phase: "paused", received: 0 }),
+  ] }));
+  const sample = await readDashboard("synthetic");
+  const html = dashboard({ sample });
+  assert.match(html, /<th scope="col">Media downloading<\/th>/);
+  assert.match(html, /Studio.*?<strong>48%<\/strong>\s*<span>\(123\/256\)<\/span>.*?Downloading · 42 MB of 60 MB saved · 12\.4 MB\/s \(30s avg\)/);
+  assert.match(html, /Workshop.*?<strong>100%<\/strong>\s*<span>\(2\/2\)<\/span>/);
+  assert.match(html, /Print room.*?<small>Waiting for download data · 650 B saved · Last data 17 sec ago<\/small>/);
+  assert.match(html, /Gallery.*?<small>Retry in 1 min 12 sec<\/small>/);
+  assert.match(html, /Library.*?<small>Verifying files<\/small>/);
+  assert.match(html, /Reception.*?<small>Queued for download<\/small>/);
+  assert.match(html, /Meeting room.*?<small>Downloads paused<\/small>/);
+  assert.match(dashboard({ sample, selected: 4 }), /Retry in 1 min 12 sec/);
+  assert.doesNotMatch(html, /0 B\/s/);
+  assert.doesNotMatch(dashboard({ sample, stale: true }), /30s avg|Last data|Retry in/);
+});
+
+test("The media retry countdown advances locally and stops when its sample goes stale", async t => {
+  const { dashboardElement } = await render;
+  const { window } = new JSDOM('<div id="fixture"></div>');
+  const { document } = window;
+  const globals = { window, document, IS_REACT_ACT_ENVIRONMENT: true };
+  Object.assign(globalThis, globals);
+  const root = require("react-dom/client").createRoot(document.querySelector("#fixture"));
+  t.after(async () => {
+    await act(async () => root.unmount());
+    window.close();
+    for (const key of Object.keys(globals)) delete globalThis[key];
+  });
+  let tick;
+  let elapsed = 0;
+  t.mock.method(performance, "now", () => elapsed);
+  t.mock.method(window, "setInterval", callback => { tick = callback; return 25; });
+  const stop = t.mock.method(window, "clearInterval");
+  t.mock.method(globalThis, "fetch", async () => Response.json([]));
+  const sample = { sampled_at: "2030-03-04T05:06:07Z", accounts: [{
+    id: 1, name: "Studio", connection: "connected", capture: "receiving", selected_chats: 1,
+    needs_attention: false, backfill_batches: null, last_capture_at: null,
+    media: { queued: 1, running: 0, verified: 0, source_unavailable: 0, attention: 0,
+      activity: { phase: "retry_wait", received: 0, retry_at: "2030-03-04T05:06:09Z" } },
+  }] };
+  await act(async () => root.render(dashboardElement({ sample, selected: 1 })));
+  assert.match(document.body.textContent, /Retry in 2 sec/);
+  elapsed = 1000;
+  await act(async () => tick());
+  assert.match(document.body.textContent, /Retry in 1 sec/);
+  elapsed = 2000;
+  await act(async () => tick());
+  assert.match(document.body.textContent, /Waiting to retry/);
+  await act(async () => root.render(dashboardElement({ sample, selected: 1, stale: true })));
+  assert.doesNotMatch(document.body.textContent, /Retry in|Waiting to retry/);
+  assert.deepEqual(stop.mock.calls.map(call => call.arguments), [[25]]);
+});
+
 test("The dashboard distinguishes a coverage result from the live indicator and missing worker metrics", async () => {
   const { dashboard } = await render;
   const sampled_at = "2030-03-04T05:06:07Z";
@@ -114,6 +189,7 @@ test("Account work requests current jobs and renders known media totals and unkn
   assert.match(view, /href="\/"[^>]*>All accounts</);
   assert.match(view, /aria-pressed="true">Current work</);
   assert.match(view, /aria-pressed="false">All work</);
+  assert.match(view, /aria-pressed="false">Downloaded media</);
 
   const base = { id: 18, account: 2, original: null, account_name: "Workshop", failures: 0,
     eligible_at: 0, condition: null };
@@ -123,8 +199,12 @@ test("Account work requests current jobs and renders known media totals and unkn
   const signal = new AbortController().signal;
   assert.deepEqual(await loadArchiveWork("synthetic", 2, 0, "current", signal), [media, history]);
   await loadArchiveWork("synthetic", 2, 18, "all", signal);
+  const downloaded = { ...media, status: "complete", original: { id: 8, mime: null, name: "synthetic.bin" } };
+  fetch.mock.mockImplementation(async () => Response.json([downloaded]));
+  assert.deepEqual(await loadArchiveWork("synthetic", 2, 18, "downloaded", signal), [downloaded]);
   assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), [
     "/api/v1/work?after=0&account=2&includeFinished=false", "/api/v1/work?after=18&account=2&includeFinished=true",
+    "/api/v1/work?after=18&account=2&includeFinished=true&downloadedOnly=true",
   ]);
   assert.equal(fetch.mock.calls[0].arguments[1].signal, signal);
   assert.equal(fetch.mock.calls[0].arguments[1].headers.Authorization, "Bearer synthetic");

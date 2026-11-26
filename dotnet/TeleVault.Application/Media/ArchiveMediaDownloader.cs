@@ -8,9 +8,10 @@ using TeleVault.Worker.Telegram;
 namespace TeleVault.Worker.Storage;
 
 /// <summary>Moves one authorized original through staging or verified publication.</summary>
-internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinaryStore store, WorkerDiagnostics? diagnostics = null)
+internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinaryStore store, WorkerDiagnostics? diagnostics = null,
+    RecentMediaDownloads? mediaDownloads = null)
 {
-    private readonly ConcurrentDictionary<AccountArchive, DiagnosticTransfer> _operations = new();
+    private readonly ConcurrentDictionary<(AccountArchive Scope, long Job), DiagnosticTransfer> _operations = new();
 
     internal async Task<bool> DownloadAsync(Principal principal, LiveCaptureAuthority authority, ITelegramOriginalSource source)
     {
@@ -18,9 +19,9 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         long free = store.AvailableBytes;
         if (AccessAdmission.InRuntime(principal, authority, () => archive.TryClaimMediaTransfer(authority, free)) is not { } transfer)
             return false;
-        long job = transfer.Claim.JobId;
-        var operation = _operations.AddOrUpdate(authority.Scope, _ => new(job, Guid.NewGuid(), 1),
-            (_, prior) => prior.Job == job ? prior with { Attempt = prior.Attempt + 1 } : new(job, Guid.NewGuid(), 1));
+        var key = (authority.Scope, transfer.Claim.JobId);
+        var operation = _operations.AddOrUpdate(key, _ => new(Guid.NewGuid(), 1),
+            (_, prior) => prior with { Attempt = prior.Attempt + 1 });
         long started = Stopwatch.GetTimestamp();
         Record(DiagnosticLevel.Debug, DiagnosticEvent.OriginalStarted);
 
@@ -46,8 +47,6 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
                         transfer.Checked + (transfer.VerificationChunk?.Length ?? 0) == transfer.Prefix.Length;
                     Record(DiagnosticLevel.Debug, available ? DiagnosticEvent.OriginalPublished : DiagnosticEvent.OriginalProgress,
                         DiagnosticOutcome.Complete, transfer.VerificationChunk?.Length);
-                    if (available)
-                        _operations.TryRemove(authority.Scope, out _);
                 }
                 return true;
             }
@@ -62,7 +61,11 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             var preview = transfer.Prefix.Length == 0 ? OriginalPreviewTypes.FromPrefix(bytes.Bytes) : null;
             if (AccessAdmission.InRuntime(principal, authority,
                 () => archive.TryCommitMediaChunk(transfer, chunk, bytes.Complete, bytes.ProtectedReference, preview, bytes.DisplayAlt)))
+            {
+                if (chunk is not null)
+                    mediaDownloads?.Record(authority, chunk.Length);
                 Record(DiagnosticLevel.Trace, DiagnosticEvent.OriginalProgress, DiagnosticOutcome.Complete, chunk?.Length);
+            }
         }
         catch (TelegramOriginalSizeLimitException)
         {
@@ -74,15 +77,22 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.HistoricalBytes);
             Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.Unavailable);
         }
+        catch (TelegramCaptureUnavailableException delay) when (delay is
+            { FloodWait: false, Phase: DiagnosticPhase.FileRequest, RpcReason: TelegramRpcReason.RpcTimeout })
+        {
+            var scheduledAt = archive.DeferTimedOutMediaTransfer(transfer, delay.RetryAt);
+            Record(DiagnosticLevel.Warn, scheduledAt is null ? DiagnosticEvent.OriginalFailed : DiagnosticEvent.OriginalRetry,
+                DiagnosticOutcome.Transport, delay: delay, scheduledAt: scheduledAt);
+        }
         catch (TelegramCaptureUnavailableException delay) when (!delay.FloodWait)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Offline, delay.RetryAt);
-            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.Transport);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.Transport, delay: delay);
         }
         catch (TelegramCaptureUnavailableException delay)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Telegram, delay.RetryAt);
-            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.Backoff);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.Backoff, delay: delay);
             throw;
         }
         catch (TelegramSourceAuthorizationLostException)
@@ -123,10 +133,18 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         }
         return true;
 
-        void Record(DiagnosticLevel level, DiagnosticEvent step, DiagnosticOutcome? outcome = null, long? count = null) =>
+        void Record(DiagnosticLevel level, DiagnosticEvent step, DiagnosticOutcome? outcome = null, long? count = null,
+            TelegramCaptureUnavailableException? delay = null, DateTimeOffset? scheduledAt = null)
+        {
+            if (step is DiagnosticEvent.OriginalPublished or DiagnosticEvent.OriginalFailed or DiagnosticEvent.OriginalRetry)
+                _operations.TryRemove(new KeyValuePair<(AccountArchive Scope, long Job), DiagnosticTransfer>(key, operation));
+            int? retryAfter = delay is null || step != DiagnosticEvent.OriginalRetry ? null
+                : (int)Math.Clamp(Math.Ceiling(((scheduledAt ?? delay.RetryAt) - DateTimeOffset.UtcNow).TotalSeconds), 0, int.MaxValue);
             diagnostics?.Write(new(level, DiagnosticComponent.Media, step, operation.Id, Outcome: outcome, Count: count,
-                Attempt: operation.Attempt, ElapsedMs: (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+                Attempt: operation.Attempt, ElapsedMs: (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                RpcCode: delay?.RpcCode, RetryAfterSeconds: retryAfter, RpcReason: delay?.RpcReason, Phase: delay?.Phase));
+        }
     }
 
-    private sealed record DiagnosticTransfer(long Job, Guid Id, int Attempt);
+    private sealed record DiagnosticTransfer(Guid Id, int Attempt);
 }
