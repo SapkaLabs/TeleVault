@@ -156,10 +156,10 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         {
             var account = Read(scope);
             var runtime = Runtime(scope);
-            if (runtime.Pending is { IsCompleted: false })
+            if (runtime.Pending is { IsCompleted: false } || archive.ReadActiveOwnMessageCleanup(scope) is not null)
                 throw RejectDiscovery(DiagnosticOutcome.Busy);
-            if (account.Authorization.Phase is not Connected { Paused: false } ||
-                archive.ReadTelegramLivePlan(scope) is not { Authority: { } authority } || authority.Generation != account.Authorization.Generation)
+            if (account.Authorization.Phase is not Connected ||
+                archive.ReadTelegramDiscoveryAuthority(scope) is not { } authority || authority.Generation != account.Authorization.Generation)
                 throw RejectDiscovery(DiagnosticOutcome.InvalidState);
 
             return Schedule(runtime, () => DiscoverPageAsync(runtime, account, restart, principal, authority, operation, started));

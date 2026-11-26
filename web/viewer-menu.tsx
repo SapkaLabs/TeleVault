@@ -36,6 +36,7 @@ export function ViewerMenuItems({ account, navigate, hideStatistics, settings, s
     {!hideStatistics && <Follow to={viewerPath(account) + "?view=statistics"} navigate={navigate} menu>Statistics</Follow>}
     {administrator && <>
       <Follow to={dashboardPath(account)} navigate={navigate} menu>Archive status</Follow>
+      <Follow to={configurationPath("capture-policy", account)} navigate={navigate} menu>Find a chat to clean up</Follow>
       <Follow to={configurationPath("telegram-accounts", account)} navigate={navigate} menu>Configuration</Follow>
       <Follow to="/profile" navigate={navigate} menu>Profile</Follow>
     </>}

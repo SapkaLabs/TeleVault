@@ -9,6 +9,7 @@ internal static partial class Program
     private static readonly TelegramPeer CleanupSupergroup = new(TelegramPeerKind.Channel, 558);
     private static readonly TelegramPeer CleanupChannel = new(TelegramPeerKind.Channel, 559);
     private static readonly TelegramPeer CleanupDirectChat = new(TelegramPeerKind.User, 560);
+    private static readonly TelegramPeer CleanupUnbackedChat = new(TelegramPeerKind.Group, 561);
 
     private sealed class PreviewClock : TimeProvider
     {
@@ -36,9 +37,10 @@ internal static partial class Program
         var formerGroup = new TelegramPeer(TelegramPeerKind.Group, 557);
         if (!archive.TryPublishTelegramDiscovery(authority,
             [new(peer, "Sketchbook"), new(formerGroup, "Former group"), new(CleanupSupergroup, "Cleanup supergroup", Broadcast: false),
-             new(CleanupChannel, "Cleanup channel", Broadcast: true), new(CleanupDirectChat, "Cleanup direct chat")]))
+             new(CleanupChannel, "Cleanup channel", Broadcast: true), new(CleanupDirectChat, "Cleanup direct chat"), new(CleanupUnbackedChat, "Unbacked cleanup group")]))
             throw new InvalidOperationException("Could not seed the synthetic group.");
         var selection = archive.ReadTelegramCatalog(account.Scope, 0, "").Chats
+            .Where(chat => chat.Peer != CleanupUnbackedChat)
             .Select(chat => new TelegramSelectionEdit(chat.Id, true)).ToArray();
         if (archive.TrySetTelegramSelection(account.Scope, 0, selection) is null)
             throw new InvalidOperationException("Could not select the synthetic group.");
@@ -61,7 +63,8 @@ internal static partial class Program
         private readonly HashSet<(TelegramPeer Peer, int Id)> _cleanupRemoved = [];
 
         private static bool CanCleanUp(TelegramPeer peer) =>
-            peer == Group || peer == CleanupSupergroup || peer == CleanupChannel || peer == CleanupDirectChat;
+            peer == Group || peer == CleanupSupergroup || peer == CleanupChannel || peer == CleanupDirectChat ||
+            peer == CleanupUnbackedChat;
 
         public async Task<OwnMessageSourcePreview> PreviewOwnMessagesAsync(TelegramPeer peer, long user, OwnMessageWindow window,
             ImmutableArray<byte> protectedPeers, CancellationToken cancellation, Action<OwnMessageDiscoveryProgress>? report)

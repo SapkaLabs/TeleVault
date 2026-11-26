@@ -2,6 +2,8 @@
 
 In the Viewer, sign in as the local administrator and open a chat under its connected Telegram account. Choose **More actions → Delete messages from the chat**, choose a time scope, and select **Start**. Discovery pauses capture for the account. After discovery, choose **Yes, remove** to confirm the message count and any missing or incomplete backups. Removal progress shows how many of the confirmed messages Telegram reports absent.
 
+For a chat with backup off, choose **Viewer menu → Find a chat to clean up**, or open **Configuration → Capture policy** and select the connected account. Find the chat and choose **Delete my messages**. **Find chats** also works while capture is paused. Cleanup keeps the chat’s backup selection as it was and shows which messages lack a backup before confirmation.
+
 For a read-only check, choose **Details → Preview own messages for removal**. The preview reports which matches have a backup, no backup, or an incomplete backup.
 
 While discovery is running, the Viewer shows the number of history entries checked and eligible messages found. Results retain the final number checked. Telegram does not provide a reliable total for the scan, so the Viewer shows counts throughout discovery.

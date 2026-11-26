@@ -76,13 +76,13 @@ internal sealed partial class ArchiveOperations
         });
     }
 
-    private static bool HasAuthority(ArchiveDbContext db, LiveCaptureAuthority authority)
+    private static bool HasAuthority(ArchiveDbContext db, LiveCaptureAuthority authority, bool allowPaused = false)
     {
         var generation = new OwnershipGeneration(authority.Generation);
         var control = new ControlRevision(authority.ControlRevision);
         var policy = new PolicyRevision(authority.PolicyRevision);
         return db.InAccount<AccountControl>(authority.Scope).Any(row => row.Generation == generation &&
-            row.Revision == control && row.PolicyRevision == policy && row.SourceEnabled && !row.Paused);
+            row.Revision == control && row.PolicyRevision == policy && row.SourceEnabled && (allowPaused || !row.Paused));
     }
 
     public bool TryApplyTelegramPolicy(LiveCaptureAuthority authority) => _database.Write(db =>

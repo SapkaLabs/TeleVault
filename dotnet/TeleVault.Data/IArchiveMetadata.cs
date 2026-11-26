@@ -129,6 +129,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     DetailRecoveryClaim? TryClaimDetailRecovery(LiveCaptureAuthority authority);
     bool TryCommitDetailRecovery(DetailRecoveryClaim claim, IReadOnlyList<MessageObservation> observations);
     void RetryDetailRecovery(DetailRecoveryClaim claim, DateTimeOffset retryAt, ArchiveJobCondition? condition = null);
+    LiveCaptureAuthority? ReadTelegramDiscoveryAuthority(AccountArchive scope);
     TelegramCatalogPage ReadTelegramCatalog(AccountArchive scope, long after, string search);
     TelegramPolicyRevisions? TrySetTelegramSelection(AccountArchive scope, long expected, IReadOnlyList<TelegramSelectionEdit> edits);
     TelegramLivePlan? ReadTelegramLivePlan(AccountArchive scope);

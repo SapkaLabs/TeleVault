@@ -58,7 +58,7 @@ internal sealed partial class WTelegramAccountClient
 
     private async Task<TelegramOriginalChunk> DownloadEmojiAsync(long id, ImmutableArray<byte> reference)
     {
-        var documents = await ReadOriginalRpcAsync(() => _client.Messages_GetCustomEmojiDocuments([id]), DiagnosticPhase.FileReferenceRefresh);
+        var documents = await RefreshOriginalSourceAsync(() => _client.Messages_GetCustomEmojiDocuments([id]));
         var matching = documents.OfType<Document>().Where(document => document.id == id).Take(2).ToArray();
         if (matching is not [{ dc_id: > 0, size: > 0 and <= CapturedEmojiOriginal.MaximumBytes } document] ||
             document.attributes?.OfType<DocumentAttributeCustomEmoji>().FirstOrDefault() is not { } classification)
@@ -135,11 +135,12 @@ internal sealed partial class WTelegramAccountClient
                 throw new TelegramOriginalUnavailableException();
             return returned.bytes ?? throw new TelegramOriginalUnavailableException();
         }
-        catch (RpcException error) when (error.Message is "FILE_REFERENCE_EXPIRED" or "FILEREF_UPGRADE_NEEDED" or "FILE_REFERENCE_INVALID")
+        catch (RpcException error) when (error.Message is
+            "FILE_REFERENCE_EXPIRED" or "FILEREF_UPGRADE_NEEDED" or "FILE_REFERENCE_INVALID" or "FILE_REFERENCE_EMPTY")
         {
             return null;
         }
-        catch (RpcException error) when (error.Message is "FILE_ID_INVALID" or "LOCATION_INVALID" or "CHANNEL_PRIVATE")
+        catch (RpcException error) when (IsOriginalSourceUnavailable(error))
         {
             throw new TelegramOriginalUnavailableException();
         }
@@ -223,17 +224,15 @@ internal sealed partial class WTelegramAccountClient
             }
             if (peer is not InputPeerChannel channel)
                 throw new TelegramOriginalUnavailableException();
-            response = await ReadOriginalRpcAsync(() => _client.Channels_GetMessages(
-                new InputChannel(channel.channel_id, channel.access_hash), [message]), DiagnosticPhase.FileReferenceRefresh);
+            response = await RefreshOriginalSourceAsync(() => _client.Channels_GetMessages(
+                new InputChannel(channel.channel_id, channel.access_hash), [message]));
         }
         else
         {
-            response = await ReadOriginalRpcAsync(() => _client.Messages_GetMessages([message]), DiagnosticPhase.FileReferenceRefresh);
+            response = await RefreshOriginalSourceAsync(() => _client.Messages_GetMessages([message]));
         }
 
-        if (response.Messages.SingleOrDefault(item => item.ID == request.Message && TelegramObservationMapper.ReadPeer(item.Peer) == request.Peer)
-            is not { } latest)
-            throw new TelegramOriginalUnavailableException();
+        var latest = ReadOriginalRefreshMessage(response, request.Peer, request.Message);
         var mapper = new TelegramObservationMapper(_session.ProtectCaptureRecord);
         if (mapper.MapMessage(latest, position: null, _ => null, request.Peer) is not MessageObservation { State: PresentMessage present })
             throw new TelegramOriginalUnavailableException();
@@ -242,6 +241,33 @@ internal sealed partial class WTelegramAccountClient
             item.Length == request.Length && !item.ProtectedLocator.IsDefaultOrEmpty &&
             original.IsSameVariant(ReadOriginalLocation(item.ProtectedLocator))).ToArray();
         return matching.Length == 1 ? matching[0].ProtectedLocator : throw new TelegramOriginalUnavailableException();
+    }
+
+    private Task<T> RefreshOriginalSourceAsync<T>(Func<Task<T>> request) =>
+        ReadOriginalRpcAsync(() => ReadOriginalSourceReplyAsync(request), DiagnosticPhase.FileReferenceRefresh);
+
+    internal static async Task<T> ReadOriginalSourceReplyAsync<T>(Func<Task<T>> request)
+    {
+        try { return await request(); }
+        catch (RpcException error) when (IsOriginalSourceUnavailable(error))
+        {
+            throw new TelegramOriginalUnavailableException();
+        }
+    }
+
+    private static bool IsOriginalSourceUnavailable(RpcException error) => error.Code is 400 or 403 or 406 &&
+        error.Message is "FILE_ID_INVALID" or "LOCATION_INVALID" or "CHANNEL_PRIVATE" or "CHANNEL_INVALID" or
+            "MESSAGE_ID_INVALID" or "MSG_ID_INVALID" or "PEER_ID_INVALID";
+
+    internal static Message ReadOriginalRefreshMessage(Messages_MessagesBase response, TelegramPeer peer, int message)
+    {
+        if (response is not (Messages_Messages or Messages_MessagesSlice or Messages_ChannelMessages) ||
+            response.Messages is not { } messages)
+            throw new TelegramOriginalUnavailableException();
+
+        var candidates = messages.Where(item => item.ID == message && TelegramObservationMapper.ReadPeer(item.Peer) == peer)
+            .Take(2).ToArray();
+        return candidates is [Message match] ? match : throw new TelegramOriginalUnavailableException();
     }
 
     private TelegramOriginalLocation ReadOriginalLocation(ImmutableArray<byte> reference)

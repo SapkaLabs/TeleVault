@@ -17,11 +17,10 @@ internal sealed partial class WTelegramAccountClient
         if (input is InputPeerChannel channelPeer)
         {
             var channel = new InputChannel(channelPeer.channel_id, channelPeer.access_hash);
-            var chat = await ReadCleanupChannelAccessAsync(channel, user, cancellation);
-            if (chat is null)
+            if (await ReadCleanupChannelAsync(channel, cancellation) is not { } details || !CanCleanUpChannel(details.Chat))
                 return new(false, new Dictionary<int, OwnMessagePresence>());
             var result = await ReadPreviewAsync(() => _client.Channels_GetMessages(channel, requested), cancellation);
-            return MapOwnMessageBatch(peer, user, window, ids, result, chat.flags.HasFlag(Channel.Flags.broadcast));
+            return MapOwnMessageBatch(peer, user, window, ids, result, details.Chat.flags.HasFlag(Channel.Flags.broadcast));
         }
 
         if (input is InputPeerChat && !await IsBasicGroupMemberAsync(peer.Id, user, cancellation))

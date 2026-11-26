@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { z } from "zod/mini";
 import { Follow, type Navigate } from "./dashboard";
+import { PreviewDialog } from "./own-message-preview";
 import { auth, chatView, HttpError, request, setSelection, type BrowserGrant, type Chat } from "./protocol";
 import { configurationPath } from "./reader-route";
 import { loadSetup, type TelegramAccount } from "./telegram";
@@ -119,6 +120,7 @@ export function Discovery({ grant, sequence, lock, initialAccount, navigate }: {
   const [catalogError, setCatalogError] = useState("");
   const [reload, setReload] = useState(0);
   const [reloadAccounts, setReloadAccounts] = useState(0);
+  const [cleanup, setCleanup] = useState<{ item: Chat; trigger: HTMLButtonElement } | null>(null);
   const openAccount = accounts?.find(item => item.id === account);
   const catalogAccount = openAccount?.id;
   const view = saved && saved.account === catalogAccount ? saved.page : null;
@@ -244,7 +246,7 @@ export function Discovery({ grant, sequence, lock, initialAccount, navigate }: {
     }
   }
 
-  const canDiscover = openAccount?.phase.kind === "connected" && !openAccount.phase.paused;
+  const connected = openAccount?.phase.kind === "connected";
 
   return <section className="account-settings" aria-label="Discover chats">
     <h1>{initialAccount === null ? "Discover chats" : "Chat selection"}</h1>
@@ -269,8 +271,8 @@ export function Discovery({ grant, sequence, lock, initialAccount, navigate }: {
           {accounts.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>}
-      {openAccount && <button className="primary" disabled={!canDiscover || loading} onClick={() => void discover(true)}>Find chats</button>}
-      {openAccount && more && <button className="quiet" disabled={!canDiscover || loading} onClick={() => void discover(false)}>Load more from Telegram</button>}
+      {openAccount && <button className="primary" disabled={!connected || loading} onClick={() => void discover(true)}>Find chats</button>}
+      {openAccount && more && <button className="quiet" disabled={!connected || loading} onClick={() => void discover(false)}>Load more from Telegram</button>}
     </div>
     {openAccount && <label className="chat-search">Find by name<input value={search} maxLength={96}
       onChange={event => { setAfter(0); setSearch(event.currentTarget.value); }} /></label>}
@@ -303,18 +305,25 @@ export function Discovery({ grant, sequence, lock, initialAccount, navigate }: {
         {view.chats.map(item => <li key={`${item.account}:${item.chat}`}>
           <div>
             <h2>{item.name}</h2>
-            <p>{item.account_name} · {item.peer_kind ?? "Chat"} · Chat {item.chat}</p>
+            <p>{item.account_name} · {item.peer_kind ?? "Chat"} · {item.selected ? "Backup on" : "Backup off"}</p>
           </div>
-          <button className="quiet" disabled={saving || draft?.conflict || (draft?.edits.length === 256 && !draft.edits.some(change => change.chat === item.chat))}
-            aria-pressed={draft?.edits.some(change => change.chat === item.chat) ?? false} onClick={() => edit(item)}>
-            {draft?.edits.some(change => change.chat === item.chat) ? "Undo draft change"
-              : item.selected ? "Stop capturing this chat" : "Select for capture"}
-          </button>
+          <div className="account-actions">
+            <button className="quiet" disabled={saving || draft?.conflict || (draft?.edits.length === 256 && !draft.edits.some(change => change.chat === item.chat))}
+              aria-pressed={draft?.edits.some(change => change.chat === item.chat) ?? false} onClick={() => edit(item)}>
+              {draft?.edits.some(change => change.chat === item.chat) ? "Undo draft change"
+                : item.selected ? "Stop capturing this chat" : "Select for capture"}
+            </button>
+            {connected && <button className="quiet" type="button" aria-haspopup="dialog"
+              onClick={event => setCleanup({ item, trigger: event.currentTarget })}>Delete my messages</button>}
+          </div>
         </li>)}
       </ul>
       {view.chats.length === 0 && <p>No discovered chats match.</p>}
       {after > 0 && <button className="quiet" onClick={() => setAfter(0)}>First page</button>}
       {view.next !== null && <button className="quiet" onClick={() => setAfter(view.next ?? 0)}>More saved chats</button>}
     </>}
+    {cleanup && cleanup.item.account === account &&
+      <PreviewDialog cleanup grant={grant} scope={cleanup.item} group={cleanup.item.name}
+        account={cleanup.item.account_name} lock={lock} trigger={cleanup.trigger} close={() => setCleanup(null)} />}
   </section>;
 }

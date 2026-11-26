@@ -7,7 +7,7 @@ const { test } = require("node:test");
 const { chromium } = require("playwright");
 const { signInFixture } = require("./fixture-sign-in.cjs");
 
-test("Viewer previews and confirms own-message cleanup in groups, channels, and direct chats", { timeout: 40_000 }, async () => {
+test("Viewer previews and confirms own-message cleanup in groups, channels, and direct chats", { timeout: 45_000 }, async () => {
   const { TELEVAULT_READER_FIXTURE_DLL, TELEVAULT_READER_ASSETS, DOTNET_ROOT_X64 } = process.env;
   assert.ok(TELEVAULT_READER_FIXTURE_DLL && TELEVAULT_READER_ASSETS && DOTNET_ROOT_X64, "Provide the .NET reader fixture and assets.");
   const worker = spawn(join(DOTNET_ROOT_X64, "dotnet.exe"),
@@ -93,6 +93,21 @@ test("Viewer previews and confirms own-message cleanup in groups, channels, and 
       await cleanup.getByRole("button", { name: "Close" }).click();
       await page.locator(".conversation").getByText("Retained fixture message", { exact: true }).waitFor();
     }
+
+    await page.getByRole("button", { name: "Viewer menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Find a chat to clean up" }).click();
+    await page.getByRole("textbox", { name: "Find by name" }).fill("Unbacked cleanup group");
+    const unbacked = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Unbacked cleanup group" }) });
+    await unbacked.getByText(/Backup off/).waitFor();
+    await unbacked.getByRole("button", { name: "Delete my messages", exact: true }).click();
+    await cleanup.getByRole("button", { name: "Start", exact: true }).click();
+    await cleanup.getByRole("heading", { name: "Confirm removing 2 messages?" }).waitFor();
+    await cleanup.getByText(/2 without a backup.+Confirm to remove them anyway/).waitFor();
+    await cleanup.getByRole("button", { name: "Yes, remove" }).click();
+    await cleanup.getByText("Removed 2 of 2", { exact: true }).waitFor();
+    await cleanup.getByRole("button", { name: "Close" }).click();
+    await unbacked.getByText(/Backup off/).waitFor();
+    await unbacked.getByRole("button", {name: "Select for capture" }).waitFor();
   } finally {
     try { await browser?.close(); }
     finally {

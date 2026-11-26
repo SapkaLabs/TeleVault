@@ -19,6 +19,50 @@ namespace TeleVault.Worker.Tests;
 public sealed class ArchiveMediaTransferTests
 {
     [TestMethod]
+    public async Task UnavailableOriginalDoesNotBlockBackfillOrDownloadsForANewlySelectedChat()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive.Metadata;
+        var store = fixture.Archive.BinaryStore;
+        var existing = archive.TryClaimTelegramHistory(fixture.Authority)!;
+        Assert.IsTrue(archive.TryCommitTelegramHistory(existing, new(existing.Request, 0, 0, [])));
+        fixture.Enqueue(512);
+
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 112);
+        Assert.IsTrue(archive.TryPublishTelegramDiscovery(fixture.Authority, [new(peer, "New synthetic chat")]));
+        var catalog = archive.ReadTelegramCatalog(fixture.Authority.Scope, 0, "New synthetic chat");
+        var chat = catalog.Chats.Single();
+        Assert.IsNotNull(archive.TrySetTelegramSelection(fixture.Authority.Scope, catalog.Revisions.Desired, [new(chat.Id, true)]));
+        var authority = fixture.Authority;
+        var runtime = AccessAdmission.ResolveRuntime(authority);
+        var reader = PrincipalFixture.Local(authority.Scope.WorkspaceId);
+        var source = new BlockingOriginalClient((request, _) => request.SourceId == 777
+            ? Task.FromException<TelegramOriginalChunk>(new TelegramOriginalUnavailableException())
+            : Task.FromResult(new TelegramOriginalChunk(new byte[512], true, [1])));
+        var downloader = new ArchiveMediaDownloader(archive, store);
+        Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source));
+
+        var history = archive.TryClaimTelegramHistory(authority)!;
+        Assert.AreEqual(peer, history.Request.Peer);
+        var file = new CapturedMedia(CapturedMediaKind.Document, 801, "application/octet-stream", "synthetic.bin", 512, [1]);
+        var message = new MessageObservation(peer, 9, null, [2], new PresentMessage("Newly selected chat", [file]));
+        Assert.IsTrue(archive.TryCommitTelegramHistory(history, new(history.Request, 9, 9, [message])));
+        var final = archive.TryClaimTelegramHistory(authority)!;
+        Assert.IsTrue(archive.TryCommitTelegramHistory(final, new(final.Request, 0, 9, [])));
+        for (int turn = 0; turn < 4; turn++)
+            Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source));
+        Assert.IsFalse(await downloader.DownloadAsync(runtime, authority, source));
+
+        var jobs = archive.ReadArchiveJobs(1, null, 0).Where(job => job.Kind == ArchiveJobKind.Media).ToArray();
+        Assert.HasCount(2, jobs);
+        Assert.HasCount(1, jobs.Where(job => job.Status == ArchiveJobStatus.Complete).ToArray());
+        Assert.AreEqual(ArchiveJobCondition.HistoricalBytes, jobs.Single(job => job.Status == ArchiveJobStatus.SourceUnavailable).Condition);
+        CollectionAssert.AreEqual(new long[] { 777, 801 }, source.Requests.ToArray());
+        var detail = new ReaderOperations(archive, store, "synthetic", "").MessageInformation(reader, authority.Scope, new(chat.Id, 9));
+        Assert.AreEqual(ReaderMediaAvailability.Available, detail.Media.Single().State);
+    }
+
+    [TestMethod]
     public async Task ProcessingRetainsOneSearchableTranscriptAndAVerifiedCopyWhileLiveCaptureAndDownloadsContinue()
     {
         using var fixture = new Fixture();

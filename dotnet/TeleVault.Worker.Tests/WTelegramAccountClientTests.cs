@@ -84,6 +84,30 @@ public sealed class WTelegramAccountClientTests
     }
 
     [TestMethod]
+    [DataRow(400, "MESSAGE_ID_INVALID")]
+    [DataRow(400, "MSG_ID_INVALID")]
+    [DataRow(406, "CHANNEL_PRIVATE")]
+    public async Task PermanentSourceErrorsDuringOriginalRefreshReportUnavailable(int code, string reason)
+    {
+        await Assert.ThrowsExactlyAsync<TelegramOriginalUnavailableException>(() =>
+            WTelegramAccountClient.ReadOriginalSourceReplyAsync(() => Task.FromException<int>(new RpcException(code, reason))));
+        await Assert.ThrowsExactlyAsync<RpcException>(() =>
+            WTelegramAccountClient.ReadOriginalSourceReplyAsync(() => Task.FromException<int>(new RpcException(500, "INTERNAL"))));
+    }
+
+    [TestMethod]
+    public void OriginalRefreshDeclinesEmptyAndAmbiguousMessageReplies()
+    {
+        var target = new TelegramPeer(TelegramPeerKind.Channel, 921);
+        var row = new Message { id = 42, peer_id = new PeerChannel { channel_id = target.Id } };
+        Assert.AreSame(row, WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_Messages { messages = [row] }, target, 42));
+        Assert.ThrowsExactly<TelegramOriginalUnavailableException>(() =>
+            WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_MessagesNotModified(), target, 42));
+        Assert.ThrowsExactly<TelegramOriginalUnavailableException>(() =>
+            WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_Messages { messages = [row, row] }, target, 42));
+    }
+
+    [TestMethod]
     public void DialogFolderListCanContainAnEmptyEntryAlongsideRealFolders()
     {
         DialogFilterBase folder = new DialogFilter

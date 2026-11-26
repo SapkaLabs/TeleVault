@@ -39,22 +39,23 @@ public sealed class OwnMessageCleanupAdapterTests
     }
 
     [TestMethod]
-    public void BroadcastCleanupRequiresCurrentPostingOrDeletionRights()
+    public void CleanupUsesMembershipAndRightsFromTheFullTelegramChannel()
     {
-        const long user = 510;
-        var channel = new Channel { flags = Channel.Flags.broadcast };
-        var subscriber = new ChannelParticipantSelf { user_id = user };
-        var admin = new ChannelParticipantAdmin { user_id = user, admin_rights = new ChatAdminRights() };
-        Assert.IsFalse(WTelegramAccountClient.CanCleanUpChannel(channel, subscriber, user));
-        Assert.IsFalse(WTelegramAccountClient.CanCleanUpChannel(channel, admin, user));
-        admin.admin_rights.flags = ChatAdminRights.Flags.post_messages;
-        Assert.IsTrue(WTelegramAccountClient.CanCleanUpChannel(channel, admin, user));
-        admin.admin_rights.flags = ChatAdminRights.Flags.delete_messages;
-        Assert.IsTrue(WTelegramAccountClient.CanCleanUpChannel(channel, admin, user));
-        Assert.IsFalse(WTelegramAccountClient.CanCleanUpChannel(channel, admin, user + 1));
-        Assert.IsTrue(WTelegramAccountClient.CanCleanUpChannel(channel, new ChannelParticipantCreator { user_id = user }, user));
+        var channel = new Channel { flags = Channel.Flags.megagroup };
+        Assert.IsTrue(WTelegramAccountClient.CanCleanUpChannel(channel));
+        channel.flags |= Channel.Flags.min;
+        Assert.IsFalse(WTelegramAccountClient.CanCleanUpChannel(channel));
+        channel.flags = Channel.Flags.broadcast;
+        Assert.IsFalse(WTelegramAccountClient.CanCleanUpChannel(channel));
+        channel.admin_rights = new ChatAdminRights { flags = ChatAdminRights.Flags.post_messages };
+        Assert.IsTrue(WTelegramAccountClient.CanCleanUpChannel(channel));
+        channel.admin_rights.flags = ChatAdminRights.Flags.delete_messages;
+        Assert.IsTrue(WTelegramAccountClient.CanCleanUpChannel(channel));
+        channel.admin_rights = null;
+        channel.flags |= Channel.Flags.creator;
+        Assert.IsTrue(WTelegramAccountClient.CanCleanUpChannel(channel));
         channel.flags |= Channel.Flags.left;
-        Assert.IsFalse(WTelegramAccountClient.CanCleanUpChannel(channel, admin, user));
+        Assert.IsFalse(WTelegramAccountClient.CanCleanUpChannel(channel));
     }
 
     [TestMethod]
