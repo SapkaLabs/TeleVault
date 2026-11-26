@@ -1,16 +1,14 @@
 import { useEffect, useState } from "react";
 import { HttpError, type BrowserGrant } from "./protocol";
-import { loadPreferences, loadSqliteRuntime, loadStorage, savePreference, theme, type Preferences, type SqliteRuntime, type Storage } from "./reader-api";
+import { loadSqliteRuntime, loadStorage, type SqliteRuntime, type Storage } from "./reader-api";
 import { TelegramSettings } from "./telegram-settings";
 
-export function ReaderSettings({ grant, sequence, preferences, onPreference, lock, discover }: {
-  grant: BrowserGrant; sequence?: number; preferences: Preferences | null; onPreference: (value: Preferences) => void;
+export function ReaderSettings({ grant, sequence, lock, discover }: {
+  grant: BrowserGrant; sequence?: number;
   lock: () => void; discover: () => void;
 }) {
   const [storage, setStorage] = useState<Storage | null>(null);
-  const [error, setError] = useState("");
   const [storageError, setStorageError] = useState("");
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,26 +40,8 @@ export function ReaderSettings({ grant, sequence, preferences, onPreference, loc
     return () => controller.abort();
   }, [grant, lock, showRuntime]);
 
-  async function changeTheme(value: Preferences["theme"]) {
-    if (!preferences) return;
-    setSaving(true);
-    setError("");
-    try {
-      onPreference(await savePreference(grant, { kind: "theme", theme: value, expected_revision: preferences.theme_revision }));
-    } catch (failure) {
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else if (failure instanceof HttpError && failure.status === 409) {
-        const updated = await loadPreferences(grant).catch(() => null);
-        if (updated) onPreference(updated);
-        setError("Appearance changed in another tab. Choose the theme again to apply it here.");
-      } else setError("Could not save appearance.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   return <div className="reader-settings">
-    <section className="account-settings reader-options" aria-label="Settings">
+    <section className="account-settings" aria-label="Settings">
       <h1>Settings</h1>
       <div className="settings-section">
         <h2>Capture and storage</h2>
@@ -89,16 +69,6 @@ export function ReaderSettings({ grant, sequence, preferences, onPreference, loc
             </ul>
           </>}
         </details>
-      </div>
-      <div className="settings-section">
-        <h2>Appearance</h2>
-        <label className="chat-search">Theme <select value={preferences?.theme ?? "system"} disabled={saving || !preferences}
-          onChange={event => void changeTheme(theme.parse(event.currentTarget.value))}>
-          <option value="system">System (default)</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select></label>
-        {error && <p className="error" role="alert">{error}</p>}
       </div>
     </section>
     <TelegramSettings grant={grant} cursor={sequence} lock={lock} />

@@ -1,21 +1,24 @@
 :root {
-  color-scheme: light;
+  color-scheme: dark;
   font-family: "Segoe UI", system-ui, sans-serif;
-  color: #172d2a;
-  background: #f2f5f3;
-  --ink: #172d2a;
-  --pine: #255f51;
-  --muted: #4a625d;
-  --line: #cddad5;
-  --paper: #fff;
-  --selection: #e1eee8;
+  color: var(--ink);
+  background: var(--canvas);
+  --canvas: #192624;
+  --ink: #e1ebe7;
+  --muted: #a7bdb5;
+  --line: #3c514a;
+  --paper: #202f2d;
+  --pine: #8bc9b1;
+  --selection: #304942;
+  --on-accent: #14231f;
+  --danger: #ffafb3;
 }
 
 * { box-sizing: border-box; }
 body { margin: 0; }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:disabled { cursor: wait; opacity: .65; }
-button:focus-visible { outline: 3px solid #366977; outline-offset: 3px; }
+button:focus-visible { outline: 3px solid var(--pine); outline-offset: 3px; }
 h1, h2, p { margin: 0; }
 h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 
@@ -46,12 +49,12 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
   width: .5rem;
   height: .5rem;
   border-radius: 50%;
-  background: #987229;
+  background: #e4bb72;
 }
 .connection[data-connected="true"]::before { background: var(--pine); }
 .quiet, .primary { border-radius: .4rem; padding: .55rem .75rem; }
 .quiet { border: 1px solid var(--line); background: var(--paper); }
-.primary { border: 1px solid var(--pine); background: var(--pine); color: var(--paper); }
+.primary { border: 1px solid var(--pine); background: var(--pine); color: var(--on-accent); }
 
 .chats { background: var(--paper); border-right: 1px solid var(--line); padding: 1.35rem 1rem; }
 .chats h2 { margin: 0 .6rem .8rem; font-size: 1rem; }
@@ -68,7 +71,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
   padding: .7rem .6rem;
   overflow-wrap: anywhere;
 }
-.chat:hover { background: #f2f5f3; }
+.chat:hover { background: var(--canvas); }
 .chat[aria-current="true"] { background: var(--selection); border-inline-start-color: var(--pine); }
 .chat small, .note, .conversation-heading p, .empty { color: var(--muted); }
 .chats .note { margin: .6rem; }
@@ -76,7 +79,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .conversation-heading { display: flex; flex-wrap: wrap; gap: 1rem; align-items: start; justify-content: space-between; }
 .conversation-heading p, .conversation > .note { margin-top: .45rem; }
 .empty { margin-top: 2rem; }
-.error { margin-top: 1rem; color: #8d2c32; }
+.error { margin-top: 1rem; color: var(--danger); }
 .messages { padding: 0; margin: 2rem 0 0; list-style: none; display: grid; gap: .7rem; justify-items: start; }
 .messages li {
   max-width: min(100%, 75ch);
@@ -113,7 +116,7 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .settings-form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin: .9rem 0; }
 .settings-form label { display: grid; gap: .35rem; font-size: .9rem; min-width: min(16rem, 100%); }
 .settings-form input { color: var(--ink); padding: .55rem; border: 1px solid var(--line); border-radius: .25rem; font: inherit; }
-.settings-form input:focus-visible { outline: 2px solid #366977; outline-offset: 1px; }
+.settings-form input:focus-visible { outline: 2px solid var(--pine); outline-offset: 1px; }
 .account-card { margin: 1rem 0; padding: 1rem; border: 1px solid var(--line); background: var(--paper); }
 .account-card h3 { margin: 0; }
 .account-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .7rem; }
@@ -135,51 +138,12 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 }
 
 .archive {
-  --canvas: #edf2ef;
-  --ink: #192c2a;
-  --muted: #506560;
-  --line: #d1ddd8;
-  --paper: #fff;
-  --pine: #235f53;
-  --selection: #dcece5;
-  --on-accent: #fff;
-  --danger: #8d2c32;
-  background: var(--canvas);
-  color: var(--ink);
   grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   height: 100dvh;
 }
-.archive[data-theme="dark"] {
-  color-scheme: dark;
-  --canvas: #192624;
-  --ink: #e1ebe7;
-  --muted: #a7bdb5;
-  --line: #3c514a;
-  --paper: #202f2d;
-  --pine: #8bc9b1;
-  --selection: #304942;
-  --on-accent: #14231f;
-  --danger: #ffafb3;
-}
-@media (prefers-color-scheme: dark) {
-  .archive[data-theme="system"] {
-    color-scheme: dark;
-    --canvas: #192624;
-    --ink: #e1ebe7;
-    --muted: #a7bdb5;
-    --line: #3c514a;
-    --paper: #202f2d;
-    --pine: #8bc9b1;
-    --selection: #304942;
-    --on-accent: #14231f;
-    --danger: #ffafb3;
-  }
-}
 .archive :is(input, select) { color: var(--ink); background: var(--paper); }
 .archive :is(button, a, select, input, [tabindex]):focus-visible { outline: 2px solid var(--pine); outline-offset: 3px; }
-.archive .error { color: var(--danger); }
-.archive .primary { color: var(--on-accent); }
 .archive a { color: var(--pine); text-underline-offset: .15em; }
 .archive .masthead { padding: .65rem 1.1rem; }
 .archive .session { flex-wrap: wrap; gap: .55rem; }
@@ -193,12 +157,11 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 }
 .account-picker { display: grid; gap: .6rem; padding: 0 .25rem; }
 .account-picker label { display: grid; gap: .3rem; color: var(--muted); font-size: .875rem; }
-.account-picker select, .reader-options select { padding: .55rem; font: inherit; border: 1px solid var(--line); border-radius: .4rem; width: 100%; }
+.account-picker select { padding: .55rem; font: inherit; border: 1px solid var(--line); border-radius: .4rem; width: 100%; }
 .rail-search { text-align: start; color: var(--muted); }
 .chat-roster { min-height: 0; overflow: auto; padding: .3rem; }
 .chat-roster h2 { margin: .2rem 0 .5rem; }
 .chat { grid-template-columns: 2.3rem minmax(0, 1fr); gap: .55rem; align-items: start; }
-.chat:hover { background: var(--canvas); }
 .avatar { display: grid; place-items: center; height: 2.3rem; aspect-ratio: 1; border-radius: 50%; background: var(--selection); color: var(--pine); font-size: .8rem; font-weight: 700; }
 .chat-label { display: grid; gap: .16rem; }
 .chat-preview { color: var(--muted); font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

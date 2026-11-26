@@ -41,10 +41,8 @@ const searchResult = z.object({
   account: accountId, chats: z.array(z.object({ id: chatId, name: z.string() })),
   messages: z.array(hit), message_count: z.int(), chat_count: z.int(), chat_next: z.nullable(chatId), next: z.nullable(z.int()),
 });
-export const theme = z.enum(["system", "light", "dark"]);
 const preferences = z.object({
   account: z.nullable(accountId), chat: z.nullable(chatId), missing_target: z.boolean(),
-  theme, theme_revision: z.int(),
 });
 const storage = z.object({ folder: z.string(), free_bytes: z.nullable(z.number()), low_space: z.boolean(), version: z.string() });
 
@@ -72,12 +70,8 @@ export type SharedMedia = z.infer<typeof sharedMedia>;
 export type History = z.infer<typeof history>;
 export type Hit = z.infer<typeof hit>;
 export type SearchResult = z.infer<typeof searchResult>;
-export type Preferences = z.infer<typeof preferences>;
-export type Theme = z.infer<typeof theme>;
 export type Storage = z.infer<typeof storage>;
-type PreferenceChange =
-  | { kind: "location"; account: ChatScope["account"]; chat: ChatScope["chat"] | null }
-  | { kind: "theme"; theme: Theme; expected_revision: number };
+type PreferenceChange = { kind: "location"; account: ChatScope["account"]; chat: ChatScope["chat"] | null };
 
 const base = "/api/v1/reader";
 function accountPath(account: ChatScope["account"]) { return `${base}/accounts/${account}`; }

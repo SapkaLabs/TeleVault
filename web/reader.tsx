@@ -6,7 +6,7 @@ import { useMediaClient } from "./media";
 import { HttpError, followChanges, loadSnapshot, ReplayReset, revoke, type BrowserGrant, type ChatScope, type ReplayCursor } from "./protocol";
 import {
   dateTime, loadAccounts, loadPreferences, loadRoster, savePreference,
-  type Hit, type Preferences, type ReaderAccount, type Roster, type RosterCursor,
+  type Hit, type ReaderAccount, type Roster, type RosterCursor,
 } from "./reader-api";
 import { AdministratorProfile } from "./administrator-profile";
 import { ReaderSettings } from "./reader-settings";
@@ -25,7 +25,6 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
   const [activeChat, setActiveChat] = useState<ChatScope["chat"] | null>(null);
   const [roster, setRoster] = useState<Roster | null>(null);
   const [rosterAfter, setRosterAfter] = useState<RosterCursor | null>(null);
-  const [preferences, setPreferences] = useState<Preferences | null>(null);
   const [narrowChat, setNarrowChat] = useState(false);
   const [seek, setSeek] = useState<Hit | null>(null);
   const [searchOpened, setSearchOpened] = useState(false);
@@ -102,7 +101,6 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
     void Promise.all([loadAccounts(grant, signal), loadPreferences(grant, signal)]).then(([items, saved]) => {
       if (signal.aborted) return;
       setAccounts(items);
-      setPreferences(saved);
       setAccount(items.find(item => item.id === saved.account)?.id ?? items[0]?.id ?? null);
       setActiveChat(saved.chat);
       setNarrowChat(saved.chat !== null);
@@ -223,7 +221,7 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
   const scope = account !== null && activeChat !== null ? { account, chat: activeChat } : null;
 
   const effectiveTick = view === "archive" ? tick : undefined;
-  return <main className="archive" data-theme={preferences?.theme ?? "system"} data-chat-open={narrowChat && view === "archive"}
+  return <main className="archive" data-chat-open={narrowChat && view === "archive"}
     data-search-open={view === "search"}>
     <header className="masthead">
       <span className="wordmark">TeleVault</span>
@@ -287,8 +285,8 @@ export function Reader({ grant, lock }: { grant: BrowserGrant; lock: () => void 
         </button>}
       </section>}
       {view === "profile" && <AdministratorProfile grant={grant} lock={lock} />}
-      {view === "settings" && <ReaderSettings grant={grant} sequence={sequence} preferences={preferences}
-        onPreference={setPreferences} lock={lock} discover={() => setView("discovery")} />}
+      {view === "settings" && <ReaderSettings grant={grant} sequence={sequence}
+        lock={lock} discover={() => setView("discovery")} />}
       {view === "discovery" && <Discovery grant={grant} sequence={sequence} lock={lock} initialAccount={account} />}
       {view === "work" && <WorkPanel backendKnown={connection === "Connected"} key={account ?? "all"} grant={grant} sequence={sequence} lock={lock} mediaReady={mediaReady} account={account} />}
       {searchOpened && account !== null && <div className="search-space" hidden={view !== "search"}>

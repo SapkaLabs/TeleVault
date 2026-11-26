@@ -1434,14 +1434,10 @@ test("Windows Edge reader keeps its anchor, focus and search context through liv
     await page.getByText("Foreign keys enabled", { exact: true }).waitFor();
     await page.getByText("FTS5 available", { exact: true }).waitFor();
     await page.getByText("ENABLE_FTS5", { exact: true }).waitFor();
-    await page.getByLabel("Theme").selectOption("dark");
-    await page.waitForSelector('.archive[data-theme="dark"]');
+    await page.emulateMedia({ colorScheme: "light" });
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
+    assert.equal(await page.getByLabel("Theme", { exact: true }).count(), 0);
     assert.equal(await status(launch.url, "/api/v1/reader/preferences"), 401);
-    const themeResult = await page.evaluate(async bearer => {
-      const response = await fetch("/api/v1/reader/preferences", { headers: { Authorization: bearer } });
-      return (await response.json()).theme;
-    }, authorization);
-    assert.equal(themeResult, "dark");
 
     await page.getByRole("button", { name: "Lock tab" }).focus();
     await page.keyboard.press("Enter");

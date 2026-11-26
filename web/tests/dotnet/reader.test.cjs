@@ -85,14 +85,16 @@ test("ASP.NET reader supports protected setup, independent challenges, capture, 
     let phase = "opening the synthetic reader";
     try {
       browser = await chromium.launch({ channel: "msedge", args: ["--disable-background-networking"], timeout: 15_000 });
-      const context = await browser.newContext({ acceptDownloads: true });
+      const context = await browser.newContext({ acceptDownloads: true, colorScheme: "light" });
       const firstLaunch = await backend.open();
       let page = await openTab(context, firstLaunch);
+      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
       const firstOrigin = new URL(firstLaunch).origin;
       assert.equal(await page.evaluate(async () => (await fetch("/api/v1/archive", { credentials: "omit" })).status), 401);
 
       phase = "registering synthetic Telegram credentials";
       await page.getByRole("button", { name: "Settings" }).click();
+      assert.equal(await page.getByRole("heading", { name: "Appearance", exact: true }).count(), 0);
       await page.getByLabel("Application API ID").fill("1001");
       await page.getByLabel("Application API hash").fill("ab1234cdab1234cdab1234cdab1234cd");
       await page.getByRole("button", { name: "Save registration" }).click();
