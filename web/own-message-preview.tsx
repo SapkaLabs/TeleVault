@@ -9,15 +9,16 @@ const problem = z.enum(["session_unavailable", "membership_unconfirmed", "unsupp
 const coverage = z.enum(["accessible_history", "limited_history", "interrupted", "scan_limit"]);
 const count = z.int().check(z.nonnegative());
 const target = z.object({ id: z.int(), name: z.string() });
+const retryAt = z.nullable(z.string());
 const previewResponse = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("unavailable"), problem }),
+  z.object({ kind: z.literal("unavailable"), problem, retry_at: retryAt }),
   z.object({ kind: z.literal("results"), account: target, group: target,
-    coverage, problem: z.nullable(problem), cleanup: z.optional(z.nullable(z.uuid())),
+    coverage, problem: z.nullable(problem), retry_at: retryAt, cleanup: z.optional(z.nullable(z.uuid())),
     count, backups: z.nullable(z.object({ missing: count, incomplete: count })) }),
 ]);
 type Preview = z.infer<typeof previewResponse>;
 const progressFrame = z.object({
-  kind: z.literal("progress"), matches: count, retry_at: z.nullable(z.string()),
+  kind: z.literal("progress"), matches: count, retry_at: retryAt,
 });
 const previewFrame = z.discriminatedUnion("kind", [
   progressFrame, z.object({ kind: z.literal("complete"), preview: previewResponse }),
@@ -107,6 +108,12 @@ async function readPreviewStream(response: Response, signal: AbortSignal,
 const utcTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" });
 const messageCount = (value: number) => `${value.toLocaleString()} ${value === 1 ? "message" : "messages"}`;
 const displayUtc = (seconds: number) => `${utcTime.format(seconds * 1000)} UTC`;
+
+function discoveryProblem(issue: z.infer<typeof problem>, retry: string | null) {
+  return issue === "try_again_later" && retry
+    ? `Telegram rate-limited this count. Try again after ${displayUtc(Date.parse(retry) / 1000)}.`
+    : problemText[issue];
+}
 
 function cleanupPath(scope: ChatScope, id?: string) {
   return `/api/v1/reader/accounts/${scope.account}/chats/${scope.chat}/own-message-cleanup${id ? `/${id}` : ""}`;
@@ -312,7 +319,7 @@ export function PreviewDialog({ grant, scope, group, account, lock, trigger, clo
     {error && <p className="error" role="alert">{error}</p>}
     {preview?.kind === "unavailable" && <p className="error" role="alert">
       {preview.problem === "try_again_later" && !!progress?.matches && `At least ${messageCount(progress.matches)}. `}
-      {problemText[preview.problem]}
+      {discoveryProblem(preview.problem, preview.retry_at ?? progress?.retry_at ?? null)}
     </p>}
     {awaiting && <section className="own-message-preview-results">
       {matches && ready ? <>
@@ -330,7 +337,7 @@ export function PreviewDialog({ grant, scope, group, account, lock, trigger, clo
     {matches && !ready && <section className="own-message-preview-results" aria-label="Message count">
       <h3 aria-live="polite">{matches.coverage === "accessible_history" ? "" : "At least "}{messageCount(matches.count)}</h3>
       {matches.coverage !== "accessible_history" && <p className="error">{coverageText[matches.coverage]}</p>}
-      {matches.problem && <p className="error" role="alert">{problemText[matches.problem]}</p>}
+      {matches.problem && <p className="error" role="alert">{discoveryProblem(matches.problem, matches.retry_at)}</p>}
     </section>}
     {run && !awaiting && run.phase !== "discovering" && <section className="own-message-preview-results" aria-label="Removal progress">
       <h3 aria-live="polite">Removed {run.removed.toLocaleString()} of {run.total.toLocaleString()}</h3>

@@ -72,6 +72,9 @@ internal static partial class Program
             if (!CanCleanUp(peer) || user != 700 + account)
                 return new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.MembershipUnconfirmed);
 
+            if (window.From == 259202)
+                return new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.TryAgainLater, DateTimeOffset.UtcNow.AddMinutes(2));
+
             OwnMessageCandidate[] fixture =
             [
                 new(18, 259201, [12], []),

@@ -880,6 +880,7 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         internal ITelegramAccountClient? Client { get; set; }
         internal Task? Pending { get; set; }
         internal Task? OwnMessagePreview { get; set; }
+        internal DateTimeOffset? OwnMessagePreviewRetryAt { get; set; }
         internal OwnMessageCleanup? CleanupRecovery { get; set; }
         internal Task? Bulk { get; set; }
         internal string? Phone { get; set; }
@@ -899,6 +900,7 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         {
             if (clearPhone)
                 Phone = null;
+            OwnMessagePreviewRetryAt = null;
             if (Client is { } client)
             {
                 Client = null;

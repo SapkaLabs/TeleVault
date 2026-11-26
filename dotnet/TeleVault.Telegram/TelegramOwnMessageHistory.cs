@@ -7,12 +7,14 @@ internal static class TelegramOwnMessageHistory
 {
     internal const int PageSize = 100;
     private const int CandidateLimit = 10_000;
+    private static readonly TimeSpan AutomaticFloodWait = TimeSpan.FromSeconds(60);
     private static readonly TelegramObservationMapper Observations = new((_, _) => []);
 
     internal static async Task<OwnMessageSourcePreview> ReadAsync(TelegramPeer peer, long user, OwnMessageWindow window,
         bool limitedHistory, Func<int, Task<Messages_MessagesBase>> getPage, CancellationToken cancellation,
-        Action<OwnMessageDiscoveryProgress>? report = null, bool broadcast = false)
+        Action<OwnMessageDiscoveryProgress>? report = null, bool broadcast = false, TimeProvider? clock = null)
     {
+        clock ??= TimeProvider.System;
         List<OwnMessageCandidate> candidates = [];
         var coverage = limitedHistory ? OwnMessageCoverage.LimitedHistory : OwnMessageCoverage.AccessibleHistory;
         DateTime? start = window.From is { } from ? DateTimeOffset.FromUnixTimeSeconds(from).UtcDateTime : null;
@@ -24,17 +26,24 @@ internal static class TelegramOwnMessageHistory
             cancellation.ThrowIfCancellationRequested();
             Messages_MessagesBase response;
             try { response = await getPage(cursor); }
-            catch (TelegramCaptureUnavailableException error) when (error.FloodWait)
+            catch (TelegramCaptureUnavailableException error)
             {
-                report?.Invoke(new(examined, candidates.Count, error.RetryAt));
-                var wait = error.RetryAt - DateTimeOffset.UtcNow;
-                await Task.Delay(wait > TimeSpan.Zero ? wait : TimeSpan.FromMilliseconds(100), cancellation);
-                continue;
-            }
-            catch (TelegramCaptureUnavailableException)
-            {
-                return cursor == 0 ? new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.TelegramRefused)
-                    : new OwnMessageSourcePreview.Read(candidates, OwnMessageCoverage.Interrupted, OwnMessagePreviewProblem.TelegramRefused);
+                if (error.FloodWait)
+                {
+                    var wait = error.RetryAt - clock.GetUtcNow();
+                    if (wait <= AutomaticFloodWait)
+                    {
+                        report?.Invoke(new(examined, candidates.Count, error.RetryAt));
+                        if (wait > TimeSpan.Zero)
+                            await Task.Delay(wait, clock, cancellation);
+                        continue;
+                    }
+                }
+
+                var problem = error.FloodWait ? OwnMessagePreviewProblem.TryAgainLater : OwnMessagePreviewProblem.TelegramRefused;
+                DateTimeOffset? retryAt = error.FloodWait ? error.RetryAt : null;
+                return cursor == 0 ? new OwnMessageSourcePreview.Unavailable(problem, retryAt)
+                    : new OwnMessageSourcePreview.Read(candidates, OwnMessageCoverage.Interrupted, problem, retryAt);
             }
 
             if (response is not (Messages_Messages or Messages_MessagesSlice or Messages_ChannelMessages) ||

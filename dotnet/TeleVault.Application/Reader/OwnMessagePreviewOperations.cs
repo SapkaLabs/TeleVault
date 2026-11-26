@@ -46,7 +46,7 @@ internal sealed class OwnMessagePreviewOperations(IArchiveMetadata archive, IBin
         return AccessAdmission.InAccount(grant, scope, () =>
         {
             if (source is OwnMessageSourcePreview.Unavailable unavailable)
-                return new OwnMessagePreviewResponse.Unavailable(unavailable.Problem);
+                return new OwnMessagePreviewResponse.Unavailable(unavailable.Problem, unavailable.RetryAt);
 
             var read = (OwnMessageSourcePreview.Read)source;
             var account = archive.ReadTelegramAccount(scope) ?? throw new KeyNotFoundException();
@@ -58,7 +58,7 @@ internal sealed class OwnMessagePreviewOperations(IArchiveMetadata archive, IBin
                 cleanup = accounts.CompleteDiscovery(scope, run, read.Candidates, backups.Missing + backups.Incomplete > 0);
             }
             return (OwnMessagePreviewResponse)new OwnMessagePreviewResponse.Read(new(scope.AccountId, account.Name),
-                new(target.Chat, target.Name), window, read.Coverage, read.Problem, read.Candidates.Count, backups, cleanup);
+                new(target.Chat, target.Name), window, read.Coverage, read.Problem, read.Candidates.Count, backups, cleanup, read.RetryAt);
         }, WorkspaceRole.Owner);
     }
 

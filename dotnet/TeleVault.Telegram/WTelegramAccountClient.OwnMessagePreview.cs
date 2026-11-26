@@ -28,8 +28,8 @@ internal sealed partial class WTelegramAccountClient
         }
         catch (TelegramCaptureUnavailableException error)
         {
-            return new OwnMessageSourcePreview.Unavailable(error.FloodWait
-                ? OwnMessagePreviewProblem.TryAgainLater : OwnMessagePreviewProblem.TelegramRefused);
+            return error.FloodWait ? new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.TryAgainLater, error.RetryAt)
+                : new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.TelegramRefused);
         }
         catch (TelegramSourceAuthorizationLostException)
         {
@@ -77,6 +77,8 @@ internal sealed partial class WTelegramAccountClient
             initial.Profile.flags.HasFlag(ChannelFull.Flags.hidden_prehistory);
         var result = await ReadOwnMessageChatPreview(input, peer, user, window, limitedHistory, cancellation, report,
             broadcast: broadcast);
+        if (result.RetryAt.HasValue)
+            return result;
         var current = await ReadCleanupChannelAsync(channel, cancellation);
         return current is { } confirmed && CanCleanUpChannel(confirmed.Chat) &&
             confirmed.Chat.flags.HasFlag(Channel.Flags.broadcast) == broadcast ? result
@@ -131,7 +133,8 @@ internal sealed partial class WTelegramAccountClient
         var result = await TelegramOwnMessageHistory.ReadAsync(peer, user, window, limitedHistory,
             cursor => ReadPreviewAsync(() => ReadPageAsync(cursor), cancellation), cancellation, report, broadcast);
 
-        return hasAccess is null || await hasAccess() ? result : new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.MembershipUnconfirmed);
+        return result.RetryAt.HasValue || hasAccess is null || await hasAccess()
+            ? result : new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.MembershipUnconfirmed);
 
         async Task<Messages_MessagesBase> ReadPageAsync(int cursor)
         {

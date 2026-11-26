@@ -77,6 +77,22 @@ public sealed partial class ApplicationIsolationTests
             var unavailable = await left.Content.ReadFromJsonAsync<JsonElement>();
             Assert.AreEqual("membership_unconfirmed", unavailable.GetProperty("problem").GetString());
             Assert.IsFalse(unavailable.TryGetProperty("count", out _));
+
+            source.Member = true;
+            var retryAt = DateTimeOffset.UtcNow.AddMinutes(2);
+            source.RetryAt = retryAt;
+            using var limited = await client.PostAsJsonAsync(route, new { kind = "all" });
+            limited.EnsureSuccessStatusCode();
+            var partial = await limited.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.AreEqual(3, partial.GetProperty("count").GetInt32());
+            Assert.AreEqual(retryAt, partial.GetProperty("retry_at").GetDateTimeOffset());
+
+            using var early = await client.PostAsJsonAsync(route, new { kind = "all" });
+            early.EnsureSuccessStatusCode();
+            var blocked = await early.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.AreEqual("unavailable", blocked.GetProperty("kind").GetString());
+            Assert.AreEqual(retryAt, blocked.GetProperty("retry_at").GetDateTimeOffset());
+            Assert.AreEqual(3, source.Reads, "A new Viewer request must respect the pending Telegram wait.");
             Assert.AreEqual(cursor, archive.ReadArchiveCursor(scope.WorkspaceId));
             var retained = archive.ReadReaderHistory(scope, anchor, null).Revisions.Single();
             Assert.AreEqual(original.Id, retained.Id);
@@ -171,6 +187,7 @@ public sealed partial class ApplicationIsolationTests
         public int Reads { get; private set; }
         public bool Member { get; set; } = true;
         public bool Interrupted { get; init; } = true;
+        public DateTimeOffset? RetryAt { get; set; }
         public IReadOnlyList<OwnMessageCandidate> Candidates { get; set; } =
         [
             new(17, cutoff - 1, [1], []),
@@ -189,7 +206,7 @@ public sealed partial class ApplicationIsolationTests
                 report?.Invoke(new(Candidates.Count + 1, Candidates.Count));
             return Task.FromResult<OwnMessageSourcePreview>(Member
                 ? new OwnMessageSourcePreview.Read(Candidates, Interrupted ? OwnMessageCoverage.Interrupted : OwnMessageCoverage.AccessibleHistory,
-                    Interrupted ? OwnMessagePreviewProblem.TryAgainLater : null)
+                    Interrupted ? OwnMessagePreviewProblem.TryAgainLater : null, RetryAt)
                 : new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.MembershipUnconfirmed));
         }
 

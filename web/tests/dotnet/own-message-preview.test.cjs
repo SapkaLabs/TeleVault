@@ -115,6 +115,16 @@ test("Viewer counts and confirms own-message cleanup in groups, channels, and di
     await cleanup.getByRole("button", { name: "Close" }).click();
     await unbacked.getByText(/Backup off/).waitFor();
     await unbacked.getByRole("button", {name: "Select for capture" }).waitFor();
+
+    await page.goBack();
+    await page.getByRole("link", { name: /Sketchbook/ }).click();
+    await page.getByRole("button", { name: "Details", exact: true }).click();
+    await trigger.click();
+    await dialog.getByLabel("Time scope").selectOption("range");
+    await dialog.getByLabel("From (UTC, inclusive)").fill("1970-01-04T00:00:02");
+    await dialog.getByLabel("To (UTC, exclusive)").fill("1970-01-04T00:00:03");
+    await dialog.getByRole("button", { name: "Count messages" }).click();
+    await dialog.getByRole("alert").filter({ hasText: /Telegram rate-limited this count. Try again after .+ UTC/ }).waitFor();
   } finally {
     try { await browser?.close(); }
     finally {
