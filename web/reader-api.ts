@@ -232,6 +232,15 @@ const groupProfiles = z.object({
   })),
   next: z.nullable(telegramUserKey), coverage: z.nullable(groupRosterCoverage),
 });
+const groupProfileProgress = z.object({
+  captured_profiles: z.int().check(z.nonnegative()), selected: z.boolean(),
+  coverage: z.nullable(groupRosterCoverage), roster_checked_at: timestamp,
+  backfill: z.nullable(z.object({
+    status: z.enum(["ready", "running", "retry_scheduled", "waiting", "needs_attention",
+      "source_unavailable", "complete", "cancelled", "paused"]),
+    batches: z.int().check(z.nonnegative()),
+  })),
+});
 const groupProfileHistory = z.object({
   changes: z.array(z.object({
     id: z.int(), observed_at: z.string(), source_at: z.nullable(z.string()),
@@ -311,6 +320,7 @@ export type ProfilePhoto = z.infer<typeof profilePhoto>;
 export type ProfilePhotos = z.infer<typeof profilePhotos>;
 export type ProfilePhotoContinuation = { before: number; snapshot: number };
 export type GroupProfiles = z.infer<typeof groupProfiles>;
+export type GroupProfileProgress = z.infer<typeof groupProfileProgress>;
 export type GroupProfileHistory = z.infer<typeof groupProfileHistory>;
 export type MessageInformation = z.infer<typeof messageInformation>;
 type PreferenceChange =
@@ -482,6 +492,10 @@ export function loadPeerInformation(grant: BrowserGrant, scope: ChatScope, signa
 export function loadGroupProfiles(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal, after: string | null) {
   const query = after === null ? "" : `?after=${encodeURIComponent(after)}`;
   return load(groupProfiles, grant, `${chatPath(scope)}/group-profiles${query}`, signal);
+}
+
+export function loadGroupProfileProgress(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal) {
+  return load(groupProfileProgress, grant, `${chatPath(scope)}/group-profiles/progress`, signal);
 }
 
 export function loadGroupProfileHistory(grant: BrowserGrant, scope: ChatScope, user: string, signal: AbortSignal, before: number | null) {

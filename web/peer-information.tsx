@@ -5,8 +5,8 @@ import { useDisplayTime } from "./display-time";
 import { CopyMessageLink } from "./message-link";
 import { OwnMessagePreview } from "./own-message-preview";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { loadGroupProfileHistory, loadGroupProfiles, loadPeerInformation, loadProfilePhotos, type Anchor, type GroupProfileHistory,
-  type GroupProfiles, type PeerInformation,
+import { loadGroupProfileHistory, loadGroupProfileProgress, loadGroupProfiles, loadPeerInformation, loadProfilePhotos,
+  type Anchor, type GroupProfileHistory, type GroupProfileProgress, type GroupProfiles, type PeerInformation,
   type ProfilePhoto, type ProfilePhotoContinuation, type ProfilePhotos } from "./reader-api";
 import { coalescedReaderRead } from "./reader-requests";
 import { ReaderSettingsDialog } from "./reader-settings";
@@ -77,6 +77,53 @@ const rosterLabels = {
   unavailable: "Roster unavailable",
 };
 
+const backfillLabels: Record<NonNullable<GroupProfileProgress["backfill"]>["status"], string> = {
+  ready: "Queued", running: "Capturing earlier messages", retry_scheduled: "Waiting to retry", waiting: "Waiting",
+  needs_attention: "Needs attention", source_unavailable: "History unavailable", complete: "Backfill complete",
+  cancelled: "Cancelled", paused: "Paused",
+};
+
+function GroupProfileCaptureProgress({ grant, scope, lock, coverage }: ProfileScope & { coverage?: GroupProfiles["coverage"] }) {
+  const { dateTime } = useDisplayTime();
+  const [progress, setProgress] = useState<GroupProfileProgress | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setProgress(null);
+    setFailed(false);
+    const read = coalescedReaderRead(signal => loadGroupProfileProgress(grant, scope, signal), value => {
+      setProgress(value);
+      setFailed(false);
+    }, failure => {
+      if (failure instanceof HttpError && failure.status === 401) { lock(); return; }
+      if (failure instanceof HttpError && [403, 404].includes(failure.status)) setProgress(null);
+      setFailed(true);
+    });
+    read.refresh();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") read.refresh();
+    }, 5_000);
+    return () => { window.clearInterval(timer); read.close(); };
+  }, [grant, scope.account, scope.chat, lock]);
+
+  const roster = progress ? progress.coverage : coverage;
+  const backfill = progress?.backfill;
+  const history = !progress?.selected && backfill?.status !== "complete" ? "Capture off for this group"
+    : backfill?.status === "ready" && backfill.batches > 0 ? "Backfill in progress"
+    : backfill ? backfillLabels[backfill.status] : "Waiting to start";
+
+  return <div className="note" aria-live="polite">
+    {progress && <>
+      <p><strong>{progress.captured_profiles.toLocaleString()}</strong> {progress.captured_profiles === 1 ? "profile" : "profiles"} captured</p>
+      <p>Message history · {history}</p>
+      {!progress.selected && backfill?.status === "complete" && <p>Capture off for this group</p>}
+    </>}
+    {roster && <p>{rosterLabels[roster]}</p>}
+    {progress?.roster_checked_at != null && <p>Roster checked {dateTime(progress.roster_checked_at)}</p>}
+    {(progress !== null || coverage !== undefined) && !roster && <p>No roster check recorded</p>}
+    {failed && <p>Could not refresh profile capture progress.</p>}
+  </div>;
+}
+
 function GroupProfilesDialog({ grant, scope, lock, close, trigger }: ProfileScope & {
   close: () => void; trigger: HTMLButtonElement | null;
 }) {
@@ -106,7 +153,11 @@ function GroupProfilesDialog({ grant, scope, lock, close, trigger }: ProfileScop
   return <ReaderSettingsDialog title="Group profiles" close={close} trigger={trigger}>
     {history ? <GroupProfileHistoryPanel grant={grant} scope={scope} user={history.user} name={history.name}
       lock={lock} back={() => setHistory(null)} /> : <>
-    {page && <p className="note">{page.coverage ? rosterLabels[page.coverage] : "Roster coverage has not been established"}</p>}
+    <GroupProfileCaptureProgress grant={grant} scope={scope} lock={lock} coverage={page?.coverage} />
+    {page && status === "ready" && <button type="button" className="quiet" onClick={() => {
+      setAfter(null);
+      setRetry(value => value + 1);
+    }}>Refresh profiles</button>}
     {status === "loading" && <p role="status">Loading captured profiles…</p>}
     {status === "error" && <p role="alert" className="error">Could not load group profiles.
       <button className="quiet" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}

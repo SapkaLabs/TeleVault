@@ -44,6 +44,10 @@ internal sealed class ArchiveQueryService(IArchiveMetadata archive)
         CancellationToken cancellation) => InScope(principal, scope, chat, cancellation,
             () => archive.ReadGroupProfiles(scope, chat, after, principal.ApplicationUser, cancellation));
 
+    internal ReaderGroupProfileProgress GroupProfileProgress(Principal principal, AccountArchive scope, long chat,
+        CancellationToken cancellation) => InScope(principal, scope, chat, cancellation,
+            () => archive.ReadGroupProfileProgress(scope, chat, principal.ApplicationUser, cancellation));
+
     internal ReaderGroupProfileHistory GroupProfileHistory(Principal principal, AccountArchive scope, long chat, long user,
         long? before, CancellationToken cancellation) => InScope(principal, scope, chat, cancellation,
             () => archive.ReadGroupProfileHistory(scope, chat, user, before, principal.ApplicationUser, cancellation));

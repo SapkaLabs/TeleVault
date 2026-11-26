@@ -13,7 +13,7 @@ internal sealed partial class ArchiveOperations
 
         return _database.ReadViewer(db =>
         {
-            var groupId = RequireProfileGroup(db, scope, chat, applicationUser);
+            var groupId = RequireProfileGroup(db, scope, chat, applicationUser).Id;
 
             const int size = 32;
             var roster = db.InAccount<GroupRosterState>(scope).SingleOrDefault(row => row.GroupId == groupId);
@@ -33,6 +33,34 @@ internal sealed partial class ArchiveOperations
         }, cancellation);
     }
 
+    public ReaderGroupProfileProgress ReadGroupProfileProgress(AccountArchive scope, long chat, long applicationUser,
+        CancellationToken cancellation) => _database.ReadViewer(db =>
+    {
+        var group = RequireProfileGroup(db, scope, chat, applicationUser);
+        int count = db.InAccount<GroupProfile>(scope).Count(row => row.GroupId == group.Id);
+        var roster = db.InAccount<GroupRosterState>(scope).SingleOrDefault(row => row.GroupId == group.Id);
+        long? checkedAt = null;
+        if (roster is not null)
+        {
+            var batch = new CaptureBatchId(roster.Batch);
+            checkedAt = db.InAccount<CaptureBatch>(scope).Where(row => row.Id == batch)
+                .Select(row => (long?)row.ObservedAt).SingleOrDefault();
+        }
+
+        var target = FormattableString.Invariant($"chat:{group.Id.Value}");
+        var job = db.InAccount<ArchiveJob>(scope).Where(row => row.Kind == ArchiveJobKind.Backfill && row.Target == target)
+            .Select(row => new { row.Status, row.Progress, row.Account.Control.Paused }).SingleOrDefault();
+        ReaderGroupProfileBackfill? backfill = null;
+        if (job is not null)
+        {
+            var status = job.Paused && job.Status is ArchiveJobStatus.Ready or ArchiveJobStatus.Running or
+                ArchiveJobStatus.RetryScheduled or ArchiveJobStatus.Waiting ? ArchiveJobStatus.Paused : job.Status;
+            backfill = new(status, job.Progress);
+        }
+
+        return new ReaderGroupProfileProgress(count, group.Selected, roster?.Coverage, checkedAt, backfill);
+    }, cancellation);
+
     public ReaderGroupProfileHistory ReadGroupProfileHistory(AccountArchive scope, long chat, long user, long? before, long applicationUser, CancellationToken cancellation = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(user);
@@ -41,7 +69,7 @@ internal sealed partial class ArchiveOperations
         return _database.ReadViewer(db =>
         {
             const int size = 32;
-            var groupId = RequireProfileGroup(db, scope, chat, applicationUser);
+            var groupId = RequireProfileGroup(db, scope, chat, applicationUser).Id;
             var userId = new SourcePeerId(user);
             if (!db.InAccount<GroupProfile>(scope).Any(row => row.GroupId == groupId && row.UserId == userId))
                 throw MissingTarget();
@@ -56,12 +84,12 @@ internal sealed partial class ArchiveOperations
         }, cancellation);
     }
 
-    private static PeerId RequireProfileGroup(ArchiveDbContext db, AccountArchive scope, long chat, long applicationUser)
+    private static Peer RequireProfileGroup(ArchiveDbContext db, AccountArchive scope, long chat, long applicationUser)
     {
         var groupId = new PeerId(chat);
         var permitted = PermittedPeers(db, scope, applicationUser) ?? db.InAccount<Peer>(scope);
         var group = permitted.SingleOrDefault(row => row.Id == groupId);
-        return group is not null && IsGroup(group) ? group.Id : throw MissingTarget();
+        return group is not null && IsGroup(group) ? group : throw MissingTarget();
     }
 
     private static bool IsGroup(Peer peer) => peer.Kind == TelegramPeerKind.Group ||

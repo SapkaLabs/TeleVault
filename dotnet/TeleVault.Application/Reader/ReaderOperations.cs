@@ -178,6 +178,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderGroupProfiles GroupProfiles(Principal principal, AccountArchive scope, long chat, long? after,
         CancellationToken cancellation = default) => _queries.GroupProfiles(principal, scope, chat, after, cancellation);
 
+    internal ReaderGroupProfileProgress GroupProfileProgress(Principal principal, AccountArchive scope, long chat,
+        CancellationToken cancellation = default) => _queries.GroupProfileProgress(principal, scope, chat, cancellation);
+
     internal ReaderGroupProfileHistory GroupProfileHistory(Principal principal, AccountArchive scope, long chat, long user,
         long? before, CancellationToken cancellation = default) =>
         _queries.GroupProfileHistory(principal, scope, chat, user, before, cancellation);

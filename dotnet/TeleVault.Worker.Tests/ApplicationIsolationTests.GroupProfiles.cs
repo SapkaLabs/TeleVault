@@ -8,6 +8,39 @@ namespace TeleVault.Worker.Tests;
 public sealed partial class ApplicationIsolationTests
 {
     [TestMethod]
+    public void GroupProfileProgressSeparatesCompletedBackfillFromLimitedRosterCoverage()
+    {
+        using var fixture = new ArchiveFixture();
+        var archive = fixture.Metadata;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var scope = fixture.First.Scope;
+        ReaderGroupProfileProgress Read() => fixture.Reader.GroupProfileProgress(owner, scope, fixture.FirstChat);
+
+        Assert.AreEqual(new ReaderGroupProfileProgress(0, true, null, null, new(ArchiveJobStatus.Ready, 0)), Read());
+        var claim = archive.TryClaimTelegramHistory(fixture.First)!;
+        Assert.IsTrue(claim.Backfill);
+        Assert.AreEqual(ArchiveJobStatus.Running, Read().Backfill?.Status);
+
+        var author = new TelegramPeer(TelegramPeerKind.User, 31);
+        var older = new MessageObservation(claim.Request.Peer, 16, null, [1],
+            new PresentMessage("Earlier synthetic message", [], Sender: author), new("Synthetic author", null));
+        var roster = new GroupRosterObservation(claim.Request.Peer, GroupRosterCoverage.Partial,
+            [new(31, new("Synthetic author", null)), new(32, new("Synthetic member", null))]);
+        Assert.IsTrue(archive.TryCommitTelegramHistory(claim, new(claim.Request, 16, 16, [older], Roster: roster)));
+        var observed = new ReaderGroupProfileProgress(2, true, GroupRosterCoverage.Partial, fixture.DashboardTime.ToUnixTimeSeconds(),
+            new(ArchiveJobStatus.Ready, 1));
+        Assert.AreEqual(observed, Read());
+
+        var final = archive.TryClaimTelegramHistory(fixture.First)!;
+        Assert.IsTrue(archive.TryCommitTelegramHistory(final, new(final.Request, 0, 16, [])));
+        Assert.AreEqual(observed with { Backfill = new(ArchiveJobStatus.Complete, 1) }, Read());
+        Assert.AreEqual(0, fixture.Reader.GroupProfileProgress(PrincipalFixture.Local(WorkspaceB), fixture.Second.Scope,
+            fixture.SecondChat).CapturedProfiles);
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Reader.GroupProfileProgress(owner,
+            fixture.Second.Scope, fixture.SecondChat));
+    }
+
+    [TestMethod]
     public void GroupProfileHistoryRecordsDistinctTimedObservationsWithoutOverwritingMembership()
     {
         using var fixture = new ArchiveFixture();

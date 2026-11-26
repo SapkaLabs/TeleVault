@@ -85,6 +85,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     long QueryRevision { get; }
     ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic, long? applicationUser = null, CancellationToken cancellation = default);
     ReaderGroupProfiles ReadGroupProfiles(AccountArchive scope, long chat, long? after, long applicationUser, CancellationToken cancellation = default);
+    ReaderGroupProfileProgress ReadGroupProfileProgress(AccountArchive scope, long chat, long applicationUser, CancellationToken cancellation);
     ReaderGroupProfileHistory ReadGroupProfileHistory(AccountArchive scope, long chat, long user, long? before, long applicationUser, CancellationToken cancellation = default);
     ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot, long? applicationUser = null);
     ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor, long? applicationUser = null, CancellationToken cancellation = default);

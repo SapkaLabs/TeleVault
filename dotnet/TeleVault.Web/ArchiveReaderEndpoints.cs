@@ -195,6 +195,11 @@ internal static class ArchiveReaderEndpoints
             Read(access, request, principal => operations.GroupProfiles(principal, Scope(principal, account), chat, after, request.HttpContext.RequestAborted)))
             .WithName("ReadArchivedGroupProfiles").WithSummary("Read archived profiles linked to an authorized Telegram group");
 
+        chatReader.MapGet("/group-profiles/progress", (HttpRequest request, long account, long chat) =>
+            Read(access, request, principal => operations.GroupProfileProgress(principal, Scope(principal, account), chat,
+                request.HttpContext.RequestAborted)))
+            .WithName("ReadArchivedGroupProfileProgress").WithSummary("Read capture progress for an authorized Telegram group");
+
         chatReader.MapGet("/group-profiles/{user:long}/history", (HttpRequest request, long account, long chat, long user, long? before) =>
             Read(access, request, principal => operations.GroupProfileHistory(principal, Scope(principal, account), chat, user, before, request.HttpContext.RequestAborted)))
             .WithName("ReadArchivedGroupProfileHistory").WithSummary("Read profile and membership observations for an authorized Telegram group");

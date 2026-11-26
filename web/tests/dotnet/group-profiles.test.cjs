@@ -39,6 +39,9 @@ test("Viewer reopens archived group profiles after the worker restarts", { timeo
       await trigger.click();
       const dialog = page.getByRole("dialog", { name: "Group profiles" });
       await dialog.getByText("Partial roster observed", { exact: true }).waitFor();
+      await dialog.getByText("2 profiles captured", { exact: true }).waitFor();
+      await dialog.getByText("Message history · Backfill complete", { exact: true }).waitFor();
+      await dialog.getByText(/^Roster checked /).waitFor();
       const roster = dialog.getByRole("row").filter({ hasText: "Synthetic roster member" });
       await roster.getByText("Membership evidence", { exact: true }).waitFor();
       await roster.getByText("Current member", { exact: true }).waitFor();
