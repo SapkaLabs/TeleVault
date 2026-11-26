@@ -185,6 +185,78 @@ public sealed class SqliteArchiveMetadataTests
     }
 
     [TestMethod]
+    public void VersionTwentyFiveRetainsArchiveProvenanceAndMovesWorkAcknowledgements()
+    {
+        using var temporary = new TemporaryArchive();
+        File.WriteAllText(Path.Combine(temporary.Root, "store.id"), temporary.Identity.Value);
+        using (var connection = OpenDatabase(temporary))
+        using (var db = SqliteArchiveDatabase.Context(connection))
+        {
+            db.Database.ExecuteSqlRaw("PRAGMA foreign_keys = 1");
+            db.GetService<IMigrator>().Migrate("20261125154608_ConfirmedArchiveErasure");
+            db.Add(new ArchiveStore { Identity = temporary.Identity, LastId = 100 });
+            db.SaveChanges();
+            db.Database.ExecuteSqlRaw("""
+                INSERT INTO TelegramAccount (WorkspaceId, AccountId, Name, SortName)
+                VALUES (1, 11, 'Synthetic account', 'synthetic account');
+                INSERT INTO AccountControl (WorkspaceId, AccountId, Generation, Revision, PolicyRevision, SourceEnabled, Paused)
+                VALUES (1, 11, 1, 0, 0, 1, 0);
+                INSERT INTO Peer (WorkspaceId, AccountId, Id, SearchId, Kind, SourceId, Name, SortName, Selected)
+                VALUES (1, 11, 21, 21, 2, 99, 'Synthetic chat', 'synthetic chat', 1);
+                INSERT INTO CaptureBatch (WorkspaceId, AccountId, Id, Delivery, Generation, PolicyRevision, ControlRevision, Origin, ObservedAt)
+                VALUES (1, 11, 41, '01112233-4455-6677-8899-AABBCCDDEEFF', 1, 0, 0, 3, 1898831267),
+                       (1, 11, 42, '11112233-4455-6677-8899-AABBCCDDEEFF', 1, 0, 0, 1, 1898831268);
+                INSERT INTO CaptureInputRow (WorkspaceId, AccountId, BatchId, Ordinal, Outcome, ProtectedEvidence)
+                VALUES (1, 11, 41, 0, 5, NULL), (1, 11, 41, 1, 5, NULL), (1, 11, 41, 2, 5, X'01'),
+                       (1, 11, 42, 0, 5, NULL);
+                INSERT INTO CoverageInterval (WorkspaceId, AccountId, Id, BatchId, At, Reason)
+                VALUES (1, 11, 43, 42, 1898831268, 3);
+                INSERT INTO Message (WorkspaceId, AccountId, Id, PeerId, SourceId) VALUES (1, 11, 31, 21, 17);
+                INSERT INTO MessageObservationRow (WorkspaceId, AccountId, Id, MessageId, BatchId, Ordinal, Disposition,
+                    SourceIdentity, Deleted, Body)
+                VALUES (1, 11, 51, 31, 41, 0, 1, X'01', 0, 'Retained original');
+                INSERT INTO MediaRevision (WorkspaceId, AccountId, Id, ObservationId, Position, Kind, FileName)
+                VALUES (1, 11, 61, 51, 0, 2, 'synthetic.bin');
+                INSERT INTO ArchiveJob (WorkspaceId, AccountId, Id, Kind, Target, PeerId, MediaId, Status, Progress,
+                    Failures, EligibleAt, Episode, LastSuccessAt)
+                VALUES (1, 11, 62, 3, 'media:61', 21, 61, 7, 8, 0, 0, 2, 1898831269),
+                       (1, 11, 63, 4, 'chat:21', 21, NULL, 7, 4, 0, 0, 1, 1898831269);
+                INSERT INTO JobAttempt (WorkspaceId, AccountId, JobId, Id, Owner, Generation, PolicyRevision,
+                    ControlRevision, Episode, ExpiresAt, Result)
+                VALUES (1, 11, 62, 65, '11112233-4455-6677-8899-AABBCCDDEEFF', 1, 0, 0, 1, 1898831269, 2),
+                       (1, 11, 62, 66, '11112233-4455-6677-8899-AABBCCDDEEFF', 1, 0, 0, 2, 1898831269, 1);
+                INSERT INTO Blob (WorkspaceId, AccountId, Id, StorageKey)
+                VALUES (1, 11, 70, '0123456789abcdef0123456789abcdef');
+                INSERT INTO MediaAcquisition (WorkspaceId, AccountId, MediaId, JobId, BlobId, Phase,
+                    Received, Checked, Digest, Reserved, Damaged)
+                VALUES (1, 11, 61, 62, 70, 5, 8, 8, zeroblob(32), 0, 0);
+                """);
+        }
+
+        using (var archive = SqliteArchiveDatabase.Open(temporary.Root, temporary.Identity, create: false))
+            archive.MaintainArchiveRetention(100, 1000);
+
+        using var inspect = OpenDatabase(temporary);
+        Assert.AreEqual(3L, Scalar("SELECT count(*) FROM CaptureInputRow"));
+        Assert.AreEqual(0L, Scalar("SELECT count(*) FROM CaptureInputRow WHERE BatchId = 41 AND Ordinal = 1"));
+        Assert.AreEqual(1L, Scalar("SELECT count(*) FROM MessageObservationRow"));
+        Assert.AreEqual(0L, Scalar("SELECT count(*) FROM ArchiveJob"));
+        Assert.AreEqual(0L, Scalar("SELECT count(*) FROM JobAttempt"));
+        Assert.AreEqual(66L, Scalar("SELECT PublishedAttemptId FROM MediaAcquisition"));
+        Assert.AreEqual(1898831269L, Scalar("SELECT AvailableAt FROM MediaAcquisition"));
+        Assert.AreEqual(1L, Scalar("SELECT HasKnownCaptureGap FROM AccountControl"));
+        Assert.AreEqual(1L, Scalar("SELECT InitialBackfillComplete FROM Peer"));
+        Assert.AreEqual(0L, Scalar("SELECT count(*) FROM pragma_foreign_key_check"));
+
+        object? Scalar(string sql)
+        {
+            using var command = inspect.CreateCommand();
+            command.CommandText = sql;
+            return command.ExecuteScalar();
+        }
+    }
+
+    [TestMethod]
     public void RefusesFutureSchemaWithoutChangingDatabase()
     {
         using var temporary = new TemporaryArchive();

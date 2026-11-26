@@ -31,7 +31,11 @@ internal sealed partial class ArchiveOperations
         var jobs = db.InWorkspace<ArchiveJob>(key);
         var checkpoints = db.InWorkspace<SourceCheckpoint>(key);
         var captures = db.InWorkspace<CaptureBatch>(key);
-        var coverage = db.InWorkspace<CoverageInterval>(key);
+        var available = db.InWorkspace<MediaAcquisition>(key)
+            .Where(row => row.Phase == MediaRecoveryPhase.Available && !row.Damaged &&
+                grants.Any(grant => grant.AccountId == row.AccountId))
+            .GroupBy(row => row.AccountId).Select(rows => new { Account = rows.Key, Count = rows.Count() })
+            .ToDictionary(row => row.Account, row => row.Count);
         var mediaWork = jobs.Where(job => job.Kind == ArchiveJobKind.Media &&
                 grants.Any(grant => grant.AccountId == job.AccountId))
             .GroupBy(job => job.AccountId).Select(items => new
@@ -40,11 +44,10 @@ internal sealed partial class ArchiveOperations
                 Queued = items.Count(job => job.Status == ArchiveJobStatus.Ready || job.Status == ArchiveJobStatus.Waiting ||
                     job.Status == ArchiveJobStatus.RetryScheduled || job.Status == ArchiveJobStatus.Paused),
                 Running = items.Count(job => job.Status == ArchiveJobStatus.Running),
-                Verified = items.Count(job => job.Status == ArchiveJobStatus.Complete),
                 Unavailable = items.Count(job => job.Status == ArchiveJobStatus.SourceUnavailable),
                 Attention = items.Count(job => job.Status == ArchiveJobStatus.NeedsAttention),
             }).AsEnumerable().ToDictionary(row => row.Account, row =>
-                new DashboardMediaWork(row.Queued, row.Running, row.Verified, row.Unavailable, row.Attention));
+                new DashboardMediaWork(row.Queued, row.Running, available.GetValueOrDefault(row.Account), row.Unavailable, row.Attention));
 
         return db.InWorkspace<TelegramAccount>(key).Where(account => grants.Any(grant => grant.AccountId == account.AccountId))
             .OrderBy(account => account.SortName).ThenBy(account => account.AccountId)
@@ -65,8 +68,7 @@ internal sealed partial class ArchiveOperations
                     {
                         batch.ObservedAt,
                         batch.Origin,
-                        Coverage = coverage.Where(row => row.AccountId == batch.AccountId && row.BatchId == batch.Id)
-                            .OrderByDescending(row => row.Id).Select(row => (CaptureCoverage?)row.Reason).FirstOrDefault(),
+                        Coverage = batch.Id == account.Control.CoverageBatchId ? account.Control.BatchCoverage : null,
                     }).FirstOrDefault(),
             }).AsEnumerable().Select(account =>
             {
@@ -77,7 +79,8 @@ internal sealed partial class ArchiveOperations
                     capture == DashboardCaptureState.Interrupted,
                     capture == DashboardCaptureState.Backfilling ? account.Backfill : null,
                     account.LastCapture is { } last ? DateTimeOffset.FromUnixTimeSeconds(last.ObservedAt) : null,
-                    account.LastCapture?.Origin, mediaWork.GetValueOrDefault(account.AccountId) ?? new(0, 0, 0, 0, 0),
+                    account.LastCapture?.Origin, mediaWork.GetValueOrDefault(account.AccountId) ??
+                        new(0, 0, available.GetValueOrDefault(account.AccountId), 0, 0),
                     LastCaptureCoverage: account.LastCapture?.Coverage,
                     CaptureAuthority: new(new AccountArchive(workspace, account.AccountId.Value), account.Generation.Value,
                         account.PolicyRevision.Value, account.ControlRevision.Value));

@@ -221,7 +221,7 @@ internal sealed partial class ArchiveOperations
                     claim.Backfill ? ReaderProvenance.Backfill : ReaderProvenance.Reconciliation, inputs);
                 if (record.Ambiguous)
                 {
-                    RecordCoverage(db, scope, record.Id, CaptureCoverage.Ambiguous, now);
+                    RecordCoverage(db, scope, record.Id, CaptureCoverage.Ambiguous, now, recoverHistory: claim.Backfill);
                     affected.Add(job.PeerId);
                 }
                 affected.UnionWith(record.ChangedChats);
@@ -236,8 +236,12 @@ internal sealed partial class ArchiveOperations
             }).Entity;
             cursor.NextBefore = page.NextBefore;
             cursor.UpperBound = page.UpperBound;
-            bool complete = page.NextBefore == 0;
+            bool complete = page.NextBefore == 0 || job.HistoryPageLimit is { } pageLimit && job.Progress + 1 >= pageLimit;
+            if (complete && claim.Backfill)
+                db.InAccount<Peer>(scope).Single(peer => peer.Id == job.PeerId).InitialBackfillComplete = true;
             FinishSuccessfulClaim(job, owned.Attempt, complete, now);
+            if (!complete)
+                db.Remove(owned.Attempt);
             job.Failures = 0;
             if (!complete)
             {
@@ -314,15 +318,23 @@ internal sealed partial class ArchiveOperations
             throw new ArgumentException("Invalid archive work page.");
         var start = new ArchiveJobId(query.After);
         var grants = AccountGrants(db, workspace, user);
+        var media = db.InWorkspace<MediaAcquisition>(workspace).Where(row => row.JobId > start &&
+            row.Phase == MediaRecoveryPhase.Available && !row.Damaged &&
+            grants.Any(grant => grant.AccountId == row.AccountId));
         var jobs = db.InWorkspace<ArchiveJob>(workspace).Where(row => row.Id > start && grants.Any(grant => grant.AccountId == row.AccountId));
         if (query.Account is { } account)
         {
             var key = new TelegramAccountId(account);
             jobs = jobs.Where(row => row.AccountId == key);
+            media = media.Where(row => row.AccountId == key);
         }
         if (!query.IncludeFinished)
             jobs = jobs.Where(row => row.Status != ArchiveJobStatus.Complete && row.Status != ArchiveJobStatus.Cancelled);
-        return jobs.OrderBy(row => row.Id).Take(100).Select(row => new
+        else
+            jobs = jobs.Where(job => job.Kind != ArchiveJobKind.Media || job.Status != ArchiveJobStatus.Complete ||
+                !media.Any(original => original.AccountId == job.AccountId && original.JobId == job.Id));
+
+        var active = jobs.OrderBy(row => row.Id).Take(100).Select(row => new
         {
             row.Id, row.AccountId, row.Account.Name, row.Kind, row.Status, row.Condition, row.Progress, row.Failures,
             row.EligibleAt, row.LastSuccessAt, row.Account.Control.SourceEnabled, row.Account.Control.Paused, row.Peer.Selected,
@@ -348,6 +360,18 @@ internal sealed partial class ArchiveOperations
                 row.Failures, row.EligibleAt, row.Original is { } original ? new WorkOriginal(original.Value, row.Preview?.Mime()) : null,
                 total >= row.Progress ? total : null, row.LastSuccessAt);
         }).ToArray();
+        if (!query.IncludeFinished)
+            return active;
+
+        var available = (from original in media
+            join owner in db.InWorkspace<TelegramAccount>(workspace) on original.AccountId equals owner.AccountId
+            orderby original.JobId
+            select new { original.JobId, original.AccountId, owner.Name, original.MediaId, original.Received,
+                original.AvailableAt, original.Preview }).Take(100).AsEnumerable()
+            .Select(row => new ArchiveJobView(row.JobId.Value, row.AccountId.Value, row.Name, ArchiveJobKind.Media,
+                ArchiveJobStatus.Complete, null, row.Received, 0, 0, new WorkOriginal(row.MediaId.Value, row.Preview?.Mime()),
+                row.Received, row.AvailableAt));
+        return active.Concat(available).OrderBy(row => row.Id).Take(100).ToArray();
     }
 
     public RetryArchiveJob RetryJob(long workspace, long job) => _database.Write(db =>

@@ -61,7 +61,8 @@ internal sealed partial class ArchiveOperations
                     WorkspaceId = peer.WorkspaceId, AccountId = peer.AccountId, Revision = revision,
                     PeerId = peer.Id, Selected = peer.Selected,
                 });
-                if (peer.Selected && !Enqueue(db, peer, ArchiveJobKind.Backfill, FormattableString.Invariant($"chat:{peer.Id.Value}")))
+                if (peer.Selected && (peer.InitialBackfillComplete ||
+                    !Enqueue(db, peer, ArchiveJobKind.Backfill, FormattableString.Invariant($"chat:{peer.Id.Value}"))))
                     Enqueue(db, peer, ArchiveJobKind.Reconciliation,
                         FormattableString.Invariant($"chat:{peer.Id.Value}:revision:{revision.Value}"));
             }

@@ -203,10 +203,23 @@ internal sealed partial class ArchiveOperations
 
     private void AdvanceMedia(ArchiveDbContext db, MediaLease lease, bool complete)
     {
-        FinishSuccessfulClaim(lease.Job, lease.Attempt, complete, CaptureTime);
+        long now = CaptureTime;
+        FinishSuccessfulClaim(lease.Job, lease.Attempt, complete, now);
         lease.Job.Failures = 0;
-        if (!complete)
+        if (complete)
+        {
+            lease.Original.AvailableAt = now;
+            lease.Original.PublishedAttemptId = lease.Attempt.Id;
+            lease.Original.PublishedOwner = lease.Attempt.Owner;
+            lease.Original.PublishedGeneration = lease.Attempt.Generation;
+            lease.Original.PublishedPolicyRevision = lease.Attempt.PolicyRevision;
+            lease.Original.PublishedControlRevision = lease.Attempt.ControlRevision;
+        }
+        else
+        {
             lease.Job.Episode++;
+            db.Remove(lease.Attempt);
+        }
         Notify(db, Scope(lease.Job), ArchiveResource.Work);
     }
 
@@ -260,8 +273,11 @@ internal sealed partial class ArchiveOperations
     {
         var original = Acquisition(db, claim.Scope, claim.Revision);
         return Matches(original, claim, key, length, digest) && original!.Phase == MediaRecoveryPhase.Available &&
-            PublicationAttempt(db, claim)?.Result == AttemptOutcome.Complete &&
-            db.InAccount<ArchiveJob>(claim.Scope).Any(row => row.Id == original.JobId && row.Status == ArchiveJobStatus.Complete);
+            Guid.TryParseExact(claim.ProcessEpoch, "N", out var owner) && original.PublishedOwner == new JobOwnerId(owner) &&
+            original.PublishedAttemptId == new JobAttemptId(claim.AttemptId) &&
+            original.PublishedGeneration == new OwnershipGeneration(claim.Generation) &&
+            original.PublishedPolicyRevision == new PolicyRevision(claim.PolicyRevision) &&
+            original.PublishedControlRevision == new ControlRevision(claim.ControlRevision);
     }
 
     private static JobAttempt? PublicationAttempt(ArchiveDbContext db, MediaPublication claim)
@@ -318,10 +334,11 @@ internal sealed partial class ArchiveOperations
         if (original is null)
             return;
         original.Damaged = true;
-        var job = db.InAccount<ArchiveJob>(scope).Single(row => row.Id == original.JobId);
-        (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
-            (ArchiveJobStatus.NeedsAttention, originalMissing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair, 0, null);
-        Notify(db, scope, ArchiveResource.Archive, [job.PeerId]);
+        var peer = db.InAccount<MediaRevision>(scope).Where(row => row.Id == revision)
+            .Select(row => row.Observation.Message.PeerId).Single();
+        var job = db.InAccount<ArchiveJob>(scope).SingleOrDefault(row => row.Id == original.JobId);
+        RequireOriginalRepair(db, original, peer, originalMissing, job);
+        Notify(db, scope, ArchiveResource.Archive, [peer]);
         Notify(db, scope, ArchiveResource.Work);
     });
 
@@ -367,18 +384,21 @@ internal sealed partial class ArchiveOperations
                 row.Blob.StorageKey == manifest.Key && row.Digest == digest && row.Received == manifest.Length);
             if (original is null)
                 return false;
-            var job = db.InAccount<ArchiveJob>(scope).Single(row => row.Id == original.JobId);
-            if (job.Status == ArchiveJobStatus.Running)
+            var job = db.InAccount<ArchiveJob>(scope).SingleOrDefault(row => row.Id == original.JobId);
+            if (job?.Status == ArchiveJobStatus.Running)
                 return false;
+            var peer = db.InAccount<MediaRevision>(scope).Where(row => row.Id == revision)
+                .Select(row => row.Observation.Message.PeerId).Single();
             if (verified is null)
-                (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
-                    (ArchiveJobStatus.NeedsAttention, originalMissing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair, 0, null);
+                RequireOriginalRepair(db, original, peer, originalMissing, job);
             else
             {
                 original.Preview ??= verified.Preview;
                 original.VerifiedWidth ??= verified.Width;
                 original.VerifiedHeight ??= verified.Height;
-                if (job.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing)
+                if (original.Damaged)
+                    original.AvailableAt = CaptureTime;
+                if (job?.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing)
                 {
                     (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
                         (ArchiveJobStatus.Complete, null, 0, null);
@@ -386,10 +406,23 @@ internal sealed partial class ArchiveOperations
                 }
             }
             original.Damaged = verified is null;
-            Notify(db, scope, ArchiveResource.Archive, [job.PeerId]);
+            Notify(db, scope, ArchiveResource.Archive, [peer]);
             Notify(db, scope, ArchiveResource.Work);
             return true;
         });
+
+    private static void RequireOriginalRepair(ArchiveDbContext db, MediaAcquisition original, PeerId peer, bool missing,
+        ArchiveJob? job)
+    {
+        job ??= db.Add(new ArchiveJob
+        {
+            WorkspaceId = original.WorkspaceId, AccountId = original.AccountId, Id = original.JobId,
+            Kind = ArchiveJobKind.Media, Target = FormattableString.Invariant($"media:{original.MediaId.Value}"),
+            PeerId = peer, MediaId = original.MediaId, Progress = original.Received,
+        }).Entity;
+        (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
+            (ArchiveJobStatus.NeedsAttention, missing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair, 0, null);
+    }
 
     public MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset) =>
         _database.Read(db => ReadReaderOriginalChunk(db, scope, revision, original, offset));

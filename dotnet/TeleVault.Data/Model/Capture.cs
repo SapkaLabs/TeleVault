@@ -197,6 +197,12 @@ internal sealed class MediaAcquisition : IAccountRow
     public byte[] Digest { get; set; } = new byte[32];
     public long Reserved { get; set; }
     public bool Damaged { get; set; }
+    public long? AvailableAt { get; set; }
+    public JobAttemptId? PublishedAttemptId { get; set; }
+    public JobOwnerId? PublishedOwner { get; set; }
+    public OwnershipGeneration? PublishedGeneration { get; set; }
+    public PolicyRevision? PublishedPolicyRevision { get; set; }
+    public ControlRevision? PublishedControlRevision { get; set; }
     public byte[]? RefreshedLocator { get; set; }
     public OriginalPreviewType? Preview { get; set; }
     public int? VerifiedWidth { get; set; }

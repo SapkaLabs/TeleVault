@@ -965,7 +965,7 @@ public sealed class ApplicationIsolationTests
     public void CurrentWorkKeepsActionableJobsAndCompletedMediaStaysInAuthorizedHistory()
     {
         using var fixture = new ArchiveFixture();
-        var retained = fixture.CaptureOfflineExportFixture();
+        var retained = fixture.CaptureOfflineExportFixture(checkPublicationAfterCleanup: true);
         var (reader, visible, _, _) = fixture.PrepareScopedReader();
         var owner = PrincipalFixture.Local(WorkspaceA);
         long account = fixture.First.Scope.AccountId;
@@ -976,6 +976,10 @@ public sealed class ApplicationIsolationTests
         Assert.AreEqual((long)retained.Bytes.Length, completed.Progress);
         Assert.AreEqual((long?)retained.Bytes.Length, completed.Total);
         Assert.AreEqual(fixture.DashboardTime.ToUnixTimeSeconds(), completed.LastSuccessAt);
+
+        fixture.MaintainRetention();
+        history = fixture.ReadWork(owner, account, true);
+        Assert.AreEqual(completed, history.Jobs.Single(job => job.Original?.Id == retained.Recording.Value));
 
         var current = fixture.ReadWork(owner, account, false);
         Assert.AreEqual(history.Cursor, current.Cursor);
@@ -2300,6 +2304,7 @@ public sealed class ApplicationIsolationTests
     {
         using var fixture = new ArchiveFixture();
         var (store, revision, bytes) = fixture.CaptureOfflineExportFixture(unknownDisplay: true);
+        fixture.MaintainRetention();
         store.FixturePath = Path.Combine(fixture.Root, "synthetic-missing-photo.png");
         var principal = PrincipalFixture.Local(WorkspaceA);
         var scope = fixture.First.Scope;
@@ -4196,6 +4201,8 @@ public sealed class ApplicationIsolationTests
             Assert.AreEqual(before + 1, _archive.ReadArchiveCursor(WorkspaceA).Sequence);
         }
 
+        internal void MaintainRetention() => _archive.MaintainArchiveRetention(100, 1000);
+
         internal void ExpireReplay(long workspace)
         {
             using var connection = new SqliteConnection($"Data Source={Path.Combine(Root, "archive.sqlite3")};Pooling=False");
@@ -4231,7 +4238,7 @@ public sealed class ApplicationIsolationTests
         }
 
         internal (FixtureOriginalStore Store, MediaRevisionId Recording, byte[] Bytes) CaptureOfflineExportFixture(
-            bool unknownDisplay = false, (byte[] Bytes, CapturedMedia Attachment)? sample = null)
+            bool unknownDisplay = false, (byte[] Bytes, CapturedMedia Attachment)? sample = null, bool checkPublicationAfterCleanup = false)
         {
             CaptureTranscriptRevisions();
             var bytes = sample?.Bytes ?? Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ4cAAAAASUVORK5CYII=");
@@ -4280,6 +4287,15 @@ public sealed class ApplicationIsolationTests
                     Assert.IsNotNull(attempt);
                     Assert.AreEqual(phase, attempt.Phase);
                     Assert.IsTrue(_archive.TryCommitMediaVerification(attempt));
+                    if (checkPublicationAfterCleanup && phase == MediaRecoveryPhase.VerifyPublished && index == attempts - 1)
+                    {
+                        MaintainRetention();
+                        Assert.IsTrue(_archive.TryCommitMediaVerification(attempt));
+                        Assert.IsFalse(_archive.TryCommitMediaVerification(attempt with
+                        {
+                            Claim = attempt.Claim with { AttemptId = attempt.Claim.AttemptId + 1 },
+                        }));
+                    }
                 }
             }
             return (new(key, bytes), revision, bytes);

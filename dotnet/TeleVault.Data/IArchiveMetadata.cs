@@ -91,6 +91,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ArchiveCursor ReadArchiveCursor(long workspace);
     ArchiveReplay ReadArchiveReplay(long workspace, ArchiveCursor after, long applicationUser);
     void MaintainBrowserReplay(long workspace);
+    void MaintainArchiveRetention(int coveragePerAccount, int coverageOverall);
     Guid? ReadTelegramRegistration(long workspace);
     bool TrySaveTelegramRegistration(long workspace, Guid? expected, Guid revision);
     IReadOnlyList<long> ReadTelegramWorkspaces();
