@@ -5,7 +5,7 @@ import { activateModal, cancelModal, handleModalKeys } from "./viewer-keys";
 
 type Selection = { kind: "all" } | { kind: "now"; from: string } | { kind: "range"; from: string; to: string };
 const timeScope = z.enum(["all", "range", "now"]);
-const problem = z.enum(["session_unavailable", "membership_unconfirmed", "unsupported_group", "telegram_refused", "try_again_later"]);
+const problem = z.enum(["session_unavailable", "membership_unconfirmed", "unsupported_group", "telegram_refused", "try_again_later", "channel_rights_required"]);
 const coverage = z.enum(["accessible_history", "limited_history", "interrupted", "scan_limit"]);
 const backup = z.enum(["backed_up", "missing", "incomplete"]);
 const target = z.object({ id: z.int(), name: z.string() });
@@ -34,8 +34,9 @@ type Cleanup = z.infer<typeof cleanupStatus>;
 const problemText: Record<z.infer<typeof problem>, string> = {
   session_unavailable: "The Telegram account needs a connected session. Check its connection under Configuration.",
   membership_unconfirmed: "TeleVault could not confirm current membership in this group.",
-  unsupported_group: "This chat could not be resolved as an active Telegram group.",
-  telegram_refused: "Telegram did not return the requested group history.",
+  channel_rights_required: "Telegram did not confirm permission to remove your posts in this channel.",
+  unsupported_group: "TeleVault could not resolve this Telegram chat.",
+  telegram_refused: "Telegram did not return the requested chat history.",
   try_again_later: "The Telegram history check could not finish. Try again later.",
 };
 const coverageText: Record<z.infer<typeof coverage>, string> = {
@@ -77,7 +78,7 @@ async function loadPreview(grant: BrowserGrant, scope: ChatScope, selection: Sel
     ? await readPreviewStream(result, signal, report)
     : previewResponse.parse(await result.json());
   if (preview.kind === "results" && (preview.account.id !== scope.account || preview.group.id !== scope.chat))
-    throw new Error("The preview response belongs to a different group or account.");
+    throw new Error("The preview response belongs to a different chat or account.");
   return preview;
 }
 
@@ -307,7 +308,7 @@ export function PreviewDialog({ grant, scope, group, account, lock, trigger, clo
           disabled={loading} onChange={event => { setTo(event.currentTarget.value); clearResult(); }} /></label>}
       </div>}
       {mode === "range" && from && to && !selection && <p className="error" role="alert">Enter an end date and time after From.</p>}
-      <p className="note">Preview uses the group’s history up to the last full second before it starts.</p>
+      <p className="note">Preview uses the chat’s history up to the last full second before it starts.</p>
       <button className="primary" type="submit" disabled={!selection || loading || findingRun || run?.phase === "discovering"}>
         {cleanup ? "Start" : "Preview messages"}
       </button>

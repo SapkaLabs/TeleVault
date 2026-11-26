@@ -9,42 +9,44 @@ internal sealed partial class WTelegramAccountClient
     public async Task<OwnMessageBatchRead> InspectOwnMessagesAsync(TelegramPeer peer, long user, OwnMessageWindow window,
         IReadOnlyList<int> ids, ImmutableArray<byte> protectedPeers, CancellationToken cancellation)
     {
+        var input = await ResolveOwnMessagePeerAsync(peer, protectedPeers, cancellation);
+        if (input is null || _client.UserId != user)
+            return new(false, new Dictionary<int, OwnMessagePresence>());
+
         InputMessage[] requested = ids.Select(id => (InputMessage)new InputMessageID { id = id }).ToArray();
-        Messages_MessagesBase result;
-        if (peer.Kind == TelegramPeerKind.Group)
+        if (input is InputPeerChannel channelPeer)
         {
-            if (!await IsBasicGroupMemberAsync(peer.Id, user, cancellation))
+            var channel = new InputChannel(channelPeer.channel_id, channelPeer.access_hash);
+            var chat = await ReadCleanupChannelAccessAsync(channel, user, cancellation);
+            if (chat is null)
                 return new(false, new Dictionary<int, OwnMessagePresence>());
-            result = await ReadPreviewAsync(() => _client.Messages_GetMessages(requested), cancellation);
+            var result = await ReadPreviewAsync(() => _client.Channels_GetMessages(channel, requested), cancellation);
+            return MapOwnMessageBatch(peer, user, window, ids, result, chat.flags.HasFlag(Channel.Flags.broadcast));
         }
-        else
-        {
-            var channel = await ResolveCleanupChannel(peer, protectedPeers, cancellation);
-            if (channel is null || !await IsSupergroupMemberAsync(channel, user, cancellation))
-                return new(false, new Dictionary<int, OwnMessagePresence>());
-            result = await ReadPreviewAsync(() => _client.Channels_GetMessages(channel, requested), cancellation);
-        }
-        return MapOwnMessageBatch(peer, user, window, ids, result);
+
+        if (input is InputPeerChat && !await IsBasicGroupMemberAsync(peer.Id, user, cancellation))
+            return new(false, new Dictionary<int, OwnMessagePresence>());
+        var messages = await ReadPreviewAsync(() => _client.Messages_GetMessages(requested), cancellation);
+        return MapOwnMessageBatch(peer, user, window, ids, messages);
     }
 
     public async Task<OwnMessageBatchSend> RemoveOwnMessagesAsync(TelegramPeer peer, IReadOnlyList<int> ids,
         ImmutableArray<byte> protectedPeers, CancellationToken cancellation)
     {
-        var channel = peer.Kind == TelegramPeerKind.Channel
-            ? await ResolveCleanupChannel(peer, protectedPeers, cancellation) : null;
-        if (channel is null && peer.Kind != TelegramPeerKind.Group)
-            return new(OwnMessageCleanupIssue.AccessChanged);
         try
         {
+            var input = await ResolveOwnMessagePeerAsync(peer, protectedPeers, cancellation);
+            if (input is null)
+                return new(OwnMessageCleanupIssue.AccessChanged);
             return await ReadPreviewAsync(async () =>
             {
                 cancellation.ThrowIfCancellationRequested();
                 try
                 {
-                    if (channel is not null)
-                        await _client.Channels_DeleteMessages(channel, ids.ToArray());
+                    if (input is InputPeerChannel channel)
+                        await _client.Channels_DeleteMessages(new InputChannel(channel.channel_id, channel.access_hash), ids.ToArray());
                     else
-                        await _client.Messages_DeleteMessages(ids.ToArray(), revoke: true);
+                        await _client.Messages_DeleteMessages(ids.ToArray(), revoke: input is not InputPeerSelf);
                     return new OwnMessageBatchSend();
                 }
                 catch (RpcException error) when (error.Message is "MESSAGE_DELETE_FORBIDDEN" or "CHAT_ADMIN_REQUIRED"
@@ -60,25 +62,8 @@ internal sealed partial class WTelegramAccountClient
         }
     }
 
-    private async Task<InputChannel?> ResolveCleanupChannel(TelegramPeer peer, ImmutableArray<byte> protectedPeers,
-        CancellationToken cancellation)
-    {
-        if (peer.Kind != TelegramPeerKind.Channel)
-            return null;
-        var input = HistoryInput(peer, protectedPeers);
-        for (int i = 0; input is null && i < 8; i++)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            await LearnNextPeerPageAsync();
-            input = HistoryInput(peer, protectedPeers);
-            if (_peerLookup is null)
-                break;
-        }
-        return input is InputPeerChannel channel ? new InputChannel(channel.channel_id, channel.access_hash) : null;
-    }
-
     internal static OwnMessageBatchRead MapOwnMessageBatch(TelegramPeer peer, long user, OwnMessageWindow window,
-        IReadOnlyList<int> ids, Messages_MessagesBase response)
+        IReadOnlyList<int> ids, Messages_MessagesBase response, bool broadcast = false)
     {
         Dictionary<int, OwnMessagePresence> found = [];
         if (response is not (Messages_Messages or Messages_MessagesSlice or Messages_ChannelMessages) ||
@@ -96,7 +81,7 @@ internal sealed partial class WTelegramAccountClient
                 found.Add(row.ID, OwnMessagePresence.Absent);
                 continue;
             }
-            if (actualPeer != peer || row is not Message message || !TelegramOwnMessageHistory.IsPersonallyAuthored(message, user))
+            if (actualPeer != peer || row is not Message message || !TelegramOwnMessageHistory.IsOwnMessage(message, peer, user, broadcast))
             {
                 found.Add(row.ID, OwnMessagePresence.OtherMessage);
                 continue;

@@ -688,7 +688,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
           <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">{topic ? "Search this topic" : "Search this chat"}</Follow>
           <ChatActionsMenu key={scope.chat} route={route} scope={scope} folder={folder} back={conversationPath} grant={grant}
             lock={lock} sequence={tick} navigate={navigate} statisticsPath={hideStatistics ? undefined : viewerQuery("view=statistics")}
-            openExport={setExportChat} openCleanup={setCleanupChat} chatKind={rosterChat?.peer_kind}
+            openExport={setExportChat} openCleanup={setCleanupChat}
             expandTranscripts={expandTranscripts} toggleTranscripts={() => setExpandedTranscripts(current => {
               const next = new Set(current);
               if (next.has(scope.chat)) next.delete(scope.chat);

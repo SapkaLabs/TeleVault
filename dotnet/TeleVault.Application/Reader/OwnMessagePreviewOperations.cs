@@ -14,9 +14,6 @@ internal sealed class OwnMessagePreviewOperations(IArchiveMetadata archive, IBin
     {
         var target = AccessAdmission.InAccount(grant, scope, () => archive.ReadOwnMessagePreviewTarget(scope, chat), WorkspaceRole.Owner);
         var window = OwnMessageWindow.Resolve(selection, clock);
-        if (target.Peer.Kind is TelegramPeerKind.User || target.Broadcast)
-            return new OwnMessagePreviewResponse.Unavailable(OwnMessagePreviewProblem.UnsupportedGroup);
-
         var run = cleanup ? accounts.BeginCleanup(grant, scope, target, window) : null;
         bool awaitingConfirmation = false;
         try

@@ -123,7 +123,7 @@ internal sealed partial class TelegramAccounts
 
                 var ids = run.Pending.Take(CleanupBatchSize).ToArray();
                 var checkedBatch = await source.InspectOwnMessagesAsync(peer, run.User, run.Window, ids, protectedPeers, cancellation);
-                if (!checkedBatch.Member)
+                if (!checkedBatch.AccessConfirmed)
                 {
                     end = OwnMessageCleanupIssue.AccessChanged;
                     return;
@@ -162,13 +162,13 @@ internal sealed partial class TelegramAccounts
                     run = RequireCleanup(scope, original.Chat, original.Id, original.Actor);
                     var outcome = ReconcileCleanup(run, verified);
                     bool stop = outcome.Submitted.Count != 0 ||
-                        outcome.Pending.Count != run.Pending.Count || !verified.Member;
+                        outcome.Pending.Count != run.Pending.Count || !verified.AccessConfirmed;
                     if (stop)
                     {
                         SaveCleanup(scope, run, outcome with
                         {
                             Phase = run.CancelRequested ? OwnMessageCleanupPhase.Canceled : OwnMessageCleanupPhase.Stopped,
-                            Issue = sent.Issue ?? (verified.Member ? OwnMessageCleanupIssue.Unverified : OwnMessageCleanupIssue.AccessChanged),
+                            Issue = sent.Issue ?? (verified.AccessConfirmed ? OwnMessageCleanupIssue.Unverified : OwnMessageCleanupIssue.AccessChanged),
                             RetryAfter = sent.RetryAfter,
                         });
                         return;
@@ -203,7 +203,7 @@ internal sealed partial class TelegramAccounts
 
     private static OwnMessageCleanup ReconcileCleanup(OwnMessageCleanup run, OwnMessageBatchRead reply)
     {
-        if (!reply.Member)
+        if (!reply.AccessConfirmed)
             return run;
         return run with
         {
@@ -275,7 +275,7 @@ internal sealed partial class TelegramAccounts
             var target = archive.ReadOwnMessagePreviewTarget(scope, run.Chat);
             var reply = await source.InspectOwnMessagesAsync(target.Peer, run.User, run.Window, run.Submitted,
                 archive.ReadLiveResume(scope).ProtectedPeers, cancellation);
-            if (CleanupSessionMatches(scope, run) && reply.Member)
+            if (CleanupSessionMatches(scope, run) && reply.AccessConfirmed)
             {
                 var outcome = ReconcileCleanup(run, reply);
                 if (outcome is { Phase: OwnMessageCleanupPhase.Stopped, Pending.Count: 0, Submitted.Count: 0 })

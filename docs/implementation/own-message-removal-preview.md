@@ -1,22 +1,22 @@
 # Own-message removal preview
 
-In the Viewer, sign in as the local administrator and open a group under its connected Telegram account. Choose **More actions → Delete messages from the chat**, choose a time scope, and select **Start**. Discovery pauses capture for the account. After discovery, choose **Yes, remove** to confirm the message count and any missing or incomplete backups. Removal progress shows how many of the confirmed messages Telegram reports absent.
+In the Viewer, sign in as the local administrator and open a chat under its connected Telegram account. Choose **More actions → Delete messages from the chat**, choose a time scope, and select **Start**. Discovery pauses capture for the account. After discovery, choose **Yes, remove** to confirm the message count and any missing or incomplete backups. Removal progress shows how many of the confirmed messages Telegram reports absent.
 
 For a read-only check, choose **Details → Preview own messages for removal**. The preview reports which matches have a backup, no backup, or an incomplete backup.
 
 While discovery is running, the Viewer shows the number of history entries checked and eligible messages found. Results retain the final number checked. Telegram does not provide a reliable total for the scan, so the Viewer shows counts throughout discovery.
 
-The owner requires one connected account's own messages in one group where the account is currently a member. The owner may proceed with eventual removal after reviewing messages without a backup. Archived messages, revisions, and media are retained when a message is removed in Telegram or when the account leaves the group. [Owner clarification](https://github.com/SapkaLabs/TeleVault/issues/192#issuecomment-7189178583)
+The owner expanded cleanup to any supported chat where the connected Telegram account can remove its own messages. The owner may proceed after reviewing messages without a backup. Each cleanup stays scoped to one account and one chat. Archived messages, revisions, and media are retained when a message is removed in Telegram or when the account leaves the chat. [Owner clarification](https://github.com/SapkaLabs/TeleVault/issues/192#issuecomment-7189178583)
 
 ## Preview defaults for the target and time decision
 
-- Use the single Telegram peer selected in the Viewer. Resolve current membership from Telegram. The selection covers a basic group or a supergroup, including its forum topics where visible. A linked discussion or migration predecessor is a separate peer. A migrated basic group is inactive for preview purposes.
-- Require an ordinary message with an explicit Telegram user sender matching the connected account and a peer matching the selected group. Skip anonymous, send-as-channel, forwarded, bot-assisted, and ambiguous messages.
+- Use the single Telegram peer selected in the Viewer. The selection covers private chats, Saved Messages, basic groups, supergroups, and broadcast channels. Verify current group or channel membership and check channel posting or deletion rights. Visible forum topics are included in the selected supergroup. A linked discussion or migration predecessor is a separate peer. A migrated basic group is inactive for preview purposes.
+- Require a message in the exact selected peer. Use the explicit sender when present. When Telegram omits the sender, use outgoing evidence for private messages and broadcast posts. Saved Messages can also use the account’s own peer. A broadcast post sent as the selected channel requires outgoing evidence. Skip anonymous group posts, forwarded messages, bot-assisted messages, and ambiguous authorship. Telegram makes the final permission decision on removal. [Telegram message fields](https://core.telegram.org/constructor/message) · [Channel deletion](https://core.telegram.org/method/channels.deleteMessages)
 - Enter and display times in UTC. Match the original sending time. **From** includes that second. **To** excludes that second. An explicit end after the preview cutoff is capped at the cutoff.
 - For **All** and **Now**, the cutoff is the start of the UTC second when the server accepts the preview. Messages in that second and later are outside this preview, even if they appear during the history walk. A fresh preview gets a new cutoff.
-- Read the visible group history from newest to oldest, using message IDs to fetch the next page. A date-range preview completes when correctly ordered pages reach a message before **From**. Show incomplete results when the scan reaches a limit, cannot verify the requested time scope, or encounters known Telegram visibility limits. Forum-wide coverage awaits controlled qualification. [Telegram history ordering](https://core.telegram.org/method/messages.getHistory)
+- Read the visible chat history from newest to oldest, using message IDs to fetch the next page. A date-range preview completes when correctly ordered pages reach a message before **From**. Show incomplete results when the scan reaches a limit, cannot verify the requested time scope, or encounters known Telegram visibility limits. Forum-wide coverage awaits controlled qualification. [Telegram history ordering](https://core.telegram.org/method/messages.getHistory)
 
-These defaults are implemented for the read-only increment. [Target and time decision](https://github.com/SapkaLabs/TeleVault/issues/190) · [Preview issue](https://github.com/SapkaLabs/TeleVault/issues/197) · [Pinned Telegram research](https://github.com/SapkaLabs/TeleVault/blob/cfff8a82e43dce9dd7219342f734ba03f5c39002/docs/research/telegram-own-message-removal.md)
+The original group preview decisions are recorded in the issue tracker. [Target and time decision](https://github.com/SapkaLabs/TeleVault/issues/190) · [Preview issue](https://github.com/SapkaLabs/TeleVault/issues/197) · [Pinned Telegram research](https://github.com/SapkaLabs/TeleVault/blob/cfff8a82e43dce9dd7219342f734ba03f5c39002/docs/research/telegram-own-message-removal.md)
 
 ## Backup status
 
@@ -24,7 +24,7 @@ These defaults are implemented for the read-only increment. [Target and time dec
 
 ## Confirmed authorization for removal
 
-The owner approved limiting confirmation to a workspace owner with access to the connected Telegram account. Confirmation shows the account, group, candidate count, and missing backups. It binds removal to the exact messages reviewed. Losing account access or Telegram group membership stops further sending. [Authorization decision](https://github.com/SapkaLabs/TeleVault/issues/191)
+The owner approved limiting confirmation to a workspace owner with access to the connected Telegram account. Confirmation shows the account, chat, candidate count, and missing backups. It binds removal to the exact messages reviewed. Losing account access or required Telegram chat permissions stops further sending. [Authorization decision](https://github.com/SapkaLabs/TeleVault/issues/191)
 
 ## Capture and removal progress requirements
 

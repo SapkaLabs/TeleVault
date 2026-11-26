@@ -7,7 +7,7 @@ const { test } = require("node:test");
 const { chromium } = require("playwright");
 const { signInFixture } = require("./fixture-sign-in.cjs");
 
-test("Viewer reviews backed up and missing own messages in one group", { timeout: 40_000 }, async () => {
+test("Viewer previews and confirms own-message cleanup in groups, channels, and direct chats", { timeout: 40_000 }, async () => {
   const { TELEVAULT_READER_FIXTURE_DLL, TELEVAULT_READER_ASSETS, DOTNET_ROOT_X64 } = process.env;
   assert.ok(TELEVAULT_READER_FIXTURE_DLL && TELEVAULT_READER_ASSETS && DOTNET_ROOT_X64, "Provide the .NET reader fixture and assets.");
   const worker = spawn(join(DOTNET_ROOT_X64, "dotnet.exe"),
@@ -81,16 +81,18 @@ test("Viewer reviews backed up and missing own messages in one group", { timeout
     await cleanup.getByRole("button", { name: "Close" }).click();
     await page.locator(".conversation").getByText("Retained fixture message", { exact: true }).waitFor();
 
-    await page.getByRole("link", { name: /Sketchbook/ }).click();
-    await page.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: "Delete messages from the chat" }).click();
-    await cleanup.getByRole("button", { name: "Start", exact: true }).click();
-    await cleanup.getByRole("heading", { name: "Confirm removing 2 messages?" }).waitFor();
-    await cleanup.getByRole("button", { name: "Yes, remove" }).click();
-    await cleanup.getByText("Removed 2 of 2", { exact: true }).waitFor();
-    await cleanup.getByText("Removal completed.", { exact: true }).waitFor();
-    await cleanup.getByRole("button", { name: "Close" }).click();
-    await page.locator(".conversation").getByText("Retained fixture message", { exact: true }).waitFor();
+    for (const chat of [/Sketchbook/, /Cleanup channel/, /Cleanup direct chat/]) {
+      await page.getByRole("link", { name: chat }).click();
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Delete messages from the chat" }).click();
+      await cleanup.getByRole("button", { name: "Start", exact: true }).click();
+      await cleanup.getByRole("heading", { name: "Confirm removing 2 messages?" }).waitFor();
+      await cleanup.getByRole("button", { name: "Yes, remove" }).click();
+      await cleanup.getByText("Removed 2 of 2", { exact: true }).waitFor();
+      await cleanup.getByText("Removal completed.", { exact: true }).waitFor();
+      await cleanup.getByRole("button", { name: "Close" }).click();
+      await page.locator(".conversation").getByText("Retained fixture message", { exact: true }).waitFor();
+    }
   } finally {
     try { await browser?.close(); }
     finally {

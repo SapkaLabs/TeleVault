@@ -58,7 +58,7 @@ export function PeerInfoPanel({ grant, scope, message, topic, revision, lock, fi
       sourceMessage={message === undefined ? undefined : { grant, lock, scope, message }} />}
     {message === undefined && info?.peer.kind === "group" &&
       <button className="quiet" type="button" ref={profileTrigger} onClick={() => setProfiles(true)}>Group profiles</button>}
-    {administrator && message === undefined && info?.peer.kind === "group" &&
+    {administrator && message === undefined && info &&
       <OwnMessagePreview key={`${scope.account}:${scope.chat}`} grant={grant} scope={scope} lock={lock}
         group={info.peer.name} account={info.account} />}
     {info && photos && <ProfilePhotoHistory key={`${scope.account}:${scope.chat}:${message ?? ""}`} close={() => setPhotos(false)}

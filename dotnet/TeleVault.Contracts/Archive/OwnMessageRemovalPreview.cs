@@ -44,14 +44,14 @@ internal sealed record OwnMessageWindow(OwnMessagePreviewMode Mode, long? From, 
             ? instant.ToUnixTimeSeconds() : throw new ArgumentException("Enter a date and time in UTC.");
 }
 
-internal sealed record OwnMessagePreviewTarget(long Chat, string Name, TelegramPeer Peer, bool Broadcast);
+internal sealed record OwnMessagePreviewTarget(long Chat, string Name, TelegramPeer Peer);
 internal sealed record OwnMessageCandidate(int Id, long SentAt, string Text, bool HasAttachments, byte[] Fingerprint,
     IReadOnlyList<int> OriginalPositions);
 internal sealed record OwnMessageBackup(byte[] Fingerprint, IReadOnlyList<OwnMessageOriginal> Originals);
 internal sealed record OwnMessageOriginal(int Position, MediaObjectKey Key, long Length);
 
 internal enum OwnMessageCoverage { AccessibleHistory, LimitedHistory, Interrupted, ScanLimit }
-internal enum OwnMessagePreviewProblem { SessionUnavailable, MembershipUnconfirmed, UnsupportedGroup, TelegramRefused, TryAgainLater }
+internal enum OwnMessagePreviewProblem { SessionUnavailable, MembershipUnconfirmed, UnsupportedGroup, TelegramRefused, TryAgainLater, ChannelRightsRequired }
 internal enum OwnMessageBackupStatus { BackedUp, Missing, Incomplete }
 
 internal abstract record OwnMessageSourcePreview

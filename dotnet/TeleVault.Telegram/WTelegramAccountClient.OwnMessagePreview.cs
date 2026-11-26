@@ -15,20 +15,14 @@ internal sealed partial class WTelegramAccountClient
             cancellation.ThrowIfCancellationRequested();
             if (await ReadCaptureAsync(() => _client.Users_GetUsers([new InputUserSelf()])) is not [User self] || self.id != user)
                 return new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.SessionUnavailable);
-            InputPeer? input = HistoryInput(peer, protectedPeers);
-            for (int i = 0; input is null && i < 8; i++)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                await LearnNextPeerPageAsync();
-                input = HistoryInput(peer, protectedPeers);
-                if (_peerLookup is null)
-                    break;
-            }
-
+            var input = await ResolveOwnMessagePeerAsync(peer, protectedPeers, cancellation);
             return input switch
             {
-                InputPeerChat group => await ReadBasicGroupPreview(group, peer, user, window, cancellation, report),
-                InputPeerChannel channel => await ReadSupergroupPreview(channel, peer, user, window, cancellation, report),
+                InputPeerChat group => await ReadOwnMessageChatPreview(group, peer, user, window, limitedHistory: false,
+                    cancellation, report, () => IsBasicGroupMemberAsync(peer.Id, user, cancellation)),
+                InputPeerChannel channel => await ReadOwnMessageChannelPreview(channel, peer, user, window, cancellation, report),
+                InputPeerUser or InputPeerSelf => await ReadOwnMessageChatPreview(input, peer, user, window, limitedHistory: false,
+                    cancellation, report),
                 _ => new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.UnsupportedGroup),
             };
         }
@@ -43,11 +37,19 @@ internal sealed partial class WTelegramAccountClient
         }
     }
 
-    private async Task<OwnMessageSourcePreview> ReadBasicGroupPreview(InputPeerChat input, TelegramPeer peer, long user,
-        OwnMessageWindow window, CancellationToken cancellation, Action<OwnMessageDiscoveryProgress>? report)
+    private async Task<InputPeer?> ResolveOwnMessagePeerAsync(TelegramPeer peer, ImmutableArray<byte> protectedPeers,
+        CancellationToken cancellation)
     {
-        return await ReadGroupPreview(input, peer, user, window, () => IsBasicGroupMemberAsync(peer.Id, user, cancellation),
-            limitedHistory: false, cancellation, report);
+        var input = HistoryInput(peer, protectedPeers);
+        for (int page = 0; input is null && page < 8; page++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            await LearnNextPeerPageAsync();
+            input = HistoryInput(peer, protectedPeers);
+            if (_peerLookup is null)
+                break;
+        }
+        return input;
     }
 
     private async Task<bool> IsBasicGroupMemberAsync(long chat, long user, CancellationToken cancellation)
@@ -59,65 +61,80 @@ internal sealed partial class WTelegramAccountClient
             members.participants is { } participants && participants.Any(member => member.UserId == user);
     }
 
-    private async Task<OwnMessageSourcePreview> ReadSupergroupPreview(InputPeerChannel input, TelegramPeer peer, long user,
+    private async Task<OwnMessageSourcePreview> ReadOwnMessageChannelPreview(InputPeerChannel input, TelegramPeer peer, long user,
         OwnMessageWindow window, CancellationToken cancellation, Action<OwnMessageDiscoveryProgress>? report)
     {
         var channel = new InputChannel(input.channel_id, input.access_hash);
         var full = await ReadPreviewAsync(() => _client.Channels_GetFullChannel(channel), cancellation);
         if (full.chats.GetValueOrDefault(peer.Id) is not Channel group ||
-            !group.flags.HasFlag(Channel.Flags.megagroup) || group.flags.HasFlag(Channel.Flags.broadcast) ||
             full.full_chat is not ChannelFull profile || profile.id != peer.Id)
             return new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.UnsupportedGroup);
-        if (group.flags.HasFlag(Channel.Flags.left))
-            return new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.MembershipUnconfirmed);
 
-        async Task<bool> IsMember()
-        {
-            return await IsSupergroupMemberAsync(channel, user, cancellation);
-        }
-
+        bool broadcast = group.flags.HasFlag(Channel.Flags.broadcast);
         bool limitedHistory = group.flags.HasFlag(Channel.Flags.forum) || profile.available_min_id > 0 ||
             profile.flags.HasFlag(ChannelFull.Flags.hidden_prehistory);
-        return await ReadGroupPreview(input, peer, user, window, IsMember, limitedHistory, cancellation, report);
+
+        async Task<bool> HasAccess()
+        {
+            var current = await ReadCleanupChannelAccessAsync(channel, user, cancellation);
+            return current is not null && current.flags.HasFlag(Channel.Flags.broadcast) == broadcast;
+        }
+
+        return await ReadOwnMessageChatPreview(input, peer, user, window, limitedHistory, cancellation, report, HasAccess, broadcast);
     }
 
-    private Task<bool> IsSupergroupMemberAsync(InputChannel channel, long user, CancellationToken cancellation) =>
-        ReadPreviewAsync(async () =>
+    private Task<Channel?> ReadCleanupChannelAccessAsync(InputChannel channel, long user, CancellationToken cancellation) =>
+        ReadPreviewAsync<Channel?>(async () =>
         {
             try
             {
                 var result = await _client.Channels_GetParticipant(channel, new InputPeerSelf());
-                return result.participant switch
-                {
-                    ChannelParticipantSelf item => item.user_id == user,
-                    ChannelParticipantCreator item => item.user_id == user,
-                    ChannelParticipantAdmin item => item.user_id == user,
-                    ChannelParticipant item => item.user_id == user,
-                    ChannelParticipantBanned { peer: PeerUser member, banned_rights: { } rights } item =>
-                        member.user_id == user && !item.flags.HasFlag(ChannelParticipantBanned.Flags.left) &&
-                        !rights.flags.HasFlag(ChatBannedRights.Flags.view_messages),
-                    _ => false,
-                };
+                return result.chats.GetValueOrDefault(channel.channel_id) is Channel chat &&
+                    CanCleanUpChannel(chat, result.participant, user) ? chat : null;
             }
-            catch (RpcException error) when (error.Message == "USER_NOT_PARTICIPANT")
+            catch (RpcException error) when (error.Message is "USER_NOT_PARTICIPANT" or "CHAT_ADMIN_REQUIRED" or "CHANNEL_PRIVATE")
             {
-                return false;
+                return null;
             }
         }, cancellation);
 
-    private async Task<OwnMessageSourcePreview> ReadGroupPreview(InputPeer input, TelegramPeer peer, long user,
-        OwnMessageWindow window, Func<Task<bool>> isMember, bool limitedHistory, CancellationToken cancellation,
-        Action<OwnMessageDiscoveryProgress>? report)
+    internal static bool CanCleanUpChannel(Channel chat, ChannelParticipantBase participant, long user)
     {
-        if (!await isMember())
-            return new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.MembershipUnconfirmed);
+        bool isMember = participant switch
+        {
+            ChannelParticipantSelf item => item.user_id == user,
+            ChannelParticipantCreator item => item.user_id == user,
+            ChannelParticipantAdmin item => item.user_id == user,
+            ChannelParticipant item => item.user_id == user,
+            ChannelParticipantBanned { peer: PeerUser member, banned_rights: { } rights } item =>
+                member.user_id == user && !item.flags.HasFlag(ChannelParticipantBanned.Flags.left) &&
+                !rights.flags.HasFlag(ChatBannedRights.Flags.view_messages),
+            _ => false,
+        };
+        if (!isMember || chat.flags.HasFlag(Channel.Flags.left))
+            return false;
+        if (!chat.flags.HasFlag(Channel.Flags.broadcast))
+            return chat.flags.HasFlag(Channel.Flags.megagroup);
+
+        var cleanupRights = ChatAdminRights.Flags.post_messages | ChatAdminRights.Flags.delete_messages;
+        var adminRights = participant is ChannelParticipantAdmin admin ? admin.admin_rights : chat.admin_rights;
+        return participant is ChannelParticipantCreator || (adminRights?.flags & cleanupRights) is not (null or 0);
+    }
+
+    private async Task<OwnMessageSourcePreview> ReadOwnMessageChatPreview(InputPeer input, TelegramPeer peer, long user,
+        OwnMessageWindow window, bool limitedHistory, CancellationToken cancellation,
+        Action<OwnMessageDiscoveryProgress>? report, Func<Task<bool>>? hasAccess = null, bool broadcast = false)
+    {
+        var denied = broadcast ? OwnMessagePreviewProblem.ChannelRightsRequired : OwnMessagePreviewProblem.MembershipUnconfirmed;
+        if (hasAccess is not null && !await hasAccess())
+            return new OwnMessageSourcePreview.Unavailable(denied);
 
         var result = await TelegramOwnMessageHistory.ReadAsync(peer, user, window, limitedHistory, before =>
             ReadPreviewAsync(() => _client.Messages_GetHistory(input, offset_id: before,
                 offset_date: before == 0 ? DateTimeOffset.FromUnixTimeSeconds(window.Before).UtcDateTime : default,
-                limit: TelegramOwnMessageHistory.PageSize), cancellation), cancellation, report);
+                limit: TelegramOwnMessageHistory.PageSize), cancellation), cancellation, report, broadcast);
 
-        return await isMember() ? result : new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.MembershipUnconfirmed);
+        return hasAccess is null || await hasAccess() ? result : new OwnMessageSourcePreview.Unavailable(denied);
     }
 
     private async Task<T> ReadPreviewAsync<T>(Func<Task<T>> command, CancellationToken cancellation)
