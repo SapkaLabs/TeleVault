@@ -239,7 +239,7 @@ internal sealed partial class ArchiveOperations
                     claim.Backfill ? ReaderProvenance.Backfill : ReaderProvenance.Reconciliation, inputs);
                 if (record.Ambiguous)
                 {
-                    RecordCoverage(db, scope, record.Id, CaptureCoverage.Ambiguous, now);
+                    RecordCoverage(db, scope, record.Id, CaptureCoverage.Ambiguous, now, recoverHistory: claim.Backfill);
                     affected.Add(job.PeerId);
                 }
                 affected.UnionWith(record.ChangedChats);
@@ -254,8 +254,12 @@ internal sealed partial class ArchiveOperations
             }).Entity;
             cursor.NextBefore = page.NextBefore;
             cursor.UpperBound = page.UpperBound;
-            bool complete = page.NextBefore == 0;
+            bool complete = page.NextBefore == 0 || job.HistoryPageLimit is { } pageLimit && job.Progress + 1 >= pageLimit;
+            if (complete && claim.Backfill)
+                db.InAccount<Peer>(scope).Single(peer => peer.Id == job.PeerId).InitialBackfillComplete = true;
             FinishSuccessfulClaim(job, owned.Attempt, complete, now);
+            if (!complete)
+                db.Remove(owned.Attempt);
             job.Failures = 0;
             if (!complete)
             {
@@ -335,29 +339,31 @@ internal sealed partial class ArchiveOperations
             throw new ArgumentException("Invalid archive work page.");
         var start = new ArchiveJobId(query.After);
         var grants = AccountGrants(db, workspace, user);
-        var jobs = db.InWorkspace<ArchiveJob>(workspace).Where(row => grants.Any(grant => grant.AccountId == row.AccountId));
+        var media = db.InWorkspace<MediaAcquisition>(workspace).Where(row =>
+            row.Phase == MediaRecoveryPhase.Available && !row.Damaged &&
+            grants.Any(grant => grant.AccountId == row.AccountId));
+        var jobs = db.InWorkspace<ArchiveJob>(workspace).Where(row => row.Id > start && grants.Any(grant => grant.AccountId == row.AccountId));
         if (query.Account is { } account)
         {
             var key = new TelegramAccountId(account);
             jobs = jobs.Where(row => row.AccountId == key);
+            media = media.Where(row => row.AccountId == key);
         }
         if (query.DownloadedOnly)
         {
-            jobs = jobs.Where(row => row.Kind == ArchiveJobKind.Media && row.Status == ArchiveJobStatus.Complete &&
-                row.Media != null && row.Media.Acquisition != null &&
-                row.Media.Acquisition.Phase == MediaRecoveryPhase.Available && !row.Media.Acquisition.Damaged);
             if (query.After > 0)
-                jobs = jobs.Where(row => row.Id < start);
-            jobs = jobs.OrderByDescending(row => row.Id);
+                media = media.Where(row => row.JobId < start);
+            return ReadCompletedMedia(db, workspace, media, newestFirst: true);
         }
+
+        media = media.Where(row => row.JobId > start);
+        if (!query.IncludeFinished)
+            jobs = jobs.Where(row => row.Status != ArchiveJobStatus.Complete && row.Status != ArchiveJobStatus.Cancelled);
         else
-        {
-            jobs = jobs.Where(row => row.Id > start);
-            if (!query.IncludeFinished)
-                jobs = jobs.Where(row => row.Status != ArchiveJobStatus.Complete && row.Status != ArchiveJobStatus.Cancelled);
-            jobs = jobs.OrderBy(row => row.Id);
-        }
-        return jobs.Take(100).Select(row => new
+            jobs = jobs.Where(job => job.Kind != ArchiveJobKind.Media || job.Status != ArchiveJobStatus.Complete ||
+                !media.Any(original => original.AccountId == job.AccountId && original.JobId == job.Id));
+
+        var active = jobs.OrderBy(row => row.Id).Take(100).Select(row => new
         {
             row.Id, row.AccountId, row.Account.Name, row.Kind, row.Status, row.Condition, row.Progress, row.Failures,
             row.EligibleAt, row.LastSuccessAt, row.Account.Control.SourceEnabled, row.Account.Control.Paused, row.Peer.Selected,
@@ -385,6 +391,26 @@ internal sealed partial class ArchiveOperations
                 row.Original is { } original ? new WorkOriginal(original.Value, row.Preview?.Mime(), row.FileName) : null,
                 total >= row.Progress ? total : null, row.LastSuccessAt);
         }).ToArray();
+        if (!query.IncludeFinished)
+            return active;
+
+        var available = ReadCompletedMedia(db, workspace, media, newestFirst: false);
+        return active.Concat(available).OrderBy(row => row.Id).Take(100).ToArray();
+    }
+
+    private static ArchiveJobView[] ReadCompletedMedia(ArchiveDbContext db, WorkspaceId workspace,
+        IQueryable<MediaAcquisition> media, bool newestFirst)
+    {
+        var rows = from original in media
+            join owner in db.InWorkspace<TelegramAccount>(workspace) on original.AccountId equals owner.AccountId
+            join revision in db.InWorkspace<MediaRevision>(workspace)
+                on new { original.AccountId, Id = original.MediaId } equals new { revision.AccountId, revision.Id }
+            select new { original.JobId, original.AccountId, owner.Name, original.MediaId, original.Received,
+                original.AvailableAt, original.Preview, revision.FileName };
+        var ordered = newestFirst ? rows.OrderByDescending(row => row.JobId) : rows.OrderBy(row => row.JobId);
+        return ordered.Take(100).AsEnumerable().Select(row => new ArchiveJobView(row.JobId.Value, row.AccountId.Value,
+            row.Name, ArchiveJobKind.Media, ArchiveJobStatus.Complete, null, row.Received, 0, 0,
+            new WorkOriginal(row.MediaId.Value, row.Preview?.Mime(), row.FileName), row.Received, row.AvailableAt)).ToArray();
     }
 
     public RetryArchiveJob RetryJob(long workspace, long job) => _database.Write(db =>

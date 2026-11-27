@@ -77,6 +77,7 @@ public sealed class LocalArchive
     public void RegisterBrowser(IServiceCollection services, string assetDirectory, IArchiveDesktopShell? shell = null)
     {
         services.AddHostedService(provider => new BrowserReplayMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
+        services.AddHostedService(provider => new ArchiveRetentionMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();

@@ -142,6 +142,8 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
                 .HasForeignKey<CapturePolicy>(row => new { row.WorkspaceId, row.AccountId });
         });
         Scoped<Peer>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        model.Entity<AccountControl>().Property(row => row.HasKnownCaptureGap).HasDefaultValue(false);
+        model.Entity<Peer>().Property(row => row.InitialBackfillComplete).HasDefaultValue(false);
         model.Entity<Peer>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Kind, row.SourceId }).IsUnique();
         model.Entity<Peer>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Selected, row.Id });
         model.Entity<Peer>().HasIndex(row => row.SearchId).IsUnique(); // FTS5 rowid
@@ -262,7 +264,8 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<MediaAcquisition>().HasOne<MediaRevision>().WithOne(row => row.Acquisition)
             .HasForeignKey<MediaAcquisition>(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
         model.Entity<MediaAcquisition>().HasOne(row => row.Blob).WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BlobId });
-        model.Entity<MediaAcquisition>().HasOne<ArchiveJob>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.JobId });
+        // Original identity stays stable after the transient job is removed.
+        model.Entity<MediaAcquisition>().HasIndex(row => new { row.WorkspaceId, row.JobId }).IsUnique();
         Scoped<VerifiedChunk>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.BlobId, row.Offset });
         model.Entity<VerifiedChunk>().HasOne<Blob>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BlobId });
 

@@ -127,6 +127,9 @@ internal sealed class AccountControl : IAccountRow
     public PolicyRevision PolicyRevision { get; set; }
     public bool SourceEnabled { get; set; }
     public bool Paused { get; set; }
+    public bool HasKnownCaptureGap { get; set; }
+    public CaptureBatchId? CoverageBatchId { get; set; }
+    public CaptureCoverage? BatchCoverage { get; set; }
 }
 
 internal sealed class OwnMessageCleanupRow : IAccountRow
@@ -151,6 +154,8 @@ internal sealed class Peer : IAccountRow
     public string Name { get; set; } = "";
     public string SortName { get; set; } = "";
     public bool Selected { get; set; }
+    public bool InitialBackfillComplete { get; set; }
+    public long? LastRoutineReconciliationBucket { get; set; }
     public bool? TelegramArchived { get; set; }
     public bool? TelegramForum { get; set; }
     public string? TelegramUsername { get; set; }

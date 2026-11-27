@@ -83,6 +83,7 @@ internal sealed partial class ArchiveOperations
         var policy = db.InAccount<CapturePolicy>(scope).Single();
         policy.Desired = policy.Applied = new(checked(policy.Desired.Value + 1));
         account.Control.PolicyRevision = policy.Desired;
+        (account.Control.HasKnownCaptureGap, account.Control.CoverageBatchId, account.Control.BatchCoverage) = (false, null, null);
         account.Control.Revision = new(checked(account.Control.Revision.Value + 1));
         account.Session.Revision = checked(revision + 1);
         Notify(db, scope, ArchiveResource.Account, affectsAllChats: true);

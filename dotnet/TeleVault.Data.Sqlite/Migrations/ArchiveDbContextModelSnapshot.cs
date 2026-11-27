@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261126211823_VerifiedCompressedCopy";
+    public override string LastMigrationId => "20261127121858_ArchiveMetadataRetention";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -30,8 +30,19 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("AccountId")
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("BatchCoverage")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("CoverageBatchId")
+                    .HasColumnType("INTEGER");
+
                 b.Property<long>("Generation")
                     .HasColumnType("INTEGER");
+
+                b.Property<bool>("HasKnownCaptureGap")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
 
                 b.Property<bool>("Paused")
                     .HasColumnType("INTEGER");
@@ -118,6 +129,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("Failures")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("HistoryPageLimit")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("Kind")
@@ -1066,6 +1080,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("MediaId")
                     .HasColumnType("INTEGER");
 
+                b.Property<long?>("AvailableAt")
+                    .HasColumnType("INTEGER");
+
                 b.Property<long>("BlobId")
                     .HasColumnType("INTEGER");
 
@@ -1091,6 +1108,21 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("Preview")
                     .HasColumnType("INTEGER");
 
+                b.Property<long?>("PublishedAttemptId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("PublishedControlRevision")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("PublishedGeneration")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid?>("PublishedOwner")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("PublishedPolicyRevision")
+                    .HasColumnType("INTEGER");
+
                 b.Property<long>("Received")
                     .HasColumnType("INTEGER");
 
@@ -1108,9 +1140,10 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("WorkspaceId", "AccountId", "MediaId");
 
-                b.HasIndex("WorkspaceId", "AccountId", "BlobId");
+                b.HasIndex("WorkspaceId", "JobId")
+                    .IsUnique();
 
-                b.HasIndex("WorkspaceId", "AccountId", "JobId");
+                b.HasIndex("WorkspaceId", "AccountId", "BlobId");
 
                 b.ToTable("MediaAcquisition");
             });
@@ -1398,7 +1431,15 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("Id")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool>("InitialBackfillComplete")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
                 b.Property<int>("Kind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("LastRoutineReconciliationBucket")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Name")
@@ -2418,12 +2459,6 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.Blob", "Blob")
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId", "BlobId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("TeleVault.Data.ArchiveJob", null)
-                    .WithMany()
-                    .HasForeignKey("WorkspaceId", "AccountId", "JobId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 

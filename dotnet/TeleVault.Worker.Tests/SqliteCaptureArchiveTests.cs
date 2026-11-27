@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Worker.Storage;
+using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Tests;
 
@@ -99,6 +100,80 @@ public sealed class SqliteCaptureArchiveTests
         Assert.AreEqual("1,1,2,4", fixture.Value("SELECT group_concat(disposition, ',') FROM (SELECT disposition FROM MessageObservationRow ORDER BY id)"));
         Assert.AreEqual(1L, fixture.Value("SELECT observation.Deleted FROM CurrentConversation current JOIN MessageObservationRow observation ON observation.Id = current.ObservationId"));
         Assert.AreEqual(1L, fixture.Value("SELECT count(*) FROM CoverageInterval WHERE reason = 3"));
+    }
+
+    [TestMethod]
+    public void ReconciliationSkipsRepeatReceiptsButRetainsReactionChanges()
+    {
+        using var fixture = new ArchiveFixture();
+        using var writer = fixture.Open();
+        var original = Message(1, "retained");
+        Assert.AreEqual(CaptureCommit.Committed, writer.CommitLive(fixture.Batch(0, 10, original)));
+
+        writer.ScheduleTelegramReconciliation(fixture.Authority);
+        var claim = writer.TryClaimTelegramHistory(fixture.Authority);
+        Assert.IsNotNull(claim);
+        Assert.IsFalse(claim.Backfill);
+        var reactions = new ArchiveReactionSet([new(ArchivedReactionKind.Paid, "star", 2)]);
+        var repeated = original with
+        {
+            Transition = null,
+            State = ((PresentMessage)original.State) with { Reactions = reactions },
+        };
+        Assert.IsTrue(writer.TryCommitTelegramHistory(claim, new TelegramHistoryPage(claim.Request, 20, 20, [repeated])));
+
+        Assert.AreEqual(1L, fixture.Value("SELECT count(*) FROM CaptureInputRow"));
+        Assert.AreEqual(1L, fixture.Value("SELECT count(*) FROM MessageObservationRow"));
+        Assert.AreEqual(1L, fixture.Value("SELECT count(*) FROM ArchivedReactionSnapshot"));
+        Assert.AreEqual(0L, fixture.Value("SELECT count(*) FROM JobAttempt WHERE Result = 2"));
+        Assert.AreEqual(1, writer.ReadLiveResume(fixture.Authority.Scope).Receipt);
+    }
+
+    [TestMethod]
+    public void RoutineReconciliationStopsAfterThreePagesAndAnInterruptionCanScanDeeper()
+    {
+        using var fixture = new ArchiveFixture();
+        using var writer = fixture.Open();
+        writer.ScheduleTelegramReconciliation(fixture.Authority);
+        CommitPages(3);
+        Assert.IsNull(writer.TryClaimTelegramHistory(fixture.Authority));
+
+        writer.MarkTelegramCaptureInterrupted(fixture.Authority);
+        CommitPages(4);
+        Assert.IsNotNull(writer.TryClaimTelegramHistory(fixture.Authority));
+
+        void CommitPages(int count)
+        {
+            for (int page = 0; page < count; page++)
+            {
+                var claim = writer.TryClaimTelegramHistory(fixture.Authority);
+                Assert.IsNotNull(claim);
+                Assert.IsFalse(claim.Backfill);
+                int message = 20 - page;
+                var observation = Message(1, "synthetic") with { MessageId = message, Transition = null };
+                Assert.IsTrue(writer.TryCommitTelegramHistory(claim, new TelegramHistoryPage(claim.Request, message, 20, [observation])));
+            }
+        }
+    }
+
+    [TestMethod]
+    public void PruningCoverageHistoryLeavesTheKnownGapVisible()
+    {
+        using var fixture = new ArchiveFixture();
+        using var writer = fixture.Open();
+        Assert.AreEqual(CaptureCommit.Committed, writer.CommitLive(fixture.Batch(0, 10) with
+        {
+            Coverage = CaptureCoverage.Interrupted,
+        }));
+        Assert.AreEqual(CaptureCommit.Committed, writer.CommitLive(fixture.Batch(1, 11) with
+        {
+            Coverage = CaptureCoverage.Unverified,
+        }));
+
+        writer.MaintainArchiveRetention(coveragePerAccount: 1, coverageOverall: 1);
+        Assert.AreEqual(1L, fixture.Value("SELECT count(*) FROM CoverageInterval WHERE Reason = 1"));
+        Assert.AreEqual(0L, fixture.Value("SELECT count(*) FROM CoverageInterval WHERE Reason = 2"));
+        Assert.AreEqual(("receiving", true), writer.ReadTelegramCaptureHealth(fixture.Authority.Scope));
     }
 
     private static MessageObservation Message(int pts, string body, bool downloadable = false, TelegramPeer? peer = null)

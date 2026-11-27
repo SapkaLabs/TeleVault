@@ -31,7 +31,6 @@ internal sealed partial class ArchiveOperations
         var jobs = db.InWorkspace<ArchiveJob>(key);
         var checkpoints = db.InWorkspace<SourceCheckpoint>(key);
         var captures = db.InWorkspace<CaptureBatch>(key);
-        var coverage = db.InWorkspace<CoverageInterval>(key);
 
         return db.InWorkspace<TelegramAccount>(key).Where(account => grants.Any(grant => grant.AccountId == account.AccountId))
             .OrderBy(account => account.SortName).ThenBy(account => account.AccountId)
@@ -53,10 +52,10 @@ internal sealed partial class ArchiveOperations
                     .Select(batch => (long?)batch.ObservedAt).FirstOrDefault(),
                 LastCaptureOrigin = captures.Where(batch => batch.AccountId == account.AccountId).OrderByDescending(batch => batch.Id)
                     .Select(batch => (ReaderProvenance?)batch.Origin).FirstOrDefault(),
-                LastCaptureCoverage = coverage.Where(row => row.AccountId == account.AccountId && row.BatchId.HasValue &&
-                        row.BatchId == captures.Where(batch => batch.AccountId == account.AccountId).OrderByDescending(batch => batch.Id)
-                            .Select(batch => (CaptureBatchId?)batch.Id).FirstOrDefault())
-                    .OrderByDescending(row => row.Id).Select(row => (CaptureCoverage?)row.Reason).FirstOrDefault(),
+                LastCaptureCoverage = account.Control.CoverageBatchId.HasValue &&
+                    account.Control.CoverageBatchId == captures.Where(batch => batch.AccountId == account.AccountId)
+                        .OrderByDescending(batch => batch.Id).Select(batch => (CaptureBatchId?)batch.Id).FirstOrDefault()
+                    ? account.Control.BatchCoverage : null,
             }).AsEnumerable().Select(account =>
             {
                 var (connection, capture) = DashboardStatus(TelegramAuthorizationJson.ReadPhase(account.Phase),
@@ -81,8 +80,13 @@ internal sealed partial class ArchiveOperations
         var accounts = db.InWorkspace<TelegramAccount>(key).OrderBy(row => row.AccountId)
             .Take(maximumAccounts).Select(row => row.AccountId).ToArray();
         var jobs = db.InWorkspace<ArchiveJob>(key).Where(job => job.Kind == ArchiveJobKind.Media && accounts.Contains(job.AccountId));
+        var verified = db.InWorkspace<MediaAcquisition>(key).Where(row => accounts.Contains(row.AccountId) &&
+                row.Phase == MediaRecoveryPhase.Available && !row.Damaged)
+            .GroupBy(row => row.AccountId).Select(rows => new { Account = rows.Key, Count = rows.Count() })
+            .ToDictionary(row => row.Account, row => row.Count);
         var work = BuildDownloadWork(jobs, Now);
-        return accounts.ToDictionary(account => account.Value, account => work.GetValueOrDefault(account) ?? DashboardMediaWork.Empty);
+        return accounts.ToDictionary(account => account.Value, account =>
+            (work.GetValueOrDefault(account) ?? DashboardMediaWork.Empty) with { Verified = verified.GetValueOrDefault(account) });
     });
 
     private static IReadOnlyDictionary<TelegramAccountId, DashboardMediaWork> BuildDownloadWork(IQueryable<ArchiveJob> mediaJobs, long now)
@@ -94,7 +98,6 @@ internal sealed partial class ArchiveOperations
                 Queued = items.Count(job => job.Status == ArchiveJobStatus.Ready || job.Status == ArchiveJobStatus.Waiting ||
                     job.Status == ArchiveJobStatus.RetryScheduled || job.Status == ArchiveJobStatus.Paused),
                 Running = items.Count(job => job.Status == ArchiveJobStatus.Running),
-                Verified = items.Count(job => job.Status == ArchiveJobStatus.Complete),
                 Unavailable = items.Count(job => job.Status == ArchiveJobStatus.SourceUnavailable),
                 Attention = items.Count(job => job.Status == ArchiveJobStatus.NeedsAttention),
                 TelegramWait = items.Where(job => job.Status == ArchiveJobStatus.Waiting &&
@@ -141,7 +144,7 @@ internal sealed partial class ArchiveOperations
                 _ when counts.Queued > 0 => new DashboardMediaActivity(DashboardMediaPhase.Queued),
                 _ => new DashboardMediaActivity(DashboardMediaPhase.Idle)
             };
-            return new DashboardMediaWork(counts.Queued, counts.Running, counts.Verified,
+            return new DashboardMediaWork(counts.Queued, counts.Running, 0,
                 counts.Unavailable, counts.Attention, Activity: activity);
         });
     }

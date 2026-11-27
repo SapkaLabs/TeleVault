@@ -23,6 +23,7 @@ internal sealed class ArchiveJob : IAccountRow
     public Peer Peer { get; init; } = null!;
     public MediaRevision? Media { get; init; }
     public BackfillCursor? Cursor { get; set; }
+    public int? HistoryPageLimit { get; set; }
 }
 
 internal sealed class BackfillCursor : IAccountRow

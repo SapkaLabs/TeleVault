@@ -19,12 +19,12 @@ internal sealed partial class ArchiveOperations
         _database.Read<(string, bool)?>(db =>
         {
             var peers = db.InAccount<Peer>(scope);
-            var gaps = db.InAccount<CoverageInterval>(scope);
+            var controls = db.InAccount<AccountControl>(scope);
             var row = db.InAccount<SourceCheckpoint>(scope).Select(checkpoint => new
             {
                 checkpoint.Connection,
                 Selected = peers.Any(peer => peer.Selected),
-                Gap = gaps.Any(interval => interval.Reason != CaptureCoverage.Unverified)
+                Gap = controls.Any(control => control.HasKnownCaptureGap)
             }).SingleOrDefault();
             return row is null || !row.Selected ? null : (row.Connection switch
             {
@@ -241,17 +241,21 @@ internal sealed partial class ArchiveOperations
                 chatChanged = true;
             }
 
-            var keepIdentity = outcome != InputOutcome.OutsidePolicy;
-            db.Add(new CaptureInputRow
+            // Reconciliation repeats have no new observation. Other effects of this item still commit.
+            if (origin != ReaderProvenance.Reconciliation || outcome != InputOutcome.Repeated)
             {
-                WorkspaceId = batch.WorkspaceId, AccountId = batch.AccountId, BatchId = batch.Id, Ordinal = ordinal,
-                Outcome = outcome, PeerKind = keepIdentity ? peer?.Kind : null,
-                SourcePeerId = keepIdentity && peer is not null ? new(peer.Id) : null,
-                SourceMessageId = keepIdentity && sourceMessage.HasValue ? new(sourceMessage.Value) : null,
-                ProtectedEvidence = outcome == InputOutcome.Unresolved && input is UnresolvedCapture unresolvedInput
-                    ? unresolvedInput.ProtectedEvidence.ToArray() : null,
-                RepeatedObservationId = repeated,
-            });
+                var keepIdentity = outcome != InputOutcome.OutsidePolicy;
+                db.Add(new CaptureInputRow
+                {
+                    WorkspaceId = batch.WorkspaceId, AccountId = batch.AccountId, BatchId = batch.Id, Ordinal = ordinal,
+                    Outcome = outcome, PeerKind = keepIdentity ? peer?.Kind : null,
+                    SourcePeerId = keepIdentity && peer is not null ? new(peer.Id) : null,
+                    SourceMessageId = keepIdentity && sourceMessage.HasValue ? new(sourceMessage.Value) : null,
+                    ProtectedEvidence = outcome == InputOutcome.Unresolved && input is UnresolvedCapture unresolvedInput
+                        ? unresolvedInput.ProtectedEvidence.ToArray() : null,
+                    RepeatedObservationId = repeated,
+                });
+            }
             changed |= chatChanged || outcome == InputOutcome.Captured;
             if (chat is not null && (chatChanged || outcome is InputOutcome.Captured or InputOutcome.Unresolved))
                 changedChats.Add(chat.Id);
@@ -300,6 +304,11 @@ internal sealed partial class ArchiveOperations
             var current = message.Current?.Observation;
             // The recovery job already matched this source payload to the original current observation in this transaction.
             bool verifiedRecovery = current is not null && verifiedRecoveries?.Contains(current.Id) == true;
+            // A matching current observation is sufficient on this history path because no repeat row points to it.
+            if (!verifiedRecovery && origin == ReaderProvenance.Reconciliation && current is not null &&
+                current.SourceIdentity.AsSpan().SequenceEqual(identityBytes))
+                return (InputOutcome.Repeated, null);
+
             ObservationId? repeated = null;
             if (!verifiedRecovery && (history || transition is not null))
             {
@@ -518,44 +527,84 @@ internal sealed partial class ArchiveOperations
         _database.RebuildSearch(db);
     });
 
-    private static void RecordCoverage(ArchiveDbContext db, AccountArchive scope, CaptureBatchId? batch, CaptureCoverage reason, long now)
+    private static void RecordCoverage(ArchiveDbContext db, AccountArchive scope, CaptureBatchId? batch, CaptureCoverage reason,
+        long now, bool recoverHistory = true)
     {
+        var control = db.InAccount<AccountControl>(scope).Single();
+        if (batch.HasValue)
+            (control.CoverageBatchId, control.BatchCoverage) = (batch, reason);
+        control.HasKnownCaptureGap |= reason != CaptureCoverage.Unverified;
+
         db.Add(new CoverageInterval
         {
             WorkspaceId = new(scope.WorkspaceId), AccountId = new(scope.AccountId), Id = new(db.AllocateId()),
             BatchId = batch, Reason = reason, At = now,
         });
         if (reason != CaptureCoverage.Unverified)
-            EnqueueReconciliation(db, scope, now);
+            EnqueueReconciliation(db, scope, now, recoverHistory);
     }
 
-    private static bool EnqueueReconciliation(ArchiveDbContext db, AccountArchive scope, long now)
+    private const int RoutineReconciliationPages = 3;
+    private const int ReconciliationIntervalSeconds = 300;
+
+    private static bool EnqueueReconciliation(ArchiveDbContext db, AccountArchive scope, long now, bool recoverHistory = false)
     {
         var jobs = db.InAccount<ArchiveJob>(scope);
-        var peers = db.InAccount<Peer>(scope).Where(peer => peer.Selected &&
-            !jobs.Any(job => job.PeerId == peer.Id && job.Kind == ArchiveJobKind.Reconciliation &&
-                job.Status <= ArchiveJobStatus.NeedsAttention)).ToList();
+        var active = jobs.Where(job => job.Kind == ArchiveJobKind.Reconciliation &&
+            (job.Status <= ArchiveJobStatus.NeedsAttention || job.Status == ArchiveJobStatus.Paused))
+            .ToList().ToLookup(job => job.PeerId);
+        var peers = db.InAccount<Peer>(scope).Where(peer => peer.Selected).ToList();
+        long bucket = now / ReconciliationIntervalSeconds;
         bool changed = false;
+
         foreach (var peer in peers)
-            changed |= Enqueue(db, peer, ArchiveJobKind.Reconciliation,
-                FormattableString.Invariant($"chat:{peer.Id.Value}:interval:{now / 300}"));
+        {
+            var pending = active[peer.Id].Concat(db.Set<ArchiveJob>().Local.Where(job =>
+                db.Entry(job).State == EntityState.Added && job.WorkspaceId == peer.WorkspaceId &&
+                job.AccountId == peer.AccountId && job.PeerId == peer.Id && job.Kind == ArchiveJobKind.Reconciliation)).ToArray();
+            if (pending.Length != 0)
+            {
+                if (recoverHistory)
+                {
+                    foreach (var job in pending.Where(job => job.HistoryPageLimit.HasValue))
+                    {
+                        job.HistoryPageLimit = null;
+                        changed = true;
+                    }
+                }
+                continue;
+            }
+
+            if (!recoverHistory && peer.LastRoutineReconciliationBucket >= bucket)
+                continue;
+            var target = recoverHistory
+                ? FormattableString.Invariant($"chat:{peer.Id.Value}:recovery:{now}:{db.AllocateId()}")
+                : FormattableString.Invariant($"chat:{peer.Id.Value}:interval:{bucket}");
+            if (!Enqueue(db, peer, ArchiveJobKind.Reconciliation, target, recoverHistory ? null : RoutineReconciliationPages))
+                continue;
+            if (!recoverHistory)
+                peer.LastRoutineReconciliationBucket = bucket;
+            changed = true;
+        }
+
         return changed;
     }
 
-    private static bool Enqueue(ArchiveDbContext db, Peer peer, ArchiveJobKind kind, string target)
+    private static bool Enqueue(ArchiveDbContext db, Peer peer, ArchiveJobKind kind, string target, int? historyPageLimit = null)
     {
         if (db.Set<ArchiveJob>().Local.Any(row => row.WorkspaceId == peer.WorkspaceId && row.AccountId == peer.AccountId &&
             row.Kind == kind && row.Target == target) ||
             db.InAccount<ArchiveJob>(Scope(peer)).Any(row => row.Kind == kind && row.Target == target))
             return false;
-        AddJob(db, peer, kind, target, null);
+        AddJob(db, peer, kind, target, null, historyPageLimit);
         return true;
     }
 
-    private static void AddJob(ArchiveDbContext db, Peer peer, ArchiveJobKind kind, string target, MediaRevisionId? media) =>
+    private static void AddJob(ArchiveDbContext db, Peer peer, ArchiveJobKind kind, string target, MediaRevisionId? media,
+        int? historyPageLimit = null) =>
         db.Add(new ArchiveJob
         {
             WorkspaceId = peer.WorkspaceId, AccountId = peer.AccountId, Id = new(db.AllocateId()),
-            Kind = kind, Target = target, PeerId = peer.Id, MediaId = media,
+            Kind = kind, Target = target, PeerId = peer.Id, MediaId = media, HistoryPageLimit = historyPageLimit,
         });
 }
