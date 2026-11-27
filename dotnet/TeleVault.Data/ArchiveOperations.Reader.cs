@@ -64,12 +64,13 @@ internal sealed partial class ArchiveOperations
             .Select(items => new
             {
                 items.Key.AccountId, items.Key.Status, items.Key.Receiving,
+                Files = items.Count(),
                 Received = items.Sum(job => job.Media!.Acquisition!.Received),
                 Expected = items.Sum(job => job.Media!.Length),
                 Unknown = items.Count(job => job.Media!.Length == null),
             }).AsEnumerable().ToLookup(row => row.AccountId);
 
-        return db.InWorkspace<TelegramAccount>(key).Where(account => grants.Any(grant => grant.AccountId == account.AccountId))
+        var accountQuery = db.InWorkspace<TelegramAccount>(key).Where(account => grants.Any(grant => grant.AccountId == account.AccountId))
             .OrderBy(account => account.SortName).ThenBy(account => account.AccountId)
             .Select(account => new
             {
@@ -83,15 +84,17 @@ internal sealed partial class ArchiveOperations
                 Backfill = jobs.Where(job => job.AccountId == account.AccountId && job.Kind == ArchiveJobKind.Backfill &&
                     job.Status == ArchiveJobStatus.Running && job.Peer.Selected)
                     .OrderByDescending(job => job.Id).Select(job => (long?)job.Progress).FirstOrDefault(),
-                LastCapture = captures.Where(batch => batch.AccountId == account.AccountId)
-                    .OrderByDescending(batch => batch.Id).Select(batch => new
-                    {
-                        batch.ObservedAt,
-                        batch.Origin,
-                        Coverage = coverage.Where(row => row.AccountId == batch.AccountId && row.BatchId == batch.Id)
-                            .OrderByDescending(row => row.Id).Select(row => (CaptureCoverage?)row.Reason).FirstOrDefault(),
-                    }).FirstOrDefault(),
-            }).AsEnumerable().Select(account =>
+                // Scalar lookups let SQLite seek to the newest batch without ranking the capture history.
+                LastCaptureAt = captures.Where(batch => batch.AccountId == account.AccountId).OrderByDescending(batch => batch.Id)
+                    .Select(batch => (long?)batch.ObservedAt).FirstOrDefault(),
+                LastCaptureOrigin = captures.Where(batch => batch.AccountId == account.AccountId).OrderByDescending(batch => batch.Id)
+                    .Select(batch => (ReaderProvenance?)batch.Origin).FirstOrDefault(),
+                LastCaptureCoverage = coverage.Where(row => row.AccountId == account.AccountId && row.BatchId.HasValue &&
+                        row.BatchId == captures.Where(batch => batch.AccountId == account.AccountId).OrderByDescending(batch => batch.Id)
+                            .Select(batch => (CaptureBatchId?)batch.Id).FirstOrDefault())
+                    .OrderByDescending(row => row.Id).Select(row => (CaptureCoverage?)row.Reason).FirstOrDefault(),
+            });
+        return accountQuery.AsEnumerable().Select(account =>
             {
                 var (connection, capture) = DashboardStatus(TelegramAuthorizationJson.ReadPhase(account.Phase),
                     account.Selected, account.Connection, account.Backfill.HasValue);
@@ -107,7 +110,7 @@ internal sealed partial class ArchiveOperations
                     DashboardCaptureState.Off => new DashboardMediaActivity(DashboardMediaPhase.Idle),
                     _ when receiving.Length != 0 => new DashboardMediaActivity(DashboardMediaPhase.Receiving,
                         receiving.Sum(row => row.Received), receiving.All(row => row.Unknown == 0)
-                            ? receiving.Sum(row => row.Expected) : null),
+                            ? receiving.Sum(row => row.Expected) : null, ReceivingFiles: receiving.Sum(row => row.Files)),
                     _ when current.Length != 0 => new DashboardMediaActivity(DashboardMediaPhase.Verifying),
                     _ when retry is { } deadline => new DashboardMediaActivity(DashboardMediaPhase.RetryWait,
                         RetryAt: DateTimeOffset.FromUnixTimeSeconds(deadline)),
@@ -120,9 +123,9 @@ internal sealed partial class ArchiveOperations
                     account.Attention || connection is DashboardConnection.Interrupted or DashboardConnection.Revoking ||
                     capture == DashboardCaptureState.Interrupted,
                     capture == DashboardCaptureState.Backfilling ? account.Backfill : null,
-                    account.LastCapture is { } last ? DateTimeOffset.FromUnixTimeSeconds(last.ObservedAt) : null,
-                    account.LastCapture?.Origin, media,
-                    LastCaptureCoverage: account.LastCapture?.Coverage,
+                    account.LastCaptureAt is { } observedAt ? DateTimeOffset.FromUnixTimeSeconds(observedAt) : null,
+                    account.LastCaptureOrigin, media,
+                    LastCaptureCoverage: account.LastCaptureCoverage,
                     CaptureAuthority: new(new AccountArchive(workspace, account.AccountId.Value), account.Generation.Value,
                         account.PolicyRevision.Value, account.ControlRevision.Value));
             }).ToArray();

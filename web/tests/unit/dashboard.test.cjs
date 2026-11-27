@@ -89,40 +89,54 @@ test("A stale Telegram capture check is separate from Paused and Off", async () 
   assert.match(dashboard({ sample, selected: 1 }), /Last successful Telegram check/);
 });
 
-test("Account rows show verified files, saved bytes and the current media activity", async t => {
+test("Account media ratios and worker totals report progress across every queue", async t => {
   const { dashboard, readDashboard } = await render;
   const sampled_at = "2030-03-04T05:06:07Z";
   const base = { connection: "connected", capture: "receiving", selected_chats: 1, needs_attention: false,
     backfill_batches: null, last_capture_at: sampled_at };
-  const media = { queued: 130, running: 1, verified: 123, source_unavailable: 1, attention: 1, bytes_per_second: 12_400_000,
-    activity: { phase: "receiving", received: 42_000_000, expected: 60_000_000, last_data_at: "2030-03-04T05:06:05Z", retry_at: null } };
-  const account = (id, name, activity) => ({ ...base, id, name, media: { ...media, activity } });
+  const media = { queued: 130, running: 2, verified: 123, source_unavailable: 1, attention: 1, bytes_per_second: 1_000_000,
+    activity: { phase: "receiving", receiving_files: 2, received: 42_000_000, expected: 60_000_000,
+      last_data_at: "2030-03-04T05:06:05Z", retry_at: null } };
+  const account = (id, name, activity, bytes_per_second = 0) =>
+    ({ ...base, id, name, media: { ...media, running: 1, bytes_per_second, activity } });
   t.mock.method(globalThis, "fetch", async () => Response.json({ sampled_at, accounts: [
     { ...base, id: 1, name: "Studio", media },
     { ...base, id: 2, name: "Workshop", media: { ...media, queued: 0, running: 0, verified: 2,
-      source_unavailable: 0, attention: 0, bytes_per_second: 0, activity: { phase: "idle", received: 0 } } },
-    account(3, "Print room", { phase: "receiving", received: 650, expected: null, last_data_at: "2030-03-04T05:05:50Z" }),
+      source_unavailable: 0, attention: 0, bytes_per_second: 400_000, activity: { phase: "idle", received: 0 } } },
+    account(3, "Print room", { phase: "receiving", received: 650, expected: null, last_data_at: "2030-03-04T05:05:50Z" }, 400_000),
     account(4, "Gallery", { phase: "retry_wait", received: 0, retry_at: "2030-03-04T05:07:19Z" }),
     account(5, "Library", { phase: "verifying", received: 0 }),
     account(6, "Reception", { phase: "queued", received: 0 }),
     account(7, "Meeting room", { phase: "paused", received: 0 }),
   ] }));
   const sample = await readDashboard("synthetic");
-  const html = dashboard({ sample });
-  assert.match(html, /<th scope="col">Media downloading<\/th>/);
-  assert.match(html, /Studio.*?<strong>48%<\/strong>\s*<span>\(123\/256\)<\/span>.*?Downloading · 42 MB of 60 MB saved · 12\.4 MB\/s \(30s avg\)/);
-  assert.match(html, /Workshop.*?<strong>100%<\/strong>\s*<span>\(2\/2\)<\/span>/);
-  assert.match(html, /Print room.*?<small>Waiting for download data · 650 B saved · Last data 17 sec ago<\/small>/);
-  assert.match(html, /Gallery.*?<small>Retry in 1 min 12 sec<\/small>/);
-  assert.match(html, /Library.*?<small>Verifying files<\/small>/);
-  assert.match(html, /Reception.*?<small>Queued for download<\/small>/);
-  assert.match(html, /Meeting room.*?<small>Downloads paused<\/small>/);
-  assert.match(dashboard({ sample, selected: 4 }), /Retry in 1 min 12 sec/);
-  assert.doesNotMatch(html, /0 B\/s/);
-  assert.doesNotMatch(dashboard({ sample, stale: true }), /30s avg|Last data|Retry in/);
+  const { document } = new JSDOM(dashboard({ sample })).window;
+  const table = document.querySelector(".accounts-panel table");
+  assert.match(table.textContent, /Media downloaded/);
+  assert.deepEqual([...table.querySelectorAll(".media-count")].map(count => count.textContent),
+    ["123 / 257", "2 / 2", ...Array(5).fill("123 / 256")]);
+  assert.doesNotMatch(table.textContent, /saved|Retry in|MB\/s/);
+  const worker = document.querySelector(".worker-downloads");
+  assert.equal(worker.querySelector(".combined-download-speed strong").textContent, "1.8 MB/s");
+  assert.deepEqual([...worker.querySelectorAll(".worker-download-totals div")].map(metric =>
+    [metric.querySelector("dt").textContent, metric.querySelector("dd").textContent]), [
+    ["Files remaining", "787"], ["Files downloaded", "740"], ["Total files", (1539).toLocaleString()],
+  ]);
+  assert.match(worker.textContent, /6 need attention · 6 unavailable/);
+  assert.deepEqual([...worker.querySelectorAll(".worker-queue-status")].map(status => status.textContent), [
+    "2 files downloading · 42 MB of 60 MB saved", "Downloads complete", "Waiting for download data · 650 B saved · Last data 17 sec ago",
+    "Retry in 1 min 12 sec", "Verifying files", "Queued for download", "Downloads paused",
+  ]);
+  const studioBar = worker.querySelector(".worker-queue progress");
+  assert.equal(studioBar.max, 257);
+  assert.equal(studioBar.value, 123);
+  assert.match(dashboard({ sample, selected: 4 }), /123 \/ 256/);
+  const stale = dashboard({ sample, stale: true });
+  assert.match(stale, /Showing the last sample/);
+  assert.doesNotMatch(stale, /1\.8 MB\/s|Last data|Retry in/);
 });
 
-test("The media retry countdown advances locally and stops when its sample goes stale", async t => {
+test("Queue rows stay mounted as retries count down and progress or freshness changes", async t => {
   const { dashboardElement } = await render;
   const { window } = new JSDOM('<div id="fixture"></div>');
   const { document } = window;
@@ -146,7 +160,12 @@ test("The media retry countdown advances locally and stops when its sample goes 
     media: { queued: 1, running: 0, verified: 0, source_unavailable: 0, attention: 0,
       activity: { phase: "retry_wait", received: 0, retry_at: "2030-03-04T05:06:09Z" } },
   }] };
-  await act(async () => root.render(dashboardElement({ sample, selected: 1 })));
+  const grant = {};
+  const lock = () => {};
+  await act(async () => root.render(dashboardElement({ sample, grant, lock })));
+  const accountRow = document.querySelector(".accounts-panel tbody tr");
+  const queue = document.querySelector(".worker-queue");
+  const status = queue.querySelector(".worker-queue-status");
   assert.match(document.body.textContent, /Retry in 2 sec/);
   elapsed = 1000;
   await act(async () => tick());
@@ -154,7 +173,17 @@ test("The media retry countdown advances locally and stops when its sample goes 
   elapsed = 2000;
   await act(async () => tick());
   assert.match(document.body.textContent, /Waiting to retry/);
-  await act(async () => root.render(dashboardElement({ sample, selected: 1, stale: true })));
+  assert.strictEqual(document.querySelector(".worker-queue-status"), status);
+  const [account] = sample.accounts;
+  const updated = { ...sample, accounts: [{ ...account, media: { ...account.media, queued: 0, verified: 1,
+    bytes_per_second: 500_000, activity: { phase: "idle", received: 0 } } }] };
+  await act(async () => root.render(dashboardElement({ sample: updated, grant, lock })));
+  assert.strictEqual(document.querySelector(".accounts-panel tbody tr"), accountRow);
+  assert.strictEqual(document.querySelector(".worker-queue"), queue);
+  assert.equal(status.textContent, "Downloads complete");
+  await act(async () => root.render(dashboardElement({ sample: updated, grant, lock, stale: true })));
+  assert.equal(status.textContent, "Showing the last sample");
+  assert.strictEqual(document.querySelector(".worker-queue-status"), status);
   assert.doesNotMatch(document.body.textContent, /Retry in|Waiting to retry/);
   assert.deepEqual(stop.mock.calls.map(call => call.arguments), [[25]]);
 });

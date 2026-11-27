@@ -120,6 +120,12 @@ Preserve the accepted multiple-connected-account MVP foundation and separate acc
 
 ## Requirement provenance
 
+### Account dashboard and Viewer clarification (2026-11-24)
+
+Origin **U**. The signed-in home opens an all-accounts dashboard. It links to the relevant account Viewer and to Configuration, which manages Telegram accounts. An account Viewer links back to the dashboard. Account and chat destinations use ordinary browser URLs and support Back and Forward. The desktop design target is 1920 × 1080. On 2026-11-26, the owner selected Afterhours as the sole browser theme.
+
+The later Viewer backlog covers the published Telegram-Archive viewer guide, including browser JSON and HTML exports. Docker-specific export commands are excluded. The [account dashboard and Viewer specification](account-dashboard-viewer.md) records the feature scope, UI designs, verification tiers, implementation skills and Wayfinder decisions. The existing first-use path remains the priority for the Windows MVP.
+
 On 2026-11-20 the owner amended R02. The local application must show one control window, run as a singleton, start its internal service on launch, provide Start/Stop and Open browser controls, send both Close and Minimize to the tray, disable Maximize, and handle OS shutdown with durable cleanup. The owner clarified that Stop requires confirmation and shuts down the whole local service, including the browser reader. The native window owns desktop lifecycle controls and archive-folder Settings. [Desktop behavior and proposed checks](desktop-lifecycle.md)
 
 Durable-work clarification (2026-11-17): the user accepted automatic retries with increasing delays, visible Needs attention outcomes for persistent unexpected failures and manual Retry; known waits resume only when resolved and explicit pauses stay paused. They also accepted a bounded recent browser notification log, replay on reconnect when retained, and automatic authorized snapshot refresh when replay has expired. Notification pruning never prunes captured history/media. The [jobs and browser catch-up contract](windows-mvp-jobs-events.md) records these choices and derived engineering defaults; [the decision ticket](https://github.com/SapkaLabs/TeleVault/issues/13) is authoritative. Default counts/timings are implementation settings requiring validation, not user-specified performance targets or completed tests.

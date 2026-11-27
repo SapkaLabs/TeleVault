@@ -20,6 +20,7 @@ const dashboardAccount = z.object({
     activity: z.optional(z.nullable(z.object({
       phase: z.enum(["receiving", "verifying", "retry_wait", "queued", "paused", "idle"]),
       received: z.int().check(z.nonnegative()), expected: z.optional(z.nullable(z.int().check(z.nonnegative()))),
+      receiving_files: z.optional(z.int().check(z.nonnegative())),
       last_data_at: z.optional(z.nullable(z.string())), retry_at: z.optional(z.nullable(z.string())),
     }))),
   }))),

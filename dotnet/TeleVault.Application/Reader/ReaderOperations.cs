@@ -42,11 +42,16 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
             _ => account.Capture,
         };
         var media = account.Media;
-        if (media?.Activity is { Phase: DashboardMediaPhase.Receiving or DashboardMediaPhase.Queued or DashboardMediaPhase.Verifying } activity &&
-            account.CaptureAuthority is { } current && mediaDownloads is not null)
+        if (media?.Activity is { } activity && account.CaptureAuthority is { } current && mediaDownloads is not null)
         {
             var speed = mediaDownloads.Read(current);
-            media = media with { BytesPerSecond = speed.BytesPerSecond, Activity = activity with { LastDataAt = speed.LastDataAt } };
+            media = media with
+            {
+                BytesPerSecond = speed.BytesPerSecond,
+                Activity = activity.Phase == DashboardMediaPhase.Receiving
+                    ? activity with { LastDataAt = speed.LastDataAt }
+                    : activity,
+            };
         }
         return account with { Capture = status, LastCaptureCheckAt = check?.CheckedAt, Media = media,
             NeedsAttention = account.NeedsAttention || status == DashboardCaptureState.Stale };

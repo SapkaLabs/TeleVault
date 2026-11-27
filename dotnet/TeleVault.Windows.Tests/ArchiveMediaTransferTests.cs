@@ -51,11 +51,12 @@ public sealed class ArchiveMediaTransferTests
         var receiving = ReadMedia();
         Assert.AreEqual(0, receiving.Verified);
         Assert.AreEqual(initial.Length / 30L, receiving.BytesPerSecond);
-        Assert.AreEqual(new DashboardMediaActivity(DashboardMediaPhase.Receiving, initial.Length, expected.Length, clock.GetUtcNow()),
-            receiving.Activity);
+        Assert.AreEqual(new DashboardMediaActivity(DashboardMediaPhase.Receiving, initial.Length, expected.Length,
+            clock.GetUtcNow(), ReceivingFiles: 1), receiving.Activity);
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         Assert.AreEqual(DashboardMediaPhase.Verifying, ReadMedia().Activity!.Phase);
         Assert.AreEqual(0, ReadMedia().Verified);
+        Assert.AreEqual(expected.Length / 30L, ReadMedia().BytesPerSecond);
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         var publishing = archive.TryClaimMediaTransfer(fixture.Authority, store.AvailableBytes)!;
@@ -87,6 +88,10 @@ public sealed class ArchiveMediaTransferTests
         var lastData = clock.GetUtcNow();
         clock.Now += TimeSpan.FromSeconds(30).Ticks;
         Assert.AreEqual((0L, (DateTimeOffset?)lastData), downloads.Read(downloadAuthority));
+        downloads.Record(fixture.Authority, 60);
+        Assert.AreEqual(2L, ReadMedia().BytesPerSecond);
+        clock.Now += TimeSpan.FromSeconds(30).Ticks;
+        Assert.AreEqual(0L, ReadMedia().BytesPerSecond);
 
         string published = fixture.OriginalPath(available.Key);
         File.Move(published, published + ".missing");
@@ -268,6 +273,50 @@ public sealed class ArchiveMediaTransferTests
     }
 
     [TestMethod]
+    public async Task SchedulerFinishesOriginalsWhileHistoryIsBlocked()
+    {
+        using var fixture = new Fixture();
+        const int originals = 8;
+        fixture.Enqueue(512, Enumerable.Repeat(512L, originals - 1).ToArray());
+        var archive = fixture.Archive.Metadata;
+        var historyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowHistory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new BlockingOriginalClient(readHistory: async request =>
+        {
+            historyStarted.TrySetResult();
+            await allowHistory.Task;
+            return new(request, 0, 0, []);
+        });
+        var owner = new TelegramAccounts(archive, (_, _) => source,
+            media: new(archive, fixture.Archive.BinaryStore));
+        await owner.StartAsync(CancellationToken.None);
+        try
+        {
+            source.AllowDownload.TrySetResult();
+            await historyStarted.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            long started = Stopwatch.GetTimestamp();
+            int published;
+            do
+            {
+                published = archive.ReadArchiveJobs(1, null, 0)
+                    .Count(job => job is { Kind: ArchiveJobKind.Media, Status: ArchiveJobStatus.Complete, Original: not null });
+                if (published == originals)
+                    break;
+                await Task.Delay(15);
+            } while (Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(4));
+
+            Assert.AreEqual(originals, published, "A blocked history page must leave media slots available to publish originals.");
+            Assert.AreEqual(ArchiveJobStatus.Running, archive.ReadArchiveJobs(1, null, 0)
+                .Single(job => job.Kind == ArchiveJobKind.Backfill).Status);
+        }
+        finally
+        {
+            allowHistory.TrySetResult();
+            await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [TestMethod]
     public async Task FloodWaitStopsRefillingTheAccountsDownloadSlots()
     {
         using var fixture = new Fixture();
@@ -418,7 +467,7 @@ public sealed class ArchiveMediaTransferTests
         Assert.AreNotEqual(next.Claim.AttemptId, resumed.Claim.AttemptId);
         Assert.IsNotNull(archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue));
         Assert.AreEqual(new DashboardMediaActivity(DashboardMediaPhase.Receiving, MediaChunk.MaximumLength,
-            MediaChunk.MaximumLength + 1024), ReadActivity());
+            MediaChunk.MaximumLength + 1024, ReceivingFiles: 2), ReadActivity());
     }
 
     [TestMethod]
@@ -467,8 +516,9 @@ public sealed class ArchiveMediaTransferTests
         }
     }
 
-    private sealed class BlockingOriginalClient(Func<TelegramOriginalRequest, long, Task<TelegramOriginalChunk>>? read = null)
-        : ITelegramAccountClient, ITelegramLiveSource, ITelegramOriginalSource
+    private sealed class BlockingOriginalClient(Func<TelegramOriginalRequest, long, Task<TelegramOriginalChunk>>? read = null,
+        Func<TelegramHistoryRequest, Task<TelegramHistoryPage>>? readHistory = null)
+        : ITelegramAccountClient, ITelegramLiveSource, ITelegramOriginalSource, ITelegramHistorySource
     {
         internal TaskCompletionSource DownloadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource LiveReadDuringDownload { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -497,6 +547,9 @@ public sealed class ArchiveMediaTransferTests
 
         public Task<TelegramChannelRead?> ReadChannelAsync(TelegramPeer channel, int? saved, ImmutableArray<byte> peers) =>
             throw new NotSupportedException();
+
+        public Task<TelegramHistoryPage> ReadHistoryAsync(TelegramHistoryRequest request, ImmutableArray<byte> peers) =>
+            readHistory?.Invoke(request) ?? Task.FromResult(new TelegramHistoryPage(request, 0, 0, []));
 
         public async Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
         {

@@ -18,7 +18,7 @@ internal sealed record DashboardMediaWork(int Queued, int Running, int Verified,
     long BytesPerSecond = 0, DashboardMediaActivity? Activity = null);
 internal enum DashboardMediaPhase { Receiving, Verifying, RetryWait, Queued, Paused, Idle }
 internal sealed record DashboardMediaActivity(DashboardMediaPhase Phase, long Received = 0, long? Expected = null,
-    DateTimeOffset? LastDataAt = null, DateTimeOffset? RetryAt = null);
+    DateTimeOffset? LastDataAt = null, DateTimeOffset? RetryAt = null, int ReceivingFiles = 0);
 
 /// <summary>A sample of the authorized accounts in the current workspace.</summary>
 internal sealed record ReaderDashboard(IReadOnlyList<DashboardAccount> Accounts, DateTimeOffset SampledAt, bool TranscriptConnectorReady = false);

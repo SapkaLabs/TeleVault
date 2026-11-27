@@ -1,0 +1,586 @@
+// TeleVault SQLite schema v2. Source: archive-schema.sql (EF Core migrations).
+// FTS5 definitions and the partial unique index appear as notes.
+Project TeleVault {
+  database_type: 'SQLite'
+}
+
+Table __EFMigrationsHistory {
+  MigrationId text [pk, not null]
+  ProductVersion text [not null]
+}
+
+Table ApplicationUser {
+  Id integer [pk, not null]
+  PasswordHash text
+  RecoveryHashes text
+}
+
+Table ArchiveStore {
+  Id integer [pk, not null]
+  Identity text [not null]
+  MediaInitialized integer [not null]
+  LastId integer [not null]
+}
+
+Table Workspace {
+  Id integer [pk, not null]
+}
+
+Table BrowserStream {
+  WorkspaceId integer [pk, not null]
+  Epoch text [not null]
+  Floor integer [not null]
+  HighWater integer [not null]
+}
+
+Table TelegramAccount {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Name text [not null]
+  SortName text [not null]
+  TelegramUserId integer
+  ActiveTelegramUserId integer
+
+  indexes {
+    (WorkspaceId, AccountId) [pk]
+    ActiveTelegramUserId [unique, name: 'IX_TelegramAccount_ActiveTelegramUserId']
+    (WorkspaceId, SortName, AccountId) [name: 'IX_TelegramAccount_WorkspaceId_SortName_AccountId']
+  }
+}
+
+Table TelegramRegistration {
+  WorkspaceId integer [pk, not null]
+  Revision text [not null]
+}
+
+Table WorkspaceMembership {
+  WorkspaceId integer [not null]
+  UserId integer [not null]
+  Role integer [not null]
+  Active integer [not null]
+  Revision integer [not null]
+
+  indexes {
+    (WorkspaceId, UserId) [pk]
+    UserId [name: 'IX_WorkspaceMembership_UserId']
+  }
+}
+
+Table AccountControl {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Generation integer [not null]
+  Revision integer [not null]
+  PolicyRevision integer [not null]
+  SourceEnabled integer [not null]
+  Paused integer [not null]
+
+  indexes {
+    (WorkspaceId, AccountId) [pk]
+  }
+}
+
+Table Blob {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Id integer [not null]
+  StorageKey text [not null]
+
+  indexes {
+    (WorkspaceId, AccountId, Id) [pk]
+    StorageKey [unique, name: 'IX_Blob_StorageKey']
+  }
+}
+
+Table BrowserNotification {
+  WorkspaceId integer [not null]
+  Id integer [not null]
+  AccountId integer
+  Resource integer [not null]
+  CommittedAt integer [not null]
+
+  indexes {
+    (WorkspaceId, Id) [pk]
+    (WorkspaceId, AccountId) [name: 'IX_BrowserNotification_WorkspaceId_AccountId']
+    (WorkspaceId, CommittedAt, Id) [name: 'IX_BrowserNotification_WorkspaceId_CommittedAt_Id']
+  }
+}
+
+Table CaptureBatch {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Id integer [not null]
+  Delivery text [not null]
+  Receipt integer
+  Generation integer [not null]
+  PolicyRevision integer [not null]
+  ControlRevision integer [not null]
+  Origin integer [not null]
+  ObservedAt integer [not null]
+
+  indexes {
+    (WorkspaceId, AccountId, Id) [pk]
+    (WorkspaceId, AccountId, Delivery) [unique, name: 'IX_CaptureBatch_WorkspaceId_AccountId_Delivery']
+    (WorkspaceId, AccountId, Receipt) [unique, name: 'IX_CaptureBatch_WorkspaceId_AccountId_Receipt']
+  }
+}
+
+Table CapturePolicy {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Desired integer [not null]
+  Applied integer [not null]
+
+  indexes {
+    (WorkspaceId, AccountId) [pk]
+  }
+}
+
+Table CapturePolicyRevision {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Revision integer [not null]
+  At integer [not null]
+
+  indexes {
+    (WorkspaceId, AccountId, Revision) [pk]
+  }
+}
+
+Table Peer {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Id integer [not null]
+  SearchId integer [not null]
+  Kind integer [not null]
+  SourceId integer [not null]
+  Name text [not null]
+  SortName text [not null]
+  Selected integer [not null]
+
+  indexes {
+    (WorkspaceId, AccountId, Id) [pk]
+    SearchId [unique, name: 'IX_Peer_SearchId']
+    (WorkspaceId, AccountId, Kind, SourceId) [unique, name: 'IX_Peer_WorkspaceId_AccountId_Kind_SourceId']
+    (WorkspaceId, AccountId, Selected, Id) [name: 'IX_Peer_WorkspaceId_AccountId_Selected_Id']
+  }
+}
+
+Table SourceCheckpoint {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Receipt integer [not null]
+  Position blob [not null]
+  ProtectedPeers blob [not null]
+  Connection integer [not null]
+  Generation integer [not null]
+
+  indexes {
+    (WorkspaceId, AccountId) [pk]
+  }
+}
+
+Table TelegramSession {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Generation integer [not null]
+  AttemptId text
+  Registration text
+  Revision integer [not null]
+  WasPaused integer [not null]
+  UnconfirmedLogin integer [not null]
+  Phase text [not null]
+
+  indexes {
+    (WorkspaceId, AccountId) [pk]
+  }
+}
+
+Table SecurityAuditEvent {
+  WorkspaceId integer [not null]
+  Id integer [not null]
+  ActorId integer
+  AccountId integer
+  Action text [not null]
+  Revision integer [not null]
+  At integer [not null]
+
+  indexes {
+    (WorkspaceId, Id) [pk]
+    (WorkspaceId, AccountId) [name: 'IX_SecurityAuditEvent_WorkspaceId_AccountId']
+    (WorkspaceId, ActorId) [name: 'IX_SecurityAuditEvent_WorkspaceId_ActorId']
+  }
+}
+
+Table TelegramAccountGrant {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  UserId integer [not null]
+
+  indexes {
+    (WorkspaceId, AccountId, UserId) [pk]
+    (WorkspaceId, UserId) [name: 'IX_TelegramAccountGrant_WorkspaceId_UserId']
+  }
+}
+
+Table VerifiedChunk {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  BlobId integer [not null]
+  Offset integer [not null]
+  Length integer [not null]
+  Digest blob [not null]
+
+  indexes {
+    (WorkspaceId, AccountId, BlobId, Offset) [pk]
+  }
+}
+
+Table CoverageInterval {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Id integer [not null]
+  BatchId integer
+  At integer [not null]
+  Reason integer [not null]
+
+  indexes {
+    (WorkspaceId, AccountId, Id) [pk]
+    (WorkspaceId, AccountId, BatchId) [name: 'IX_CoverageInterval_WorkspaceId_AccountId_BatchId']
+    (WorkspaceId, AccountId, Reason, Id) [name: 'IX_CoverageInterval_WorkspaceId_AccountId_Reason_Id']
+  }
+}
+
+Table CaptureSelection {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Revision integer [not null]
+  PeerId integer [not null]
+  Selected integer [not null]
+  InheritedFrom integer
+
+  indexes {
+    (WorkspaceId, AccountId, Revision, PeerId) [pk]
+    (WorkspaceId, AccountId, InheritedFrom) [name: 'IX_CaptureSelection_WorkspaceId_AccountId_InheritedFrom']
+    (WorkspaceId, AccountId, PeerId) [name: 'IX_CaptureSelection_WorkspaceId_AccountId_PeerId']
+  }
+}
+
+Table ChatMigration {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  PredecessorId integer [not null]
+  SuccessorId integer
+  State integer [not null]
+  ObservedAt integer [not null]
+  Evidence blob [not null]
+
+  indexes {
+    (WorkspaceId, AccountId, PredecessorId) [pk]
+    (WorkspaceId, AccountId, SuccessorId) [unique, name: 'IX_ChatMigration_WorkspaceId_AccountId_SuccessorId']
+  }
+}
+
+Table Message {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Id integer [not null]
+  PeerId integer [not null]
+  SourceId integer [not null]
+
+  indexes {
+    (WorkspaceId, AccountId, Id) [pk]
+    (WorkspaceId, AccountId, PeerId, SourceId) [unique, name: 'IX_Message_WorkspaceId_AccountId_PeerId_SourceId']
+  }
+}
+
+Table ReaderSettings {
+  WorkspaceId integer [not null]
+  UserId integer [not null]
+  AccountId integer
+  PeerId integer
+  Theme integer [not null]
+  Revision integer [not null]
+
+  indexes {
+    (WorkspaceId, UserId) [pk]
+    (WorkspaceId, AccountId, PeerId) [name: 'IX_ReaderSettings_WorkspaceId_AccountId_PeerId']
+  }
+}
+
+Table ArchiveJob {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Id integer [not null]
+  Kind integer [not null]
+  Target text [not null]
+  PeerId integer [not null]
+  MediaId integer
+  Status integer [not null]
+  Condition integer
+  Progress integer [not null]
+  Failures integer [not null]
+  EligibleAt integer [not null]
+  Episode integer [not null]
+  AttemptId integer
+
+  indexes {
+    (WorkspaceId, AccountId, Id) [pk]
+    Status [name: 'IX_ArchiveJob_Status']
+    (WorkspaceId, AccountId, Kind, Target) [unique, name: 'IX_ArchiveJob_WorkspaceId_AccountId_Kind_Target']
+    (WorkspaceId, AccountId, MediaId) [name: 'IX_ArchiveJob_WorkspaceId_AccountId_MediaId']
+    (WorkspaceId, AccountId, PeerId) [name: 'IX_ArchiveJob_WorkspaceId_AccountId_PeerId']
+    (WorkspaceId, AccountId, Status, Kind, EligibleAt, Id) [name: 'IX_ArchiveJob_WorkspaceId_AccountId_Status_Kind_EligibleAt_Id']
+    (WorkspaceId, Id) [unique, name: 'IX_ArchiveJob_WorkspaceId_Id']
+  }
+}
+
+Table BackfillCursor {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  JobId integer [not null]
+  NextBefore integer [not null]
+  UpperBound integer [not null]
+
+  indexes {
+    (WorkspaceId, AccountId, JobId) [pk]
+  }
+}
+
+Table JobAttempt {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  JobId integer [not null]
+  Id integer [not null]
+  Owner text [not null]
+  Generation integer [not null]
+  PolicyRevision integer [not null]
+  ControlRevision integer [not null]
+  Episode integer [not null]
+  ExpiresAt integer [not null]
+  Result integer
+
+  indexes {
+    (WorkspaceId, AccountId, JobId, Id) [pk]
+  }
+
+  Note: 'SQLite enforces one open attempt per job with a partial unique index on (WorkspaceId, AccountId, JobId) where Result IS NULL.'
+}
+
+Table CaptureInputRow {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  BatchId integer [not null]
+  Ordinal integer [not null]
+  Outcome integer [not null]
+  PeerKind integer
+  SourcePeerId integer
+  SourceMessageId integer
+  RepeatedObservationId integer
+  ProtectedEvidence blob
+
+  indexes {
+    (WorkspaceId, AccountId, BatchId, Ordinal) [pk]
+    (WorkspaceId, AccountId, RepeatedObservationId) [name: 'IX_CaptureInputRow_WorkspaceId_AccountId_RepeatedObservationId']
+  }
+}
+
+Table MessageObservationRow {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Id integer [not null]
+  MessageId integer [not null]
+  BatchId integer [not null]
+  Ordinal integer [not null]
+  Disposition integer [not null]
+  StreamKind integer
+  StreamId integer
+  Pts integer
+  SourceIdentity blob [not null]
+  Deleted integer [not null]
+  Body text
+  SentAt integer
+  EditedAt integer
+  SenderKind integer
+  SenderId integer
+  SenderDisplay text
+  Outgoing integer
+  ReplyTo integer
+
+  indexes {
+    (WorkspaceId, AccountId, Id) [pk]
+    (WorkspaceId, AccountId, BatchId, Ordinal) [unique, name: 'IX_MessageObservationRow_WorkspaceId_AccountId_BatchId_Ordinal']
+    (WorkspaceId, AccountId, MessageId, Id) [name: 'IX_MessageObservationRow_WorkspaceId_AccountId_MessageId_Id']
+    (WorkspaceId, AccountId, MessageId, StreamKind, StreamId, Pts) [name: 'IX_MessageObservationRow_WorkspaceId_AccountId_MessageId_StreamKind_StreamId_Pts']
+  }
+}
+
+Table CurrentConversation {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  MessageId integer [not null]
+  PeerId integer [not null]
+  SourceId integer [not null]
+  ObservationId integer [not null]
+  SentAt integer
+
+  indexes {
+    (WorkspaceId, AccountId, MessageId) [pk]
+    (WorkspaceId, AccountId, ObservationId) [name: 'IX_CurrentConversation_WorkspaceId_AccountId_ObservationId']
+    (WorkspaceId, AccountId, PeerId, SentAt) [name: 'IX_CurrentConversation_WorkspaceId_AccountId_PeerId_SentAt']
+    (WorkspaceId, AccountId, PeerId, SourceId) [name: 'IX_CurrentConversation_WorkspaceId_AccountId_PeerId_SourceId']
+  }
+}
+
+Table MediaRevision {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  Id integer [not null]
+  ObservationId integer [not null]
+  Position integer [not null]
+  Kind integer [not null]
+  SourceId integer
+  Mime text
+  FileName text
+  Length integer
+  ProtectedLocator blob
+  ProtectedMetadata blob
+
+  indexes {
+    (WorkspaceId, AccountId, Id) [pk]
+    (WorkspaceId, AccountId, ObservationId, Position) [unique, name: 'IX_MediaRevision_WorkspaceId_AccountId_ObservationId_Position']
+  }
+}
+
+Table ObservationResolution {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  ObservationId integer [not null]
+  Id integer [not null]
+  Disposition integer [not null]
+  Evidence blob [not null]
+  At integer [not null]
+
+  indexes {
+    (WorkspaceId, AccountId, ObservationId, Id) [pk]
+  }
+}
+
+Table SearchDocument {
+  Id integer [pk, not null]
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  PeerId integer [not null]
+  MessageId integer [not null]
+  SourceId integer [not null]
+  ObservationId integer [not null]
+  Body text [not null]
+  Deleted integer [not null]
+  SentAt integer
+
+  indexes {
+    (WorkspaceId, AccountId, MessageId) [unique, name: 'IX_SearchDocument_WorkspaceId_AccountId_MessageId']
+    (WorkspaceId, AccountId, ObservationId) [name: 'IX_SearchDocument_WorkspaceId_AccountId_ObservationId']
+    (WorkspaceId, AccountId, PeerId, Id) [name: 'IX_SearchDocument_WorkspaceId_AccountId_PeerId_Id']
+  }
+}
+
+Table MediaAcquisition {
+  WorkspaceId integer [not null]
+  AccountId integer [not null]
+  MediaId integer [not null]
+  JobId integer [not null]
+  BlobId integer [not null]
+  Phase integer [not null]
+  Received integer [not null]
+  Checked integer [not null]
+  Digest blob [not null]
+  Reserved integer [not null]
+  Damaged integer [not null]
+  RefreshedLocator blob
+  Preview integer
+
+  indexes {
+    (WorkspaceId, AccountId, MediaId) [pk]
+    (WorkspaceId, AccountId, BlobId) [name: 'IX_MediaAcquisition_WorkspaceId_AccountId_BlobId']
+    (WorkspaceId, AccountId, JobId) [name: 'IX_MediaAcquisition_WorkspaceId_AccountId_JobId']
+  }
+}
+
+Table PeerNameIndex {
+  Name text
+  Note: 'SQLite FTS5 virtual table over Peer.Name with rowid from Peer.SearchId. Triggers synchronize this index.'
+}
+
+Table SearchDocumentIndex {
+  Body text
+  Note: 'SQLite FTS5 virtual table over SearchDocument.Body with rowid from SearchDocument.Id. Triggers synchronize this index.'
+}
+
+Ref FK_BrowserStream_Workspace_WorkspaceId: Workspace.Id - BrowserStream.WorkspaceId [delete: restrict]
+Ref FK_TelegramAccount_Workspace_WorkspaceId: TelegramAccount.WorkspaceId > Workspace.Id [delete: restrict]
+Ref FK_TelegramRegistration_Workspace_WorkspaceId: Workspace.Id - TelegramRegistration.WorkspaceId [delete: restrict]
+Ref FK_WorkspaceMembership_Workspace_WorkspaceId: WorkspaceMembership.WorkspaceId > Workspace.Id [delete: restrict]
+Ref FK_WorkspaceMembership_ApplicationUser_UserId: WorkspaceMembership.UserId > ApplicationUser.Id [delete: restrict]
+Ref FK_AccountControl_TelegramAccount_WorkspaceId_AccountId: TelegramAccount.(WorkspaceId, AccountId) - AccountControl.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_Blob_TelegramAccount_WorkspaceId_AccountId: Blob.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_BrowserNotification_Workspace_WorkspaceId: BrowserNotification.WorkspaceId > Workspace.Id [delete: restrict]
+Ref FK_BrowserNotification_TelegramAccount_WorkspaceId_AccountId: BrowserNotification.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_CaptureBatch_TelegramAccount_WorkspaceId_AccountId: CaptureBatch.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_CapturePolicy_TelegramAccount_WorkspaceId_AccountId: TelegramAccount.(WorkspaceId, AccountId) - CapturePolicy.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_CapturePolicyRevision_TelegramAccount_WorkspaceId_AccountId: CapturePolicyRevision.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_Peer_TelegramAccount_WorkspaceId_AccountId: Peer.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_SourceCheckpoint_TelegramAccount_WorkspaceId_AccountId: TelegramAccount.(WorkspaceId, AccountId) - SourceCheckpoint.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_TelegramSession_TelegramAccount_WorkspaceId_AccountId: TelegramAccount.(WorkspaceId, AccountId) - TelegramSession.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_SecurityAuditEvent_Workspace_WorkspaceId: SecurityAuditEvent.WorkspaceId > Workspace.Id [delete: restrict]
+Ref FK_SecurityAuditEvent_WorkspaceMembership_WorkspaceId_ActorId: SecurityAuditEvent.(WorkspaceId, ActorId) > WorkspaceMembership.(WorkspaceId, UserId) [delete: restrict]
+Ref FK_SecurityAuditEvent_TelegramAccount_WorkspaceId_AccountId: SecurityAuditEvent.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_TelegramAccountGrant_WorkspaceMembership_WorkspaceId_UserId: TelegramAccountGrant.(WorkspaceId, UserId) > WorkspaceMembership.(WorkspaceId, UserId) [delete: restrict]
+Ref FK_TelegramAccountGrant_TelegramAccount_WorkspaceId_AccountId: TelegramAccountGrant.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_VerifiedChunk_TelegramAccount_WorkspaceId_AccountId: VerifiedChunk.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_VerifiedChunk_Blob_WorkspaceId_AccountId_BlobId: VerifiedChunk.(WorkspaceId, AccountId, BlobId) > Blob.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_CoverageInterval_TelegramAccount_WorkspaceId_AccountId: CoverageInterval.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_CoverageInterval_CaptureBatch_WorkspaceId_AccountId_BatchId: CoverageInterval.(WorkspaceId, AccountId, BatchId) > CaptureBatch.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_CaptureSelection_TelegramAccount_WorkspaceId_AccountId: CaptureSelection.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_CaptureSelection_Peer_WorkspaceId_AccountId_PeerId: CaptureSelection.(WorkspaceId, AccountId, PeerId) > Peer.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_CaptureSelection_Peer_WorkspaceId_AccountId_InheritedFrom: CaptureSelection.(WorkspaceId, AccountId, InheritedFrom) > Peer.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_CaptureSelection_CapturePolicyRevision_WorkspaceId_AccountId_Revision: CaptureSelection.(WorkspaceId, AccountId, Revision) > CapturePolicyRevision.(WorkspaceId, AccountId, Revision) [delete: restrict]
+Ref FK_ChatMigration_TelegramAccount_WorkspaceId_AccountId: ChatMigration.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_ChatMigration_Peer_WorkspaceId_AccountId_SuccessorId: Peer.(WorkspaceId, AccountId, Id) - ChatMigration.(WorkspaceId, AccountId, SuccessorId) [delete: restrict]
+Ref FK_ChatMigration_Peer_WorkspaceId_AccountId_PredecessorId: Peer.(WorkspaceId, AccountId, Id) - ChatMigration.(WorkspaceId, AccountId, PredecessorId) [delete: restrict]
+Ref FK_Message_TelegramAccount_WorkspaceId_AccountId: Message.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_Message_Peer_WorkspaceId_AccountId_PeerId: Message.(WorkspaceId, AccountId, PeerId) > Peer.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_ReaderSettings_Workspace_WorkspaceId: ReaderSettings.WorkspaceId > Workspace.Id [delete: restrict]
+Ref FK_ReaderSettings_WorkspaceMembership_WorkspaceId_UserId: WorkspaceMembership.(WorkspaceId, UserId) - ReaderSettings.(WorkspaceId, UserId) [delete: restrict]
+Ref FK_ReaderSettings_TelegramAccount_WorkspaceId_AccountId: ReaderSettings.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_ReaderSettings_Peer_WorkspaceId_AccountId_PeerId: ReaderSettings.(WorkspaceId, AccountId, PeerId) > Peer.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_ArchiveJob_MediaRevision_WorkspaceId_AccountId_MediaId: ArchiveJob.(WorkspaceId, AccountId, MediaId) > MediaRevision.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_ArchiveJob_TelegramAccount_WorkspaceId_AccountId: ArchiveJob.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_ArchiveJob_Peer_WorkspaceId_AccountId_PeerId: ArchiveJob.(WorkspaceId, AccountId, PeerId) > Peer.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_BackfillCursor_TelegramAccount_WorkspaceId_AccountId: BackfillCursor.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_BackfillCursor_ArchiveJob_WorkspaceId_AccountId_JobId: ArchiveJob.(WorkspaceId, AccountId, Id) - BackfillCursor.(WorkspaceId, AccountId, JobId) [delete: restrict]
+Ref FK_JobAttempt_TelegramAccount_WorkspaceId_AccountId: JobAttempt.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_JobAttempt_ArchiveJob_WorkspaceId_AccountId_JobId: JobAttempt.(WorkspaceId, AccountId, JobId) > ArchiveJob.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_CaptureInputRow_MessageObservationRow_WorkspaceId_AccountId_RepeatedObservationId: CaptureInputRow.(WorkspaceId, AccountId, RepeatedObservationId) > MessageObservationRow.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_CaptureInputRow_TelegramAccount_WorkspaceId_AccountId: CaptureInputRow.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_CaptureInputRow_CaptureBatch_WorkspaceId_AccountId_BatchId: CaptureInputRow.(WorkspaceId, AccountId, BatchId) > CaptureBatch.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_MessageObservationRow_TelegramAccount_WorkspaceId_AccountId: MessageObservationRow.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_MessageObservationRow_Message_WorkspaceId_AccountId_MessageId: MessageObservationRow.(WorkspaceId, AccountId, MessageId) > Message.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_MessageObservationRow_CaptureInputRow_WorkspaceId_AccountId_BatchId_Ordinal: CaptureInputRow.(WorkspaceId, AccountId, BatchId, Ordinal) - MessageObservationRow.(WorkspaceId, AccountId, BatchId, Ordinal) [delete: restrict]
+Ref FK_MessageObservationRow_CaptureBatch_WorkspaceId_AccountId_BatchId: MessageObservationRow.(WorkspaceId, AccountId, BatchId) > CaptureBatch.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_CurrentConversation_TelegramAccount_WorkspaceId_AccountId: CurrentConversation.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_CurrentConversation_Peer_WorkspaceId_AccountId_PeerId: CurrentConversation.(WorkspaceId, AccountId, PeerId) > Peer.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_CurrentConversation_Message_WorkspaceId_AccountId_MessageId: Message.(WorkspaceId, AccountId, Id) - CurrentConversation.(WorkspaceId, AccountId, MessageId) [delete: restrict]
+Ref FK_CurrentConversation_MessageObservationRow_WorkspaceId_AccountId_ObservationId: CurrentConversation.(WorkspaceId, AccountId, ObservationId) > MessageObservationRow.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_MediaRevision_TelegramAccount_WorkspaceId_AccountId: MediaRevision.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_MediaRevision_MessageObservationRow_WorkspaceId_AccountId_ObservationId: MediaRevision.(WorkspaceId, AccountId, ObservationId) > MessageObservationRow.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_ObservationResolution_TelegramAccount_WorkspaceId_AccountId: ObservationResolution.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_ObservationResolution_MessageObservationRow_WorkspaceId_AccountId_ObservationId: ObservationResolution.(WorkspaceId, AccountId, ObservationId) > MessageObservationRow.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_SearchDocument_TelegramAccount_WorkspaceId_AccountId: SearchDocument.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_SearchDocument_Peer_WorkspaceId_AccountId_PeerId: SearchDocument.(WorkspaceId, AccountId, PeerId) > Peer.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_SearchDocument_Message_WorkspaceId_AccountId_MessageId: Message.(WorkspaceId, AccountId, Id) - SearchDocument.(WorkspaceId, AccountId, MessageId) [delete: restrict]
+Ref FK_SearchDocument_MessageObservationRow_WorkspaceId_AccountId_ObservationId: SearchDocument.(WorkspaceId, AccountId, ObservationId) > MessageObservationRow.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_MediaAcquisition_TelegramAccount_WorkspaceId_AccountId: MediaAcquisition.(WorkspaceId, AccountId) > TelegramAccount.(WorkspaceId, AccountId) [delete: restrict]
+Ref FK_MediaAcquisition_MediaRevision_WorkspaceId_AccountId_MediaId: MediaRevision.(WorkspaceId, AccountId, Id) - MediaAcquisition.(WorkspaceId, AccountId, MediaId) [delete: restrict]
+Ref FK_MediaAcquisition_Blob_WorkspaceId_AccountId_BlobId: MediaAcquisition.(WorkspaceId, AccountId, BlobId) > Blob.(WorkspaceId, AccountId, Id) [delete: restrict]
+Ref FK_MediaAcquisition_ArchiveJob_WorkspaceId_AccountId_JobId: MediaAcquisition.(WorkspaceId, AccountId, JobId) > ArchiveJob.(WorkspaceId, AccountId, Id) [delete: restrict]
