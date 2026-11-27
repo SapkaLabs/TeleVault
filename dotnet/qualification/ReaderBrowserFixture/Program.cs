@@ -15,6 +15,10 @@ internal static partial class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args is ["media-agent", .. var report])
+            return await RunMediaAgentAsync(report);
+        if (args is ["service-contract"])
+            return await RunServiceContractAsync();
         if (args is ["benchmark", ..])
             return await RunBenchmarkAsync(args[1..]);
 
@@ -43,7 +47,8 @@ internal static partial class Program
                     if (preview)
                         SeedOwnMessagePreview(mounted.Metadata);
                     return new TelegramAccounts(mounted.Metadata, (owner, _) => new SyntheticSource(owner.Account.AccountId),
-                        media: new ArchiveMediaDownloader(mounted.Metadata, mounted.BinaryStore));
+                        media: new ArchiveMediaDownloader(mounted.Metadata, mounted.BinaryStore,
+                            downloadService: provider.GetRequiredService<DownloadService>()));
                 });
                 profile.RegisterBrowser(services, assets);
             });

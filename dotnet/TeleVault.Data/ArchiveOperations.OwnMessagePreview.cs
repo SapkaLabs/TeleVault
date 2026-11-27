@@ -11,7 +11,7 @@ internal sealed partial class ArchiveOperations
         {
             var id = new PeerId(chat);
             var peer = db.InAccount<Peer>(scope).SingleOrDefault(row => row.Id == id) ?? throw MissingTarget();
-            return new OwnMessagePreviewTarget(chat, peer.Name, new(peer.Kind, peer.SourceId.Value), peer.TelegramBroadcast == true);
+            return new OwnMessagePreviewTarget(chat, peer.Name, new(peer.Kind, peer.SourceId.Value));
         });
     }
 

@@ -41,7 +41,7 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             if (entry.State is EntityState.Modified or EntityState.Deleted &&
                 entry.Entity is MessageObservationRow or ObservationResolution or MediaRevision or SecurityAuditEvent or
                     ArchivedPollSnapshot or ArchivedReactionSnapshot or ArchivedTranscript or ArchivedPin or ArchivedForumTopic or
-                    ArchivedPeerProfile or ArchivedPeerPhoto)
+                    ArchivedPeerProfile or ArchivedPeerPhoto or GroupProfileChange)
                 throw new InvalidOperationException("Captured history and audit evidence are append-only.");
 
         return base.SaveChanges(acceptAllChangesOnSuccess);
@@ -202,6 +202,13 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<ArchivedForumTopic>().HasOne<CaptureBatch>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BatchId });
         Scoped<ArchivedPeerProfile>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.Id });
         model.Entity<ArchivedPeerProfile>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        Scoped<GroupProfile>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.GroupId, row.UserId });
+        model.Entity<GroupProfile>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.GroupId });
+        Scoped<GroupRosterState>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.GroupId });
+        model.Entity<GroupRosterState>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.GroupId });
+        Scoped<GroupProfileChange>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.GroupId, row.UserId, row.Id });
+        model.Entity<GroupProfileChange>().HasOne<GroupProfile>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.GroupId, row.UserId });
         Scoped<ArchivedPeerPhoto>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.Id });
         model.Entity<ArchivedPeerPhoto>().HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
         model.Entity<ArchivedPeerPhoto>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PeerId, row.SourcePhoto, row.Id });
@@ -246,6 +253,9 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<ArchivedTranscript>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.MediaId, row.Delivery }).IsUnique();
         model.Entity<ArchivedTranscript>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Id });
         model.Entity<ArchivedTranscript>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.ObservedAt, row.Id }).HasFilter("State = 1");
+        Scoped<ArchivedCompressedCopy>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
+        model.Entity<ArchivedCompressedCopy>().HasOne<MediaRevision>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
         Scoped<Blob>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
         model.Entity<Blob>().HasIndex(row => row.StorageKey).IsUnique();
         Scoped<MediaAcquisition>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });

@@ -5,6 +5,9 @@ namespace TeleVault.Data;
 internal interface IArchiveDatabase : IDisposable
 {
     T Read<T>(Func<ArchiveDbContext, T> operation);
+    long CommitRevision { get; }
+    long DownloadCommitRevision { get; }
+    T ReadViewer<T>(Func<ArchiveDbContext, T> operation, CancellationToken cancellation);
     T ReadSnapshot<T>(Func<ArchiveDbContext, T> operation);
     T Write<T>(Func<ArchiveDbContext, T> operation, Action<T>? committed = null);
     SqliteRuntime ReadRuntime();

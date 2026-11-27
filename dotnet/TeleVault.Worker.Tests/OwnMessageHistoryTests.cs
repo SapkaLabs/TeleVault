@@ -134,11 +134,86 @@ public sealed class OwnMessageHistoryTests
         };
         var interrupted = await TelegramOwnMessageHistory.ReadAsync(Group, Self, window, false, before => before == 0
             ? Task.FromResult<Messages_MessagesBase>(new Messages_Messages { messages = [item] })
-            : throw new TelegramCaptureUnavailableException(Start.AddSeconds(15), floodWait: true), TestCancellation);
+            : throw new TelegramCaptureUnavailableException(Start.AddSeconds(15)), TestCancellation);
         var read = (OwnMessageSourcePreview.Read)interrupted;
         Assert.AreEqual(OwnMessageCoverage.Interrupted, read.Coverage);
-        Assert.AreEqual(OwnMessagePreviewProblem.TryAgainLater, read.Problem);
+        Assert.AreEqual(OwnMessagePreviewProblem.TelegramRefused, read.Problem);
         Assert.HasCount(1, read.Candidates);
+    }
+
+    [TestMethod]
+    public async Task OwnMessageCountKeepsItsPlaceDuringFloodWaitAndCompletesSparseHistory()
+    {
+        var window = OwnMessageWindow.Resolve(new OwnMessagePreviewSelection.All(), new PreviewClock(Start));
+        var clock = new AdvancingPreviewClock(Start);
+        var retryAt = Start.AddSeconds(60);
+        List<int> cursors = [];
+        List<OwnMessageDiscoveryProgress> progress = [];
+        var result = await TelegramOwnMessageHistory.ReadAsync(Group, Self, window, false, cursor =>
+        {
+            cursors.Add(cursor);
+            if (cursors.Count == 18)
+                throw new TelegramCaptureUnavailableException(retryAt, floodWait: true);
+            int id = cursor == 0 ? 105 : cursor - 1;
+            return Task.FromResult<Messages_MessagesBase>(new Messages_ChannelMessages
+            {
+                messages = id == 0 ? [] : [new Message
+                {
+                    id = id, date = Start.AddSeconds(-1).UtcDateTime, message = "Synthetic history",
+                    peer_id = new PeerChannel { channel_id = Group.Id },
+                    from_id = new PeerUser { user_id = id is 105 or 1 ? Self : Self + 1 },
+                }],
+            });
+        }, TestCancellation, progress.Add, clock: clock);
+
+        var read = Assert.IsInstanceOfType<OwnMessageSourcePreview.Read>(result);
+        Assert.AreEqual(OwnMessageCoverage.AccessibleHistory, read.Coverage);
+        Assert.AreEqual(retryAt, clock.GetUtcNow());
+        Assert.AreEqual(cursors[17], cursors[18]);
+        Assert.HasCount(107, cursors);
+        Assert.AreEqual(new OwnMessageDiscoveryProgress(17, 1, retryAt), progress.Single(sample => sample.RetryAt.HasValue));
+        CollectionAssert.AreEqual(new[] { 105, 1 }, read.Candidates.Select(item => item.Id).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task OwnMessageCountReturnsTheServerDeadlineForFloodWaitOverSixtySeconds(bool afterPage)
+    {
+        var clock = new PreviewClock(Start);
+        var window = OwnMessageWindow.Resolve(new OwnMessagePreviewSelection.All(), clock);
+        var retryAt = Start.AddSeconds(61);
+        var attempts = 0;
+        var result = await TelegramOwnMessageHistory.ReadAsync(Group, Self, window, false, cursor =>
+        {
+            attempts++;
+            if (!afterPage || cursor != 0)
+                throw new TelegramCaptureUnavailableException(retryAt, floodWait: true);
+            return Task.FromResult<Messages_MessagesBase>(new Messages_ChannelMessages
+            {
+                messages = [new Message
+                {
+                    id = 7, date = Start.AddSeconds(-1).UtcDateTime, message = "Synthetic history",
+                    peer_id = new PeerChannel { channel_id = Group.Id },
+                    from_id = new PeerUser { user_id = Self },
+                }],
+            });
+        }, TestCancellation, clock: clock);
+
+        Assert.AreEqual(retryAt, result.RetryAt);
+        Assert.AreEqual(afterPage ? 2 : 1, attempts);
+        if (afterPage)
+        {
+            var partial = Assert.IsInstanceOfType<OwnMessageSourcePreview.Read>(result);
+            Assert.AreEqual(OwnMessageCoverage.Interrupted, partial.Coverage);
+            Assert.AreEqual(OwnMessagePreviewProblem.TryAgainLater, partial.Problem);
+            Assert.HasCount(1, partial.Candidates);
+        }
+        else
+        {
+            Assert.AreEqual(OwnMessagePreviewProblem.TryAgainLater,
+                Assert.IsInstanceOfType<OwnMessageSourcePreview.Unavailable>(result).Problem);
+        }
     }
 
     [TestMethod]
@@ -159,6 +234,18 @@ public sealed class OwnMessageHistoryTests
             new OwnMessagePreviewSelection.ThroughNow("2025-05-01T11:00:00"), clock));
         Assert.ThrowsExactly<ArgumentException>(() => OwnMessageWindow.Resolve(
             new OwnMessagePreviewSelection.Range("2025-05-01T11:00:00Z", "2025-05-01T10:00:00Z"), clock));
+    }
+
+    private sealed class AdvancingPreviewClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            System.CreateTimer(value =>
+            {
+                now += dueTime;
+                callback(value);
+            }, state, TimeSpan.Zero, period);
     }
 
     private sealed class PreviewClock(DateTimeOffset now) : TimeProvider

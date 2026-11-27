@@ -14,6 +14,48 @@ namespace TeleVault.Worker.Tests;
 public sealed class SqliteArchiveMetadataTests
 {
     [TestMethod]
+    public async Task ViewerSnapshotsAreBoundedCancelableAndIndependentOfTheArchiveWriter()
+    {
+        using var temporary = new TemporaryArchive();
+        using var database = SqliteArchiveDatabase.Mount(temporary.Root, temporary.Identity, create: true);
+        using var release = new ManualResetEventSlim();
+        using var entered = new CountdownEvent(4);
+        using var canceled = new CancellationTokenSource();
+        var slowReads = Enumerable.Range(0, 4).Select(index => Task.Factory.StartNew(() => database.ReadViewer(db =>
+        {
+            var state = db.Set<ArchiveStore>().Single().LastId;
+            entered.Signal();
+            Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+            return index == 0 ? db.Database.SqlQueryRaw<long>("""
+                WITH RECURSIVE count(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM count WHERE n<1000000000)
+                SELECT SUM(n) AS Value FROM count
+                """).AsEnumerable().Single() : db.Set<ArchiveStore>().Single().LastId - state;
+        }, index == 0 ? canceled.Token : CancellationToken.None), CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+
+        try
+        {
+            Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10)));
+            Assert.ThrowsExactly<ArchiveQueryBusyException>(() => database.ReadViewer(_ => 0, CancellationToken.None));
+            var wrote = await Task.Run(() => database.Write(db => db.AllocateId())).WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.IsTrue(wrote > 0);
+            Assert.AreEqual(wrote, database.Read(db => db.Set<ArchiveStore>().Single().LastId));
+            release.Set();
+            canceled.CancelAfter(TimeSpan.FromMilliseconds(40));
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () =>
+                await slowReads[0].WaitAsync(TimeSpan.FromSeconds(3)));
+            CollectionAssert.AreEqual(new long[] { 0, 0, 0 }, await Task.WhenAll(slowReads.Skip(1)));
+            Assert.AreEqual(wrote, database.ReadViewer(db => db.Set<ArchiveStore>().Single().LastId, CancellationToken.None));
+        }
+        finally
+        {
+            release.Set();
+            await canceled.CancelAsync();
+            try { await Task.WhenAll(slowReads); } catch (OperationCanceledException) { }
+        }
+    }
+
+    [TestMethod]
     public void FreshArchiveIsCompatibleWithTheDeclaredRuntime()
     {
         using var temporary = new TemporaryArchive();

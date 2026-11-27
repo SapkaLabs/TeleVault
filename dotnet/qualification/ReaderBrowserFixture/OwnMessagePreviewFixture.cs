@@ -7,6 +7,9 @@ namespace TeleVault.ReaderBrowserFixture;
 internal static partial class Program
 {
     private static readonly TelegramPeer CleanupSupergroup = new(TelegramPeerKind.Channel, 558);
+    private static readonly TelegramPeer CleanupChannel = new(TelegramPeerKind.Channel, 559);
+    private static readonly TelegramPeer CleanupDirectChat = new(TelegramPeerKind.User, 560);
+    private static readonly TelegramPeer CleanupUnbackedChat = new(TelegramPeerKind.Group, 561);
 
     private sealed class PreviewClock : TimeProvider
     {
@@ -33,18 +36,25 @@ internal static partial class Program
         var authority = archive.ReadTelegramLivePlan(connected.Scope)!.Authority;
         var formerGroup = new TelegramPeer(TelegramPeerKind.Group, 557);
         if (!archive.TryPublishTelegramDiscovery(authority,
-            [new(peer, "Sketchbook"), new(formerGroup, "Former group"), new(CleanupSupergroup, "Cleanup supergroup", Broadcast: false)]))
+            [new(peer, "Sketchbook"), new(formerGroup, "Former group"), new(CleanupSupergroup, "Cleanup supergroup", Broadcast: false),
+             new(CleanupChannel, "Cleanup channel", Broadcast: true), new(CleanupDirectChat, "Cleanup direct chat"), new(CleanupUnbackedChat, "Unbacked cleanup group")]))
             throw new InvalidOperationException("Could not seed the synthetic group.");
         var selection = archive.ReadTelegramCatalog(account.Scope, 0, "").Chats
+            .Where(chat => chat.Peer != CleanupUnbackedChat)
             .Select(chat => new TelegramSelectionEdit(chat.Id, true)).ToArray();
         if (archive.TrySetTelegramSelection(account.Scope, 0, selection) is null)
             throw new InvalidOperationException("Could not select the synthetic group.");
 
         authority = archive.ReadTelegramLivePlan(account.Scope)!.Authority;
         var message = new MessageObservation(peer, 17, new(0, 11), [11],
-            new PresentMessage("Retained fixture message", [], SentAt: 259200));
+            new PresentMessage("Retained fixture message", [], SentAt: 259200, Sender: new(TelegramPeerKind.User, 730)),
+            new CapturedGroupProfile("Synthetic group author", "fixture_author"));
         var supergroupMessage = message with { Peer = CleanupSupergroup, Transition = new(558, 11) };
-        if (archive.CommitLive(new(authority, 0, Guid.NewGuid(), null, [message, supergroupMessage])) != CaptureCommit.Committed)
+        var channelMessage = message with { Peer = CleanupChannel, Transition = new(559, 11), SenderProfile = null };
+        var directMessage = message with { Peer = CleanupDirectChat, SenderProfile = null };
+        var roster = new GroupRosterObservation(peer, GroupRosterCoverage.Partial,
+            [new GroupRosterMember(731, new("Synthetic roster member", null))]);
+        if (archive.CommitLive(new(authority, 0, Guid.NewGuid(), null, [message, supergroupMessage, channelMessage, directMessage, roster])) != CaptureCommit.Committed)
             throw new InvalidOperationException("Could not prepare the preview fixture.");
     }
 
@@ -52,22 +62,29 @@ internal static partial class Program
     {
         private readonly HashSet<(TelegramPeer Peer, int Id)> _cleanupRemoved = [];
 
+        private static bool CanCleanUp(TelegramPeer peer) =>
+            peer == Group || peer == CleanupSupergroup || peer == CleanupChannel || peer == CleanupDirectChat ||
+            peer == CleanupUnbackedChat;
+
         public async Task<OwnMessageSourcePreview> PreviewOwnMessagesAsync(TelegramPeer peer, long user, OwnMessageWindow window,
             ImmutableArray<byte> protectedPeers, CancellationToken cancellation, Action<OwnMessageDiscoveryProgress>? report)
         {
-            if (peer != Group && peer != CleanupSupergroup || user != 700 + account)
+            if (!CanCleanUp(peer) || user != 700 + account)
                 return new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.MembershipUnconfirmed);
+
+            if (window.From == 259202)
+                return new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.TryAgainLater, DateTimeOffset.UtcNow.AddMinutes(2));
 
             OwnMessageCandidate[] fixture =
             [
-                new(18, 259201, "Uncaptured fixture message", false, [12], []),
-                new(17, 259200, "Retained fixture message", false, [11], []),
+                new(18, 259201, [12], []),
+                new(17, 259200, [11], []),
             ];
             var matches = fixture.Where(item => !_cleanupRemoved.Contains((peer, item.Id)) &&
                 item.SentAt >= (window.From ?? long.MinValue) && item.SentAt < window.Before).ToArray();
             if (report is not null)
             {
-                report(new(3, 0));
+                report(new(3, 0, DateTimeOffset.UtcNow.AddSeconds(1)));
                 await Task.Delay(TimeSpan.FromMilliseconds(750), cancellation);
                 report(new(7, matches.Length));
             }
@@ -77,14 +94,14 @@ internal static partial class Program
 
         public Task<OwnMessageBatchRead> InspectOwnMessagesAsync(TelegramPeer peer, long user, OwnMessageWindow window,
             IReadOnlyList<int> ids, ImmutableArray<byte> protectedPeers, CancellationToken cancellation) =>
-            Task.FromResult(new OwnMessageBatchRead((peer == Group || peer == CleanupSupergroup) && user == 700 + account,
+            Task.FromResult(new OwnMessageBatchRead(CanCleanUp(peer) && user == 700 + account,
                 ids.ToDictionary(id => id, id => _cleanupRemoved.Contains((peer, id)) ? OwnMessagePresence.Absent
                     : id is 17 or 18 ? OwnMessagePresence.Eligible : OwnMessagePresence.OtherMessage)));
 
         public async Task<OwnMessageBatchSend> RemoveOwnMessagesAsync(TelegramPeer peer, IReadOnlyList<int> ids,
             ImmutableArray<byte> protectedPeers, CancellationToken cancellation)
         {
-            if (peer != Group && peer != CleanupSupergroup || ids.Any(id => id is not (17 or 18)))
+            if (!CanCleanUp(peer) || ids.Any(id => id is not (17 or 18)))
                 throw new InvalidDataException("Out-of-scope fixture removal was attempted.");
             await Task.Delay(650, cancellation);
             foreach (int id in ids)

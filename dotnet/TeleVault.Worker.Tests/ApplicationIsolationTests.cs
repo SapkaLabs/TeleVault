@@ -2347,7 +2347,10 @@ public sealed partial class ApplicationIsolationTests
     {
         using var fixture = new ArchiveFixture();
         var original = fixture.CaptureOfflineExportFixture();
-        var reader = fixture.ReaderWithStorage(original.Store);
+        var clock = new ArchiveFixture.FixedClock(fixture.DashboardTime);
+        using var downloads = new DownloadService(fixture.Metadata, clock, new RecentMediaDownloads(clock));
+        downloads.Refresh();
+        var reader = new ReaderOperations(fixture.Metadata, original.Store, "1.0.0", fixture.Root, clock, downloadService: downloads);
         var scope = fixture.First.Scope;
         var owner = PrincipalFixture.Local(WorkspaceA);
         var accountReader = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime),
@@ -2370,8 +2373,8 @@ public sealed partial class ApplicationIsolationTests
         var account = dashboard.Accounts.Single();
         Assert.AreEqual(fixture.DashboardTime, account.LastStatisticsAt);
         Assert.AreEqual(ReaderProvenance.Live, account.LastCaptureKind);
-        Assert.AreEqual(new DashboardMediaWork(0, 0, 1, 0, 0, Activity: new DashboardMediaActivity(DashboardMediaPhase.Idle)),
-            account.Media);
+        Assert.AreEqual(new DashboardMediaWork(0, 0, 1, 0, 0, Activity: new DashboardMediaActivity(DashboardMediaPhase.Idle),
+            SampledAt: fixture.DashboardTime), account.Media);
         Assert.IsFalse(dashboard.TranscriptConnectorReady);
     }
 

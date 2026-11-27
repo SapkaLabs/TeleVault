@@ -14,9 +14,6 @@ internal sealed class OwnMessagePreviewOperations(IArchiveMetadata archive, IBin
     {
         var target = AccessAdmission.InAccount(grant, scope, () => archive.ReadOwnMessagePreviewTarget(scope, chat), WorkspaceRole.Owner);
         var window = OwnMessageWindow.Resolve(selection, clock);
-        if (target.Peer.Kind is TelegramPeerKind.User || target.Broadcast)
-            return new OwnMessagePreviewResponse.Unavailable(OwnMessagePreviewProblem.UnsupportedGroup);
-
         var run = cleanup ? accounts.BeginCleanup(grant, scope, target, window) : null;
         bool awaitingConfirmation = false;
         try
@@ -38,7 +35,7 @@ internal sealed class OwnMessagePreviewOperations(IArchiveMetadata archive, IBin
         Action<OwnMessageDiscoveryProgress>? report)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        budget.CancelAfter(TimeSpan.FromSeconds(45));
+        budget.CancelAfter(TimeSpan.FromMinutes(8));
         var pending = accounts.PreviewOwnMessagesAsync(grant, scope, target, window, budget.Token, report);
         OwnMessageSourcePreview source;
         try { source = await pending.WaitAsync(budget.Token); }
@@ -49,22 +46,38 @@ internal sealed class OwnMessagePreviewOperations(IArchiveMetadata archive, IBin
         return AccessAdmission.InAccount(grant, scope, () =>
         {
             if (source is OwnMessageSourcePreview.Unavailable unavailable)
-                return new OwnMessagePreviewResponse.Unavailable(unavailable.Problem);
+                return new OwnMessagePreviewResponse.Unavailable(unavailable.Problem, unavailable.RetryAt);
 
             var read = (OwnMessageSourcePreview.Read)source;
             var account = archive.ReadTelegramAccount(scope) ?? throw new KeyNotFoundException();
-            var backups = archive.ReadOwnMessageBackups(scope, target.Chat, read.Candidates);
-            var items = read.Candidates.Select(candidate =>
+            Guid? cleanup = null;
+            OwnMessageBackupCounts? backups = null;
+            if (run is not null && read.Candidates.Count > 0 && read.Problem is null)
             {
-                cancellation.ThrowIfCancellationRequested();
-                return new OwnMessagePreviewItem(candidate.Id, candidate.SentAt, candidate.Text, candidate.HasAttachments,
-                    BackupStatus(candidate, backups.GetValueOrDefault(candidate.Id) ?? []));
-            }).ToArray();
-            Guid? cleanup = run is not null && items.Length > 0 && read.Problem is null
-                ? accounts.CompleteDiscovery(scope, run, items) : null;
+                backups = CountBackups(scope, target.Chat, read.Candidates, cancellation);
+                cleanup = accounts.CompleteDiscovery(scope, run, read.Candidates, backups.Missing + backups.Incomplete > 0);
+            }
             return (OwnMessagePreviewResponse)new OwnMessagePreviewResponse.Read(new(scope.AccountId, account.Name),
-                new(target.Chat, target.Name), window, read.Coverage, read.Problem, items, cleanup);
+                new(target.Chat, target.Name), window, read.Coverage, read.Problem, read.Candidates.Count, backups, cleanup, read.RetryAt);
         }, WorkspaceRole.Owner);
+    }
+
+    private OwnMessageBackupCounts CountBackups(AccountArchive scope, long chat,
+        IReadOnlyList<OwnMessageCandidate> candidates, CancellationToken cancellation)
+    {
+        var backups = archive.ReadOwnMessageBackups(scope, chat, candidates);
+        int missing = 0;
+        int incomplete = 0;
+        foreach (var candidate in candidates)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var status = BackupStatus(candidate, backups.GetValueOrDefault(candidate.Id) ?? []);
+            if (status == OwnMessageBackupStatus.Missing)
+                missing++;
+            if (status == OwnMessageBackupStatus.Incomplete)
+                incomplete++;
+        }
+        return new(missing, incomplete);
     }
 
     private OwnMessageBackupStatus BackupStatus(OwnMessageCandidate candidate, IReadOnlyList<OwnMessageBackup> backups) =>

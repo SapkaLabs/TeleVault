@@ -306,6 +306,14 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .peer-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .peer-avatar[data-large="true"] { width: min(14rem, 100%); height: auto; aspect-ratio: 1; border-radius: .6rem; }
 .peer-info-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; }
+.group-profile-table { overflow-x: auto; margin-bottom: .5rem; }
+.group-profile-table table { border-collapse: collapse; width: 100%; }
+.group-profile-table th, .group-profile-table td { border-bottom: 1px solid var(--line); padding: .55rem .4rem; text-align: left; vertical-align: top; }
+.group-profile-table th { color: var(--muted); font-weight: 600; }
+.group-profile-bio { margin: .4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.group-profile-history { list-style: none; padding: 0; }
+.group-profile-history li { border-bottom: 1px solid var(--line); padding: .55rem 0; }
+.group-profile-history p { margin: .2rem 0; }
 .photo-history-figure { margin: 0 0 .75rem; display: grid; justify-items: center; gap: .55rem; text-align: center; }
 .message-information { display: grid; gap: .65rem; }
 .message-information-files { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
@@ -595,11 +603,6 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .own-message-preview-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .6rem; }
 .own-message-preview-results { margin-top: 1rem; }
 .own-message-preview-results > p { margin-block: .4rem; }
-.own-message-preview-results ul { list-style: none; padding: 0; }
-.own-message-preview-results li { border-top: 1px solid var(--line); padding-block: .6rem; overflow-wrap: anywhere; }
-.own-message-preview-results li div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem;
-  font-variant-numeric: tabular-nums; }
-.own-message-preview-results li p { margin-block: .25rem; white-space: pre-wrap; }
 .chat-export-dialog > p { margin-block: .5rem; }
 .chat-export-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
 .chat-export-download { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }

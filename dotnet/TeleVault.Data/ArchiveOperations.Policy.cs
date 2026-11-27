@@ -6,6 +6,13 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
+    public LiveCaptureAuthority? ReadTelegramDiscoveryAuthority(AccountArchive scope) => _database.Read(db =>
+    {
+        var control = db.InAccount<AccountControl>(scope).SingleOrDefault(row => row.SourceEnabled);
+        return control is null ? null : new LiveCaptureAuthority(scope, control.Generation.Value, control.PolicyRevision.Value,
+            control.Revision.Value);
+    });
+
     public TelegramCatalogPage ReadTelegramCatalog(AccountArchive scope, long after, string search)
     {
         if (after < 0 || Encoding.UTF8.GetByteCount(search) > 256)
@@ -96,7 +103,7 @@ internal sealed partial class ArchiveOperations
         var scope = authority.Scope;
         return _database.Write(db =>
         {
-            if (!HasAuthority(db, authority))
+            if (!HasAuthority(db, authority, allowPaused: true))
                 return false;
             var sourceIds = chats.Select(chat => new SourcePeerId(chat.Peer.Id)).Distinct().ToArray();
             var known = db.InAccount<Peer>(scope).Where(row => sourceIds.Contains(row.SourceId))

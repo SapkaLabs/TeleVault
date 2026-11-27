@@ -3,10 +3,12 @@ using TeleVault.Platform.Windows;
 using System.Collections.Immutable;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Runtime.Versioning;
 using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Worker.Storage;
+using TeleVault.Worker.Browser;
 using TeleVault.Worker.Telegram;
 using TL;
 
@@ -16,6 +18,147 @@ namespace TeleVault.Worker.Tests;
 [SupportedOSPlatform("windows")]
 public sealed class ArchiveMediaTransferTests
 {
+    [TestMethod]
+    public async Task UnavailableOriginalDoesNotBlockBackfillOrDownloadsForANewlySelectedChat()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive.Metadata;
+        var store = fixture.Archive.BinaryStore;
+        var existing = archive.TryClaimTelegramHistory(fixture.Authority)!;
+        Assert.IsTrue(archive.TryCommitTelegramHistory(existing, new(existing.Request, 0, 0, [])));
+        fixture.Enqueue(512);
+
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 112);
+        Assert.IsTrue(archive.TryPublishTelegramDiscovery(fixture.Authority, [new(peer, "New synthetic chat")]));
+        var catalog = archive.ReadTelegramCatalog(fixture.Authority.Scope, 0, "New synthetic chat");
+        var chat = catalog.Chats.Single();
+        Assert.IsNotNull(archive.TrySetTelegramSelection(fixture.Authority.Scope, catalog.Revisions.Desired, [new(chat.Id, true)]));
+        var authority = fixture.Authority;
+        var runtime = AccessAdmission.ResolveRuntime(authority);
+        var reader = PrincipalFixture.Local(authority.Scope.WorkspaceId);
+        var source = new BlockingOriginalClient((request, _) => request.SourceId == 777
+            ? Task.FromException<TelegramOriginalChunk>(new TelegramOriginalUnavailableException())
+            : Task.FromResult(new TelegramOriginalChunk(new byte[512], true, [1])));
+        var downloader = new ArchiveMediaDownloader(archive, store);
+        Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source));
+
+        var history = archive.TryClaimTelegramHistory(authority)!;
+        Assert.AreEqual(peer, history.Request.Peer);
+        var file = new CapturedMedia(CapturedMediaKind.Document, 801, "application/octet-stream", "synthetic.bin", 512, [1]);
+        var message = new MessageObservation(peer, 9, null, [2], new PresentMessage("Newly selected chat", [file]));
+        Assert.IsTrue(archive.TryCommitTelegramHistory(history, new(history.Request, 9, 9, [message])));
+        var final = archive.TryClaimTelegramHistory(authority)!;
+        Assert.IsTrue(archive.TryCommitTelegramHistory(final, new(final.Request, 0, 9, [])));
+        for (int turn = 0; turn < 4; turn++)
+            Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source));
+        Assert.IsFalse(await downloader.DownloadAsync(runtime, authority, source));
+
+        var jobs = archive.ReadArchiveJobs(1, null, 0).Where(job => job.Kind == ArchiveJobKind.Media).ToArray();
+        Assert.HasCount(2, jobs);
+        Assert.HasCount(1, jobs.Where(job => job.Status == ArchiveJobStatus.Complete).ToArray());
+        Assert.AreEqual(ArchiveJobCondition.HistoricalBytes, jobs.Single(job => job.Status == ArchiveJobStatus.SourceUnavailable).Condition);
+        CollectionAssert.AreEqual(new long[] { 777, 801 }, source.Requests.ToArray());
+        var detail = new ReaderOperations(archive, store, "synthetic", "").MessageInformation(reader, authority.Scope, new(chat.Id, 9));
+        Assert.AreEqual(ReaderMediaAvailability.Available, detail.Media.Single().State);
+    }
+
+    [TestMethod]
+    public async Task ProcessingRetainsOneSearchableTranscriptAndAVerifiedCopyWhileLiveCaptureAndDownloadsContinue()
+    {
+        using var fixture = new Fixture();
+        byte[] bytes = new byte[8_192];
+        fixture.EnqueueAudio(bytes.Length);
+        var archive = fixture.Archive.Metadata;
+        var store = fixture.Archive.BinaryStore;
+        var authority = fixture.Authority;
+        var principal = PrincipalFixture.Local(1);
+        var download = new ArchiveMediaDownloader(archive, store);
+
+        async Task Publish(byte[] contents)
+        {
+            var source = new BlockingOriginalClient((_, _) => Task.FromResult(new TelegramOriginalChunk(contents, true, [1])));
+            for (int turn = 0; turn < 4; turn++)
+                Assert.IsTrue(await download.DownloadAsync(AccessAdmission.ResolveRuntime(authority), authority, source)
+                    .WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+
+        await Publish(bytes);
+        var recording = new MediaRevisionId(archive.ReadArchiveJobs(1, null, 0)
+            .Single(job => job.Kind == ArchiveJobKind.Media).Original!.Id);
+        var chat = archive.ReadTelegramCatalog(authority.Scope, 0, "").Chats.Single().Id;
+
+        var processing = new MediaProcessingService(archive, store, TimeProvider.System);
+        var reader = new ReaderOperations(archive, store, "synthetic", "", mediaProcessing: processing);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transcript = new TranscriptResult(TranscriptState.Available, "Synthetic transcription", "seashell lighthouse", "en");
+        var delivery = Guid.NewGuid();
+        var pending = processing.TranscribeAsync(principal, authority, recording, delivery, null, async (input, token) =>
+        {
+            Assert.IsTrue(input.Span.SequenceEqual(bytes));
+            entered.TrySetResult();
+            await finish.Task.WaitAsync(token);
+            return transcript;
+        }, CancellationToken.None);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(MediaProcessingState.Processing,
+                reader.Dashboard(principal, 1).Accounts.Single().Processing?.State);
+            Assert.AreEqual(0, archive.SearchReader(authority.Scope, new("seashell", null, null)).Transcripts?.Count ?? 0);
+            fixture.EnqueueAudio(bytes.Length, message: 2);
+            await Publish(bytes);
+            Assert.AreEqual(2, archive.ReadDownloadWork(1)[authority.Scope.AccountId].Verified);
+        }
+        finally { finish.TrySetResult(); }
+
+        Assert.AreEqual(MediaProcessingState.Complete, await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.AreEqual(MediaProcessingState.Complete, await processing.TranscribeAsync(principal, authority, recording,
+            delivery, null, (_, _) => Task.FromResult(transcript), CancellationToken.None));
+        var hit = reader.Search(principal, authority.Scope, new("seashell", chat, null)).Transcripts!.Single();
+        Assert.AreEqual(recording.Value, hit.Recording);
+        Assert.AreEqual("Synthetic transcription", hit.Source);
+        Assert.AreEqual(1, reader.Transcript(principal, authority.Scope, new(chat, 1), recording, null).Revisions.Count);
+
+        var compression = Guid.NewGuid();
+        Assert.AreEqual(MediaProcessingState.Complete, await processing.CompressAsync(principal, authority, recording, compression, CancellationToken.None));
+        Assert.AreEqual(MediaProcessingState.Complete, await processing.CompressAsync(principal, authority, recording, compression, CancellationToken.None));
+        Assert.AreEqual(MediaProcessingState.Superseded, await processing.CompressAsync(principal, authority, recording, Guid.NewGuid(), CancellationToken.None));
+        var derivative = reader.MessageInformation(principal, authority.Scope, new(chat, 1)).CompressedCopies!.Single();
+        Assert.AreEqual(bytes.LongLength, derivative.InputBytes);
+        Assert.IsTrue(derivative.OutputBytes > 0 && derivative.SavedBytes > 0);
+        await using var compressed = new MemoryStream(reader.CompressedCopy(principal, authority.Scope, new(chat, 1), recording, CancellationToken.None));
+        await using var decoder = new GZipStream(compressed, CompressionMode.Decompress);
+        using var restored = new MemoryStream();
+        await decoder.CopyToAsync(restored);
+        CollectionAssert.AreEqual(bytes, restored.ToArray());
+
+        var namedReader = archive.CreateLocalReader(1, 1, "Synthetic limited reader", "synthetic digest",
+            [new(authority.Scope.AccountId, chat)]);
+        var access = new OwnerBrowserAccess(1, TimeProvider.System, archive.ReadWorkspaceAccess);
+        var restricted = access.ResolvePrincipal(access.IssueGrant(namedReader.Id, namedReader.Revision));
+        Assert.IsFalse(reader.MessageInformation(restricted, authority.Scope, new(chat, 1)).CanSaveCompressedCopy);
+        Assert.ThrowsExactly<KeyNotFoundException>(() =>
+            reader.CompressedCopy(restricted, authority.Scope, new(chat, 1), recording, CancellationToken.None));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() =>
+            processing.CompressAsync(restricted, authority, recording, compression, CancellationToken.None));
+
+        byte[] tiny = [1, 2, 3, 4];
+        fixture.EnqueueAudio(tiny.Length, message: 3);
+        await Publish(tiny);
+        var smallRevision = new MediaRevisionId(reader.MessageInformation(principal, authority.Scope, new(chat, 3)).Media.Single().Id);
+        Assert.AreEqual(MediaProcessingState.NoSavings, await processing.CompressAsync(principal, authority, smallRevision, Guid.NewGuid(),
+            CancellationToken.None));
+        Assert.AreEqual(MediaProcessingState.NoSavings, reader.Dashboard(principal, 1).Accounts.Single().Processing?.State);
+        Assert.AreEqual(0, reader.MessageInformation(principal, authority.Scope, new(chat, 3)).CompressedCopies!.Count);
+        Assert.IsNotNull(archive.FindAvailableOriginal(authority.Scope, smallRevision));
+
+        fixture.Restart();
+        archive = fixture.Archive.Metadata;
+        Assert.IsNotNull(archive.FindAvailableOriginal(authority.Scope, recording));
+        Assert.AreEqual(derivative, archive.ReadMessageInformation(authority.Scope, new(chat, 1)).CompressedCopies!.Single());
+    }
+
     [TestMethod]
     public async Task InterruptedStagingAndPublishedButUnattachedOriginalRecoverByTheSameKey()
     {
@@ -41,17 +184,22 @@ public sealed class ArchiveMediaTransferTests
         var source = new SyntheticOriginalSource(initial, tail);
         var clock = new ManualDownloadClock();
         var downloads = new RecentMediaDownloads(clock);
-        var downloader = new ArchiveMediaDownloader(archive, store, mediaDownloads: downloads);
+        var downloadService = new DownloadService(archive, clock, downloads);
+        var downloader = new ArchiveMediaDownloader(archive, store, downloadService: downloadService);
         var downloadAuthority = fixture.Authority;
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         Assert.AreEqual((initial.Length / 30L, (DateTimeOffset?)clock.GetUtcNow()), downloads.Read(downloadAuthority));
         Assert.AreEqual((0L, (DateTimeOffset?)null), downloads.Read(downloadAuthority with { Scope = new AccountArchive(1, 999) }));
-        var reader = new ReaderOperations(archive, store, "synthetic", "", clock, mediaDownloads: downloads);
-        DashboardMediaWork ReadMedia() => reader.Dashboard(PrincipalFixture.Local(1), 1).Accounts.Single().Media!;
+        var reader = new ReaderOperations(archive, store, "synthetic", "", clock, downloadService: downloadService);
+        DashboardMediaWork ReadMedia()
+        {
+            downloadService.Refresh();
+            return reader.Dashboard(PrincipalFixture.Local(1), 1).Accounts.Single().Media!;
+        }
         var receiving = ReadMedia();
         Assert.AreEqual(0, receiving.Verified);
         Assert.AreEqual(initial.Length / 30L, receiving.BytesPerSecond);
-        Assert.AreEqual(new DashboardMediaActivity(DashboardMediaPhase.Receiving, initial.Length, expected.Length, clock.GetUtcNow()),
+        Assert.AreEqual(new DashboardMediaActivity(DashboardMediaPhase.Receiving, initial.Length, expected.Length, clock.GetUtcNow(), ReceivingFiles: 1),
             receiving.Activity);
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(fixture.Authority), fixture.Authority, source));
         Assert.AreEqual(DashboardMediaPhase.Verifying, ReadMedia().Activity!.Phase);
@@ -389,8 +537,7 @@ public sealed class ArchiveMediaTransferTests
         using var fixture = new Fixture();
         fixture.Enqueue(MediaChunk.MaximumLength + 512, 512);
         var archive = fixture.Archive.Metadata;
-        DashboardMediaActivity ReadActivity() => archive.ReadDashboardAccounts(1, PrincipalFixture.Local(1).ApplicationUser)
-            .Single().Media!.Activity!;
+        DashboardMediaActivity ReadActivity() => archive.ReadDownloadWork(1)[fixture.Authority.Scope.AccountId].Activity!;
         Assert.AreEqual(DashboardMediaPhase.Queued, ReadActivity().Phase);
         var first = archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue)!;
         var initial = MediaChunk.FromBytes(0, new byte[MediaChunk.MaximumLength]);
@@ -418,7 +565,7 @@ public sealed class ArchiveMediaTransferTests
         Assert.AreNotEqual(next.Claim.AttemptId, resumed.Claim.AttemptId);
         Assert.IsNotNull(archive.TryClaimMediaTransfer(fixture.Authority, long.MaxValue));
         Assert.AreEqual(new DashboardMediaActivity(DashboardMediaPhase.Receiving, MediaChunk.MaximumLength,
-            MediaChunk.MaximumLength + 1024), ReadActivity());
+            MediaChunk.MaximumLength + 1024, ReceivingFiles: 2), ReadActivity());
     }
 
     [TestMethod]
@@ -567,6 +714,16 @@ public sealed class ArchiveMediaTransferTests
                 "application/octet-stream", "synthetic.bin", size, ImmutableArray.Create<byte>(1)));
             var observed = new MessageObservation(_peer, 1, new SourceTransition(0, 10), [9], new PresentMessage("Synthetic", [.. originals]));
             Assert.AreEqual(CaptureCommit.Committed, Archive.Metadata.CommitLive(new LiveCaptureBatch(Authority, 0, Guid.NewGuid(), null, [observed])));
+        }
+
+        internal void EnqueueAudio(long length, int message = 1)
+        {
+            var item = new CapturedMedia(CapturedMediaKind.Document, 900 + message, "audio/wav", "synthetic.wav", length,
+                ImmutableArray.Create<byte>(1), DisplayKind: ArchivedMediaKind.Audio);
+            var observed = new MessageObservation(_peer, message, new SourceTransition(0, checked((int)(10 + message))),
+                [9], new PresentMessage("Synthetic audio", [item]));
+            var receipt = Archive.Metadata.ReadLiveResume(Authority.Scope).Receipt;
+            Assert.AreEqual(CaptureCommit.Committed, Archive.Metadata.CommitLive(new LiveCaptureBatch(Authority, receipt, Guid.NewGuid(), null, [observed])));
         }
 
         internal void Pause(bool paused) => _account = Archive.Metadata.TrySaveTelegramAuthorization(_account,

@@ -22,6 +22,8 @@ internal sealed partial class TelegramAccounts
             var previous = runtime.Pending;
             if (runtime.OwnMessagePreview is { IsCompleted: false })
                 throw new TelegramAccountConflictException();
+            if (runtime.OwnMessagePreviewRetryAt is { } retryAt && retryAt > DateTimeOffset.UtcNow)
+                return Task.FromResult<OwnMessageSourcePreview>(new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.TryAgainLater, retryAt));
             var pending = Schedule(runtime, () => ReadPreviewAsync(runtime, account, previous, target, user, window, cancellation, report));
             runtime.OwnMessagePreview = pending;
             return pending;
@@ -48,8 +50,13 @@ internal sealed partial class TelegramAccounts
 
             var result = await source.PreviewOwnMessagesAsync(target.Peer, user, window,
                 archive.ReadLiveResume(account.Scope).ProtectedPeers, cancellation, report);
-            return IsCurrent(Read(account.Scope), account) ? result
-                : new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.SessionUnavailable);
+            lock (_state)
+            {
+                if (!IsCurrent(Read(account.Scope), account))
+                    return new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.SessionUnavailable);
+                runtime.OwnMessagePreviewRetryAt = result.RetryAt;
+                return result;
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {

@@ -156,10 +156,10 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         {
             var account = Read(scope);
             var runtime = Runtime(scope);
-            if (runtime.Pending is { IsCompleted: false })
+            if (runtime.Pending is { IsCompleted: false } || archive.ReadActiveOwnMessageCleanup(scope) is not null)
                 throw RejectDiscovery(DiagnosticOutcome.Busy);
-            if (account.Authorization.Phase is not Connected { Paused: false } ||
-                archive.ReadTelegramLivePlan(scope) is not { Authority: { } authority } || authority.Generation != account.Authorization.Generation)
+            if (account.Authorization.Phase is not Connected ||
+                archive.ReadTelegramDiscoveryAuthority(scope) is not { } authority || authority.Generation != account.Authorization.Generation)
                 throw RejectDiscovery(DiagnosticOutcome.InvalidState);
 
             return Schedule(runtime, () => DiscoverPageAsync(runtime, account, restart, principal, authority, operation, started));
@@ -468,36 +468,53 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         LiveCaptureAuthority authority, ITelegramAccountClient client, ITelegramOriginalSource source, AccountRuntime runtime)
     {
         var active = new List<Task<bool>>(MediaTransferLimits.ConcurrentFiles);
+        Task<bool>? recovery = null;
         bool progressed = false;
         try
         {
             FillSlots();
-            while (active.Count > 0)
+            while (active.Count > 0 || recovery is not null)
             {
-                var turn = await Task.WhenAny(active);
-                active.Remove(turn);
+                var turn = recovery is null ? await Task.WhenAny(active) : await Task.WhenAny(active.Append(recovery));
+                bool completedRecovery = turn == recovery;
+                if (completedRecovery)
+                    recovery = null;
+                else
+                    active.Remove(turn);
                 if (!await turn)
                     continue;
+
                 progressed = true;
-                runtime.ForegroundTurns = Math.Min(runtime.ForegroundTurns + 1, ForegroundTurnLimit);
+                if (!completedRecovery)
+                    runtime.ForegroundTurns = Math.Min(runtime.ForegroundTurns + 1, ForegroundTurnLimit);
                 if (!CanRunBulk(runtime))
                     continue;
-                if (runtime.ForegroundTurns == ForegroundTurnLimit)
+
+                if (runtime.ForegroundTurns == ForegroundTurnLimit && recovery is null &&
+                    client is ITelegramDetailSource or ITelegramHistorySource)
                 {
                     runtime.ForegroundTurns = 0;
-                    if (client is ITelegramDetailSource details)
-                        await _details.ReceiveAsync(principal, authority, details);
-                    if (client is ITelegramHistorySource history && CanRunBulk(runtime))
-                        await ReceiveHistoryAsync(principal, authority, history, runtime);
+                    // Run the claim and page commit off the refill loop as well as the Telegram request.
+                    recovery = Task.Run(RunRecoveryTurnAsync);
                 }
                 FillSlots();
             }
         }
         finally
         {
-            await Task.WhenAll(active);
+            await Task.WhenAll(recovery is null ? active : active.Append(recovery));
         }
         return progressed;
+
+        async Task<bool> RunRecoveryTurnAsync()
+        {
+            bool recovered = client is ITelegramDetailSource details && CanRunBulk(runtime) &&
+                await _details.ReceiveAsync(principal, authority, details);
+            if (client is ITelegramHistorySource history && CanRunBulk(runtime) &&
+                await ReceiveHistoryAsync(principal, authority, history, runtime))
+                return true;
+            return recovered;
+        }
 
         void FillSlots()
         {
@@ -863,6 +880,7 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         internal ITelegramAccountClient? Client { get; set; }
         internal Task? Pending { get; set; }
         internal Task? OwnMessagePreview { get; set; }
+        internal DateTimeOffset? OwnMessagePreviewRetryAt { get; set; }
         internal OwnMessageCleanup? CleanupRecovery { get; set; }
         internal Task? Bulk { get; set; }
         internal string? Phone { get; set; }
@@ -882,6 +900,7 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         {
             if (clearPhone)
                 Phone = null;
+            OwnMessagePreviewRetryAt = null;
             if (Client is { } client)
             {
                 Client = null;

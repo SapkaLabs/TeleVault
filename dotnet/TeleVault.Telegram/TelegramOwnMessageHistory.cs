@@ -6,29 +6,44 @@ namespace TeleVault.Worker.Telegram;
 internal static class TelegramOwnMessageHistory
 {
     internal const int PageSize = 100;
-    private const int PageLimit = 100;
+    private const int CandidateLimit = 10_000;
+    private static readonly TimeSpan AutomaticFloodWait = TimeSpan.FromSeconds(60);
     private static readonly TelegramObservationMapper Observations = new((_, _) => []);
 
     internal static async Task<OwnMessageSourcePreview> ReadAsync(TelegramPeer peer, long user, OwnMessageWindow window,
         bool limitedHistory, Func<int, Task<Messages_MessagesBase>> getPage, CancellationToken cancellation,
-        Action<OwnMessageDiscoveryProgress>? report = null)
+        Action<OwnMessageDiscoveryProgress>? report = null, bool broadcast = false, TimeProvider? clock = null)
     {
+        clock ??= TimeProvider.System;
         List<OwnMessageCandidate> candidates = [];
         var coverage = limitedHistory ? OwnMessageCoverage.LimitedHistory : OwnMessageCoverage.AccessibleHistory;
         DateTime? start = window.From is { } from ? DateTimeOffset.FromUnixTimeSeconds(from).UtcDateTime : null;
         var lastDate = DateTime.MaxValue;
         int cursor = 0;
         int examined = 0;
-        for (int page = 0; page < PageLimit; page++)
+        while (true)
         {
             cancellation.ThrowIfCancellationRequested();
             Messages_MessagesBase response;
             try { response = await getPage(cursor); }
             catch (TelegramCaptureUnavailableException error)
             {
+                if (error.FloodWait)
+                {
+                    var wait = error.RetryAt - clock.GetUtcNow();
+                    if (wait <= AutomaticFloodWait)
+                    {
+                        report?.Invoke(new(examined, candidates.Count, error.RetryAt));
+                        if (wait > TimeSpan.Zero)
+                            await Task.Delay(wait, clock, cancellation);
+                        continue;
+                    }
+                }
+
                 var problem = error.FloodWait ? OwnMessagePreviewProblem.TryAgainLater : OwnMessagePreviewProblem.TelegramRefused;
-                return page == 0 ? new OwnMessageSourcePreview.Unavailable(problem)
-                    : new OwnMessageSourcePreview.Read(candidates, OwnMessageCoverage.Interrupted, problem);
+                DateTimeOffset? retryAt = error.FloodWait ? error.RetryAt : null;
+                return cursor == 0 ? new OwnMessageSourcePreview.Unavailable(problem, retryAt)
+                    : new OwnMessageSourcePreview.Read(candidates, OwnMessageCoverage.Interrupted, problem, retryAt);
             }
 
             if (response is not (Messages_Messages or Messages_MessagesSlice or Messages_ChannelMessages) ||
@@ -60,18 +75,19 @@ internal static class TelegramOwnMessageHistory
                 lastDate = message.Date;
                 if (message is not Message regular)
                     continue;
-                if (!IsPersonallyAuthored(regular, user))
+                if (!IsOwnMessage(regular, peer, user, broadcast))
                     continue;
                 if (Observations.MapMessage(regular, null, _ => null, peer) is not MessageObservation
                     { State: PresentMessage { SentAt: { } sent } present } observation || sent < window.From || sent >= window.Before)
                     continue;
+                if (candidates.Count == CandidateLimit)
+                    return new OwnMessageSourcePreview.Read(candidates, OwnMessageCoverage.ScanLimit);
+
                 var originals = present.Media.Select((media, index) => (media, index))
                     .Where(item => item.media.Kind is CapturedMediaKind.Photo or CapturedMediaKind.Document ||
                         item.media.SourceId.HasValue && item.media.Length.HasValue)
                     .Select(item => item.index).ToArray();
-                string text = present.Body.Length <= 240 ? present.Body : present.Body[..240] + "…";
-                candidates.Add(new(message.ID, sent, text, regular.media is not null,
-                    observation.SourceIdentity.ToArray(), originals));
+                candidates.Add(new(message.ID, sent, observation.SourceIdentity.ToArray(), originals));
             }
             report?.Invoke(new(examined, candidates.Count));
             if (next is not { } boundary)
@@ -81,10 +97,22 @@ internal static class TelegramOwnMessageHistory
                 return new OwnMessageSourcePreview.Read(candidates, coverage);
             cursor = boundary;
         }
-        return new OwnMessageSourcePreview.Read(candidates, OwnMessageCoverage.ScanLimit);
     }
 
-    internal static bool IsPersonallyAuthored(Message message, long user) =>
-        message.from_id is PeerUser sender && sender.user_id == user && message.fwd_from is null &&
-        message.via_bot_id == 0 && message.via_business_bot_id == 0;
+    internal static bool IsOwnMessage(Message message, TelegramPeer peer, long user, bool broadcast)
+    {
+        if (message.fwd_from is not null || message.via_bot_id != 0 || message.via_business_bot_id != 0)
+            return false;
+        if (broadcast && (message.id == 1 || !message.flags.HasFlag(Message.Flags.post)))
+            return false;
+        if (message.from_id is PeerUser sender)
+            return sender.user_id == user;
+
+        bool outgoing = message.flags.HasFlag(Message.Flags.out_);
+        if (peer.Kind == TelegramPeerKind.User)
+            return message.from_id is null && (outgoing || peer.Id == user);
+        // A broadcast can omit the author or use its own identity. Telegram's outgoing flag identifies the sender's copy.
+        return broadcast && outgoing && (message.from_id is null ||
+            message.from_id is PeerChannel channel && channel.channel_id == peer.Id);
+    }
 }

@@ -39,7 +39,8 @@ internal sealed class TelegramHistory(TelegramObservationMapper observations)
             ? users?.GetValueOrDefault(peer.ID) is { } user ? $"{user.first_name} {user.last_name}".Trim() : null
             : chats?.GetValueOrDefault(peer.ID)?.Title;
 
-        var inputs = messages.Select(message => observations.MapMessage(message, position: null, Display, request.Peer));
+        var inputs = messages.Select(message => observations.MapMessage(message, position: null, Display, request.Peer,
+            id => users?.GetValueOrDefault(id)));
         return new TelegramHistoryPage(request, next, upperBound, [.. inputs], Topics: topics);
     }
 }
