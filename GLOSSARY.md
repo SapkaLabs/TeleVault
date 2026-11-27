@@ -55,6 +55,22 @@ A captured message state or source-deletion notice seen through a connected Tele
 **Account archive**:
 The captured history and coverage belonging to one connected Telegram account within a workspace. Another account's observations do not silently fill or replace it, even when both observe the same chat.
 
+**Account dashboard**:
+The workspace home for monitoring capture and archive work across its Telegram accounts and opening an account's Viewer or Configuration.
+
+**Viewer**:
+The browser area for reading one Telegram account's archive and inspecting its chats, messages, captured changes and media.
+_Avoid_: Viewer as a name for the Reader role or an application user.
+
+**Group profile link**:
+The archived relationship between a Telegram person and the original group where the connected account saw them through a message or membership evidence. A departure leaves the link intact.
+
+**Roster coverage**:
+How much of a group's membership the connected account could establish from a roster observation.
+
+**Membership observation**:
+Evidence that a Telegram person was present in or departed from a group, with its source and observation time. A **Group profile link** can exist without membership evidence.
+
 **Chat migration**:
 A verified source relationship between a predecessor chat and its successor. Their histories remain attributable to their original chats even when presented as a continuous conversation.
 
@@ -66,6 +82,18 @@ A recorded obligation to perform work for an owned archive target, such as acqui
 
 **Job attempt**:
 One claimed execution of an archive job, with its own owner, progress and outcome. Repeating an attempt does not create a new logical archive target.
+
+**Download service**:
+The authority for the operational status of media downloads, including queue state, active attempts and progress across its **Download agents**.
+
+**Download agent**:
+An executor of acquisition **Job attempts** that reports its activity and outcomes to the **Download service**.
+
+**Media processing worker**:
+An executor of **Job attempts** that derive outputs such as transcripts or compressed copies from archived media.
+
+**Archive query service**:
+The source of authorized search results and archive metadata for callers such as the **Viewer** and **Account dashboard**.
 
 **Browser notification**:
 A delivery record informing an authorized browser that committed archive or work state changed. Its delivery lifetime is separate from retained captured history.
@@ -91,6 +119,18 @@ The recorded result and explanation of evaluating an item against a particular p
 
 **Original**:
 The media bytes obtained from Telegram, before TeleVault transforms them. Telegram may already have compressed the uploaded file.
+
+**Download service**:
+The module that reconciles durable media work and publishes account-scoped download status from archive commits and agent reports.
+
+**Download agent**:
+An executor that transfers or verifies an original and reports against its assigned attempt. The desktop controls original publication and Telegram session custody.
+
+**Archive query service**:
+The module that serves scoped Viewer metadata and search through short read snapshots and caches current chat metadata.
+
+**Media worker**:
+An independently scheduled executor that processes an archived original and reports against its assigned attempt. Its result can become a derivative once the archive accepts it.
 
 **Derivative**:
 A rendition or extracted result produced from archived media, such as a compact video, thumbnail, or transcript.

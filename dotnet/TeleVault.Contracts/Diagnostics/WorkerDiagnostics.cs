@@ -19,7 +19,8 @@ internal enum DiagnosticEvent
     LevelChanged, LevelChangeFailed, UnsafeWriterState, ShutdownFailed,
     LibraryStarted, LibraryConnecting, LibraryConnected, LibraryDisconnected, LibraryDisposed,
     LibraryDialogsRequested, LibraryDialogsReceived, LibraryDialogsSliceReceived, LibraryDialogsNotModified,
-    LibraryRpcError, LibrarySocketError, LibraryReactorError, LibraryDecodeError, LibraryReplyShape
+    LibraryRpcError, LibrarySocketError, LibraryReactorError, LibraryDecodeError, LibraryReplyShape,
+    OriginalFileRedirected, WorkerTeardownFailed, LibraryDisposing
 }
 
 internal enum DiagnosticOutcome
@@ -28,11 +29,42 @@ internal enum DiagnosticOutcome
     StoragePressure, Unexpected, Busy
 }
 
+internal enum TelegramRpcReason
+{
+    MessageIdTooLow, MessageIdTooHigh, SequenceTooLow, SequenceTooHigh, InvalidServerSalt,
+    StaleFileReference, FileMigration, ConnectionNotInitialized, FloodWait, RpcTimeout
+}
+
+internal enum DiagnosticPhase
+{
+    SourceConnection, MediaDataCenter, FileRequest, FileReferenceRefresh, MediaConfiguration,
+    SuspendBulkWork, DrainAccountWork, DisposeTelegramClient, StopHost, DisposeHost
+}
+
+internal enum DiagnosticExceptionKind
+{
+    Aggregate, InvalidOperation, ObjectDisposed, NullReference, Cancellation, Io, Database, Other
+}
+
 internal readonly record struct DiagnosticEntry(DiagnosticLevel Level, DiagnosticComponent Component, DiagnosticEvent Event,
     Guid Operation = default, Guid Request = default, DiagnosticOutcome? Outcome = null, long? Count = null,
     int? Attempt = null, long? ElapsedMs = null, TelegramDiscoveryProblem? DiscoveryProblem = null,
-    int? RpcCode = null, int? RetryAfterSeconds = null, TelegramReplyShape? ReplyShape = null)
+    int? RpcCode = null, int? RetryAfterSeconds = null, TelegramReplyShape? ReplyShape = null,
+    TelegramRpcReason? RpcReason = null, DiagnosticPhase? Phase = null, DiagnosticExceptionKind? ExceptionKind = null)
 {
+    internal static DiagnosticExceptionKind ExceptionKindOf(Exception error) => error switch
+    {
+        AggregateException { InnerExceptions.Count: 1, InnerException: { } inner } => ExceptionKindOf(inner),
+        AggregateException => DiagnosticExceptionKind.Aggregate,
+        ObjectDisposedException => DiagnosticExceptionKind.ObjectDisposed,
+        InvalidOperationException => DiagnosticExceptionKind.InvalidOperation,
+        NullReferenceException => DiagnosticExceptionKind.NullReference,
+        OperationCanceledException => DiagnosticExceptionKind.Cancellation,
+        System.Data.Common.DbException => DiagnosticExceptionKind.Database,
+        IOException => DiagnosticExceptionKind.Io,
+        _ => DiagnosticExceptionKind.Other
+    };
+
     internal static DiagnosticOutcome Classify(Exception error) => error switch
     {
         OperationCanceledException => DiagnosticOutcome.Canceled,
@@ -55,4 +87,8 @@ internal interface IWorkerDiagnostics
 internal sealed class WorkerDiagnostics(Guid run, IWorkerDiagnostics? sink)
 {
     internal void Write(DiagnosticEntry entry) => sink?.Write(run, entry);
+
+    internal void TeardownFailed(DiagnosticPhase phase, Exception error) =>
+        Write(new(DiagnosticLevel.Error, DiagnosticComponent.Worker, DiagnosticEvent.WorkerTeardownFailed,
+            Outcome: DiagnosticEntry.Classify(error), Phase: phase, ExceptionKind: DiagnosticEntry.ExceptionKindOf(error)));
 }

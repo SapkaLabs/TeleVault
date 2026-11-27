@@ -20,7 +20,10 @@ public sealed class DiagnosticLogTests
         using (var log = fixture.Open(launch))
         {
             log.Write(run, new(DiagnosticLevel.Warn, DiagnosticComponent.Telegram, DiagnosticEvent.TelegramRetry,
-                operation, Outcome: DiagnosticOutcome.Backoff, Attempt: 2, ElapsedMs: 12));
+                operation, Outcome: DiagnosticOutcome.Backoff, Attempt: 2, ElapsedMs: 12,
+                RpcCode: 420, RpcReason: TelegramRpcReason.FloodWait, Phase: DiagnosticPhase.FileRequest));
+            new WorkerDiagnostics(run, log).TeardownFailed(DiagnosticPhase.DisposeTelegramClient,
+                new ObjectDisposedException("synthetic private detail"));
             Assert.IsTrue(log.Finish(Drain));
             Assert.AreEqual(0, log.Failures);
             Assert.AreEqual(0, log.Dropped);
@@ -41,8 +44,15 @@ public sealed class DiagnosticLogTests
         Assert.AreEqual("Backoff", retry.GetProperty("outcome").GetString());
         Assert.AreEqual(2, retry.GetProperty("attempt").GetInt32());
         Assert.AreEqual(12, retry.GetProperty("elapsedMs").GetInt64());
+        Assert.AreEqual(420, retry.GetProperty("rpcCode").GetInt32());
+        Assert.AreEqual("FloodWait", retry.GetProperty("rpcReason").GetString());
+        Assert.AreEqual("FileRequest", retry.GetProperty("phase").GetString());
         Assert.IsFalse(string.IsNullOrEmpty(retry.GetProperty("version").GetString()));
         Assert.IsTrue(retry.TryGetProperty("@t", out _));
+        var teardown = records.Single(record => record.GetProperty("event").GetString() == "WorkerTeardownFailed");
+        Assert.AreEqual("DisposeTelegramClient", teardown.GetProperty("phase").GetString());
+        Assert.AreEqual("ObjectDisposed", teardown.GetProperty("exceptionKind").GetString());
+        Assert.IsFalse(teardown.GetRawText().Contains("synthetic private detail", StringComparison.Ordinal));
     }
 
     [TestMethod]

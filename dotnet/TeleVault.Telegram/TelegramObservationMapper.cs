@@ -12,12 +12,12 @@ internal enum TelegramCaptureSecret { Evidence = 1, OriginalReference = 2, PeerC
 /// <summary>Turns public Telegram replies into archive observations without changing the receive position.</summary>
 internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecret, byte[], ImmutableArray<byte>> protect)
 {
-    internal IEnumerable<CaptureInput> MapUpdate(Update update, Func<Peer, string?> display) => update switch
+    internal IEnumerable<CaptureInput> MapUpdate(Update update, Func<Peer, string?> display, Func<long, User?>? users = null) => update switch
     {
-        UpdateNewChannelMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: true, display)],
-        UpdateEditChannelMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: true, display)],
-        UpdateNewMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: false, display)],
-        UpdateEditMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: false, display)],
+        UpdateNewChannelMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: true, display, users)],
+        UpdateEditChannelMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: true, display, users)],
+        UpdateNewMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: false, display, users)],
+        UpdateEditMessage item => [PositionedMessage(item.message, item.pts, item.pts_count, channel: false, display, users)],
         UpdateDeleteChannelMessages { channel_id: > 0, messages.Length: > 0 } deleted
             when deleted.messages.All(id => id > 0) => ChannelDeletions(deleted),
         UpdateDeleteMessages or UpdateDeleteChannelMessages => [Unresolved(update)],
@@ -31,6 +31,18 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             Pins(new(TelegramPeerKind.Channel, pins.channel_id), pins.messages, pins.pts, pins.flags.HasFlag(UpdatePinnedChannelMessages.Flags.pinned)),
         UpdatePinnedForumTopics { order: not null } pins when ReadPeer(pins.peer) is { } peer =>
             [new ForumPinOrder(peer, [.. pins.order.Where(id => id > 0).Distinct()])],
+        UpdateChatParticipantAdd { chat_id: > 0, user_id: > 0 } join =>
+            [new GroupMembershipObservation(new(TelegramPeerKind.Group, join.chat_id), join.user_id,
+                GroupMembership.Current, SourceTime(join.date))],
+        UpdateChatParticipantDelete { chat_id: > 0, user_id: > 0 } leave =>
+            [new GroupMembershipObservation(new(TelegramPeerKind.Group, leave.chat_id), leave.user_id,
+                GroupMembership.Former, null)],
+        UpdateChatParticipant { chat_id: > 0, user_id: > 0 } membership =>
+            MapMembership(new(TelegramPeerKind.Group, membership.chat_id), membership.user_id, membership.date,
+                membership.prev_participant is not null, membership.new_participant is not null),
+        UpdateChannelParticipant { channel_id: > 0, user_id: > 0 } membership =>
+            MapMembership(new(TelegramPeerKind.Channel, membership.channel_id), membership.user_id, membership.date,
+                IsChannelMember(membership.prev_participant), IsChannelMember(membership.new_participant)),
         UpdateFolderPeers { pts: > 0, folder_peers.Length: > 0 } archive => ArchiveMemberships(archive),
         _ => [new OutsideMessageArchive()],
     };
@@ -49,23 +61,28 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
         }
     }
 
-    private CaptureInput PositionedMessage(MessageBase message, int pts, int count, bool channel, Func<Peer, string?> display)
+    private CaptureInput PositionedMessage(MessageBase message, int pts, int count, bool channel, Func<Peer, string?> display,
+        Func<long, User?>? users)
     {
         TelegramPeer? peer = ReadPeer(message.Peer);
         SourceTransition? position = null;
         if (pts > 0 && count > 0 && peer is not null && (peer.Kind == TelegramPeerKind.Channel) == channel)
             position = new SourceTransition(channel ? peer.Id : 0, pts);
-        return MapMessage(message, position, display);
+        return MapMessage(message, position, display, users: users);
     }
 
     internal CaptureInput MapMessage(MessageBase input, SourceTransition? position, Func<Peer, string?> display,
-        TelegramPeer? requested = null)
+        TelegramPeer? requested = null, Func<long, User?>? users = null)
     {
         TelegramPeer? peer = ReadPeer(input.Peer);
         if (input.ID <= 0 || peer is null || requested is not null && peer != requested)
             return Unresolved(input, requested ?? peer, input.ID > 0 ? input.ID : null);
         if (input is MessageService service)
-            return ServiceObservation(service, peer, position, display);
+            return ServiceObservation(service, peer, position, display) with
+            {
+                SenderProfile = GroupSenderProfile(peer, ReadPeer(service.from_id), users),
+                Membership = ServiceMembership(service, peer),
+            };
         if (input is not Message message)
             return Unresolved(input, peer, input.ID);
 
@@ -116,7 +133,51 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             {
                 PeerKind = state.ReplyPeer?.Kind, PeerId = state.ReplyPeer?.Id, state.ReplyQuote,
             })];
-        return new MessageObservation(peer, message.id, position, ImmutableArray.Create(SHA256.HashData(identity)), state);
+        return new MessageObservation(peer, message.id, position, ImmutableArray.Create(SHA256.HashData(identity)), state,
+            GroupSenderProfile(peer, sender, users));
+    }
+
+    internal static bool IsChannelMember(ChannelParticipantBase? participant) =>
+        participant is ChannelParticipant or ChannelParticipantSelf or ChannelParticipantCreator or ChannelParticipantAdmin ||
+        participant is ChannelParticipantBanned restricted && !restricted.flags.HasFlag(ChannelParticipantBanned.Flags.left);
+
+    private static IEnumerable<CaptureInput> MapMembership(TelegramPeer peer, long user, DateTime date, bool wasMember, bool isMember) =>
+        isMember == wasMember ? [new OutsideMessageArchive()] :
+        [new GroupMembershipObservation(peer, user, isMember ? GroupMembership.Current : GroupMembership.Former, SourceTime(date))];
+
+    private static ImmutableArray<GroupMembershipObservation> ServiceMembership(MessageService message, TelegramPeer group)
+    {
+        if (group.Kind is not (TelegramPeerKind.Group or TelegramPeerKind.Channel))
+            return [];
+        long? date = SourceTime(message.date);
+        if (message.action is MessageActionChatDeleteUser { user_id: > 0 } removed)
+            return [new(group, removed.user_id, GroupMembership.Former, date)];
+        IEnumerable<long> users = message.action switch
+        {
+            MessageActionChatCreate created => created.users ?? [],
+            MessageActionChatAddUser added => added.users ?? [],
+            MessageActionChatJoinedByLink or MessageActionChatJoinedByRequest when message.from_id is PeerUser sender => [sender.user_id],
+            _ => [],
+        };
+        return [.. users.Where(user => user > 0).Distinct().Take(GroupRosterObservation.MemberLimit)
+            .Select(user => new GroupMembershipObservation(group, user, GroupMembership.Current, date))];
+    }
+
+    private static CapturedGroupProfile? GroupSenderProfile(TelegramPeer peer, TelegramPeer? sender, Func<long, User?>? users) =>
+        peer.Kind is TelegramPeerKind.Group or TelegramPeerKind.Channel && sender is { Kind: TelegramPeerKind.User } &&
+        users?.Invoke(sender.Id) is { } user && user.id == sender.Id ? GroupProfile(user) : null;
+
+    internal static CapturedGroupProfile GroupProfile(User user)
+    {
+        bool fullPhoto = !user.flags.HasFlag(User.Flags.min) || user.flags.HasFlag(User.Flags.apply_min_photo);
+        DiscoveredPeerPhoto? photo = !fullPhoto ? null : user.photo switch
+        {
+            UserProfilePhoto { photo_id: > 0 } picture => new(picture.photo_id,
+                TelegramAttachmentThumbnail.Inflate(picture.stripped_thumb)?.Jpeg.ToArray()),
+            _ => null,
+        };
+        return new(Clip($"{user.first_name} {user.last_name}", CapturedGroupProfile.NameLimit)?.Trim(),
+            Clip(user.username, CapturedGroupProfile.UsernameLimit), Photo: photo);
     }
 
     private static int? TopicId(MessageReplyHeaderBase? header, TelegramPeer peer)
@@ -366,7 +427,7 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             ProtectedMetadata: protect(TelegramCaptureSecret.Evidence, raw)), digest));
     }
 
-    private static byte[] Encode(IObject value, int? dataCenter = null)
+    internal static byte[] Encode(IObject value, int? dataCenter = null)
     {
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);

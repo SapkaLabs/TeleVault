@@ -5,8 +5,10 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
+    public long QueryRevision => _database.CommitRevision;
+
     public ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic,
-        long? applicationUser = null) => _database.Read(db =>
+        long? applicationUser = null, CancellationToken cancellation = default) => _database.ReadViewer(db =>
     {
         var summary = RequireChat(db, scope, chat);
         var chatPeer = new PeerId(chat);
@@ -31,7 +33,7 @@ internal sealed partial class ArchiveOperations
         return new ReaderPeerInfo(summary.AccountName, identity, oldest, selected,
             Counts: route is null ? null : ReadArchiveCounts(db, scope, chat, selected, route.Other), TopicTitle: topicTitle,
             HistoryCounts: route is null ? null : HistoryCounts(ChangedConversation(db, route)));
-    });
+    }, cancellation);
 
     public ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot,
         long? applicationUser = null)

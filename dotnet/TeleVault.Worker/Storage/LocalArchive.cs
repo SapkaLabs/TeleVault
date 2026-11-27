@@ -42,6 +42,14 @@ public sealed class LocalArchive
         });
         services.AddHostedService<MountGuard>();
         services.AddSingleton(_ => new CaptureLiveness(TimeProvider.System));
+        services.AddSingleton(provider => new DownloadService(provider.GetRequiredService<MountedArchive>().Metadata,
+            TimeProvider.System, new RecentMediaDownloads(TimeProvider.System)));
+        services.AddHostedService(provider => provider.GetRequiredService<DownloadService>());
+        services.AddSingleton(provider =>
+        {
+            var mounted = provider.GetRequiredService<MountedArchive>();
+            return new MediaProcessingService(mounted.Metadata, mounted.BinaryStore, TimeProvider.System);
+        });
         services.AddSingleton(provider =>
         {
             var mounted = provider.GetRequiredService<MountedArchive>();
@@ -59,7 +67,8 @@ public sealed class LocalArchive
                     return new WTelegramAccountClient(registration, SessionFor(owner), requireExistingSession, diagnostics);
                 },
                 owner => SessionFor(owner).DeleteRevokedSession(),
-                new ArchiveMediaDownloader(metadata, mounted.BinaryStore, diagnostics), diagnostics,
+                new ArchiveMediaDownloader(metadata, mounted.BinaryStore, diagnostics,
+                    downloadService: provider.GetRequiredService<DownloadService>()), diagnostics,
                 provider.GetRequiredService<CaptureLiveness>());
         });
         services.AddHostedService(provider => provider.GetRequiredService<TelegramAccounts>());
@@ -82,7 +91,9 @@ public sealed class LocalArchive
                 provider.GetRequiredService<TelegramAccounts>());
             string version = typeof(ArchiveWorkerHost).Assembly.GetName().Version!.ToString(3);
             var reader = new ReaderOperations(archive.Metadata, archive.BinaryStore, version, _data.Root,
-                captureLiveness: provider.GetRequiredService<CaptureLiveness>());
+                captureLiveness: provider.GetRequiredService<CaptureLiveness>(),
+                downloadService: provider.GetRequiredService<DownloadService>(),
+                mediaProcessing: provider.GetRequiredService<MediaProcessingService>());
             var work = new WorkOperations(archive.Metadata, archive.BinaryStore);
             var originals = new OriginalOperations(archive.Metadata, archive.BinaryStore);
             var localFiles = shell is null ? null : new DesktopOriginals(originals, shell);
@@ -97,6 +108,9 @@ public sealed class LocalArchive
                 app.MapArchiveWork(access, work);
                 app.MapArchiveReader(access, reader, localFiles, repair, recovery);
                 app.MapArchiveChatExports(access, exports);
+                app.MapOwnMessagePreview(access, new OwnMessagePreviewOperations(archive.Metadata, archive.BinaryStore,
+                    provider.GetRequiredService<TelegramAccounts>(), provider.GetService<TimeProvider>() ?? TimeProvider.System));
+                app.MapOwnMessageCleanup(access, provider.GetRequiredService<TelegramAccounts>());
                 new ArchiveMediaEndpoint(originals, access).Map(app);
                 new BrowserEventStream(reader, access).Map(app);
             }, archive.Metadata.ReadWorkspaceAccess, access => new LocalAdministrator(archive.Metadata, access, TimeProvider.System),

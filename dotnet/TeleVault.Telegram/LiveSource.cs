@@ -18,10 +18,14 @@ internal interface ITelegramFolderSource
 
 internal sealed record TelegramChannelRead(TelegramDifferencePage<int> Page, ImmutableArray<byte> ProtectedPeers);
 
-internal sealed class TelegramCaptureUnavailableException(DateTimeOffset retryAt, bool floodWait = false) : IOException("Telegram live capture is unavailable.")
+internal sealed class TelegramCaptureUnavailableException(DateTimeOffset retryAt, bool floodWait = false,
+    DiagnosticPhase? phase = null, int? rpcCode = null, TelegramRpcReason? rpcReason = null) : IOException("Telegram live capture is unavailable.")
 {
     internal DateTimeOffset RetryAt { get; } = retryAt;
     internal bool FloodWait { get; } = floodWait;
+    internal DiagnosticPhase? Phase { get; } = phase;
+    internal int? RpcCode { get; } = rpcCode;
+    internal TelegramRpcReason? RpcReason { get; } = rpcReason;
 }
 
 internal sealed class TelegramSourceAuthorizationLostException() : IOException("The Telegram account requires a fresh sign-in.");

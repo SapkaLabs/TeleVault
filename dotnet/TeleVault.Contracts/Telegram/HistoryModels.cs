@@ -7,7 +7,7 @@ internal sealed record TelegramHistoryRequest(TelegramPeer Peer, int Before, int
 
 internal sealed record TelegramHistoryPage(TelegramHistoryRequest Request, int NextBefore, int UpperBound,
     ImmutableArray<CaptureInput> Inputs, CapturedPeerProfile? Profile = null, ImmutableArray<CapturedForumTopic> Topics = default,
-    DiscoveredPeerPhoto? Avatar = null);
+    DiscoveredPeerPhoto? Avatar = null, GroupRosterObservation? Roster = null);
 
 internal static class TelegramHistoryLimits
 {

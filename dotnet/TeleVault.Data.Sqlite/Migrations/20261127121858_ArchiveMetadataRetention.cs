@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace TeleVault.Data.Sqlite.Migrations;
 
 /// <inheritdoc />
-public partial class _20261126163041_ArchiveMetadataRetention : Migration
+public partial class _20261127121858_ArchiveMetadataRetention : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -47,7 +47,6 @@ public partial class _20261126163041_ArchiveMetadataRetention : Migration
             type: "INTEGER",
             nullable: false,
             defaultValue: false);
-
 
         // Restore the durable summaries before pruning their historical inputs.
         migrationBuilder.Sql("""
@@ -159,7 +158,7 @@ public partial class _20261126163041_ArchiveMetadataRetention : Migration
             -- AttemptOutcome.Progress = 2.
             DELETE FROM JobAttempt WHERE Result = 2;
 
-            PRAGMA user_version = 26;
+            PRAGMA user_version = 31;
             """);
     }
 

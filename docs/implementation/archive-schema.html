@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeleVault archive schema</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    color: var(--foreground, CanvasText);
+    font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
+  }
+  body { margin: 0; }
+  main { padding-block: 4px 16px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: 25px; letter-spacing: -.035em; line-height: 1.2; }
+  h2 { font-size: 18px; overflow-wrap: anywhere; }
+  h3 { font-size: 13px; font-weight: 650; }
+  code, .table-name { font-family: var(--font-mono, ui-monospace, Consolas, monospace); }
+  .summary { margin-top: 6px; }
+  .path {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 12px 0 6px;
+  }
+  .path button, select {
+    border: 1px solid var(--border, GrayText);
+    border-radius: 6px;
+    background: var(--card, Canvas);
+    color: inherit;
+    padding: 5px 8px;
+    font: inherit;
+  }
+  .path button { font-family: var(--font-mono, ui-monospace, Consolas, monospace); font-size: 12px; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--ring, Highlight); outline-offset: 2px; }
+  .path button:hover, .path button[aria-pressed="true"] { border-color: var(--primary, Highlight); }
+  .path button[aria-pressed="true"] {
+    background: var(--accent, Highlight);
+    color: var(--accent-foreground, HighlightText);
+  }
+  .scope { font-size: 13px; }
+  .inspector {
+    border-top: 1px solid var(--border, GrayText);
+    margin-top: 16px;
+    padding-top: 12px;
+  }
+  .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  select { max-width: 100%; }
+  .object { margin-top: 12px; }
+  .details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; margin-top: 8px; }
+  .details > section { min-width: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
+  th, td { padding: 5px 6px 5px 0; border-bottom: 1px solid var(--border, GrayText); }
+  th { font-weight: 650; }
+  td code { overflow-wrap: anywhere; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { border-bottom: 1px solid var(--border, GrayText); padding: 5px 0; }
+  .relation {
+    color: var(--foreground, CanvasText);
+    background: none;
+    border: 0;
+    padding: 1px 0;
+    font-size: 12px;
+    text-align: left;
+    overflow-wrap: anywhere;
+    text-decoration: underline;
+    text-decoration-color: var(--primary, LinkText);
+    text-underline-offset: 3px;
+  }
+  .keys { display: block; font-size: 11px; overflow-wrap: anywhere; }
+  .referenced { margin-top: 10px; }
+  .empty { font-size: 12px; margin-top: 4px; }
+  @media (max-width: 540px) { .details { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>TeleVault archive schema</h1>
+  <p class="summary">SQLite v2 · 34 application tables · 2 FTS5 indexes</p>
+  <nav class="path" aria-label="Archive ownership and history">
+    <button type="button" data-table="Workspace">Workspace</button><span aria-hidden="true">›</span>
+    <button type="button" data-table="TelegramAccount">TelegramAccount</button><span aria-hidden="true">›</span>
+    <button type="button" data-table="Peer">Peer</button><span aria-hidden="true">›</span>
+    <button type="button" data-table="Message">Message</button><span aria-hidden="true">›</span>
+    <button type="button" data-table="MessageObservationRow">MessageObservationRow</button><span aria-hidden="true">›</span>
+    <button type="button" data-table="MediaRevision">MediaRevision</button>
+  </nav>
+  <p class="scope">Account archive references carry <code>WorkspaceId</code> and <code>AccountId</code> together.</p>
+  <section class="inspector" aria-label="Table inspector">
+    <div class="controls">
+      <label for="table-picker">Inspect table</label>
+      <select id="table-picker"></select>
+    </div>
+    <div class="object" id="object">
+      <h2 class="table-name" id="table-title" tabindex="-1"></h2>
+      <div class="details">
+        <section aria-label="Columns">
+          <table>
+            <thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Constraint</th></tr></thead>
+            <tbody id="columns"></tbody>
+          </table>
+        </section>
+        <section aria-label="Foreign keys">
+          <h3>References</h3>
+          <div id="outgoing"></div>
+          <h3 class="referenced">Referenced by</h3>
+          <div id="incoming"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+</main>
+<script type="application/json" id="schema">
+{
+"AccountControl": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Generation", "INTEGER", 1, 0], ["Revision", "INTEGER", 1, 0], ["PolicyRevision", "INTEGER", 1, 0], ["SourceEnabled", "INTEGER", 1, 0], ["Paused", "INTEGER", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]]]},
+"ApplicationUser": {"type": "table", "columns": [["Id", "INTEGER", 1, 1], ["PasswordHash", "TEXT", 0, 0], ["RecoveryHashes", "TEXT", 0, 0]], "references": []},
+"ArchiveJob": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Id", "INTEGER", 1, 3], ["Kind", "INTEGER", 1, 0], ["Target", "TEXT", 1, 0], ["PeerId", "INTEGER", 1, 0], ["MediaId", "INTEGER", 0, 0], ["Status", "INTEGER", 1, 0], ["Condition", "INTEGER", 0, 0], ["Progress", "INTEGER", 1, 0], ["Failures", "INTEGER", 1, 0], ["EligibleAt", "INTEGER", 1, 0], ["Episode", "INTEGER", 1, 0], ["AttemptId", "INTEGER", 0, 0]], "references": [["MediaRevision", ["WorkspaceId", "AccountId", "MediaId"], ["WorkspaceId", "AccountId", "Id"]], ["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["Peer", ["WorkspaceId", "AccountId", "PeerId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"ArchiveStore": {"type": "table", "columns": [["Id", "INTEGER", 1, 1], ["Identity", "TEXT", 1, 0], ["MediaInitialized", "INTEGER", 1, 0], ["LastId", "INTEGER", 1, 0]], "references": []},
+"BackfillCursor": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["JobId", "INTEGER", 1, 3], ["NextBefore", "INTEGER", 1, 0], ["UpperBound", "INTEGER", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["ArchiveJob", ["WorkspaceId", "AccountId", "JobId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"Blob": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Id", "INTEGER", 1, 3], ["StorageKey", "TEXT", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]]]},
+"BrowserNotification": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["Id", "INTEGER", 1, 2], ["AccountId", "INTEGER", 0, 0], ["Resource", "INTEGER", 1, 0], ["CommittedAt", "INTEGER", 1, 0]], "references": [["Workspace", ["WorkspaceId"], ["Id"]], ["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]]]},
+"BrowserStream": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["Epoch", "TEXT", 1, 0], ["Floor", "INTEGER", 1, 0], ["HighWater", "INTEGER", 1, 0]], "references": [["Workspace", ["WorkspaceId"], ["Id"]]]},
+"CaptureBatch": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Id", "INTEGER", 1, 3], ["Delivery", "TEXT", 1, 0], ["Receipt", "INTEGER", 0, 0], ["Generation", "INTEGER", 1, 0], ["PolicyRevision", "INTEGER", 1, 0], ["ControlRevision", "INTEGER", 1, 0], ["Origin", "INTEGER", 1, 0], ["ObservedAt", "INTEGER", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]]]},
+"CaptureInputRow": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["BatchId", "INTEGER", 1, 3], ["Ordinal", "INTEGER", 1, 4], ["Outcome", "INTEGER", 1, 0], ["PeerKind", "INTEGER", 0, 0], ["SourcePeerId", "INTEGER", 0, 0], ["SourceMessageId", "INTEGER", 0, 0], ["RepeatedObservationId", "INTEGER", 0, 0], ["ProtectedEvidence", "BLOB", 0, 0]], "references": [["MessageObservationRow", ["WorkspaceId", "AccountId", "RepeatedObservationId"], ["WorkspaceId", "AccountId", "Id"]], ["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["CaptureBatch", ["WorkspaceId", "AccountId", "BatchId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"CapturePolicy": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Desired", "INTEGER", 1, 0], ["Applied", "INTEGER", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]]]},
+"CapturePolicyRevision": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Revision", "INTEGER", 1, 3], ["At", "INTEGER", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]]]},
+"CaptureSelection": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Revision", "INTEGER", 1, 3], ["PeerId", "INTEGER", 1, 4], ["Selected", "INTEGER", 1, 0], ["InheritedFrom", "INTEGER", 0, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["Peer", ["WorkspaceId", "AccountId", "PeerId"], ["WorkspaceId", "AccountId", "Id"]], ["Peer", ["WorkspaceId", "AccountId", "InheritedFrom"], ["WorkspaceId", "AccountId", "Id"]], ["CapturePolicyRevision", ["WorkspaceId", "AccountId", "Revision"], ["WorkspaceId", "AccountId", "Revision"]]]},
+"ChatMigration": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["PredecessorId", "INTEGER", 1, 3], ["SuccessorId", "INTEGER", 0, 0], ["State", "INTEGER", 1, 0], ["ObservedAt", "INTEGER", 1, 0], ["Evidence", "BLOB", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["Peer", ["WorkspaceId", "AccountId", "SuccessorId"], ["WorkspaceId", "AccountId", "Id"]], ["Peer", ["WorkspaceId", "AccountId", "PredecessorId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"CoverageInterval": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Id", "INTEGER", 1, 3], ["BatchId", "INTEGER", 0, 0], ["At", "INTEGER", 1, 0], ["Reason", "INTEGER", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["CaptureBatch", ["WorkspaceId", "AccountId", "BatchId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"CurrentConversation": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["MessageId", "INTEGER", 1, 3], ["PeerId", "INTEGER", 1, 0], ["SourceId", "INTEGER", 1, 0], ["ObservationId", "INTEGER", 1, 0], ["SentAt", "INTEGER", 0, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["Peer", ["WorkspaceId", "AccountId", "PeerId"], ["WorkspaceId", "AccountId", "Id"]], ["Message", ["WorkspaceId", "AccountId", "MessageId"], ["WorkspaceId", "AccountId", "Id"]], ["MessageObservationRow", ["WorkspaceId", "AccountId", "ObservationId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"JobAttempt": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["JobId", "INTEGER", 1, 3], ["Id", "INTEGER", 1, 4], ["Owner", "TEXT", 1, 0], ["Generation", "INTEGER", 1, 0], ["PolicyRevision", "INTEGER", 1, 0], ["ControlRevision", "INTEGER", 1, 0], ["Episode", "INTEGER", 1, 0], ["ExpiresAt", "INTEGER", 1, 0], ["Result", "INTEGER", 0, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["ArchiveJob", ["WorkspaceId", "AccountId", "JobId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"MediaAcquisition": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["MediaId", "INTEGER", 1, 3], ["JobId", "INTEGER", 1, 0], ["BlobId", "INTEGER", 1, 0], ["Phase", "INTEGER", 1, 0], ["Received", "INTEGER", 1, 0], ["Checked", "INTEGER", 1, 0], ["Digest", "BLOB", 1, 0], ["Reserved", "INTEGER", 1, 0], ["Damaged", "INTEGER", 1, 0], ["RefreshedLocator", "BLOB", 0, 0], ["Preview", "INTEGER", 0, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["MediaRevision", ["WorkspaceId", "AccountId", "MediaId"], ["WorkspaceId", "AccountId", "Id"]], ["Blob", ["WorkspaceId", "AccountId", "BlobId"], ["WorkspaceId", "AccountId", "Id"]], ["ArchiveJob", ["WorkspaceId", "AccountId", "JobId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"MediaRevision": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Id", "INTEGER", 1, 3], ["ObservationId", "INTEGER", 1, 0], ["Position", "INTEGER", 1, 0], ["Kind", "INTEGER", 1, 0], ["SourceId", "INTEGER", 0, 0], ["Mime", "TEXT", 0, 0], ["FileName", "TEXT", 0, 0], ["Length", "INTEGER", 0, 0], ["ProtectedLocator", "BLOB", 0, 0], ["ProtectedMetadata", "BLOB", 0, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["MessageObservationRow", ["WorkspaceId", "AccountId", "ObservationId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"Message": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Id", "INTEGER", 1, 3], ["PeerId", "INTEGER", 1, 0], ["SourceId", "INTEGER", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["Peer", ["WorkspaceId", "AccountId", "PeerId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"MessageObservationRow": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Id", "INTEGER", 1, 3], ["MessageId", "INTEGER", 1, 0], ["BatchId", "INTEGER", 1, 0], ["Ordinal", "INTEGER", 1, 0], ["Disposition", "INTEGER", 1, 0], ["StreamKind", "INTEGER", 0, 0], ["StreamId", "INTEGER", 0, 0], ["Pts", "INTEGER", 0, 0], ["SourceIdentity", "BLOB", 1, 0], ["Deleted", "INTEGER", 1, 0], ["Body", "TEXT", 0, 0], ["SentAt", "INTEGER", 0, 0], ["EditedAt", "INTEGER", 0, 0], ["SenderKind", "INTEGER", 0, 0], ["SenderId", "INTEGER", 0, 0], ["SenderDisplay", "TEXT", 0, 0], ["Outgoing", "INTEGER", 0, 0], ["ReplyTo", "INTEGER", 0, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["Message", ["WorkspaceId", "AccountId", "MessageId"], ["WorkspaceId", "AccountId", "Id"]], ["CaptureInputRow", ["WorkspaceId", "AccountId", "BatchId", "Ordinal"], ["WorkspaceId", "AccountId", "BatchId", "Ordinal"]], ["CaptureBatch", ["WorkspaceId", "AccountId", "BatchId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"ObservationResolution": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["ObservationId", "INTEGER", 1, 3], ["Id", "INTEGER", 1, 4], ["Disposition", "INTEGER", 1, 0], ["Evidence", "BLOB", 1, 0], ["At", "INTEGER", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["MessageObservationRow", ["WorkspaceId", "AccountId", "ObservationId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"Peer": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Id", "INTEGER", 1, 3], ["SearchId", "INTEGER", 1, 0], ["Kind", "INTEGER", 1, 0], ["SourceId", "INTEGER", 1, 0], ["Name", "TEXT", 1, 0], ["SortName", "TEXT", 1, 0], ["Selected", "INTEGER", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]]]},
+"PeerNameIndex": {"type": "virtual", "columns": [["Name", "", 0, 0]], "references": []},
+"ReaderSettings": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["UserId", "INTEGER", 1, 2], ["AccountId", "INTEGER", 0, 0], ["PeerId", "INTEGER", 0, 0], ["Theme", "INTEGER", 1, 0], ["Revision", "INTEGER", 1, 0]], "references": [["Workspace", ["WorkspaceId"], ["Id"]], ["WorkspaceMembership", ["WorkspaceId", "UserId"], ["WorkspaceId", "UserId"]], ["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["Peer", ["WorkspaceId", "AccountId", "PeerId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"SearchDocument": {"type": "table", "columns": [["Id", "INTEGER", 1, 1], ["WorkspaceId", "INTEGER", 1, 0], ["AccountId", "INTEGER", 1, 0], ["PeerId", "INTEGER", 1, 0], ["MessageId", "INTEGER", 1, 0], ["SourceId", "INTEGER", 1, 0], ["ObservationId", "INTEGER", 1, 0], ["Body", "TEXT", 1, 0], ["Deleted", "INTEGER", 1, 0], ["SentAt", "INTEGER", 0, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["Peer", ["WorkspaceId", "AccountId", "PeerId"], ["WorkspaceId", "AccountId", "Id"]], ["Message", ["WorkspaceId", "AccountId", "MessageId"], ["WorkspaceId", "AccountId", "Id"]], ["MessageObservationRow", ["WorkspaceId", "AccountId", "ObservationId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"SearchDocumentIndex": {"type": "virtual", "columns": [["Body", "", 0, 0]], "references": []},
+"SecurityAuditEvent": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["Id", "INTEGER", 1, 2], ["ActorId", "INTEGER", 0, 0], ["AccountId", "INTEGER", 0, 0], ["Action", "TEXT", 1, 0], ["Revision", "INTEGER", 1, 0], ["At", "INTEGER", 1, 0]], "references": [["Workspace", ["WorkspaceId"], ["Id"]], ["WorkspaceMembership", ["WorkspaceId", "ActorId"], ["WorkspaceId", "UserId"]], ["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]]]},
+"SourceCheckpoint": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Receipt", "INTEGER", 1, 0], ["Position", "BLOB", 1, 0], ["ProtectedPeers", "BLOB", 1, 0], ["Connection", "INTEGER", 1, 0], ["Generation", "INTEGER", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]]]},
+"TelegramAccount": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Name", "TEXT", 1, 0], ["SortName", "TEXT", 1, 0], ["TelegramUserId", "INTEGER", 0, 0], ["ActiveTelegramUserId", "INTEGER", 0, 0]], "references": [["Workspace", ["WorkspaceId"], ["Id"]]]},
+"TelegramAccountGrant": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["UserId", "INTEGER", 1, 3]], "references": [["WorkspaceMembership", ["WorkspaceId", "UserId"], ["WorkspaceId", "UserId"]], ["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]]]},
+"TelegramRegistration": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["Revision", "TEXT", 1, 0]], "references": [["Workspace", ["WorkspaceId"], ["Id"]]]},
+"TelegramSession": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["Generation", "INTEGER", 1, 0], ["AttemptId", "TEXT", 0, 0], ["Registration", "TEXT", 0, 0], ["Revision", "INTEGER", 1, 0], ["WasPaused", "INTEGER", 1, 0], ["UnconfirmedLogin", "INTEGER", 1, 0], ["Phase", "TEXT", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]]]},
+"VerifiedChunk": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["AccountId", "INTEGER", 1, 2], ["BlobId", "INTEGER", 1, 3], ["Offset", "INTEGER", 1, 4], ["Length", "INTEGER", 1, 0], ["Digest", "BLOB", 1, 0]], "references": [["TelegramAccount", ["WorkspaceId", "AccountId"], ["WorkspaceId", "AccountId"]], ["Blob", ["WorkspaceId", "AccountId", "BlobId"], ["WorkspaceId", "AccountId", "Id"]]]},
+"Workspace": {"type": "table", "columns": [["Id", "INTEGER", 1, 1]], "references": []},
+"WorkspaceMembership": {"type": "table", "columns": [["WorkspaceId", "INTEGER", 1, 1], ["UserId", "INTEGER", 1, 2], ["Role", "INTEGER", 1, 0], ["Active", "INTEGER", 1, 0], ["Revision", "INTEGER", 1, 0]], "references": [["Workspace", ["WorkspaceId"], ["Id"]], ["ApplicationUser", ["UserId"], ["Id"]]]},
+"__EFMigrationsHistory": {"type": "table", "columns": [["MigrationId", "TEXT", 1, 1], ["ProductVersion", "TEXT", 1, 0]], "references": []}
+}
+</script>
+<script>
+  const schema = JSON.parse(document.querySelector("#schema").textContent);
+  const groups = {
+    "Workspace and access": ["Workspace", "ApplicationUser", "WorkspaceMembership", "TelegramAccountGrant", "SecurityAuditEvent"],
+    "Telegram accounts and policy": ["TelegramAccount", "TelegramRegistration", "TelegramSession", "AccountControl", "CapturePolicy", "CapturePolicyRevision", "CaptureSelection"],
+    "Capture and history": ["Peer", "ChatMigration", "Message", "MessageObservationRow", "ObservationResolution", "CaptureBatch", "CaptureInputRow", "SourceCheckpoint", "CoverageInterval"],
+    "Media and work": ["MediaRevision", "MediaAcquisition", "Blob", "VerifiedChunk", "ArchiveJob", "JobAttempt", "BackfillCursor"],
+    "Reader and search": ["CurrentConversation", "SearchDocument", "SearchDocumentIndex", "PeerNameIndex", "ReaderSettings", "BrowserStream", "BrowserNotification"],
+    "Installation": ["ArchiveStore", "__EFMigrationsHistory"]
+  };
+  const ftsContent = {
+    PeerNameIndex: ["Peer", "Name", "SearchId"],
+    SearchDocumentIndex: ["SearchDocument", "Body", "Id"]
+  };
+  const picker = document.querySelector("#table-picker");
+  const title = document.querySelector("#table-title");
+  const columns = document.querySelector("#columns");
+  const outgoing = document.querySelector("#outgoing");
+  const incoming = document.querySelector("#incoming");
+  const pathButtons = [...document.querySelectorAll(".path button")];
+
+  function element(tag, value, className) {
+    const node = document.createElement(tag);
+    node.textContent = value;
+    if (className) node.className = className;
+    return node;
+  }
+
+  for (const [label, names] of Object.entries(groups)) {
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const name of names) group.append(element("option", name));
+    picker.append(group);
+  }
+
+  function showRelations(target, relations) {
+    if (!relations.length) {
+      target.replaceChildren(element("p", "None", "empty"));
+      return;
+    }
+    const list = document.createElement("ul");
+    for (const [name, keys] of relations) {
+      const item = document.createElement("li");
+      const link = element("button", name, "relation table-name");
+      link.type = "button";
+      link.addEventListener("click", () => showTable(name, true));
+      item.append(link, element("code", keys, "keys"));
+      list.append(item);
+    }
+    target.replaceChildren(list);
+  }
+
+  function showTable(name, moveFocus = false) {
+    const table = schema[name];
+    picker.value = name;
+    title.textContent = name;
+    for (const button of pathButtons) {
+      button.setAttribute("aria-pressed", String(button.dataset.table === name));
+    }
+    columns.replaceChildren(...table.columns.map(([column, type, required, position]) => {
+      const row = document.createElement("tr");
+      const constraint = position ? "PK " + position : required ? "Required" : "Nullable";
+      const columnCell = document.createElement("td");
+      columnCell.append(element("code", column));
+      row.append(columnCell, element("td", type || "—"), element("td", table.type === "virtual" ? "—" : constraint));
+      return row;
+    }));
+
+    const parents = table.references.map(([parent, from, to]) => [parent, from.join(", ") + " → " + to.join(", ")]);
+    const children = [];
+    for (const [child, data] of Object.entries(schema)) {
+      for (const [parent, from, to] of data.references) {
+        if (parent === name) children.push([child, from.join(", ") + " → " + to.join(", ")]);
+      }
+    }
+    const content = ftsContent[name];
+    if (content) {
+      const [parent, column, rowId] = content;
+      parents.push([parent, "FTS5 external content · " + column + " · rowid → " + rowId]);
+    }
+    for (const [index, [parent, column, rowId]] of Object.entries(ftsContent)) {
+      if (parent === name) children.push([index, "FTS5 external content · " + column + " · rowid → " + rowId]);
+    }
+    showRelations(outgoing, parents);
+    showRelations(incoming, children);
+    if (moveFocus) title.focus();
+  }
+
+  picker.addEventListener("change", () => showTable(picker.value));
+  for (const button of pathButtons) {
+    button.addEventListener("click", () => showTable(button.dataset.table, true));
+  }
+  showTable("Message");
+</script>
+</body>
+</html>

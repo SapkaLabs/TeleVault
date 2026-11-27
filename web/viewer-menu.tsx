@@ -30,12 +30,13 @@ export function ViewerMenuItems({ account, navigate, hideStatistics, settings, s
   const administrator = useViewerAdministrator();
   return <>
     <Follow to={changeFeedPath(account)} navigate={navigate} menu>What changed</Follow>
-    <MenuCommand opensDialog onClick={event => settings("wallpaper", event.currentTarget)}>Themes and wallpaper</MenuCommand>
+    <MenuCommand opensDialog onClick={event => settings("wallpaper", event.currentTarget)}>Wallpaper</MenuCommand>
     <MenuCommand opensDialog onClick={event => settings("notifications", event.currentTarget)}>Notifications</MenuCommand>
     <Follow to="/" navigate={navigate} menu>Dashboard</Follow>
     {!hideStatistics && <Follow to={viewerPath(account) + "?view=statistics"} navigate={navigate} menu>Statistics</Follow>}
     {administrator && <>
       <Follow to={dashboardPath(account)} navigate={navigate} menu>Archive status</Follow>
+      <Follow to={configurationPath("capture-policy", account)} navigate={navigate} menu>Find a chat to clean up</Follow>
       <Follow to={configurationPath("telegram-accounts", account)} navigate={navigate} menu>Configuration</Follow>
       <Follow to="/profile" navigate={navigate} menu>Profile</Follow>
     </>}
@@ -44,10 +45,11 @@ export function ViewerMenuItems({ account, navigate, hideStatistics, settings, s
 }
 
 export function ChatActionsMenu({ route, scope, folder, back, statisticsPath, grant, lock, sequence, navigate,
-  expandTranscripts, toggleTranscripts, openExport }: {
+  expandTranscripts, toggleTranscripts, openExport, openCleanup }: {
   route: ReaderRoute; scope: ChatScope; folder: ChatFolder; back: string; statisticsPath?: string;
   grant: BrowserGrant; lock: () => void; sequence: number; navigate: Navigate;
   expandTranscripts: boolean; toggleTranscripts: () => void; openExport: (trigger: HTMLButtonElement) => void;
+  openCleanup?: (trigger: HTMLButtonElement) => void;
 }) {
   const administrator = useViewerAdministrator();
   return <ActionMenu label="More actions" route={route}>
@@ -59,6 +61,11 @@ export function ChatActionsMenu({ route, scope, folder, back, statisticsPath, gr
       const trigger = item.closest(".action-menu")?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']") ?? item;
       openExport(trigger);
     }}>Export chat</MenuCommand>}
+    {administrator && openCleanup && <MenuCommand opensDialog onClick={event => {
+      const item = event.currentTarget;
+      const trigger = item.closest(".action-menu")?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']") ?? item;
+      openCleanup(trigger);
+    }}>Delete messages from the chat</MenuCommand>}
     <MenuCommand onClick={toggleTranscripts}>{expandTranscripts ? "Collapse all transcripts" : "Expand all transcripts"}</MenuCommand>
   </ActionMenu>;
 }

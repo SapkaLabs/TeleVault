@@ -24,6 +24,10 @@ public sealed class WTelegramAccountClientTests
             Helpers.Log(1, "2>Sending   Messages_GetDialogs                     #88FF");
             Helpers.Log(1, "             → Messages_DialogsSlice                 #88FF");
             Helpers.Log(4, "             → RpcError 420 FLOOD_WAIT_19            #88FF");
+            Helpers.Log(4, "-2>          → RpcError -503 BadMsgNotification 33 synthetic detail");
+            Helpers.Log(4, "-2>          → RpcError 400 UNKNOWN_SYNTHETIC_REASON");
+            Helpers.Log(4, "-2>          → RpcError -503 Timedout #88FF");
+            Helpers.Log(2, "-2>Disposing the client");
             Helpers.Log(4, "SocketException ConnectionReset (10054): synthetic details");
             Helpers.Log(3, "Mismatched phone_number (synthetic private detail)");
         }
@@ -35,11 +39,85 @@ public sealed class WTelegramAccountClientTests
             DiagnosticEvent.LibraryDialogsRequested,
             DiagnosticEvent.LibraryDialogsSliceReceived,
             DiagnosticEvent.LibraryRpcError,
+            DiagnosticEvent.LibraryRpcError,
+            DiagnosticEvent.LibraryRpcError,
+            DiagnosticEvent.LibraryRpcError,
+            DiagnosticEvent.LibraryDisposing,
             DiagnosticEvent.LibrarySocketError
         }, sink.Events.Select(item => item.Entry.Event).ToArray());
         Assert.IsTrue(sink.Events.All(item => item.Run == run && item.Entry.Component == DiagnosticComponent.WTelegram));
         Assert.AreEqual(420, sink.Events[3].Entry.RpcCode);
         Assert.AreEqual(19, sink.Events[3].Entry.RetryAfterSeconds);
+        Assert.AreEqual(TelegramRpcReason.FloodWait, sink.Events[3].Entry.RpcReason);
+        Assert.AreEqual(-503, sink.Events[4].Entry.RpcCode);
+        Assert.AreEqual(TelegramRpcReason.SequenceTooHigh, sink.Events[4].Entry.RpcReason);
+        Assert.IsNull(sink.Events[5].Entry.RpcReason);
+        Assert.AreEqual(TelegramRpcReason.RpcTimeout, sink.Events[6].Entry.RpcReason);
+    }
+
+    [TestMethod]
+    public async Task FileMigrationRetriesTheReadOnTheReportedDataCenter()
+    {
+        List<int> calls = [];
+        byte[] expected = [1, 2, 3];
+        var result = await WTelegramAccountClient.ReadFileWithMigrationAsync(2, dc =>
+        {
+            calls.Add(dc);
+            return dc == 2 ? Task.FromException<byte[]?>(new RpcException(303, "FILE_MIGRATE_X", 4))
+                : Task.FromResult<byte[]?>(expected);
+        });
+        CollectionAssert.AreEqual(new[] { 2, 4 }, calls);
+        Assert.AreEqual(4, result.DataCenter);
+        CollectionAssert.AreEqual(expected, result.Bytes);
+    }
+
+    [TestMethod]
+    public async Task FileMigrationCannotLoop()
+    {
+        List<int> calls = [];
+        await Assert.ThrowsExactlyAsync<RpcException>(() => WTelegramAccountClient.ReadFileWithMigrationAsync(2, dc =>
+        {
+            calls.Add(dc);
+            return Task.FromException<byte[]?>(new RpcException(303, "FILE_MIGRATE_X", dc == 2 ? 4 : 2));
+        }));
+        CollectionAssert.AreEqual(new[] { 2, 4 }, calls);
+    }
+
+    [TestMethod]
+    [DataRow(400, "MESSAGE_ID_INVALID")]
+    [DataRow(400, "MSG_ID_INVALID")]
+    [DataRow(406, "CHANNEL_PRIVATE")]
+    public async Task PermanentSourceErrorsDuringOriginalRefreshReportUnavailable(int code, string reason)
+    {
+        await Assert.ThrowsExactlyAsync<TelegramOriginalUnavailableException>(() =>
+            WTelegramAccountClient.ReadOriginalSourceReplyAsync(() => Task.FromException<int>(new RpcException(code, reason))));
+        await Assert.ThrowsExactlyAsync<RpcException>(() =>
+            WTelegramAccountClient.ReadOriginalSourceReplyAsync(() => Task.FromException<int>(new RpcException(500, "INTERNAL"))));
+    }
+
+    [TestMethod]
+    public void OriginalRefreshDeclinesEmptyAndAmbiguousMessageReplies()
+    {
+        var target = new TelegramPeer(TelegramPeerKind.Channel, 921);
+        var row = new Message { id = 42, peer_id = new PeerChannel { channel_id = target.Id } };
+        Assert.AreSame(row, WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_Messages { messages = [row] }, target, 42));
+        Assert.ThrowsExactly<TelegramOriginalUnavailableException>(() =>
+            WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_MessagesNotModified(), target, 42));
+        Assert.ThrowsExactly<TelegramOriginalUnavailableException>(() =>
+            WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_Messages { messages = [row, row] }, target, 42));
+    }
+
+    [TestMethod]
+    public void DialogFolderListCanContainAnEmptyEntryAlongsideRealFolders()
+    {
+        DialogFilterBase folder = new DialogFilter
+        {
+            id = 7,
+            title = new TextWithEntities { text = "Synthetic folder", entities = [] }
+        };
+        var folders = WTelegramAccountClient.ValidFolders([null, folder, new DialogFilter { id = 8 }, folder]);
+        CollectionAssert.AreEqual(new[] { folder }, folders.ToArray());
+        Assert.ThrowsExactly<InvalidDataException>(() => WTelegramAccountClient.ValidFolders(null));
     }
 
     private sealed class LibraryLogSink : IWorkerDiagnostics

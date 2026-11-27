@@ -11,8 +11,8 @@ using TeleVault.Data;
 namespace TeleVault.Data.Sqlite.Migrations;
 
 [DbContext(typeof(ArchiveDbContext))]
-[Migration("20261126163041_ArchiveMetadataRetention")]
-partial class _20261126163041_ArchiveMetadataRetention
+[Migration("20261126210722_GroupProfileHistory")]
+partial class _20261126210722_GroupProfileHistory
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -28,19 +28,8 @@ partial class _20261126163041_ArchiveMetadataRetention
                 b.Property<long>("AccountId")
                     .HasColumnType("INTEGER");
 
-                b.Property<int?>("BatchCoverage")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long?>("CoverageBatchId")
-                    .HasColumnType("INTEGER");
-
                 b.Property<long>("Generation")
                     .HasColumnType("INTEGER");
-
-                b.Property<bool>("HasKnownCaptureGap")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("INTEGER")
-                    .HasDefaultValue(false);
 
                 b.Property<bool>("Paused")
                     .HasColumnType("INTEGER");
@@ -127,9 +116,6 @@ partial class _20261126163041_ArchiveMetadataRetention
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("Failures")
-                    .HasColumnType("INTEGER");
-
-                b.Property<int?>("HistoryPageLimit")
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("Kind")
@@ -868,6 +854,129 @@ partial class _20261126163041_ArchiveMetadataRetention
                 b.ToTable("DetailRecoveryTarget");
             });
 
+        modelBuilder.Entity("TeleVault.Data.GroupProfile", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("GroupId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Bio")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("LastKnownMembership")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("MembershipBatch")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("MembershipEffectiveAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("PhotoId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("ProfileHistoryStarted")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("SeenInMembership")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("SeenInMessages")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("Thumbnail")
+                    .HasColumnType("BLOB");
+
+                b.Property<string>("Username")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "AccountId", "GroupId", "UserId");
+
+                b.ToTable("GroupProfile");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.GroupProfileChange", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("GroupId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Bio")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Evidence")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Membership")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Name")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("ObservedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("SourceAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("Thumbnail")
+                    .HasColumnType("BLOB");
+
+                b.Property<string>("Username")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "AccountId", "GroupId", "UserId", "Id");
+
+                b.ToTable("GroupProfileChange");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.GroupRosterState", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("GroupId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Batch")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Coverage")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "AccountId", "GroupId");
+
+                b.ToTable("GroupRosterState");
+            });
+
         modelBuilder.Entity("TeleVault.Data.JobAttempt", b =>
             {
                 b.Property<long>("WorkspaceId")
@@ -923,9 +1032,6 @@ partial class _20261126163041_ArchiveMetadataRetention
                 b.Property<long>("MediaId")
                     .HasColumnType("INTEGER");
 
-                b.Property<long?>("AvailableAt")
-                    .HasColumnType("INTEGER");
-
                 b.Property<long>("BlobId")
                     .HasColumnType("INTEGER");
 
@@ -951,21 +1057,6 @@ partial class _20261126163041_ArchiveMetadataRetention
                 b.Property<int?>("Preview")
                     .HasColumnType("INTEGER");
 
-                b.Property<long?>("PublishedAttemptId")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long?>("PublishedControlRevision")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long?>("PublishedGeneration")
-                    .HasColumnType("INTEGER");
-
-                b.Property<Guid?>("PublishedOwner")
-                    .HasColumnType("TEXT");
-
-                b.Property<long?>("PublishedPolicyRevision")
-                    .HasColumnType("INTEGER");
-
                 b.Property<long>("Received")
                     .HasColumnType("INTEGER");
 
@@ -983,10 +1074,9 @@ partial class _20261126163041_ArchiveMetadataRetention
 
                 b.HasKey("WorkspaceId", "AccountId", "MediaId");
 
-                b.HasIndex("WorkspaceId", "JobId")
-                    .IsUnique();
-
                 b.HasIndex("WorkspaceId", "AccountId", "BlobId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "JobId");
 
                 b.ToTable("MediaAcquisition");
             });
@@ -1232,6 +1322,37 @@ partial class _20261126163041_ArchiveMetadataRetention
                 b.ToTable("ObservationResolution");
             });
 
+        modelBuilder.Entity("TeleVault.Data.OwnMessageCleanupRow", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Chat")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("HoldsCapture")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Order")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "AccountId", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "HoldsCapture");
+
+                b.ToTable("OwnMessageCleanupRow");
+            });
+
         modelBuilder.Entity("TeleVault.Data.Peer", b =>
             {
                 b.Property<long>("WorkspaceId")
@@ -1243,15 +1364,7 @@ partial class _20261126163041_ArchiveMetadataRetention
                 b.Property<long>("Id")
                     .HasColumnType("INTEGER");
 
-                b.Property<bool>("InitialBackfillComplete")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("INTEGER")
-                    .HasDefaultValue(false);
-
                 b.Property<int>("Kind")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long?>("LastRoutineReconciliationBucket")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Name")
@@ -2185,6 +2298,51 @@ partial class _20261126163041_ArchiveMetadataRetention
                 b.Navigation("Observation");
             });
 
+        modelBuilder.Entity("TeleVault.Data.GroupProfile", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "GroupId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.GroupProfileChange", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.GroupProfile", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "GroupId", "UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.GroupRosterState", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "GroupId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("TeleVault.Data.JobAttempt", b =>
             {
                 b.HasOne("TeleVault.Data.TelegramAccount", null)
@@ -2211,6 +2369,12 @@ partial class _20261126163041_ArchiveMetadataRetention
                 b.HasOne("TeleVault.Data.Blob", "Blob")
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId", "BlobId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.ArchiveJob", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "JobId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
@@ -2297,6 +2461,15 @@ partial class _20261126163041_ArchiveMetadataRetention
                 b.HasOne("TeleVault.Data.MessageObservationRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "AccountId", "ObservationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.OwnMessageCleanupRow", b =>
+            {
+                b.HasOne("TeleVault.Data.TelegramAccount", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

@@ -5,11 +5,11 @@ import { Discovery } from "./discovery";
 import { useMediaClient } from "./media";
 import { chatId, HttpError, followChanges, loadSnapshot, ReplayReset, revoke,
   type BrowserGrant, type ChatScope, type MessageLinkHandle, type ReplayCursor, type ViewerSession } from "./protocol";
-import { loadAccounts, loadChatGroups, loadDashboard, loadNotifications, loadPreferences, loadRoster, loadStatisticsPreference, loadWallpaper, writeReaderPersonalSetting,
-  type Anchor, type ChatGroups, type DashboardSample, type Hit, type Preferences, type Roster, type RosterCursor,
+import { loadAccounts, loadChatGroups, loadDashboard, loadNotifications, loadRoster, loadStatisticsPreference, loadWallpaper, writeReaderPersonalSetting,
+  type Anchor, type ChatGroups, type DashboardSample, type Hit, type Roster, type RosterCursor,
   type ReaderAccount, type StatisticsPreference, type StatisticsRefreshMinutes, type Wallpaper } from "./reader-api";
 import { AdministratorProfile } from "./administrator-profile";
-import { ArchiveStorage, ReaderSettingsDialog, ThemeControl } from "./reader-settings";
+import { ArchiveStorage, ReaderSettingsDialog } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { LocalReaderSettings } from "./local-reader-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, SharedArchiveDashboard, Follow, type Navigate } from "./dashboard";
@@ -23,6 +23,7 @@ import { DisplayTimeProvider, useDisplayTime } from "./display-time";
 import { peerKind } from "./timeline-groups";
 import { ChangedMessages } from "./changed-messages";
 import { ChatActionsMenu, ViewerMenu, type ViewerSetting } from "./viewer-menu";
+import { PreviewDialog } from "./own-message-preview";
 import { useRouteOverlay } from "./viewer-overlays";
 import { ArchiveStatistics } from "./archive-statistics";
 import { ArchiveAudio } from "./archive-audio";
@@ -147,7 +148,6 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
   const dashboardRead = useRef<(() => void) | null>(null);
   const [dashboardError, setDashboardError] = useState("");
   const [dashboardHeartbeat, setDashboardHeartbeat] = useState(0);
-  const [preferences, setPreferences] = useState<Preferences | null>(null);
   const [connection, setConnection] = useState<Connection>("Connecting");
   const [sequence, setSequence] = useState<number>();
   const [tick, setTick] = useState(0);
@@ -252,16 +252,6 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
   }, [grant, lock, retry, notificationDelivery]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadPreferences(grant, controller.signal).then(saved => {
-      if (!controller.signal.aborted) setPreferences(saved);
-    }).catch((failure: unknown) => {
-      if (!controller.signal.aborted && isLocked(failure)) lock();
-    });
-    return () => controller.abort();
-  }, [grant, lock, retry]);
-
-  useEffect(() => {
     document.addEventListener("visibilitychange", notificationDelivery.visibilityChanged);
     return () => document.removeEventListener("visibilitychange", notificationDelivery.visibilityChanged);
   }, [notificationDelivery]);
@@ -351,7 +341,7 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
   const permission = notificationService.permission();
   const savedPreference = settings === "wallpaper" ? wallpaperPreference : notificationPreference;
   const workspaceClass = viewer ? "archive viewer-shell" : "archive workspace-shell";
-  return <main className={workspaceClass} data-theme={preferences?.theme ?? "system"}
+  return <main className={workspaceClass}
     data-chat-open={viewer && (route.chat !== null || route.statistics || route.changes) && account !== undefined} data-search-open={viewer && route.search !== null}>
     <ArchiveAudio account={account?.id ?? null} grant={grant} ready={mediaReady} lock={lock}>
     <header className="masthead">
@@ -367,7 +357,6 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
           : status.needs_attention ? <Follow to={dashboardPath(status.id)} navigate={navigate}><CaptureStatus account={status} /></Follow>
             : <CaptureStatus account={status} />)}
         {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetry(value => value + 1)}>Refresh archive</button>}
-        <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
         {viewer && account ? <ViewerMenu route={route} readerName={readerName} mediaClient={mediaClient}
           account={account.id} navigate={navigate} hideStatistics={statisticsPreference.hide_menu}
           settings={openSettings} signOut={() => void lockTab()} /> : <>
@@ -425,13 +414,12 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
           ? <p role="alert">{dashboardError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>
           : <p role="status">Opening account archive…</p>}
       </div>)}
-    {viewer && openedSettings && <ReaderSettingsDialog title={settings === "wallpaper" ? "Themes and wallpaper" : "Notifications"}
+    {viewer && openedSettings && <ReaderSettingsDialog title={settings === "wallpaper" ? "Wallpaper" : "Notifications"}
       trigger={openedSettings.trigger} close={() => setSettings(null)}>
       {savedPreference.failed && <p role="alert" className="error">
         {settings === "wallpaper" ? "Could not load the saved wallpaper." : "Could not load the notification preference."}
         <button type="button" className="quiet" onClick={savedPreference.retry}>Retry</button></p>}
       {settings === "wallpaper" && <>
-        <ThemeControl grant={grant} preferences={preferences} onPreference={setPreferences} lock={lock} />
         {wallpaper ? <WallpaperSettings saved={wallpaper} saving={settingsSave} save={value => void saveWallpaper(value)} />
           : !wallpaperPreference.failed && <p className="note" role="status">Loading wallpaper…</p>}
       </>}
@@ -486,6 +474,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
   const [groupsError, setGroupsError] = useState(false);
   const groupsRead = useRef<(() => void) | null>(null);
   const roster = rosters.get(folder) ?? null;
+  const rosterChat = roster?.chats.find(item => item.chat === chat);
   const restoreDepth = position?.rosterDepth ?? 0;
   const [searchOpened, setSearchOpened] = useState<{ chat: ChatScope["chat"] | null; search: NonNullable<typeof search> } | null>(null);
   const [lastFilter, setLastFilter] = useState<{ chat: ChatScope["chat"]; kind: NonNullable<typeof filter>; back: string; folder: ChatFolder } | null>(null);
@@ -493,6 +482,7 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const [expandedTranscripts, setExpandedTranscripts] = useState(new Set<ChatScope["chat"]>());
   const [exportChat, setExportChat] = useRouteOverlay<HTMLButtonElement>(route);
+  const [cleanupChat, setCleanupChat] = useRouteOverlay<HTMLButtonElement>(route);
   const list = useRef<HTMLElement>(null);
   const nextPage = useRef<HTMLButtonElement>(null);
   const layout = useRef<HTMLDivElement>(null);
@@ -685,7 +675,8 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
           <Follow to={searchPath("chat")} navigate={navigate} className="quiet" focusKey="chat-search">{topic ? "Search this topic" : "Search this chat"}</Follow>
           <ChatActionsMenu key={scope.chat} route={route} scope={scope} folder={folder} back={conversationPath} grant={grant}
             lock={lock} sequence={tick} navigate={navigate} statisticsPath={hideStatistics ? undefined : viewerQuery("view=statistics")}
-            openExport={setExportChat} expandTranscripts={expandTranscripts} toggleTranscripts={() => setExpandedTranscripts(current => {
+            openExport={setExportChat} openCleanup={setCleanupChat}
+            expandTranscripts={expandTranscripts} toggleTranscripts={() => setExpandedTranscripts(current => {
               const next = new Set(current);
               if (next.has(scope.chat)) next.delete(scope.chat);
               else next.add(scope.chat);
@@ -720,6 +711,9 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
       {administrator && scope && exportChat && !search && !filter && !statistics && !changes &&
         <ChatExportDialog grant={grant} scope={scope} mediaReady={mediaReady} signIn={lock} trigger={exportChat}
           close={() => setExportChat(null)} />}
+      {administrator && scope && cleanupChat && !search && !filter && !statistics && !changes &&
+        <PreviewDialog cleanup grant={grant} scope={scope} group={rosterChat?.name ?? "Selected chat"}
+          account={rosterChat?.account_name ?? ""} lock={lock} trigger={cleanupChat} close={() => setCleanupChat(null)} />}
       {filterView && <div hidden={!filterActive}>
         <ChangedMessages key={`${filterView.chat}:${filterView.kind}`} grant={grant} scope={{ account, chat: filterView.chat }}
           folder={filterView.folder} back={filterView.back} lock={lock} navigate={navigate} sequence={tick} kind={filterView.kind}

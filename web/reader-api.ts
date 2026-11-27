@@ -15,8 +15,21 @@ const dashboardAccount = z.object({
   last_capture_kind: z.optional(z.nullable(z.enum(["legacy", "live", "backfill", "reconciliation"]))),
   last_capture_coverage: z.optional(z.nullable(z.enum(["unverified", "interrupted", "ambiguous"]))),
   last_statistics_at: z.optional(z.nullable(z.string())),
+  processing: z.optional(z.nullable(z.object({ revision: z.int(), reported_at: z.string(),
+    kind: z.enum(["transcription", "compression"]),
+    state: z.enum(["processing", "complete", "no_savings", "superseded", "canceled", "failed"]),
+  }))),
   media: z.optional(z.nullable(z.object({ queued: z.int(), running: z.int(), verified: z.int(),
-    source_unavailable: z.int(), attention: z.int() }))),
+    source_unavailable: z.int(), attention: z.int(), bytes_per_second: z.optional(z.int().check(z.nonnegative())),
+    sampled_at: z.optional(z.nullable(z.string())), reports_stale: z.optional(z.boolean()),
+    uncommitted_bytes: z.optional(z.int().check(z.nonnegative())),
+    activity: z.optional(z.nullable(z.object({
+      phase: z.enum(["receiving", "verifying", "retry_wait", "queued", "paused", "idle"]),
+      received: z.int().check(z.nonnegative()), expected: z.optional(z.nullable(z.int().check(z.nonnegative()))),
+      receiving_files: z.optional(z.int().check(z.nonnegative())),
+      last_data_at: z.optional(z.nullable(z.string())), retry_at: z.optional(z.nullable(z.string())),
+    }))),
+  }))),
 });
 const dashboard = z.object({ accounts: z.array(dashboardAccount), sampled_at: z.string(), transcript_connector_ready: z.optional(z.boolean()) });
 const rosterChat = z.extend(chatView, { preview: z.nullable(z.string()), source_time: z.nullable(z.int()) });
@@ -181,11 +194,6 @@ const searchResult = z.object({
   messages: z.array(hit), message_count: z.int(), chat_count: z.int(), chat_next: z.nullable(chatId), next: z.nullable(z.int()),
   transcripts: z.optional(z.nullable(z.array(transcriptHit))), transcript_count: z.optional(z.int()), transcript_next: z.optional(timestamp),
 });
-export const theme = z.enum(["system", "light", "dark"]);
-const preferences = z.object({
-  account: z.nullable(accountId), chat: z.nullable(chatId), missing_target: z.boolean(),
-  theme, theme_revision: z.int(),
-});
 const storage = z.object({
   folder: text, free_bytes: z.nullable(z.number()), low_space: z.boolean(), version: z.string(),
   process_bytes: z.optional(z.int()),
@@ -208,6 +216,34 @@ const peerInformation = z.object({
 });
 const profilePhoto = z.object({ id: z.int(), observed_at: z.int(), thumbnail: imageBytes, current: z.boolean() });
 const profilePhotos = z.object({ total: z.int(), photos: z.array(profilePhoto), next: timestamp, snapshot: timestamp });
+const telegramUserKey = z.string().check(z.regex(/^[1-9][0-9]{0,18}$/));
+const groupMembership = z.enum(["unknown", "current", "former"]);
+const groupRosterCoverage = z.enum(["complete", "partial", "hidden", "unavailable"]);
+const groupProfiles = z.object({
+  profiles: z.array(z.object({
+    telegram_id: telegramUserKey, name: z.nullable(z.string()), username: z.nullable(z.string()),
+    bio: z.nullable(z.string()), avatar: imageBytes, seen_in_messages: z.boolean(), seen_in_membership: z.boolean(),
+    membership: groupMembership, last_known_membership: groupMembership,
+  })),
+  next: z.nullable(telegramUserKey), coverage: z.nullable(groupRosterCoverage),
+});
+const groupProfileProgress = z.object({
+  captured_profiles: z.int().check(z.nonnegative()), selected: z.boolean(),
+  coverage: z.nullable(groupRosterCoverage), roster_checked_at: timestamp,
+  backfill: z.nullable(z.object({
+    status: z.enum(["ready", "running", "retry_scheduled", "waiting", "needs_attention",
+      "source_unavailable", "complete", "cancelled", "paused"]),
+    batches: z.int().check(z.nonnegative()),
+  })),
+});
+const groupProfileHistory = z.object({
+  changes: z.array(z.object({
+    id: z.int(), observed_at: z.string(), source_at: z.nullable(z.string()),
+    evidence: z.enum(["message", "roster", "membership_event"]), membership: z.nullable(groupMembership),
+    name: z.nullable(z.string()), username: z.nullable(z.string()), bio: z.nullable(z.string()), avatar: imageBytes,
+  })),
+  next: z.nullable(z.int()),
+});
 const messageInformation = z.object({
   anchor, account: z.string(), chat: z.string(), sender: text, source_chat: z.string(), source_sender: text,
   sent_at: timestamp, edited_at: timestamp, deleted_at: timestamp, observed_at: z.int(),
@@ -217,6 +253,10 @@ const messageInformation = z.object({
   reply: z.nullable(replySource), forward: z.nullable(forwardSource), media: z.array(media),
   local_file_actions: z.optional(z.boolean()),
   can_verify_original: z.optional(z.boolean()),
+  can_save_compressed_copy: z.optional(z.boolean()),
+  compressed_copies: z.optional(z.nullable(z.array(z.object({
+    revision: z.int(), input_bytes: z.int(), output_bytes: z.int(), saved_bytes: z.int(), verified_at: z.int(), source: z.string(),
+  })))),
   connected_author: z.optional(z.nullable(z.object({ id: accountId, name: z.string() }))),
 });
 export type DesktopFileAction = "copy_path" | "open" | "reveal";
@@ -265,8 +305,6 @@ export type MediaCategory = z.infer<typeof mediaCategory>;
 export type History = z.infer<typeof history>;
 export type Hit = z.infer<typeof hit>;
 export type SearchResult = z.infer<typeof searchResult>;
-export type Preferences = z.infer<typeof preferences>;
-export type Theme = z.infer<typeof theme>;
 export type Storage = z.infer<typeof storage>;
 export type Statistics = z.infer<typeof statistics>;
 export type PeerInformation = z.infer<typeof peerInformation>;
@@ -274,11 +312,10 @@ export type HistoryCounts = z.infer<typeof historyCounts>;
 export type ProfilePhoto = z.infer<typeof profilePhoto>;
 export type ProfilePhotos = z.infer<typeof profilePhotos>;
 export type ProfilePhotoContinuation = { before: number; snapshot: number };
+export type GroupProfiles = z.infer<typeof groupProfiles>;
+export type GroupProfileProgress = z.infer<typeof groupProfileProgress>;
+export type GroupProfileHistory = z.infer<typeof groupProfileHistory>;
 export type MessageInformation = z.infer<typeof messageInformation>;
-type PreferenceChange =
-  | { kind: "location"; account: ChatScope["account"]; chat: ChatScope["chat"] | null }
-  | { kind: "theme"; theme: Theme; expected_revision: number };
-
 const base = "/api/v1/reader";
 function accountPath(account: ChatScope["account"]) { return `${base}/accounts/${account}`; }
 function chatPath(scope: ChatScope) { return `${accountPath(scope.account)}/chats/${scope.chat}`; }
@@ -441,6 +478,20 @@ export function loadPeerInformation(grant: BrowserGrant, scope: ChatScope, signa
   return load(peerInformation, grant, `${chatPath(scope)}/information?${query}`, signal);
 }
 
+export function loadGroupProfiles(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal, after: string | null) {
+  const query = after === null ? "" : `?after=${encodeURIComponent(after)}`;
+  return load(groupProfiles, grant, `${chatPath(scope)}/group-profiles${query}`, signal);
+}
+
+export function loadGroupProfileProgress(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal) {
+  return load(groupProfileProgress, grant, `${chatPath(scope)}/group-profiles/progress`, signal);
+}
+
+export function loadGroupProfileHistory(grant: BrowserGrant, scope: ChatScope, user: string, signal: AbortSignal, before: number | null) {
+  const query = before === null ? "" : `?before=${before}`;
+  return load(groupProfileHistory, grant, `${chatPath(scope)}/group-profiles/${telegramUserKey.parse(user)}/history${query}`, signal);
+}
+
 export async function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, signal: AbortSignal, message: number | undefined,
   continuation: ProfilePhotoContinuation | null) {
   const query = new URLSearchParams();
@@ -461,6 +512,11 @@ export async function loadProfilePhotos(grant: BrowserGrant, scope: ChatScope, s
   if (!descending || !validCount || !validNext || (continuation && page.snapshot !== continuation.snapshot))
     throw new Error("Unexpected profile photo page.");
   return page;
+}
+
+export async function loadCompressedCopy(grant: BrowserGrant, scope: ChatScope, message: number, revision: number) {
+  const response = await request(`${chatPath(scope)}/messages/${message}/media/${revision}/compressed-copy`, { headers: auth(grant) });
+  return response.blob();
 }
 
 export async function loadMessageInformation(grant: BrowserGrant, scope: ChatScope, message: number, signal: AbortSignal) {
@@ -619,12 +675,6 @@ export async function searchArchive(
     throw new Error("Unexpected archive search scope.");
   return result;
 }
-
-export const loadPreferences = (grant: BrowserGrant, signal?: AbortSignal) =>
-  load(preferences, grant, `${base}/preferences`, signal);
-
-export const savePreference = (grant: BrowserGrant, data: PreferenceChange, signal?: AbortSignal) =>
-  load(preferences, grant, `${base}/preferences`, signal, { method: "PUT", data });
 
 export const loadStorage = (grant: BrowserGrant, signal?: AbortSignal, details = false) =>
   load(storage, grant, `${base}/storage${details ? "?details=true" : ""}`, signal);

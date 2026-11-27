@@ -126,16 +126,30 @@ public sealed class ArchiveWorkerHost(Action<IServiceCollection>? registerModule
 
     private static async Task StopAndDisposeAsync(IHost host)
     {
+        var diagnostics = host.Services.GetService<WorkerDiagnostics>();
         try
         {
             await host.StopAsync().ConfigureAwait(false);
         }
+        catch (Exception error)
+        {
+            diagnostics?.TeardownFailed(DiagnosticPhase.StopHost, error);
+            throw;
+        }
         finally
         {
-            if (host is IAsyncDisposable asyncDisposable)
-                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-            else
-                host.Dispose();
+            try
+            {
+                if (host is IAsyncDisposable asyncDisposable)
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                else
+                    host.Dispose();
+            }
+            catch (Exception error)
+            {
+                diagnostics?.TeardownFailed(DiagnosticPhase.DisposeHost, error);
+                throw;
+            }
         }
     }
 

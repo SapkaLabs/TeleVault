@@ -275,6 +275,35 @@ public sealed class TelegramAccountsTests
     }
 
     [TestMethod]
+    public async Task ManualChatDiscoveryWorksWhileCaptureRemainsPaused()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic account");
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 300);
+        var principal = PrincipalFixture.Local(1);
+        var client = new SyntheticClient(new Authorized(222))
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(peer, "Unbacked group")])),
+        };
+        var owner = new TelegramAccounts(archive, (_, _) => client);
+        try
+        {
+            await owner.BeginAsync(principal, account.Scope, "+15550100001");
+            var old = archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            await owner.ControlAsync(principal, account.Scope, TelegramAccountControl.Pause);
+            Assert.IsFalse(archive.TryPublishTelegramDiscovery(old, [new DiscoveredTelegramChat(peer, "Stale page")]));
+            await owner.DiscoverAsync(principal, account.Scope, restart: true);
+            var chat = archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
+            Assert.AreEqual("Unbacked group", chat.Name);
+            Assert.IsFalse(chat.Selected);
+            Assert.IsNull(archive.ReadTelegramLivePlan(account.Scope));
+            Assert.AreEqual(0, fixture.Scalar("SELECT count(*) FROM ArchiveJob"));
+        }
+        finally { await owner.StopAsync(CancellationToken.None); }
+    }
+
+    [TestMethod]
     public async Task LiveDifferenceRestartsFromTheCommittedPositionAfterAnInFlightPageIsFenced()
     {
         using var fixture = new Fixture();

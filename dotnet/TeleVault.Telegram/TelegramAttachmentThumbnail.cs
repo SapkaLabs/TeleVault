@@ -40,7 +40,7 @@ internal static class TelegramAttachmentThumbnail
         return null;
     }
 
-    private static RetainedAttachmentThumbnail? Inflate(ReadOnlySpan<byte> preview)
+    internal static RetainedAttachmentThumbnail? Inflate(ReadOnlySpan<byte> preview)
     {
         if (preview.Length <= 3 || preview.Length > RetainedAttachmentThumbnail.MaximumBytes - StrippedJpegHeader.Length + 1 ||
             preview[0] != 1 || preview[1] == 0 || preview[2] == 0)

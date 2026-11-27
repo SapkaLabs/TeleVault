@@ -25,7 +25,7 @@ using TeleVault.Worker.Telegram;
 namespace TeleVault.Worker.Tests;
 
 [TestClass]
-public sealed class ApplicationIsolationTests
+public sealed partial class ApplicationIsolationTests
 {
     private const long WorkspaceA = 1;
     private const long WorkspaceB = 2;
@@ -987,10 +987,21 @@ public sealed class ApplicationIsolationTests
         CollectionAssert.AreEqual(history.Jobs.Where(job => job.Status is not (ArchiveJobStatus.Complete or ArchiveJobStatus.Cancelled))
             .Select(job => job.Id).ToArray(), current.Jobs.Select(job => job.Id).ToArray());
 
+        var downloaded = fixture.Work.ReadJobs(owner, WorkspaceA, account, 0, downloadedOnly: true);
+        Assert.IsNotEmpty(downloaded);
+        Assert.IsTrue(downloaded.Any(job => job.Original?.Id == retained.Recording.Value));
+        Assert.IsTrue(downloaded.All(job => job.Original is not null && job.Status == ArchiveJobStatus.Complete));
+        CollectionAssert.AreEqual(downloaded.Select(job => job.Id).OrderDescending().ToArray(),
+            downloaded.Select(job => job.Id).ToArray());
+        CollectionAssert.AreEqual(downloaded.Skip(1).ToArray(),
+            fixture.Work.ReadJobs(owner, WorkspaceA, account, downloaded[0].Id, downloadedOnly: true).ToArray());
+
         var granted = fixture.ReadWork(reader, null, false);
         Assert.IsNotEmpty(granted.Jobs);
         Assert.IsTrue(granted.Jobs.All(job => job.Account == visible));
         Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.ReadWork(reader, account, true));
+        Assert.IsFalse(fixture.Work.ReadJobs(reader, WorkspaceA, null, 0, downloadedOnly: true).Any(job => job.Account == account));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => fixture.Work.ReadJobs(reader, WorkspaceA, account, 0, downloadedOnly: true));
     }
 
     [TestMethod]
@@ -2341,7 +2352,10 @@ public sealed class ApplicationIsolationTests
     {
         using var fixture = new ArchiveFixture();
         var original = fixture.CaptureOfflineExportFixture();
-        var reader = fixture.ReaderWithStorage(original.Store);
+        var clock = new ArchiveFixture.FixedClock(fixture.DashboardTime);
+        using var downloads = new DownloadService(fixture.Metadata, clock, new RecentMediaDownloads(clock));
+        downloads.Refresh();
+        var reader = new ReaderOperations(fixture.Metadata, original.Store, "1.0.0", fixture.Root, clock, downloadService: downloads);
         var scope = fixture.First.Scope;
         var owner = PrincipalFixture.Local(WorkspaceA);
         var accountReader = new OwnerBrowserAccess(WorkspaceA, new ArchiveFixture.FixedClock(fixture.DashboardTime),
@@ -2364,7 +2378,8 @@ public sealed class ApplicationIsolationTests
         var account = dashboard.Accounts.Single();
         Assert.AreEqual(fixture.DashboardTime, account.LastStatisticsAt);
         Assert.AreEqual(ReaderProvenance.Live, account.LastCaptureKind);
-        Assert.AreEqual(new DashboardMediaWork(0, 0, 1, 0, 0), account.Media);
+        Assert.AreEqual(new DashboardMediaWork(0, 0, 1, 0, 0, Activity: new DashboardMediaActivity(DashboardMediaPhase.Idle),
+            SampledAt: fixture.DashboardTime), account.Media);
         Assert.IsFalse(dashboard.TranscriptConnectorReady);
     }
 

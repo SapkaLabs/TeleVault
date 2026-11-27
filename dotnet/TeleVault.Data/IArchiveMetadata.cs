@@ -32,10 +32,13 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
         OriginalPreviewType? preview = null, string? displayAlt = null);
     bool TryCommitMediaVerification(ArchiveMediaTransfer transfer);
     void DeferMediaTransfer(ArchiveMediaTransfer transfer, ArchiveJobCondition? condition, DateTimeOffset? retryAt = null);
+    DateTimeOffset? DeferTimedOutMediaTransfer(ArchiveMediaTransfer transfer, DateTimeOffset retryAt);
     IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace, long applicationUser);
     Guid GetOrCreateReaderMessageLink(AccountArchive scope, ReaderAnchor anchor);
     ReaderArchivedLinkTarget ResolveReaderMessageLink(long workspace, long applicationUser, Guid handle);
     IReadOnlyList<DashboardAccount> ReadDashboardAccounts(long workspace, long applicationUser);
+    long DownloadRevision { get; }
+    IReadOnlyDictionary<long, DashboardMediaWork> ReadDownloadWork(long workspace, int maximumAccounts = 256);
     ReaderSnapshot ReadReaderSnapshot(long workspace, long applicationUser, (long Account, long Chat)? conversation = null);
     ReaderRoster ReadReaderRoster(AccountArchive scope, long applicationUser, ReaderRosterCursor? after, int? folder = null, bool archived = false);
     ReaderChatGroups ReadReaderChatGroups(AccountArchive scope, long applicationUser);
@@ -44,9 +47,16 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderChangePage ReadChanges(AccountArchive scope, long user, ReaderChangeQuery query, DateTimeOffset now);
     void SaveChangeFilters(AccountArchive scope, long user, ReaderChangeFilters filters);
     void MarkChangesSeen(AccountArchive scope, long user, long throughCommit);
-    long? TryRetainTranscript(LiveCaptureAuthority authority, MediaRevisionId revision, Guid delivery, long? expected, TranscriptResult result);
+    long? TryRetainTranscript(LiveCaptureAuthority authority, MediaRevisionId revision, Guid delivery, long? expected, TranscriptResult result, MediaManifest? original = null);
     ReaderTranscriptPage ReadTranscript(AccountArchive scope, ReaderAnchor anchor, MediaRevisionId revision, long? after);
     long? FirstExportDate(AccountArchive scope, long chat);
+    OwnMessagePreviewTarget ReadOwnMessagePreviewTarget(AccountArchive scope, long chat);
+    OwnMessageCleanup BeginOwnMessageCleanup(AccountArchive scope, long chat, long actor, OwnMessageWindow window, DateTimeOffset now);
+    OwnMessageCleanup? ReadOwnMessageCleanup(AccountArchive scope, long? chat = null, Guid? id = null);
+    OwnMessageCleanup? ReadActiveOwnMessageCleanup(AccountArchive scope);
+    OwnMessageCleanup? TrySaveOwnMessageCleanup(AccountArchive scope, OwnMessageCleanup expected, OwnMessageCleanup proposed);
+    IReadOnlyDictionary<int, IReadOnlyList<OwnMessageBackup>> ReadOwnMessageBackups(
+        AccountArchive scope, long chat, IReadOnlyList<OwnMessageCandidate> candidates);
     void VisitChatExport(AccountArchive scope, long chat, ChatExportSelection selection, int maximum,
         Action<ChatExportHeader> header, Action<ChatExportMessage> message, CancellationToken cancellation,
         Action<IReadOnlyList<ReaderAnchor>>? anchors = null);
@@ -68,9 +78,17 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
         long? applicationUser = null);
     ReaderPinPage ReadPins(AccountArchive scope, long chat, bool current, long? before, int? topic);
     ReaderForum ReadForum(AccountArchive scope, long chat);
-    ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic, long? applicationUser = null);
+    bool TryRetainCompressedCopy(LiveCaptureAuthority authority, MediaRevisionId revision, Guid delivery,
+        MediaManifest original, byte[] verifiedBytes);
+    byte[] ReadCompressedCopy(AccountArchive scope, ReaderAnchor anchor, MediaRevisionId revision, long applicationUser,
+        CancellationToken cancellation);
+    long QueryRevision { get; }
+    ReaderPeerInfo ReadPeerInformation(AccountArchive scope, long chat, long? message, int? topic, long? applicationUser = null, CancellationToken cancellation = default);
+    ReaderGroupProfiles ReadGroupProfiles(AccountArchive scope, long chat, long? after, long applicationUser, CancellationToken cancellation = default);
+    ReaderGroupProfileProgress ReadGroupProfileProgress(AccountArchive scope, long chat, long applicationUser, CancellationToken cancellation);
+    ReaderGroupProfileHistory ReadGroupProfileHistory(AccountArchive scope, long chat, long user, long? before, long applicationUser, CancellationToken cancellation = default);
     ReaderProfilePhotos ReadPeerPhotos(AccountArchive scope, long chat, long? message, long? before, long? snapshot, long? applicationUser = null);
-    ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor, long? applicationUser = null);
+    ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor, long? applicationUser = null, CancellationToken cancellation = default);
     ReaderWallpaper ReadWallpaper(long workspace, long user);
     void WriteWallpaper(long workspace, long user, ReaderWallpaper value);
     bool ReadNotifications(long workspace, long user);
@@ -84,7 +102,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest,
         VerifiedDisplayMetadata? verified, bool originalMissing);
     MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
-    ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query, long? applicationUser = null);
+    ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query, long? applicationUser = null, CancellationToken cancellation = default);
     void RebuildProjections(AccountArchive scope);
     ReaderPreferences ReadReaderPreferences(long workspace, long applicationUser);
     ReaderPreferences SaveReaderPreferences(long workspace, long applicationUser, ReaderPreferenceChange change);
@@ -112,6 +130,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     DetailRecoveryClaim? TryClaimDetailRecovery(LiveCaptureAuthority authority);
     bool TryCommitDetailRecovery(DetailRecoveryClaim claim, IReadOnlyList<MessageObservation> observations);
     void RetryDetailRecovery(DetailRecoveryClaim claim, DateTimeOffset retryAt, ArchiveJobCondition? condition = null);
+    LiveCaptureAuthority? ReadTelegramDiscoveryAuthority(AccountArchive scope);
     TelegramCatalogPage ReadTelegramCatalog(AccountArchive scope, long after, string search);
     TelegramPolicyRevisions? TrySetTelegramSelection(AccountArchive scope, long expected, IReadOnlyList<TelegramSelectionEdit> edits);
     TelegramLivePlan? ReadTelegramLivePlan(AccountArchive scope);

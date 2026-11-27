@@ -2,8 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { activateModal, cancelModal, handleModalKeys } from "./viewer-keys";
 import { useDisplayTime } from "./display-time";
 import { HttpError, type BrowserGrant } from "./protocol";
-import { loadPreferences, loadSqliteRuntime, loadStorage, savePreference, statisticsRefreshMinutes, theme, writeReaderPersonalSetting,
-  type Preferences, type SqliteRuntime, type StatisticsPreference, type Storage } from "./reader-api";
+import { loadSqliteRuntime, loadStorage, statisticsRefreshMinutes, writeReaderPersonalSetting,
+  type SqliteRuntime, type StatisticsPreference, type Storage } from "./reader-api";
 import { formattedBytes } from "./format-bytes";
 
 export function ReaderSettingsDialog({ title, close, trigger, children, onKeyDown }: {
@@ -27,43 +27,6 @@ export function ReaderSettingsDialog({ title, close, trigger, children, onKeyDow
     {children}
   </dialog>;
 }
-
-export function ThemeControl({ grant, preferences, onPreference, lock }: {
-  grant: BrowserGrant; preferences: Preferences | null; onPreference: (value: Preferences) => void; lock: () => void;
-}) {
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  async function changeTheme(value: Preferences["theme"]) {
-    if (!preferences) return;
-    setSaving(true);
-    setError("");
-    try {
-      onPreference(await savePreference(grant, { kind: "theme", theme: value, expected_revision: preferences.theme_revision }));
-    } catch (failure) {
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else if (failure instanceof HttpError && failure.status === 409) {
-        const updated = await loadPreferences(grant).catch(() => null);
-        if (updated) onPreference(updated);
-        setError("Appearance changed in another tab. Choose the theme again to apply it here.");
-      } else setError("Could not save appearance.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-
-
-  return <div className="theme-control">
-    <label>Theme <select value={preferences?.theme ?? "system"} disabled={saving || !preferences}
-      onChange={event => void changeTheme(theme.parse(event.currentTarget.value))}>
-      <option value="system">System</option>
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-    </select></label>
-    {error && <p className="error" role="alert">{error}</p>}
-  </div>;
-}
-
 
 export function ArchiveStorage({ grant, sequence, lock, statistics, onStatisticsPreference }: {
   grant: BrowserGrant; sequence?: number; lock: () => void; statistics: StatisticsPreference;

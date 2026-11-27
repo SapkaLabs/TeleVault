@@ -99,21 +99,22 @@ internal sealed partial class WTelegramAccountClient
             TelegramPeerKind.Channel => new PeerChannel { channel_id = request.Peer.Id },
             _ => throw new InvalidDataException("Invalid Telegram history peer."),
         };
-        var avatar = result.UserOrChat(peer) is IPeerInfo entity ? await ReadEmbeddedAvatarAsync(entity) : null;
-        var profile = input is InputPeerChannel ? null : await ReadProfileAsync(input);
-        return history with { Profile = profile, Avatar = avatar };
+        var entity = result.UserOrChat(peer);
+        var avatar = entity is not null ? await ReadEmbeddedAvatarAsync(entity) : null;
+        var (profile, roster) = input switch
+        {
+            InputPeerChat group => await ReadBasicGroupAsync(request.Peer, group),
+            InputPeerChannel channel when entity is Channel group && group.flags.HasFlag(Channel.Flags.megagroup) =>
+                (null, await ReadSupergroupRosterAsync(request.Peer, channel)),
+            _ => (await ReadProfileAsync(input), null),
+        };
+        return history with { Profile = profile, Avatar = avatar, Roster = roster };
     }
 
     private async Task<CapturedPeerProfile?> ReadProfileAsync(InputPeer peer)
     {
         try
         {
-            if (peer is InputPeerChat group)
-            {
-                var result = await ReadCaptureAsync(() => _client.Messages_GetFullChat(group.chat_id));
-                return result.full_chat is ChatFull full ? new(ClipBio(full.about),
-                    full.participants is ChatParticipants participants ? participants.participants.Length : null) : null;
-            }
             InputUserBase? user = peer switch
             {
                 InputPeerUser direct => new InputUser(direct.user_id, direct.access_hash),
@@ -181,27 +182,36 @@ internal sealed partial class WTelegramAccountClient
         }
     }
 
-    private async Task<T> ReadCaptureAsync<T>(Func<Task<T>> command)
+    private async Task<T> ReadCaptureAsync<T>(Func<Task<T>> command, DiagnosticPhase? requestPhase = null)
     {
+        DiagnosticPhase? phase = requestPhase.HasValue ? DiagnosticPhase.SourceConnection : null;
         try
         {
             _session.ThrowIfSaveFailed();
             await _client.ConnectAsync();
+            phase = requestPhase;
             var response = await command();
             _session.ThrowIfSaveFailed();
             return response;
         }
         catch (RpcException error) when (error.Code == 420 && error.X > 0)
         {
-            throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(error.X), floodWait: true);
+            throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(error.X), floodWait: true,
+                phase: phase, rpcCode: error.Code, rpcReason: WTelegramLibraryLog.ReadRpcReason(error.Code, error.Message));
         }
         catch (RpcException error) when (IsRevoked(error))
         {
             throw new TelegramSourceAuthorizationLostException();
         }
-        catch (Exception error) when (error is WTException or IOException or SocketException or CryptographicException or RpcException)
+        catch (Exception error) when (error is not (TelegramCaptureUnavailableException or TelegramSourceAuthorizationLostException) &&
+            error is (WTException or IOException or SocketException or CryptographicException or RpcException))
         {
-            throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(10));
+            var rpc = error as RpcException;
+            var reason = rpc is null ? null : WTelegramLibraryLog.ReadRpcReason(rpc.Code, rpc.Message);
+            // The SDK already retried this read. Give the affected file a longer wait so other files can advance.
+            int delaySeconds = phase == DiagnosticPhase.FileRequest && reason == TelegramRpcReason.RpcTimeout ? 60 : 10;
+            throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(delaySeconds), phase: phase,
+                rpcCode: rpc?.Code, rpcReason: reason);
         }
     }
 

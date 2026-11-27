@@ -132,6 +132,17 @@ internal sealed class AccountControl : IAccountRow
     public CaptureCoverage? BatchCoverage { get; set; }
 }
 
+internal sealed class OwnMessageCleanupRow : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public Guid Id { get; init; }
+    public long Chat { get; init; }
+    public long Order { get; init; }
+    public bool HoldsCapture { get; set; }
+    public string State { get; set; } = "";
+}
+
 internal sealed class Peer : IAccountRow
 {
     public WorkspaceId WorkspaceId { get; init; }

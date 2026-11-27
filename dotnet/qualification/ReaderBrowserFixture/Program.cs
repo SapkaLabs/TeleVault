@@ -15,9 +15,16 @@ internal static partial class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args is ["media-agent", .. var report])
+            return await RunMediaAgentAsync(report);
+        if (args is ["service-contract"])
+            return await RunServiceContractAsync();
         if (args is ["benchmark", ..])
             return await RunBenchmarkAsync(args[1..]);
 
+        bool preview = args is ["own-message-preview", _];
+        if (preview)
+            args = args[1..];
         if (args is not [string assets] || !File.Exists(Path.Combine(assets, "index.html")))
         {
             Console.Error.WriteLine("Pass the reader asset directory from the packaged candidate.");
@@ -31,12 +38,17 @@ internal static partial class Program
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);
+                if (preview)
+                    services.AddSingleton<TimeProvider>(new PreviewClock());
                 services.RemoveAll<TelegramAccounts>();
                 services.AddSingleton(provider =>
                 {
                     var mounted = provider.GetRequiredService<LocalArchive.MountedArchive>();
+                    if (preview)
+                        SeedOwnMessagePreview(mounted.Metadata);
                     return new TelegramAccounts(mounted.Metadata, (owner, _) => new SyntheticSource(owner.Account.AccountId),
-                        media: new ArchiveMediaDownloader(mounted.Metadata, mounted.BinaryStore));
+                        media: new ArchiveMediaDownloader(mounted.Metadata, mounted.BinaryStore,
+                            downloadService: provider.GetRequiredService<DownloadService>()));
                 });
                 profile.RegisterBrowser(services, assets);
             });
@@ -74,7 +86,8 @@ internal static partial class Program
         Console.WriteLine("TV_READER " + JsonSerializer.Serialize(new { url = launch.AbsoluteUri }));
     }
 
-    private sealed class SyntheticSource(long account) : ITelegramAccountClient, ITelegramLiveSource, ITelegramHistorySource, ITelegramOriginalSource
+    private sealed partial class SyntheticSource(long account) : ITelegramAccountClient, ITelegramLiveSource, ITelegramHistorySource,
+        ITelegramOriginalSource, IOwnMessagePreviewSource, IOwnMessageCleanupSource
     {
         private static readonly TelegramPeer Group = new(TelegramPeerKind.Group, 555);
         private static readonly DateTime SourceDate = DateTime.UnixEpoch.AddDays(3);

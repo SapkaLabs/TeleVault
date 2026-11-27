@@ -5,10 +5,10 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
-    public ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor, long? applicationUser = null)
+    public ReaderMessageInformation ReadMessageInformation(AccountArchive scope, ReaderAnchor anchor, long? applicationUser = null, CancellationToken cancellation = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(anchor.Message);
-        return _database.Read(db =>
+        return _database.ReadViewer(db =>
         {
             var summary = RequireChat(db, scope, anchor.Chat);
             var peer = new PeerId(anchor.Chat);
@@ -27,6 +27,11 @@ internal sealed partial class ArchiveOperations
                          }).SingleOrDefault() ?? throw MissingTarget();
 
             var media = ReaderMediaFor(db, scope, [state.Content], includeAll: true).GetValueOrDefault(state.Content, []);
+            var revisions = media.Select(item => new MediaRevisionId(item.Id)).ToArray();
+            var derivatives = db.InAccount<ArchivedCompressedCopy>(scope).Where(row => revisions.Contains(row.MediaId))
+                .Select(row => new { row.MediaId, row.InputBytes, row.OutputBytes, row.VerifiedAt }).AsEnumerable()
+                .Select(row => new ReaderCompressedCopy(row.MediaId.Value, row.InputBytes, row.OutputBytes, row.VerifiedAt,
+                    ReaderCompressedCopy.Provenance)).ToArray();
             var forwardSource = state.Forwarded ? new ReaderForwardSource(state.ForwardKind, state.ForwardPeer?.Value, state.ForwardPost?.Value) : null;
             var relationships = new ReaderMessage(anchor, state.ObservationId.Value, null, state.SentAt, state.EditedAt,
                 state.ObservedAt, state.SenderDisplay, null, state.ReplyTo?.Value, state.Deleted, 0, [], ForwardSource: forwardSource,
@@ -48,7 +53,7 @@ internal sealed partial class ArchiveOperations
                 sourceChat.Value.ToString(CultureInfo.InvariantCulture), state.SenderId?.Value.ToString(CultureInfo.InvariantCulture),
                 state.SentAt, state.EditedAt, state.Deleted ? state.ObservedAt : null, state.ObservedAt, state.Provenance,
                 state.ObservationId.Value, state.Content.Value, state.TopicId, pin, replyTo, reply, forward, media,
-                ConnectedAuthor: connected);
-        });
+                ConnectedAuthor: connected, CompressedCopies: derivatives);
+        }, cancellation);
     }
 }

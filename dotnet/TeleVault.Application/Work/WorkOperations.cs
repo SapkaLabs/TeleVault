@@ -5,8 +5,9 @@ namespace TeleVault.Application;
 
 internal sealed class WorkOperations(IArchiveMetadata archive, IBinaryStore store)
 {
-    internal IReadOnlyList<ArchiveJobView> ReadJobs(Principal principal, long workspace, long? account, long after, bool includeFinished = true) =>
-        Read(principal, workspace, new(account, after, includeFinished), archive.ReadArchiveJobs);
+    internal IReadOnlyList<ArchiveJobView> ReadJobs(Principal principal, long workspace, long? account, long after,
+        bool includeFinished = true, bool downloadedOnly = false) =>
+        Read(principal, workspace, new(account, after, includeFinished, downloadedOnly), archive.ReadArchiveJobs);
 
     internal ArchiveWorkSnapshot Snapshot(Principal principal, long workspace, long? account, long after, bool includeFinished = true) =>
         Read(principal, workspace, new(account, after, includeFinished), archive.ReadWorkSnapshot);

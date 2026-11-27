@@ -33,7 +33,7 @@ internal sealed partial class WTelegramAccountClient
         if (_folderRefresh is not { } pending || pending.Signal != signal)
         {
             var response = await ReadCaptureAsync(() => _client.Messages_GetDialogFilters());
-            pending = new FolderRefresh(signal, ValidFolders(response.filters), null);
+            pending = new FolderRefresh(signal, ValidFolders(response?.filters), null);
             _folderRefresh = pending;
         }
 
@@ -205,16 +205,17 @@ internal sealed partial class WTelegramAccountClient
         try
         {
             var reply = await _client.Messages_GetDialogFilters();
-            return ValidFolders(reply.filters);
+            return ValidFolders(reply?.filters);
         }
-        catch (Exception error) when (error is RpcException or IOException or SocketException or TimeoutException or WTException)
+        catch (Exception error) when (error is RpcException or IOException or InvalidDataException or SocketException or TimeoutException or WTException)
         {
             // Folder metadata is optional. Keep the previous capture and publish the dialog page.
             return null;
         }
     }
 
-    private static IReadOnlyList<DialogFilterBase> ValidFolders(IEnumerable<DialogFilterBase> filters) => filters
+    internal static IReadOnlyList<DialogFilterBase> ValidFolders(IEnumerable<DialogFilterBase?>? filters) =>
+        (filters ?? throw new InvalidDataException("Telegram returned no dialog folder list.")).OfType<DialogFilterBase>()
         .Where(folder => folder.ID > 0 && folder.Title?.text is { Length: > 0 and <= 256 } name &&
             !string.IsNullOrWhiteSpace(name) && folder.Emoticon is not { Length: > 64 })
         .DistinctBy(folder => folder.ID).ToArray();

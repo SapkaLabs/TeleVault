@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useDisplayTime } from "./display-time";
 import { CopyMessageLink } from "./message-link";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
-import { keyOf, loadMessageInformation, type Anchor, type Message, type MessageInformation } from "./reader-api";
+import { keyOf, loadCompressedCopy, loadMessageInformation, type Anchor, type Message, type MessageInformation } from "./reader-api";
 import { contentLabel, MediaList } from "./reader-context";
 import { AccountIdentity } from "./dashboard";
 import { DesktopFileControls } from "./desktop-file-controls";
 import { coalescedReaderRead } from "./reader-requests";
+import { formattedBytes } from "./format-bytes";
 
 const origins: Record<MessageInformation["provenance"], string> = {
   legacy: "Imported archive", live: "Live capture", backfill: "History capture", reconciliation: "Reconciliation",
@@ -119,10 +120,45 @@ export function MessageFacts({ info, scope, ready, show, sender, history, local 
         <MediaList items={[item]} account={scope.account} ready={ready} inline gallery playbackQueue={info.media}
           verify={local && info.can_verify_original ? { ...local, scope, message: info.anchor.message } : undefined} />
         <small className="note">{item.mime ?? contentLabel(item.kind)}</small>
+        {info.compressed_copies?.filter(copy => copy.revision === item.id).map(copy =>
+          <div key={copy.revision}>
+            <p>Verified compressed copy · {formattedBytes(copy.input_bytes)} → {formattedBytes(copy.output_bytes)}
+              {" · "}{formattedBytes(copy.saved_bytes)} saved</p>
+            <small>{copy.source} · {dateTime(copy.verified_at)}</small>
+            {local && info.can_save_compressed_copy && <CompressedCopyButton scope={scope} message={info.anchor.message} revision={item.id} {...local} />}
+          </div>)}
         <details><summary>File ID</summary><code>{item.id}</code></details>
         {local && info.local_file_actions && item.state === "available" &&
           <DesktopFileControls access={{ ...local, scope, message: info.anchor.message }} media={item} />}
       </li>)}</ul>
     </section>}
+  </div>;
+}
+
+function CompressedCopyButton({ grant, scope, message, revision, lock }: {
+  grant: BrowserGrant; scope: ChatScope; message: number; revision: number; lock: () => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  async function save() {
+    setSaving(true);
+    setError(false);
+    try {
+      const url = URL.createObjectURL(await loadCompressedCopy(grant, scope, message, revision));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "archive-copy.gz";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (failure) {
+      if (failure instanceof HttpError && failure.status === 401) lock();
+      else setError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <div>
+    <button className="quiet" type="button" onClick={save} disabled={saving}>Save compressed copy</button>
+    {error && <p role="alert">The compressed copy could not be saved.</p>}
   </div>;
 }

@@ -40,7 +40,6 @@ const logic = build({
       export * from "./media-lightbox";
       export * from "./shared-media";
       export * from "./reader-wallpaper";
-      export { ThemeControl } from "./reader-settings";
       export * from "./reader-notifications";
       export { createPreferenceRead } from "./reader-personal-settings";
       export * from "./archive-audio";
@@ -804,31 +803,16 @@ test("Search distinguishes index outages, timeouts and unsupported or unavailabl
   });
 });
 
-test("The theme control reflects all saved modes and the shared palette follows system only when selected", async () => {
-  const { ThemeControl } = await logic;
-  const modes = ["system", "light", "dark"];
-  const render = preferences => renderToStaticMarkup(createElement(ThemeControl, {
-    grant: "synthetic", preferences, onPreference() {}, lock() {},
-  }));
-  for (const mode of modes) {
-    const control = render({ theme: mode, theme_revision: 8 });
-    assert.match(control, /<label>Theme <select>/);
-    assert.deepEqual([...control.matchAll(/<option value="([^"]+)"(?: selected="")?>/g)].map(option => option[1]), modes);
-    assert.match(control, new RegExp(`<option value="${mode}" selected=""`));
-  }
-  assert.match(render(null), /<select disabled="">/);
-
+test("The shared Viewer palette uses a single dark color scheme", () => {
   const css = readFileSync(path.join(__dirname, "../../app.css"), "utf8");
-  const light = css.match(/\.archive\s*\{([^}]*--canvas:[^}]*)\}/)[1];
-  const dark = css.match(/\.archive\[data-theme="dark"\]\s*\{([^}]*)\}/)[1];
-  const systemDark = css.match(/@media \(prefers-color-scheme: dark\)\s*\{\s*\.archive\[data-theme="system"\]\s*\{([^}]*)\}/)[1];
-  assert.match(light, /color-scheme: light/);
-  assert.match(dark, /color-scheme: dark/);
-  assert.deepEqual(systemDark.trim().split(/\s+/), dark.trim().split(/\s+/));
+  const root = css.match(/:root\s*\{([^}]*)\}/)[1];
+  const archive = css.match(/\.archive\s*\{([^}]*--canvas:[^}]*)\}/)[1];
+  assert.match(root, /color-scheme: dark/);
+  assert.match(archive, /color-scheme: dark/);
   for (const role of ["canvas", "chat-canvas", "ink", "paper", "pine", "selection"]) {
-    const token = new RegExp(`--${role}: (#[0-9a-f]+)`);
-    assert.notEqual(light.match(token)[1], dark.match(token)[1]);
+    assert.match(archive, new RegExp("--" + role + ": #[0-9a-f]+"));
   }
+  assert.doesNotMatch(css, /data-theme|prefers-color-scheme/);
   assert.match(css, /\.archive :is\(button, a, select, input, \[tabindex\]\):focus-visible\s*\{\s*outline: 2px solid var\(--pine\)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.archive [^}]*scroll-behavior: auto/);
 });
@@ -2062,7 +2046,7 @@ test("Viewer menus offer the admitted account's destinations and honor the hidde
   assert.match(shown, /href="\/\?account=7"[^>]*>Archive status/);
   assert.match(shown, /href="\/configuration\/telegram-accounts\?account=7"[^>]*>Configuration/);
   assert.match(shown, /href="\/"[^>]*>Dashboard/);
-  assert.match(shown, /aria-haspopup="dialog">Themes and wallpaper/);
+  assert.match(shown, /aria-haspopup="dialog">Wallpaper/);
   assert.match(shown, /aria-haspopup="dialog">Notifications/);
   assert.match(shown, /role="menuitem"[^>]*>Sign out/);
   assert.doesNotMatch(render(true), /view=statistics/);

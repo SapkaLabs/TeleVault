@@ -163,13 +163,14 @@ internal sealed partial class ArchiveOperations
             var saved = proposed with { Revision = checked(current.Revision + 1) };
             ApplySession(row, saved);
             bool enabled = saved.Phase is TelegramAccountPhase.Connected;
+            bool paused = saved.WasPaused || db.InAccount<OwnMessageCleanupRow>(expected.Scope).Any(cleanup => cleanup.HoldsCapture);
             bool controlChanged = row.Control.Generation.Value != saved.Generation || row.Control.SourceEnabled != enabled ||
-                row.Control.Paused != saved.WasPaused;
+                row.Control.Paused != paused;
             if (controlChanged)
             {
                 row.Control.Generation = new(saved.Generation);
                 row.Control.SourceEnabled = enabled;
-                row.Control.Paused = saved.WasPaused;
+                row.Control.Paused = paused;
                 row.Control.Revision = new(checked(row.Control.Revision.Value + 1));
                 Requeue(db, expected.Scope);
             }

@@ -76,13 +76,13 @@ internal sealed partial class ArchiveOperations
         });
     }
 
-    private static bool HasAuthority(ArchiveDbContext db, LiveCaptureAuthority authority)
+    private static bool HasAuthority(ArchiveDbContext db, LiveCaptureAuthority authority, bool allowPaused = false)
     {
         var generation = new OwnershipGeneration(authority.Generation);
         var control = new ControlRevision(authority.ControlRevision);
         var policy = new PolicyRevision(authority.PolicyRevision);
         return db.InAccount<AccountControl>(authority.Scope).Any(row => row.Generation == generation &&
-            row.Revision == control && row.PolicyRevision == policy && row.SourceEnabled && !row.Paused);
+            row.Revision == control && row.PolicyRevision == policy && row.SourceEnabled && (allowPaused || !row.Paused));
     }
 
     public bool TryApplyTelegramPolicy(LiveCaptureAuthority authority) => _database.Write(db =>
@@ -169,6 +169,7 @@ internal sealed partial class ArchiveOperations
                 MessageObservation { State: PresentMessage { TopicDetails: not null } }).Select(InputPeer).OfType<TelegramPeer>()
             .Distinct().Where(peers.ContainsKey).Select(peer => peers[peer].Id).ToArray();
         var forums = forumPeers.Length == 0 ? null : new ForumCapture(db, scope, batch, forumPeers);
+        var profiles = GroupProfileCapture.Start(db, scope, batch.Id.Value, now, inputs, peers);
         bool changed = false, ambiguous = false;
         var changedChats = new HashSet<PeerId>();
 
@@ -190,6 +191,11 @@ internal sealed partial class ArchiveOperations
                 PeerProfileObservation profile when chat is not null && RecordPeerProfile(db, scope, chat.Id, profile.Profile, now)
                     => InputOutcome.Captured,
                 PeerProfileObservation when chat is not null => InputOutcome.OutsideMessageArchive,
+                GroupRosterObservation roster when chat is not null && profiles?.RecordRoster(chat, roster) == true => InputOutcome.Captured,
+                GroupRosterObservation when chat is not null => InputOutcome.OutsideMessageArchive,
+                GroupMembershipObservation membership when chat is not null &&
+                    profiles?.RecordMembership(chat, membership) == true => InputOutcome.Captured,
+                GroupMembershipObservation when chat is not null => InputOutcome.OutsideMessageArchive,
                 TelegramArchiveMembership move => RecordTelegramArchiveMove(move),
                 _ => InputOutcome.OutsidePolicy,
             };
@@ -214,6 +220,7 @@ internal sealed partial class ArchiveOperations
                 if (incoming.State is PresentMessage { Topic: not null } && (chat.TelegramForum is null || origin == ReaderProvenance.Live))
                     chat.TelegramForum = true;
                 (outcome, repeated) = ObserveMessage(chat, incoming, ordinal);
+                chatChanged |= profiles?.RecordMessage(chat, incoming) == true;
             }
             if (chat is not null && reactions is not null && ReactionEvidence(input) is { } evidence &&
                 reactions.Record(chat.Id, evidence.Message, evidence.Set, ordinal))
@@ -391,6 +398,8 @@ internal sealed partial class ArchiveOperations
         ForumTopicObservation topic => topic.Peer,
         ForumPinOrder order => order.Peer,
         PeerProfileObservation profile => profile.Peer,
+        GroupRosterObservation roster => roster.Peer,
+        GroupMembershipObservation membership => membership.Peer,
         TelegramArchiveMembership archive => archive.Peer,
         _ => null,
     };
