@@ -24,7 +24,7 @@ internal sealed record OwnMessageCleanupStatus(Guid Id, OwnMessageCleanupPhase P
 
 internal sealed record ConfirmOwnMessageCleanup(bool AcknowledgeMissingBackups);
 
-internal sealed record OwnMessageBatchRead(bool Member, IReadOnlyDictionary<int, OwnMessagePresence> Messages);
+internal sealed record OwnMessageBatchRead(bool AccessConfirmed, IReadOnlyDictionary<int, OwnMessagePresence> Messages);
 internal sealed record OwnMessageBatchSend(OwnMessageCleanupIssue? Issue = null, DateTimeOffset? RetryAfter = null);
 
 internal interface IOwnMessageCleanupSource

@@ -10,9 +10,12 @@ namespace TeleVault.Worker.Storage;
 internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
 {
     internal const int ApplicationId = 0x54564145;
-    internal const int SchemaVersion = 26;
+    internal const int SchemaVersion = 30;
     private readonly object _writes = new();
     private readonly object _reads = new();
+    private readonly SemaphoreSlim _viewerSlots = new(4, 4);
+    private long _commitRevision;
+    private long _downloadCommitRevision;
     private readonly SqliteConnection _writer;
     private SqliteConnection? _reader;
     private readonly FileStream _fileLease;
@@ -26,7 +29,9 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
     }
 
     internal static IArchiveMetadata Open(string directory, ArchiveIdentity identity, bool create, IArchiveWriterLease? lease = null,
-        TimeProvider? captureClock = null)
+        TimeProvider? captureClock = null) => new ArchiveOperations(Mount(directory, identity, create, lease), identity, captureClock);
+
+    internal static SqliteArchiveDatabase Mount(string directory, ArchiveIdentity identity, bool create, IArchiveWriterLease? lease = null)
     {
         if (OperatingSystem.IsMacOS())
             throw new PlatformNotSupportedException("The local SQLite adapter needs an archive writer lock.");
@@ -67,7 +72,7 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
                     bootstrap.Commit();
                 }
             }
-            return new ArchiveOperations(new SqliteArchiveDatabase(writer, fileLease, identityLease), identity, captureClock);
+            return new SqliteArchiveDatabase(writer, fileLease, identityLease);
         }
         catch
         {
@@ -142,14 +147,44 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
         }
     }
 
-    public T ReadSnapshot<T>(Func<ArchiveDbContext, T> operation)
+    public long CommitRevision => Volatile.Read(ref _commitRevision);
+    public long DownloadCommitRevision => Volatile.Read(ref _downloadCommitRevision);
+
+    public T ReadViewer<T>(Func<ArchiveDbContext, T> operation, CancellationToken cancellation)
     {
-        // A long-running export keeps its own WAL snapshot without holding the interactive read lock.
+        if (!_viewerSlots.Wait(0, cancellation))
+            throw new ArchiveQueryBusyException();
+        try { return ReadSnapshot(operation, cancellation); }
+        finally { _viewerSlots.Release(); }
+    }
+
+    public T ReadSnapshot<T>(Func<ArchiveDbContext, T> operation) => ReadSnapshot(operation, CancellationToken.None);
+
+    private T ReadSnapshot<T>(Func<ArchiveDbContext, T> operation, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
         using var reader = OpenConnection(_writer.DataSource, SqliteOpenMode.ReadOnly);
         using var snapshot = reader.BeginTransaction(deferred: true);
         using var db = Context(reader, readOnly: true);
         db.Database.UseTransaction(snapshot);
-        return operation(db);
+        if (cancellation.CanBeCanceled)
+            SQLitePCL.raw.sqlite3_progress_handler(reader.Handle!, 2_000,
+                static state => ((CancellationToken)state).IsCancellationRequested ? 1 : 0, cancellation);
+        try
+        {
+            var result = operation(db);
+            cancellation.ThrowIfCancellationRequested();
+            return result;
+        }
+        catch (SqliteException error) when (error.SqliteErrorCode == 9 && cancellation.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("The archive read was canceled.", error, cancellation);
+        }
+        finally
+        {
+            if (cancellation.CanBeCanceled)
+                SQLitePCL.raw.sqlite3_progress_handler(reader.Handle!, 0, null, null);
+        }
     }
 
     public T Write<T>(Func<ArchiveDbContext, T> operation, Action<T>? committed = null)
@@ -163,8 +198,22 @@ internal sealed partial class SqliteArchiveDatabase : IArchiveDatabase
                 db.Database.UseTransaction(transaction);
                 db.Database.AutoSavepointsEnabled = false;
                 var result = operation(db);
-                db.SaveChanges();
-                transaction.Commit();
+                bool downloadChanged = db.ChangeTracker.Entries().Any(entry =>
+                    entry.State == EntityState.Added && entry.Entity is TelegramAccount or BrowserNotification { Resource: ArchiveResource.Work } ||
+                    entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted &&
+                        entry.Entity is MediaAcquisition or ArchiveJob { Kind: ArchiveJobKind.Media });
+                bool changed = db.SaveChanges() != 0;
+                // An odd revision spans the commit, so a concurrent cache cannot publish under the old revision.
+                if (changed)
+                    Interlocked.Increment(ref _commitRevision);
+                try { transaction.Commit(); }
+                finally
+                {
+                    if (changed)
+                        Interlocked.Increment(ref _commitRevision);
+                }
+                if (downloadChanged)
+                    Interlocked.Increment(ref _downloadCommitRevision);
                 committed?.Invoke(result);
                 return result;
             }

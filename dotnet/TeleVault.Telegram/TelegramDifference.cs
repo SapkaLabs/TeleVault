@@ -27,7 +27,7 @@ internal sealed class TelegramDifference(TelegramObservationMapper observations)
             return new(null, [], false, CaptureCoverage.Unverified);
 
         string? Display(Peer peer) => DisplayName(response.UserOrChat(peer));
-        var input = Map(response.NewMessages, response.OtherUpdates, Display);
+        var input = Map(response.NewMessages, response.OtherUpdates, Display, id => response.UserOrChat(new PeerUser { user_id = id }) as User);
         bool hasCommonEvidence = !input.IsEmpty;
         int encrypted = response.NewEncryptedMessages?.Length ?? 0;
         if (encrypted != 0)
@@ -50,10 +50,12 @@ internal sealed class TelegramDifference(TelegramObservationMapper observations)
             case Updates_ChannelDifferenceTooLong snapshot:
                 int? recovered = snapshot.dialog is Dialog { pts: > 0 } dialog &&
                     TelegramObservationMapper.ReadPeer(dialog.Peer) == channel && dialog.pts >= before ? dialog.pts : null;
-                return new(null, Map(snapshot.messages, null, peer => ReadChannelDisplay(peer, snapshot.users, snapshot.chats), channel),
+                return new(null, Map(snapshot.messages, null, peer => ReadChannelDisplay(peer, snapshot.users, snapshot.chats),
+                        id => snapshot.users?.GetValueOrDefault(id), channel),
                     false, recovered.HasValue ? CaptureCoverage.Interrupted : CaptureCoverage.Unverified, RecoveryFloor: recovered);
             case Updates_ChannelDifference page:
-                var inputs = Map(page.NewMessages, page.OtherUpdates, peer => ReadChannelDisplay(peer, page.users, page.chats), channel);
+                var inputs = Map(page.NewMessages, page.OtherUpdates, peer => ReadChannelDisplay(peer, page.users, page.chats),
+                    id => page.users?.GetValueOrDefault(id), channel);
                 if (page.Pts < before || page.Pts > before && inputs.IsEmpty)
                     return new(null, inputs, false, CaptureCoverage.Unverified);
                 return new(page.Pts, inputs, !page.Final);
@@ -65,13 +67,13 @@ internal sealed class TelegramDifference(TelegramObservationMapper observations)
     }
 
     private ImmutableArray<CaptureInput> Map(IEnumerable<MessageBase>? messages, IEnumerable<Update>? updates,
-        Func<Peer, string?> display, TelegramPeer? channel = null)
+        Func<Peer, string?> display, Func<long, User?> users, TelegramPeer? channel = null)
     {
         var inputs = ImmutableArray.CreateBuilder<CaptureInput>();
         foreach (var message in messages ?? [])
-            inputs.Add(observations.MapMessage(message, position: null, display, channel));
+            inputs.Add(observations.MapMessage(message, position: null, display, channel, users));
         foreach (var update in updates ?? [])
-            inputs.AddRange(observations.MapUpdate(update, display));
+            inputs.AddRange(observations.MapUpdate(update, display, users));
         return inputs.ToImmutable();
     }
 

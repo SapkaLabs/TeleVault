@@ -226,6 +226,8 @@ internal sealed partial class ArchiveOperations
                 ? page.Inputs.Insert(0, new PeerProfileObservation(page.Request.Peer, profile)) : page.Inputs;
             if (!page.Topics.IsDefaultOrEmpty)
                 inputs = inputs.InsertRange(0, page.Topics.Select(topic => new ForumTopicObservation(page.Request.Peer, topic)));
+            if (page.Roster is { } roster)
+                inputs = inputs.Add(roster);
             long now = CaptureTime;
             var affected = new HashSet<PeerId>();
             bool archiveChanged = page.Avatar is { } avatar && RecordPeerPhoto(db, scope, job.PeerId, avatar, now);
@@ -419,6 +421,7 @@ internal sealed partial class ArchiveOperations
             (page.NextBefore == 0) != page.Inputs.IsEmpty ||
             page.Profile is { } profile && (expected.Before != 0 || !profile.IsValid) ||
             page.Avatar is { } avatar && (expected.Before != 0 || !ValidPeerPhoto(avatar)) ||
+            page.Roster is { } roster && (expected.Before != 0 || roster.Peer != expected.Peer || !GroupProfileCapture.ValidRoster(roster)) ||
             !page.Topics.IsDefaultOrEmpty && (expected.Peer.Kind != TelegramPeerKind.Channel ||
                 page.Topics.Length > TelegramHistoryLimits.PageSize || page.Topics.Any(topic => !topic.IsValid)) ||
             page.NextBefore != 0 && expected.Before != 0 && page.NextBefore >= expected.Before)

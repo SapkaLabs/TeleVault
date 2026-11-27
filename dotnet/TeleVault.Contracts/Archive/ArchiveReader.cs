@@ -13,9 +13,12 @@ internal sealed record DashboardAccount(long Id, string Name, DashboardConnectio
     int SelectedChats, bool NeedsAttention, long? BackfillBatches, DateTimeOffset? LastCaptureAt,
     ReaderProvenance? LastCaptureKind = null, DashboardMediaWork? Media = null, DateTimeOffset? LastStatisticsAt = null,
     DateTimeOffset? LastCaptureCheckAt = null, CaptureCoverage? LastCaptureCoverage = null,
-    [property: JsonIgnore] LiveCaptureAuthority? CaptureAuthority = null);
+    [property: JsonIgnore] LiveCaptureAuthority? CaptureAuthority = null, MediaProcessingStatus? Processing = null);
 internal sealed record DashboardMediaWork(int Queued, int Running, int Verified, int SourceUnavailable, int Attention,
-    long BytesPerSecond = 0, DashboardMediaActivity? Activity = null);
+    long BytesPerSecond = 0, DashboardMediaActivity? Activity = null, DateTimeOffset? SampledAt = null, bool ReportsStale = false, long UncommittedBytes = 0)
+{
+    internal static DashboardMediaWork Empty { get; } = new(0, 0, 0, 0, 0, Activity: new(DashboardMediaPhase.Idle));
+}
 internal enum DashboardMediaPhase { Receiving, Verifying, RetryWait, Queued, Paused, Idle }
 internal sealed record DashboardMediaActivity(DashboardMediaPhase Phase, long Received = 0, long? Expected = null,
     DateTimeOffset? LastDataAt = null, DateTimeOffset? RetryAt = null, int ReceivingFiles = 0);

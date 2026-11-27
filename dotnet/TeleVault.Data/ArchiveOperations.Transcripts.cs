@@ -5,7 +5,7 @@ namespace TeleVault.Data;
 internal sealed partial class ArchiveOperations
 {
     public long? TryRetainTranscript(LiveCaptureAuthority authority, MediaRevisionId revision, Guid delivery, long? expected,
-        TranscriptResult result)
+        TranscriptResult result, MediaManifest? original = null)
     {
         if (delivery == Guid.Empty || expected is <= 0)
             throw new ArgumentException("Invalid transcript delivery.");
@@ -13,7 +13,7 @@ internal sealed partial class ArchiveOperations
         var scope = authority.Scope;
         return _database.Write<long?>(db =>
         {
-            if (!HasAuthority(db, authority))
+            if (!HasAuthority(db, authority) || original is not null && !HasProcessingOriginal(db, scope, revision, original))
                 return null;
             var file = db.InAccount<MediaRevision>(scope).Where(row => row.Id == revision)
                 .Select(row => new { row.DisplayKind, row.Mime, row.Observation.Message.PeerId }).SingleOrDefault();

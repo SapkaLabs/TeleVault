@@ -15,7 +15,7 @@ namespace TeleVault.Worker.Tests;
 public sealed partial class ApplicationIsolationTests
 {
     [TestMethod]
-    public async Task OwnMessagePreviewEndpointReportsPerMessageBackupsAndLeavesArchiveUntouched()
+    public async Task OwnMessagePreviewEndpointReturnsOnlyTheCountAndLeavesArchiveUntouched()
     {
         using var fixture = new ArchiveFixture();
         var archive = fixture.Metadata;
@@ -66,11 +66,9 @@ public sealed partial class ApplicationIsolationTests
             Assert.AreEqual(scope.AccountId, result.GetProperty("account").GetProperty("id").GetInt64());
             Assert.AreEqual("interrupted", result.GetProperty("coverage").GetString());
             Assert.AreEqual("try_again_later", result.GetProperty("problem").GetString());
-            var items = result.GetProperty("messages");
-            Assert.AreEqual(3, items.GetArrayLength());
-            Assert.AreEqual("backed_up", items[0].GetProperty("backup").GetString());
-            Assert.AreEqual("incomplete", items[1].GetProperty("backup").GetString());
-            Assert.AreEqual("missing", items[2].GetProperty("backup").GetString());
+            Assert.AreEqual(3, result.GetProperty("count").GetInt32());
+            Assert.AreEqual(JsonValueKind.Null, result.GetProperty("backups").ValueKind);
+            Assert.IsFalse(result.TryGetProperty("messages", out _));
             Assert.AreEqual(1, source.Reads);
 
             source.Member = false;
@@ -78,7 +76,23 @@ public sealed partial class ApplicationIsolationTests
             left.EnsureSuccessStatusCode();
             var unavailable = await left.Content.ReadFromJsonAsync<JsonElement>();
             Assert.AreEqual("membership_unconfirmed", unavailable.GetProperty("problem").GetString());
-            Assert.IsFalse(unavailable.TryGetProperty("messages", out _));
+            Assert.IsFalse(unavailable.TryGetProperty("count", out _));
+
+            source.Member = true;
+            var retryAt = DateTimeOffset.UtcNow.AddMinutes(2);
+            source.RetryAt = retryAt;
+            using var limited = await client.PostAsJsonAsync(route, new { kind = "all" });
+            limited.EnsureSuccessStatusCode();
+            var partial = await limited.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.AreEqual(3, partial.GetProperty("count").GetInt32());
+            Assert.AreEqual(retryAt, partial.GetProperty("retry_at").GetDateTimeOffset());
+
+            using var early = await client.PostAsJsonAsync(route, new { kind = "all" });
+            early.EnsureSuccessStatusCode();
+            var blocked = await early.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.AreEqual("unavailable", blocked.GetProperty("kind").GetString());
+            Assert.AreEqual(retryAt, blocked.GetProperty("retry_at").GetDateTimeOffset());
+            Assert.AreEqual(3, source.Reads, "A new Viewer request must respect the pending Telegram wait.");
             Assert.AreEqual(cursor, archive.ReadArchiveCursor(scope.WorkspaceId));
             var retained = archive.ReadReaderHistory(scope, anchor, null).Revisions.Single();
             Assert.AreEqual(original.Id, retained.Id);
@@ -93,7 +107,7 @@ public sealed partial class ApplicationIsolationTests
     }
 
     [TestMethod]
-    public async Task OwnMessagePreviewChecksTheMatchingRevisionAndPreservesVerifiedMediaAfterMembershipLoss()
+    public async Task OwnMessageCleanupChecksTheMatchingRevisionAndPreservesVerifiedMediaAfterMembershipLoss()
     {
         using var fixture = new ArchiveFixture();
         var archive = fixture.Metadata;
@@ -104,8 +118,8 @@ public sealed partial class ApplicationIsolationTests
         var principal = PrincipalFixture.Local(WorkspaceA);
         var clock = new ArchiveFixture.FixedClock(fixture.DashboardTime);
         long cutoff = clock.GetUtcNow().ToUnixTimeSeconds();
-        var candidate = new OwnMessageCandidate(19, cutoff - 5, "<script> printed text", true, [3], [0]);
-        var source = new PreviewSource(cutoff) { Candidates = [candidate] };
+        var candidate = new OwnMessageCandidate(19, cutoff - 5, [3], [0]);
+        var source = new PreviewSource(cutoff) { Candidates = [candidate], Interrupted = false };
         var accounts = new TelegramAccounts(archive, (_, _) => source);
         var operations = new OwnMessagePreviewOperations(archive, store, accounts, clock);
 
@@ -113,19 +127,19 @@ public sealed partial class ApplicationIsolationTests
         {
             Assert.AreEqual(OwnMessageBackupStatus.BackedUp, await Status());
 
-            var beforeBackupCheck = archive.ReadArchiveCursor(scope.WorkspaceId);
             store.Missing = true;
             Assert.AreEqual(OwnMessageBackupStatus.Incomplete, await Status());
-            Assert.AreEqual(beforeBackupCheck, archive.ReadArchiveCursor(scope.WorkspaceId));
             store.Missing = false;
             Assert.AreEqual(OwnMessageBackupStatus.BackedUp, await Status());
 
-            var edited = candidate with { Fingerprint = [50], Text = "Synthetic edited revision", HasAttachments = false, OriginalPositions = [] };
+            const string editedText = "Synthetic edited revision";
+            var edited = candidate with { Fingerprint = [50], OriginalPositions = [] };
             source.Candidates = [edited];
             Assert.AreEqual(OwnMessageBackupStatus.Incomplete, await Status());
 
+            var authority = archive.ReadTelegramLivePlan(scope)!.Authority;
             fixture.CommitFixtures([new MessageObservation(new(TelegramPeerKind.Group, 99), 19, new(0, 7),
-                [50], new PresentMessage(edited.Text, [], SentAt: candidate.SentAt, EditedAt: cutoff - 1))], previousReceipt: 3);
+                [50], new PresentMessage(editedText, [], SentAt: candidate.SentAt, EditedAt: cutoff - 1))], authority, previousReceipt: 3);
             Assert.AreEqual(OwnMessageBackupStatus.BackedUp, await Status());
             var cursor = archive.ReadArchiveCursor(scope.WorkspaceId);
 
@@ -138,7 +152,7 @@ public sealed partial class ApplicationIsolationTests
             Assert.HasCount(2, retained);
             Assert.AreEqual("<script> printed text", retained[0].Text);
             Assert.AreEqual(media.Value, retained[0].Media.Single().Id);
-            Assert.AreEqual(edited.Text, retained[1].Text);
+            Assert.AreEqual(editedText, retained[1].Text);
 
             var originals = fixture.MapOriginals(store);
             var reference = originals.Locate(principal, scope, media, anchor);
@@ -156,19 +170,29 @@ public sealed partial class ApplicationIsolationTests
         Task<OwnMessagePreviewResponse> Preview() => operations.PreviewAsync(principal, scope, chat,
             new OwnMessagePreviewSelection.All(), CancellationToken.None);
 
-        async Task<OwnMessageBackupStatus> Status() =>
-            Assert.IsInstanceOfType<OwnMessagePreviewResponse.Read>(await Preview()).Messages.Single().Backup;
+        async Task<OwnMessageBackupStatus> Status()
+        {
+            var result = Assert.IsInstanceOfType<OwnMessagePreviewResponse.Read>(await operations.PreviewAsync(principal, scope, chat,
+                new OwnMessagePreviewSelection.All(), CancellationToken.None, cleanup: true));
+            operations.AbandonCleanup(scope, chat, result.Cleanup!.Value);
+            Assert.AreEqual(1, result.Count);
+            Assert.IsNotNull(result.Backups);
+            Assert.AreEqual(0, result.Backups.Missing);
+            return result.Backups.Incomplete == 0 ? OwnMessageBackupStatus.BackedUp : OwnMessageBackupStatus.Incomplete;
+        }
     }
 
     private sealed class PreviewSource(long cutoff) : ITelegramAccountClient, IOwnMessagePreviewSource
     {
         public int Reads { get; private set; }
         public bool Member { get; set; } = true;
+        public bool Interrupted { get; init; } = true;
+        public DateTimeOffset? RetryAt { get; set; }
         public IReadOnlyList<OwnMessageCandidate> Candidates { get; set; } =
         [
-            new(17, cutoff - 1, "Synthetic retained message", false, [1], []),
-            new(18, cutoff - 1, "Synthetic attachment", true, [2], [0]),
-            new(19, cutoff - 1, "Synthetic uncaptured message", false, [3], []),
+            new(17, cutoff - 1, [1], []),
+            new(18, cutoff - 1, [2], [0]),
+            new(19, cutoff - 1, [3], []),
         ];
 
         public Task<OwnMessageSourcePreview> PreviewOwnMessagesAsync(TelegramPeer peer, long user, OwnMessageWindow window,
@@ -181,7 +205,8 @@ public sealed partial class ApplicationIsolationTests
             if (Member)
                 report?.Invoke(new(Candidates.Count + 1, Candidates.Count));
             return Task.FromResult<OwnMessageSourcePreview>(Member
-                ? new OwnMessageSourcePreview.Read(Candidates, OwnMessageCoverage.Interrupted, OwnMessagePreviewProblem.TryAgainLater)
+                ? new OwnMessageSourcePreview.Read(Candidates, Interrupted ? OwnMessageCoverage.Interrupted : OwnMessageCoverage.AccessibleHistory,
+                    Interrupted ? OwnMessagePreviewProblem.TryAgainLater : null, RetryAt)
                 : new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.MembershipUnconfirmed));
         }
 

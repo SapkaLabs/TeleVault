@@ -156,10 +156,10 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         {
             var account = Read(scope);
             var runtime = Runtime(scope);
-            if (runtime.Pending is { IsCompleted: false })
+            if (runtime.Pending is { IsCompleted: false } || archive.ReadActiveOwnMessageCleanup(scope) is not null)
                 throw RejectDiscovery(DiagnosticOutcome.Busy);
-            if (account.Authorization.Phase is not Connected { Paused: false } ||
-                archive.ReadTelegramLivePlan(scope) is not { Authority: { } authority } || authority.Generation != account.Authorization.Generation)
+            if (account.Authorization.Phase is not Connected ||
+                archive.ReadTelegramDiscoveryAuthority(scope) is not { } authority || authority.Generation != account.Authorization.Generation)
                 throw RejectDiscovery(DiagnosticOutcome.InvalidState);
 
             return Schedule(runtime, () => DiscoverPageAsync(runtime, account, restart, principal, authority, operation, started));
@@ -880,6 +880,7 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         internal ITelegramAccountClient? Client { get; set; }
         internal Task? Pending { get; set; }
         internal Task? OwnMessagePreview { get; set; }
+        internal DateTimeOffset? OwnMessagePreviewRetryAt { get; set; }
         internal OwnMessageCleanup? CleanupRecovery { get; set; }
         internal Task? Bulk { get; set; }
         internal string? Phone { get; set; }
@@ -899,6 +900,7 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         {
             if (clearPhone)
                 Phone = null;
+            OwnMessagePreviewRetryAt = null;
             if (Client is { } client)
             {
                 Client = null;

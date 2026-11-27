@@ -41,6 +41,7 @@ function mediaTotal(media: MediaWork) {
 function mediaActivityLabel(media: MediaWork | null | undefined, now: number | null) {
   if (!media) return "Queue status unavailable";
   if (now === null) return "Showing the last sample";
+  if (media.reports_stale) return "Download reports are stale";
   const { activity } = media;
   const age = activity?.last_data_at ? Math.max(0, Math.floor((now - Date.parse(activity.last_data_at)) / 1000)) : null;
   const recent = age !== null && age < 10;
@@ -51,7 +52,8 @@ function mediaActivityLabel(media: MediaWork | null | undefined, now: number | n
       const saved = formattedBytes(activity.received);
       const amount = activity.expected != null ? `${saved} of ${formattedBytes(activity.expected)} saved`
         : activity.received > 0 ? `${saved} saved` : null;
-      return [recent ? downloading : "Waiting for download data", amount,
+      const inFlight = media.uncommitted_bytes ? `${formattedBytes(media.uncommitted_bytes)} received, pending commit` : null;
+      return [recent || inFlight ? downloading : "Waiting for download data", amount, inFlight,
         age !== null && !recent ? `Last data ${formatMediaDuration(age)} ago` : null,
       ].filter(Boolean).join(" · ");
     }
@@ -83,7 +85,7 @@ function WorkerMediaDownloads({ accounts, now, navigate }: {
     return { verified: sum.verified + media.verified, remaining: sum.remaining + media.queued + media.running,
       total: sum.total + mediaTotal(media), attention: sum.attention + media.attention,
       unavailable: sum.unavailable + media.source_unavailable, speed: sum.speed + (media.bytes_per_second ?? 0),
-      incomplete: sum.incomplete, speedUnknown: sum.speedUnknown || media.bytes_per_second === undefined };
+      incomplete: sum.incomplete, speedUnknown: sum.speedUnknown || media.reports_stale === true || media.bytes_per_second === undefined };
   }, { verified: 0, remaining: 0, total: 0, attention: 0, unavailable: 0, speed: 0, incomplete: false, speedUnknown: false });
   const showSpeed = now !== null && !totals.incomplete && !totals.speedUnknown;
   const blocked = [totals.attention > 0 && `${totals.attention.toLocaleString()} need attention`,
@@ -308,6 +310,13 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
           <div><dt>Source unavailable</dt><dd>{account.media.source_unavailable.toLocaleString()}</dd></div>
           <div><dt>Needs attention</dt><dd>{account.media.attention.toLocaleString()}</dd></div>
         </dl> : <p className="note">Processing counts unavailable.</p>}
+        {account.processing && <p className="note">
+          {account.processing.kind === "transcription" ? "Transcription" : "Compression"}
+          {" · "}{{
+            processing: "Processing", complete: "Complete", no_savings: "No space saved",
+            superseded: "Source changed", canceled: "Canceled", failed: "Failed",
+          }[account.processing.state]}
+        </p>}
         <p className="note">{sample?.transcript_connector_ready === undefined ? "Transcript connector status unavailable"
           : sample.transcript_connector_ready ? "Transcript connector ready" : "No transcript connector configured"}</p>
         <p className="note">{account.last_statistics_at ? `Statistics calculated ${displayTime(account.last_statistics_at)}` : "Statistics have not been calculated yet."}</p>

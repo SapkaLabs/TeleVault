@@ -112,7 +112,28 @@ internal abstract record CaptureInput;
 
 internal sealed record MessageObservation(
     TelegramPeer Peer, int MessageId, SourceTransition? Transition, ImmutableArray<byte> SourceIdentity,
-    CapturedMessageState State) : CaptureInput;
+    CapturedMessageState State, CapturedGroupProfile? SenderProfile = null,
+    ImmutableArray<GroupMembershipObservation> Membership = default) : CaptureInput;
+
+internal sealed record CapturedGroupProfile(string? Name, string? Username, string? Bio = null, DiscoveredPeerPhoto? Photo = null)
+{
+    internal const int NameLimit = 512;
+    internal const int UsernameLimit = 128;
+    internal const int BioLimit = 4096;
+}
+
+internal enum GroupRosterCoverage { Complete = 1, Partial, Hidden, Unavailable }
+internal enum GroupMembership { Unknown = 0, Current, Former }
+internal enum GroupProfileEvidence { Message = 1, Roster, MembershipEvent }
+
+internal sealed record GroupRosterMember(long User, CapturedGroupProfile? Profile, long? JoinedAt = null);
+internal sealed record GroupMembershipObservation(TelegramPeer Peer, long User, GroupMembership Membership, long? SourceAt)
+    : CaptureInput;
+internal sealed record GroupRosterObservation(TelegramPeer Peer, GroupRosterCoverage Coverage,
+    ImmutableArray<GroupRosterMember> Members, int? Version = null) : CaptureInput
+{
+    internal const int MemberLimit = 400;
+}
 
 internal sealed record UnresolvedCapture(
     TelegramPeer? Peer, int? MessageId, ImmutableArray<byte> ProtectedEvidence) : CaptureInput;

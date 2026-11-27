@@ -44,21 +44,21 @@ internal sealed record OwnMessageWindow(OwnMessagePreviewMode Mode, long? From, 
             ? instant.ToUnixTimeSeconds() : throw new ArgumentException("Enter a date and time in UTC.");
 }
 
-internal sealed record OwnMessagePreviewTarget(long Chat, string Name, TelegramPeer Peer, bool Broadcast);
-internal sealed record OwnMessageCandidate(int Id, long SentAt, string Text, bool HasAttachments, byte[] Fingerprint,
+internal sealed record OwnMessagePreviewTarget(long Chat, string Name, TelegramPeer Peer);
+internal sealed record OwnMessageCandidate(int Id, long SentAt, byte[] Fingerprint,
     IReadOnlyList<int> OriginalPositions);
 internal sealed record OwnMessageBackup(byte[] Fingerprint, IReadOnlyList<OwnMessageOriginal> Originals);
 internal sealed record OwnMessageOriginal(int Position, MediaObjectKey Key, long Length);
 
 internal enum OwnMessageCoverage { AccessibleHistory, LimitedHistory, Interrupted, ScanLimit }
-internal enum OwnMessagePreviewProblem { SessionUnavailable, MembershipUnconfirmed, UnsupportedGroup, TelegramRefused, TryAgainLater }
+internal enum OwnMessagePreviewProblem { SessionUnavailable, MembershipUnconfirmed, UnsupportedGroup, TelegramRefused, TryAgainLater, ChannelRightsRequired }
 internal enum OwnMessageBackupStatus { BackedUp, Missing, Incomplete }
 
-internal abstract record OwnMessageSourcePreview
+internal abstract record OwnMessageSourcePreview(DateTimeOffset? RetryAt)
 {
     internal sealed record Read(IReadOnlyList<OwnMessageCandidate> Candidates, OwnMessageCoverage Coverage,
-        OwnMessagePreviewProblem? Problem = null) : OwnMessageSourcePreview;
-    internal sealed record Unavailable(OwnMessagePreviewProblem Problem) : OwnMessageSourcePreview;
+        OwnMessagePreviewProblem? Problem = null, DateTimeOffset? RetryAt = null) : OwnMessageSourcePreview(RetryAt);
+    internal sealed record Unavailable(OwnMessagePreviewProblem Problem, DateTimeOffset? RetryAt = null) : OwnMessageSourcePreview(RetryAt);
 }
 
 /// <summary>Telegram matches for the selected scope and their coverage in this account archive.</summary>
@@ -68,15 +68,15 @@ internal abstract record OwnMessageSourcePreview
 internal abstract record OwnMessagePreviewResponse
 {
     internal sealed record Read(ReaderAccount Account, OwnMessagePreviewGroup Group, OwnMessageWindow Window,
-        OwnMessageCoverage Coverage, OwnMessagePreviewProblem? Problem, IReadOnlyList<OwnMessagePreviewItem> Messages,
-        Guid? Cleanup = null)
-        : OwnMessagePreviewResponse;
-    internal sealed record Unavailable(OwnMessagePreviewProblem Problem) : OwnMessagePreviewResponse;
+        OwnMessageCoverage Coverage, OwnMessagePreviewProblem? Problem, int Count,
+        OwnMessageBackupCounts? Backups,
+        Guid? Cleanup = null, DateTimeOffset? RetryAt = null) : OwnMessagePreviewResponse;
+    internal sealed record Unavailable(OwnMessagePreviewProblem Problem, DateTimeOffset? RetryAt = null) : OwnMessagePreviewResponse;
 }
 
 internal sealed record OwnMessagePreviewGroup(long Id, string Name);
-internal sealed record OwnMessagePreviewItem(int Id, long SentAt, string Text, bool HasAttachments, OwnMessageBackupStatus Backup);
-internal sealed record OwnMessageDiscoveryProgress(int Checked, int Matches);
+internal sealed record OwnMessageBackupCounts(int Missing, int Incomplete);
+internal sealed record OwnMessageDiscoveryProgress(int Checked, int Matches, DateTimeOffset? RetryAt = null);
 
 internal interface IOwnMessagePreviewSource
 {

@@ -38,7 +38,8 @@ public sealed partial class ApplicationIsolationTests
             Assert.IsTrue(provider.PausedWhenDiscoveryBegan);
             Assert.IsNull(archive.ReadTelegramLivePlan(scope));
             Guid run = preview.Cleanup ?? throw new AssertFailedException("Expected a confirmation.");
-            Assert.AreEqual(OwnMessageBackupStatus.Missing, preview.Messages.Single(row => row.Id == 22).Backup);
+            Assert.AreEqual(4, preview.Count);
+            Assert.AreEqual(new OwnMessageBackupCounts(1, 0), preview.Backups);
             Assert.ThrowsExactly<ArgumentException>(() => accounts.ConfirmCleanup(principal, scope, chat, run, new(false)));
             Assert.ThrowsExactly<KeyNotFoundException>(() => accounts.ConfirmCleanup(principal, scope, chat + 1, run, new(true)));
             Assert.AreEqual(0, provider.Sent.Count);
@@ -199,10 +200,10 @@ public sealed partial class ApplicationIsolationTests
             PausedWhenDiscoveryBegan = capturePaused();
             return Task.FromResult<OwnMessageSourcePreview>(new OwnMessageSourcePreview.Read(
             [
-                new(17, time, "Synthetic text", false, [1], []),
-                new(19, time, "Synthetic media", true, [3], [0]),
-                new(20, time, "Synthetic message which will fail ownership recheck", false, [4], []),
-                new(22, time, "Synthetic missing copy", false, [22], []),
+                new(17, time, [1], []),
+                new(19, time, [3], [0]),
+                new(20, time, [4], []),
+                new(22, time, [22], []),
             ], OwnMessageCoverage.AccessibleHistory));
         }
 
