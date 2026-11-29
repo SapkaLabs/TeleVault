@@ -113,6 +113,15 @@ internal sealed partial class ArchiveOperations
         Notify(db, scope, ArchiveResource.Archive);
     });
 
+    public void FenceTelegramCapture(AccountArchive scope) => Write(db =>
+    {
+        var control = db.InAccount<AccountControl>(scope).SingleOrDefault(row => row.SourceEnabled);
+        if (control is null)
+            return;
+        control.Revision = new(checked(control.Revision.Value + 1));
+        Requeue(db, scope);
+    });
+
     public void ScheduleTelegramReconciliation(LiveCaptureAuthority authority) => Write(db =>
     {
         if (HasAuthority(db, authority) && EnqueueReconciliation(db, authority.Scope, Now))

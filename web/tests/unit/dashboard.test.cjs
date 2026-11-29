@@ -89,6 +89,20 @@ test("A stale Telegram capture check is separate from Paused and Off", async () 
   assert.match(dashboard({ sample, selected: 1 }), /Last successful Telegram check/);
 });
 
+test("Account capture shows separate contact, change and retry times and retains the coverage warning", async () => {
+  const { dashboard } = await render;
+  const sampled_at = "2030-03-04T05:06:07Z";
+  const account = { id: 1, name: "Studio", connection: "connected", capture: "interrupted", selected_chats: 2,
+    needs_attention: true, backfill_batches: null, last_capture_at: sampled_at,
+    last_successful_contact_at: "2030-03-03T05:06:07Z", last_committed_change_at: "2030-03-02T05:06:07Z",
+    capture_retry: { at: "2030-03-04T05:08:07Z", scope: "connection" }, has_known_capture_gap: true };
+  const html = dashboard({ sample: { sampled_at, accounts: [account] }, selected: 1 });
+  assert.match(html, /Last successful Telegram check.*datetime="2030-03-03T05:06:07Z"/i);
+  assert.match(html, /Last committed message change.*datetime="2030-03-02T05:06:07Z"/i);
+  assert.match(html, /Next connection retry.*datetime="2030-03-04T05:08:07Z"/i);
+  assert.match(html, /Earlier capture coverage has gaps/);
+});
+
 test("Account media ratios and worker totals report progress across every queue", async t => {
   const { dashboard, readDashboard } = await render;
   const sampled_at = "2030-03-04T05:06:07Z";

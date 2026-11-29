@@ -113,7 +113,7 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
         await _client.ConnectAsync();
         var users = await _client.Users_GetUsers([new InputUserSelf()]);
         if (users is not [User { id: > 0 } user] || user.flags.HasFlag(User.Flags.bot))
-            return new Failed(TelegramLoginProblem.FreshLoginRequired);
+            return new Failed(TelegramLoginProblem.ServiceUnavailable);
         if (_client.UserId != user.id)
             _client.LoginAlreadyDone(new Auth_Authorization { user = user });
         return new Authorized(user.id);
@@ -271,6 +271,10 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
             await _client.DisposeAsync();
             _diagnostics?.Write(new(DiagnosticLevel.Debug, DiagnosticComponent.WTelegram, DiagnosticEvent.LibraryDisposed));
         }
-        finally { _peerLookupTurn.Dispose(); }
+        finally
+        {
+            _session.Retire();
+            _peerLookupTurn.Dispose();
+        }
     }
 }

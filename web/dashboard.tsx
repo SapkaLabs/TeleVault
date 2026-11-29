@@ -21,6 +21,9 @@ const connectionLabels: Record<DashboardAccount["connection"], string> = {
 const captureKinds: Record<NonNullable<DashboardAccount["last_capture_kind"]>, string> = {
   legacy: "Imported archive", live: "Live capture", backfill: "History capture", reconciliation: "Reconciliation",
 };
+const captureRetryLabels: Record<NonNullable<DashboardAccount["capture_retry"]>["scope"], string> = {
+  live_capture: "Next capture retry", connection: "Next connection retry", telegram: "Telegram retry after",
+};
 const coverageLabels: Record<NonNullable<DashboardAccount["last_capture_coverage"]>, string> = {
   unverified: "Coverage could not be verified", interrupted: "Capture coverage interrupted", ambiguous: "Ambiguous source changes",
 };
@@ -216,7 +219,7 @@ export function WorkerResourceSample({ sample, stale, failed, navigate, children
 
 export function CaptureStatus({ account }: { account: DashboardAccount }) {
   const { dateTime } = useDisplayTime();
-  const check = account.last_capture_check_at;
+  const check = account.last_successful_contact_at ?? account.last_capture_check_at;
   const title = check ? `Last successful Telegram check ${dateTime(Date.parse(check) / 1000)}` : undefined;
   return <span className="capture-status" data-tone={account.needs_attention ? "danger" : account.capture} title={title}>
     {captureLabels[account.capture]}
@@ -262,6 +265,7 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
   const mediaNow = useMediaClock(sample, !stale && !error);
   const accounts = sample?.accounts ?? [];
   const account = selected === null ? null : accounts.find(item => item.id === selected);
+  const contactAt = account?.last_successful_contact_at ?? account?.last_capture_check_at;
   const visible = accounts.filter(item => filter === "all" || (filter === "active" ? active(item) : item.needs_attention));
   const recent = accounts.filter(item => item.last_capture_at !== null)
     .sort((left, right) => (right.last_capture_at ?? "").localeCompare(left.last_capture_at ?? "")).slice(0, 8);
@@ -295,7 +299,10 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
         <p className="note">{account.last_capture_at ? `Last capture ${displayTime(account.last_capture_at)}` : "No capture recorded"}
           {account.last_capture_kind && ` · ${captureKinds[account.last_capture_kind]}`}
           {account.last_capture_coverage && ` · ${coverageLabels[account.last_capture_coverage]}`}</p>
-        {account.last_capture_check_at && <p className="note">Last successful Telegram check {displayTime(account.last_capture_check_at)}</p>}
+        {contactAt && <p className="note">Last successful Telegram check <time dateTime={contactAt}>{displayTime(contactAt)}</time></p>}
+        {account.last_committed_change_at && <p className="note">Last committed message change <time dateTime={account.last_committed_change_at}>{displayTime(account.last_committed_change_at)}</time></p>}
+        {account.capture_retry && <p className="note">{captureRetryLabels[account.capture_retry.scope]} <time dateTime={account.capture_retry.at}>{displayTime(account.capture_retry.at)}</time></p>}
+        {account.has_known_capture_gap && <p className="note">Earlier capture coverage has gaps.</p>}
       </section>
       <section className="dashboard-panel account-summary" aria-label="Processing summary">
         <h2>Processing</h2>

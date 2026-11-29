@@ -7,13 +7,17 @@ internal sealed record ReaderAccount(long Id, string Name);
 
 internal enum DashboardConnection { Disconnected, SigningIn, Connected, Interrupted, Revoking }
 internal enum DashboardCaptureState { Off, Paused, Waiting, Receiving, Backfilling, Interrupted, Stale }
+internal enum DashboardCaptureRetryScope { LiveCapture, Connection, Telegram }
+internal sealed record DashboardCaptureRetry(DateTimeOffset At, DashboardCaptureRetryScope Scope);
 
 /// <summary>Capture and authorization status for one account the application user can read.</summary>
 internal sealed record DashboardAccount(long Id, string Name, DashboardConnection Connection, DashboardCaptureState Capture,
     int SelectedChats, bool NeedsAttention, long? BackfillBatches, DateTimeOffset? LastCaptureAt,
     ReaderProvenance? LastCaptureKind = null, DashboardMediaWork? Media = null, DateTimeOffset? LastStatisticsAt = null,
     DateTimeOffset? LastCaptureCheckAt = null, CaptureCoverage? LastCaptureCoverage = null,
-    [property: JsonIgnore] LiveCaptureAuthority? CaptureAuthority = null, MediaProcessingStatus? Processing = null);
+    [property: JsonIgnore] LiveCaptureAuthority? CaptureAuthority = null, MediaProcessingStatus? Processing = null,
+    DateTimeOffset? LastSuccessfulContactAt = null, DateTimeOffset? LastCommittedChangeAt = null,
+    DashboardCaptureRetry? CaptureRetry = null, bool HasKnownCaptureGap = false);
 internal sealed record DashboardMediaWork(int Queued, int Running, int Verified, int SourceUnavailable, int Attention,
     long BytesPerSecond = 0, DashboardMediaActivity? Activity = null, DateTimeOffset? SampledAt = null, bool ReportsStale = false, long UncommittedBytes = 0)
 {

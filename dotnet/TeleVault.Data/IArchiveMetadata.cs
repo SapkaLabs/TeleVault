@@ -22,6 +22,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     (string Connection, bool KnownGap)? ReadTelegramCaptureHealth(AccountArchive scope);
     bool TryApplyTelegramPolicy(LiveCaptureAuthority authority);
     void MarkTelegramCaptureInterrupted(LiveCaptureAuthority authority);
+    void FenceTelegramCapture(AccountArchive scope);
     void ScheduleTelegramReconciliation(LiveCaptureAuthority authority);
     bool IsMediaStoreInitialized();
     void MarkMediaStoreInitialized();

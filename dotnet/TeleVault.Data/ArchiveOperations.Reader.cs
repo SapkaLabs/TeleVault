@@ -31,6 +31,7 @@ internal sealed partial class ArchiveOperations
         var jobs = db.InWorkspace<ArchiveJob>(key);
         var checkpoints = db.InWorkspace<SourceCheckpoint>(key);
         var captures = db.InWorkspace<CaptureBatch>(key);
+        var observations = db.InWorkspace<MessageObservationRow>(key);
 
         return db.InWorkspace<TelegramAccount>(key).Where(account => grants.Any(grant => grant.AccountId == account.AccountId))
             .OrderBy(account => account.SortName).ThenBy(account => account.AccountId)
@@ -38,6 +39,7 @@ internal sealed partial class ArchiveOperations
             {
                 account.AccountId, account.Name, account.Session.Phase, account.Control.Generation,
                 ControlRevision = account.Control.Revision, account.Control.PolicyRevision,
+                account.Control.HasKnownCaptureGap,
                 Selected = peers.Count(peer => peer.AccountId == account.AccountId),
                 Connection = checkpoints.Where(checkpoint => checkpoint.AccountId == account.AccountId &&
                     checkpoint.Generation == account.Control.Generation)
@@ -52,6 +54,8 @@ internal sealed partial class ArchiveOperations
                     .Select(batch => (long?)batch.ObservedAt).FirstOrDefault(),
                 LastCaptureOrigin = captures.Where(batch => batch.AccountId == account.AccountId).OrderByDescending(batch => batch.Id)
                     .Select(batch => (ReaderProvenance?)batch.Origin).FirstOrDefault(),
+                LastCommittedChangeAt = observations.Where(observation => observation.AccountId == account.AccountId)
+                    .OrderByDescending(observation => observation.Id).Select(observation => (long?)observation.Batch.ObservedAt).FirstOrDefault(),
                 LastCaptureCoverage = account.Control.CoverageBatchId.HasValue &&
                     account.Control.CoverageBatchId == captures.Where(batch => batch.AccountId == account.AccountId)
                         .OrderByDescending(batch => batch.Id).Select(batch => (CaptureBatchId?)batch.Id).FirstOrDefault()
@@ -68,7 +72,9 @@ internal sealed partial class ArchiveOperations
                     account.LastCaptureOrigin,
                     LastCaptureCoverage: account.LastCaptureCoverage,
                     CaptureAuthority: new(new AccountArchive(workspace, account.AccountId.Value), account.Generation.Value,
-                        account.PolicyRevision.Value, account.ControlRevision.Value));
+                        account.PolicyRevision.Value, account.ControlRevision.Value),
+                    LastCommittedChangeAt: account.LastCommittedChangeAt is { } changed ? DateTimeOffset.FromUnixTimeSeconds(changed) : null,
+                    HasKnownCaptureGap: account.HasKnownCaptureGap);
             }).ToArray();
     });
 

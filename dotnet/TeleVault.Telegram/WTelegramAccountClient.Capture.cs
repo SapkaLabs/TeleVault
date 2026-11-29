@@ -15,13 +15,14 @@ internal sealed partial class WTelegramAccountClient
 
     public async Task<TelegramCommonPosition> ReadCommonPositionAsync()
     {
-        var state = await ReadCaptureAsync(() => _client.Updates_GetState());
+        var state = await ReadCaptureAsync(() => _client.Updates_GetState(), DiagnosticPhase.LiveCommon);
         return new TelegramCommonPosition(state.pts, state.qts, state.seq, state.date);
     }
 
     public async Task<TelegramDifferencePage<TelegramCommonPosition>> ReadCommonDifferenceAsync(TelegramCommonPosition saved)
     {
-        var response = await ReadCaptureAsync(() => _client.Updates_GetDifference(saved.Pts, saved.Date, saved.Qts, pts_limit: 128));
+        var response = await ReadCaptureAsync(() => _client.Updates_GetDifference(saved.Pts, saved.Date, saved.Qts, pts_limit: 128),
+            DiagnosticPhase.LiveCommon);
         SignalFolderUpdates(response.OtherUpdates);
         if (_diagnostics is { } diagnostics)
             TelegramReplyDiagnostics.Common(diagnostics, response);
@@ -42,14 +43,15 @@ internal sealed partial class WTelegramAccountClient
         TelegramDifferencePage<int> page;
         if (saved is { } position)
         {
-            var response = await ReadCaptureAsync(() => _client.Updates_GetChannelDifference(channel, filter: null, pts: position, limit: 128));
+            var response = await ReadCaptureAsync(() => _client.Updates_GetChannelDifference(channel, filter: null, pts: position, limit: 128),
+                DiagnosticPhase.LiveChannel, peerScoped: true);
             if (_diagnostics is { } diagnostics)
                 TelegramReplyDiagnostics.Channel(diagnostics, response);
             page = ReadDifference().Channel(response, peer, position);
         }
         else
         {
-            var full = await ReadCaptureAsync(() => _client.Channels_GetFullChannel(channel));
+            var full = await ReadCaptureAsync(() => _client.Channels_GetFullChannel(channel), DiagnosticPhase.LiveChannel, peerScoped: true);
             var topics = full.chats.GetValueOrDefault(peer.Id) is Channel infoChannel && infoChannel.flags.HasFlag(Channel.Flags.forum)
                 ? await TelegramForumCatalog.ReadAsync(peer, cursor => ReadCaptureAsync(() =>
                     _client.Messages_GetForumTopics(new InputPeerChannel(peer.Id, accessHash),
@@ -85,7 +87,7 @@ internal sealed partial class WTelegramAccountClient
         if (input is null)
             throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(10));
         var result = await ReadCaptureAsync(() => _client.Messages_GetHistory(input, offset_id: request.Before,
-            limit: TelegramHistory.PageSize));
+            limit: TelegramHistory.PageSize), DiagnosticPhase.History, peerScoped: true);
         if (_diagnostics is { } diagnostics)
             TelegramReplyDiagnostics.History(diagnostics, result);
         var history = new TelegramHistory(new TelegramObservationMapper(_session.ProtectCaptureRecord)).Map(request, result);
@@ -182,16 +184,16 @@ internal sealed partial class WTelegramAccountClient
         }
     }
 
-    private async Task<T> ReadCaptureAsync<T>(Func<Task<T>> command, DiagnosticPhase? requestPhase = null)
+    private async Task<T> ReadCaptureAsync<T>(Func<Task<T>> command, DiagnosticPhase? requestPhase = null, bool peerScoped = false)
     {
-        DiagnosticPhase? phase = requestPhase.HasValue ? DiagnosticPhase.SourceConnection : null;
+        DiagnosticPhase? phase = DiagnosticPhase.SourceConnection;
+        CheckCaptureSession();
         try
         {
-            _session.ThrowIfSaveFailed();
             await _client.ConnectAsync();
             phase = requestPhase;
             var response = await command();
-            _session.ThrowIfSaveFailed();
+            CheckCaptureSession();
             return response;
         }
         catch (RpcException error) when (error.Code == 420 && error.X > 0)
@@ -204,14 +206,36 @@ internal sealed partial class WTelegramAccountClient
             throw new TelegramSourceAuthorizationLostException();
         }
         catch (Exception error) when (error is not (TelegramCaptureUnavailableException or TelegramSourceAuthorizationLostException) &&
-            error is (WTException or IOException or SocketException or CryptographicException or RpcException))
+            error is (WTException or IOException or SocketException or CryptographicException or RpcException or ObjectDisposedException))
         {
+            // The SDK may surface a failed protected-session write through its own exception.
+            CheckCaptureSession();
             var rpc = error as RpcException;
             var reason = rpc is null ? null : WTelegramLibraryLog.ReadRpcReason(rpc.Code, rpc.Message);
+            var kind = error switch
+            {
+                RpcException denied when peerScoped && denied.Message is ("CHANNEL_PRIVATE" or "CHANNEL_PUBLIC_GROUP_NA" or "CHAT_FORBIDDEN") =>
+                    TelegramCaptureFailureKind.PeerAccess,
+                CryptographicException => TelegramCaptureFailureKind.LocalSession,
+                WTException or SocketException or ObjectDisposedException => TelegramCaptureFailureKind.ClientConnection,
+                IOException when phase == DiagnosticPhase.SourceConnection => TelegramCaptureFailureKind.ClientConnection,
+                _ when reason == TelegramRpcReason.ConnectionNotInitialized => TelegramCaptureFailureKind.ClientConnection,
+                _ => TelegramCaptureFailureKind.SourceRequest,
+            };
             // The SDK already retried this read. Give the affected file a longer wait so other files can advance.
             int delaySeconds = phase == DiagnosticPhase.FileRequest && reason == TelegramRpcReason.RpcTimeout ? 60 : 10;
             throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(delaySeconds), phase: phase,
-                rpcCode: rpc?.Code, rpcReason: reason);
+                rpcCode: rpc?.Code, rpcReason: reason, kind: kind);
+        }
+    }
+
+    private void CheckCaptureSession()
+    {
+        try { _session.ThrowIfSaveFailed(); }
+        catch (IOException)
+        {
+            throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(10),
+                phase: DiagnosticPhase.SourceConnection, kind: TelegramCaptureFailureKind.ClientSessionWrite);
         }
     }
 

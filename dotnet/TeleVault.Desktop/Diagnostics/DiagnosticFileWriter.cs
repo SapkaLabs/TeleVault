@@ -69,6 +69,10 @@ internal sealed class DiagnosticFileWriter : IDisposable
             properties.Add(Text("exceptionKind", exceptionKind.ToString()));
         if (entry.RetryAfterSeconds is { } retryAfterSeconds)
             properties.Add(Number("retryAfterSeconds", retryAfterSeconds));
+        if (entry.FirstOccurredAt is { } firstOccurredAt)
+            properties.Add(new LogEventProperty("firstOccurredAt", new ScalarValue(firstOccurredAt)));
+        if (entry.LastOccurredAt is { } lastOccurredAt)
+            properties.Add(new LogEventProperty("lastOccurredAt", new ScalarValue(lastOccurredAt)));
         if (entry.ReplyShape is { } shape)
         {
             var fields = new List<LogEventProperty> { Text("kind", shape.Kind.ToString()) };
