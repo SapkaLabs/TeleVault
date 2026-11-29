@@ -13,7 +13,7 @@ internal enum ArchiveJobCondition
     Offline = 1, Telegram = 2, StoragePressure = 3, StorageMissing = 4,
     Authorization = 5, HistoricalBytes = 6, IntegrityRepair = 7, OriginalMissing = 8, SourceSizeLimit = 9,
     WaitingForChatAccess = 10, SourceRevisionUnavailable = 11, AutomaticRetriesStopped = 12,
-    LegacyMediaReasonUnknown = 13, AmbiguousMediaFailure = 14,
+    LegacyMediaReasonUnknown = 13, AmbiguousMediaFailure = 14, ChatAccessUnconfirmed = 15,
 }
 
 /// <summary>An available original and its approved preview type, when one exists.</summary>

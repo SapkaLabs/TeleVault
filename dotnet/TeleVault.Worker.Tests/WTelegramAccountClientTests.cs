@@ -149,6 +149,26 @@ public sealed class WTelegramAccountClientTests
             {
                 messages = [new MessageEmpty { id = 42, peer_id = row.peer_id }],
             }, target, 42));
+        Assert.ThrowsExactly<TelegramOriginalChatAccessDeniedException>(() =>
+            WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_ChannelMessages
+            {
+                messages = [new MessageEmpty { id = 42, peer_id = row.peer_id }],
+                chats = new() { [target.Id] = new ChannelForbidden { id = target.Id } },
+            }, target, 42));
+    }
+
+    [TestMethod]
+    public void AccessRepliesCannotOverrideNewerEvidenceOrAnInvalidation()
+    {
+        var probe = new WTelegramAccountClient.ChatReadProbe();
+        long older = probe.BeginRequest();
+        long newer = probe.BeginRequest();
+        Assert.AreEqual(TelegramChatReadAccess.Readable, probe.Observe(older, TelegramChatReadAccess.Readable));
+        Assert.AreEqual(TelegramChatReadAccess.Denied, probe.Observe(newer, TelegramChatReadAccess.Denied));
+        Assert.AreEqual(TelegramChatReadAccess.Denied, probe.Observe(older, TelegramChatReadAccess.Readable));
+        probe.Invalidate();
+        Assert.AreEqual(TelegramChatReadAccess.Unknown, probe.Observe(newer, TelegramChatReadAccess.Readable));
+        Assert.AreEqual(TelegramChatReadAccess.Readable, probe.Observe(probe.BeginRequest(), TelegramChatReadAccess.Readable));
     }
 
     [TestMethod]

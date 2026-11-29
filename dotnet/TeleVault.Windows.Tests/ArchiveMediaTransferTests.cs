@@ -19,6 +19,34 @@ namespace TeleVault.Worker.Tests;
 public sealed class ArchiveMediaTransferTests
 {
     [TestMethod]
+    public async Task UnconfirmedChatAccessDefersThePeerWithoutSpendingAFileRetry()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(512, 512);
+        var archive = fixture.Archive.Metadata;
+        var authority = fixture.Authority;
+        var runtime = AccessAdmission.ResolveRuntime(authority);
+        var source = new AccessAwareOriginalSource(new(TelegramPeerKind.Group, 111))
+        {
+            Access = TelegramChatReadAccess.Unknown,
+        };
+        var downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
+
+        Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source));
+        Assert.IsFalse(await downloader.DownloadAsync(runtime, authority, source));
+        Assert.IsEmpty(source.Offsets);
+        var jobs = archive.ReadArchiveJobs(1, null, 0).Where(job => job.Kind == ArchiveJobKind.Media).ToArray();
+        var awaitingAccess = jobs.Single(job => job.Condition == ArchiveJobCondition.ChatAccessUnconfirmed);
+        Assert.AreEqual(0, awaitingAccess.Failures);
+        Assert.HasCount(1, jobs.Where(job => job.Status == ArchiveJobStatus.Ready).ToArray());
+
+        source.Access = TelegramChatReadAccess.Readable;
+        fixture.MakeRetryDue(awaitingAccess.Id);
+        Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source));
+        CollectionAssert.AreEqual(new[] { 0L }, source.Offsets.ToArray());
+    }
+
+    [TestMethod]
     public async Task AccessWaitResumesAfterRestartAndKeepsRevisionUnavailableSeparate()
     {
         using var fixture = new Fixture();
@@ -86,17 +114,17 @@ public sealed class ArchiveMediaTransferTests
         Assert.IsTrue(originalJobs.All(job => job.Status == ArchiveJobStatus.Waiting && job.Failures == 0));
 
         var target = archive.ReadWaitingMediaChats(authority, 0).Single();
-        Assert.IsFalse(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess));
+        Assert.IsFalse(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess(target.Peer)));
         source.Access = TelegramChatReadAccess.Readable;
-        Assert.IsTrue(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess));
+        Assert.IsTrue(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess(target.Peer)));
         Assert.HasCount(35, archive.ReadArchiveJobs(1, null, 0).Where(job => job.Condition == ArchiveJobCondition.WaitingForChatAccess).ToArray());
 
         fixture.Restart();
         archive = fixture.Archive.Metadata;
         authority = fixture.Authority;
         Assert.AreEqual(target.Peer, archive.ReadWaitingMediaChats(authority, 0).Single().Peer);
-        Assert.IsTrue(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess));
-        Assert.IsFalse(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess));
+        Assert.IsTrue(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess(target.Peer)));
+        Assert.IsFalse(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess(target.Peer)));
         CollectionAssert.AreEqual(originalJobs.Select(job => job.Id).ToArray(),
             archive.ReadArchiveJobs(1, null, 0).Where(job => job.Kind == ArchiveJobKind.Media && job.Status == ArchiveJobStatus.Ready)
                 .Select(job => job.Id).ToArray());

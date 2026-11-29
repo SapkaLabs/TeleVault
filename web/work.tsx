@@ -14,7 +14,7 @@ const states = z.enum([
 const waits = z.enum([
   "offline", "telegram", "storage_pressure", "storage_missing", "authorization", "historical_bytes", "integrity_repair", "original_missing",
   "source_size_limit", "waiting_for_chat_access", "source_revision_unavailable", "automatic_retries_stopped",
-  "legacy_media_reason_unknown", "ambiguous_media_failure",
+  "legacy_media_reason_unknown", "ambiguous_media_failure", "chat_access_unconfirmed",
 ]);
 const job = z.object({
   id: z.int(),
@@ -98,6 +98,7 @@ const conditionLabels: Record<NonNullable<Job["condition"]>, string> = {
   automatic_retries_stopped: "Automatic retries stopped",
   legacy_media_reason_unknown: "Original unavailable. The reason is unknown.",
   ambiguous_media_failure: "Telegram could not confirm the attachment",
+  chat_access_unconfirmed: "Checking chat access",
 };
 
 export function workStatusLabel({ status, condition, failures }: Pick<Job, "status" | "condition" | "failures">) {

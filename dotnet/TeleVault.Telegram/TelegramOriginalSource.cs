@@ -23,5 +23,6 @@ internal interface ITelegramOriginalSource
 internal interface ITelegramChatAccessSource
 {
     TelegramChatReadAccess KnownChatReadAccess(TelegramPeer peer);
+    T UseKnownChatReadAccess<T>(TelegramPeer peer, Func<TelegramChatReadAccess, T> use) => use(KnownChatReadAccess(peer));
     Task<TelegramChatReadAccess> RefreshChatReadAccessAsync(TelegramPeer peer, ImmutableArray<byte> protectedPeers);
 }

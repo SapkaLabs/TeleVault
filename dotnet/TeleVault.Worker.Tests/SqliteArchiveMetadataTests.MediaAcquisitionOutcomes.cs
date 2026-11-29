@@ -43,7 +43,7 @@ public sealed partial class SqliteArchiveMetadataTests
                 INSERT INTO ArchiveJob (WorkspaceId, AccountId, Id, Kind, Target, PeerId, MediaId, Status, Condition,
                     Progress, Failures, EligibleAt, Episode, LastSuccessAt)
                 VALUES (1, 11, 71, 3, 'media:61', 21, 61, 6, 6, 0, 0, 0, 2, NULL),
-                       (1, 11, 72, 3, 'media:62', 21, 62, 3, NULL, 8, 2, 1898831269, 4, NULL),
+                       (1, 11, 72, 3, 'media:62', 21, 62, 4, 1, 8, 2, 1898831269, 4, NULL),
                        (1, 11, 73, 3, 'media:63', 21, 63, 7, NULL, 8, 0, 0, 2, 1898831269);
                 INSERT INTO Blob (WorkspaceId, AccountId, Id, StorageKey)
                 VALUES (1, 11, 81, '1123456789abcdef0123456789abcdef'),
@@ -82,7 +82,7 @@ public sealed partial class SqliteArchiveMetadataTests
 
         Assert.AreEqual(RetryArchiveJob.Accepted, archive.RetryJob(1, 71));
         Assert.AreEqual(1L, Scalar("SELECT Status FROM ArchiveJob WHERE Id = 71"));
-        Assert.AreEqual(3L, Scalar("SELECT Status FROM ArchiveJob WHERE Id = 72"));
+        Assert.AreEqual(4L, Scalar("SELECT Status FROM ArchiveJob WHERE Id = 72"));
 
         object? Scalar(string sql)
         {

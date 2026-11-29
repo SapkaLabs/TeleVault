@@ -49,9 +49,9 @@ internal sealed partial class ArchiveOperations
         });
 
     public bool WakeMediaChat(LiveCaptureAuthority authority, MediaChatTarget target,
-        Func<TelegramPeer, TelegramChatReadAccess> readAccess) => _database.Write(db =>
+        TelegramChatReadAccess readAccess) => _database.Write(db =>
     {
-        if (!HasAuthority(db, authority) || readAccess(target.Peer) != TelegramChatReadAccess.Readable)
+        if (!HasAuthority(db, authority) || readAccess != TelegramChatReadAccess.Readable)
             return false;
         var scope = authority.Scope;
         var peer = new PeerId(target.Chat);

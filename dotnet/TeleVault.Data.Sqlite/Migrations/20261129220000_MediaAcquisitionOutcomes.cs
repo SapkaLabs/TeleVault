@@ -33,7 +33,7 @@ public sealed partial class MediaAcquisitionOutcomes : Migration
             SET SourceFailures = COALESCE((
                 SELECT work.Failures FROM ArchiveJob AS work
                 WHERE (work.WorkspaceId, work.AccountId, work.Id) = (media.WorkspaceId, media.AccountId, media.JobId)
-                  AND work.Kind = 3 AND work.Condition IS NULL
+                  AND work.Kind = 3
             ), 0)
             WHERE media.Phase = 1 AND media.Outcome IS NULL;
 

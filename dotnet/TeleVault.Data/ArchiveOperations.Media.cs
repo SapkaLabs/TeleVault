@@ -15,7 +15,7 @@ internal sealed partial class ArchiveOperations
         ClaimMediaTransfer(authority, freeBytes, null, null).Transfer;
 
     public MediaClaimResult ClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes,
-        MediaChatTarget? checkedChat, Func<TelegramPeer, TelegramChatReadAccess>? readAccess)
+        MediaChatTarget? checkedChat, TelegramChatReadAccess? readAccess)
     {
         var scope = authority.Scope;
         return _database.Write<MediaClaimResult>(db =>
@@ -52,11 +52,18 @@ internal sealed partial class ArchiveOperations
             long received = acquisition?.Received ?? 0;
             var phase = acquisition?.Phase ?? MediaRecoveryPhase.Receiving;
             var peer = new TelegramPeer(job.Peer.Kind, job.Peer.SourceId.Value);
-            if (MayReadTelegram(media.Kind, phase) && readAccess is not null)
+            if (MayReadTelegram(media.Kind, phase) && readAccess is { } evidence)
             {
                 if (checkedChat is null || checkedChat.Chat != job.PeerId.Value || checkedChat.Peer != peer)
                     return default;
-                if (readAccess(peer) == TelegramChatReadAccess.Denied)
+                if (evidence == TelegramChatReadAccess.Unknown)
+                {
+                    (job.Status, job.Condition, job.EligibleAt) =
+                        (ArchiveJobStatus.Waiting, ArchiveJobCondition.ChatAccessUnconfirmed, now + 5);
+                    Notify(db, scope, ArchiveResource.Work);
+                    return new(null, Parked: true);
+                }
+                if (evidence == TelegramChatReadAccess.Denied)
                 {
                     acquisition ??= CreateMediaAcquisition(db, job, media.Id);
                     RecordMediaOutcome(acquisition, ArchiveJobCondition.WaitingForChatAccess, job.PeerId);
@@ -114,13 +121,16 @@ internal sealed partial class ArchiveOperations
                 prior.MediaId == row.Media.PriorIdenticalRevisionId &&
                 (prior.Status == ArchiveJobStatus.Ready || prior.Status == ArchiveJobStatus.Running ||
                  prior.Status == ArchiveJobStatus.RetryScheduled || prior.Status == ArchiveJobStatus.Waiting))) &&
-            !MediaCooldowns(jobs, now).Any())
+            (row.Media.Acquisition != null && row.Media.Acquisition.Phase != MediaRecoveryPhase.Receiving ||
+             !MediaCooldowns(jobs, now).Any() && (row.Media.Kind == CapturedMediaKind.CustomEmoji ||
+                 !jobs.Any(other => other.PeerId == row.PeerId && other.Status == ArchiveJobStatus.Waiting &&
+                     other.Condition == ArchiveJobCondition.ChatAccessUnconfirmed && other.EligibleAt > now))))
             .OrderBy(row => row.Id);
     }
 
     private static IQueryable<ArchiveJob> MediaCooldowns(IQueryable<ArchiveJob> jobs, long now) =>
         jobs.Where(blocker => blocker.Status == ArchiveJobStatus.Waiting && blocker.EligibleAt > now &&
-            (blocker.Condition == ArchiveJobCondition.Telegram || blocker.Condition == ArchiveJobCondition.Offline));
+            blocker.Condition == ArchiveJobCondition.Telegram);
 
     private static bool MayReadTelegram(CapturedMediaKind kind, MediaRecoveryPhase phase) =>
         phase == MediaRecoveryPhase.Receiving && kind != CapturedMediaKind.CustomEmoji;
@@ -146,7 +156,8 @@ internal sealed partial class ArchiveOperations
                 row.Media.Acquisition.Phase != MediaRecoveryPhase.Available) &&
             (row.Status == ArchiveJobStatus.Ready || row.Status == ArchiveJobStatus.RetryScheduled ||
                 row.Status == ArchiveJobStatus.Waiting &&
-                row.Condition >= ArchiveJobCondition.Offline && row.Condition <= ArchiveJobCondition.Authorization));
+                (row.Condition >= ArchiveJobCondition.Offline && row.Condition <= ArchiveJobCondition.Authorization ||
+                 row.Condition == ArchiveJobCondition.ChatAccessUnconfirmed)));
 
     public RetryArchiveJob RecheckMediaStorage(long workspace, long job, long freeBytes) => _database.Write(db =>
     {
@@ -312,6 +323,7 @@ internal sealed partial class ArchiveOperations
         lease.Job.Failures = complete ? 0 : lease.Original.SourceFailures;
         if (complete)
         {
+            RecordMediaOutcome(lease.Original, null);
             lease.Original.AvailableAt = now;
             lease.Original.PublishedAttemptId = lease.Attempt.Id;
             lease.Original.PublishedOwner = lease.Attempt.Owner;

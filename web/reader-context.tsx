@@ -49,6 +49,7 @@ const conditionLabels: Record<NonNullable<Media["condition"]>, string> = {
   automatic_retries_stopped: "Automatic retries stopped",
   legacy_media_reason_unknown: "Original unavailable. The reason is unknown.",
   ambiguous_media_failure: "Telegram could not confirm the attachment",
+  chat_access_unconfirmed: "Checking chat access",
 };
 
 export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts, playbackQueue, openRoundVideo, verify, desktop }: {

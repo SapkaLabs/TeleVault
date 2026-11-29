@@ -99,11 +99,6 @@ internal sealed partial class ArchiveOperations
             select new { job, attempt }).Take(100).ToList();
         foreach (var match in interrupted)
         {
-            if (match.job.Kind == ArchiveJobKind.Media)
-            {
-                FinishClaim(match.job, match.attempt, AttemptOutcome.Interrupted, ArchiveJobStatus.Ready);
-                continue;
-            }
             bool attention = match.job.Failures >= RetryDelays.Length;
             FinishClaim(match.job, match.attempt, AttemptOutcome.Interrupted,
                 attention ? ArchiveJobStatus.NeedsAttention : ArchiveJobStatus.RetryScheduled,

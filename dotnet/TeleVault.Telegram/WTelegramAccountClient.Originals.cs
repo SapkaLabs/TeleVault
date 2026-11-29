@@ -37,11 +37,11 @@ internal sealed partial class WTelegramAccountClient
         if (downloaded.Bytes is null)
         {
             var probe = _chatReadProbes.GetOrAdd(request.Peer, _ => new());
-            var prior = probe.Read();
+            long refresh = probe.BeginRequest();
             try { encrypted = await RefreshOriginalAsync(request, original); }
             catch (TelegramOriginalChatAccessDeniedException)
             {
-                probe.Observe(prior.Version, TelegramChatReadAccess.Denied);
+                probe.Observe(refresh, TelegramChatReadAccess.Denied);
                 throw;
             }
             original = ReadOriginalLocation(encrypted);
@@ -303,6 +303,8 @@ internal sealed partial class WTelegramAccountClient
         if (response is not (Messages_Messages or Messages_MessagesSlice or Messages_ChannelMessages) ||
             response.Messages is not { } messages)
             throw new TelegramOriginalAmbiguousException();
+        if (ReadChatAccessReply(peer, response) == TelegramChatReadAccess.Denied)
+            throw new TelegramOriginalChatAccessDeniedException();
 
         var candidates = messages.Where(item => item is not null && item.ID == message &&
             (TelegramObservationMapper.ReadPeer(item.Peer) == peer ||

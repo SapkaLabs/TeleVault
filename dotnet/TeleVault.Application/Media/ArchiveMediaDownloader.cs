@@ -31,9 +31,11 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         }
 
         long free = store.AvailableBytes;
-        Func<TelegramPeer, TelegramChatReadAccess>? readAccess = access is null ? null : access.KnownChatReadAccess;
-        var result = AccessAdmission.InRuntime(principal, authority,
-            () => archive.ClaimMediaTransfer(authority, free, checkedChat, readAccess));
+        MediaClaimResult Claim(TelegramChatReadAccess? evidence) => AccessAdmission.InRuntime(principal, authority,
+            () => archive.ClaimMediaTransfer(authority, free, checkedChat, evidence));
+        var result = access is null ? Claim(null) : checkedChat is { } target
+            ? access.UseKnownChatReadAccess(target.Peer, evidence => Claim(evidence))
+            : Claim(TelegramChatReadAccess.Unknown);
         if (result.Transfer is not { } transfer)
             return result.Parked || woken;
         var attempt = new MediaAgentAttempt(authority, transfer.Claim.JobId, transfer.Claim.AttemptId);
@@ -98,8 +100,21 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
                 store.Stage(transfer.Prefix.Key, chunk, bytes.Bytes);
             }
             var preview = transfer.Prefix.Length == 0 ? OriginalPreviewTypes.FromPrefix(bytes.Bytes) : null;
-            if (AccessAdmission.InRuntime(principal, authority,
-                () => archive.TryCommitMediaChunk(transfer, chunk, bytes.Complete, bytes.ProtectedReference, preview, bytes.DisplayAlt)))
+            bool CommitReceived() => AccessAdmission.InRuntime(principal, authority,
+                () => archive.TryCommitMediaChunk(transfer, chunk, bytes.Complete, bytes.ProtectedReference, preview, bytes.DisplayAlt));
+            bool accessBlocked = false;
+            bool receivedCommitted = access is null || transfer.Source.Kind == CapturedMediaKind.CustomEmoji ? CommitReceived()
+                : access.UseKnownChatReadAccess(transfer.Source.Peer, evidence =>
+                {
+                    if (evidence != TelegramChatReadAccess.Denied)
+                        return CommitReceived();
+                    ParkDenied(evidence);
+                    accessBlocked = true;
+                    return false;
+                });
+            if (accessBlocked)
+                Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.AccessDenied);
+            if (receivedCommitted)
             {
                 if (chunk is not null)
                     Report(MediaAgentStage.Committed, chunk.Length);
@@ -119,10 +134,14 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         catch (TelegramOriginalChatAccessDeniedException)
         {
             // An earlier request can return after newer, authoritative readable evidence. Recheck at the next claim.
-            if (access?.KnownChatReadAccess(transfer.Source.Peer) == TelegramChatReadAccess.Readable)
-                archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Offline, DateTimeOffset.UtcNow);
+            if (access is not null)
+                access.UseKnownChatReadAccess(transfer.Source.Peer, evidence =>
+                {
+                    ParkDenied(evidence);
+                    return true;
+                });
             else
-                archive.DeferMediaTransfer(transfer, ArchiveJobCondition.WaitingForChatAccess);
+                ParkDenied(TelegramChatReadAccess.Denied);
             Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.AccessDenied);
         }
         catch (TelegramOriginalAmbiguousException)
@@ -209,6 +228,14 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         }
         return true;
 
+        void ParkDenied(TelegramChatReadAccess evidence)
+        {
+            if (evidence == TelegramChatReadAccess.Readable)
+                archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Offline, DateTimeOffset.UtcNow);
+            else
+                archive.DeferMediaTransfer(transfer, ArchiveJobCondition.WaitingForChatAccess);
+        }
+
         void Report(MediaAgentStage stage, int bytes = 0)
         {
             if (report)
@@ -246,7 +273,8 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             foreach (var target in page)
             {
                 if (await budget.ReadAsync(() => access.RefreshChatReadAccessAsync(target.Peer, target.ProtectedPeers)) == TelegramChatReadAccess.Readable)
-                    woken |= AccessAdmission.InRuntime(principal, authority, () => archive.WakeMediaChat(authority, target, access.KnownChatReadAccess));
+                    woken |= access.UseKnownChatReadAccess(target.Peer, evidence =>
+                        AccessAdmission.InRuntime(principal, authority, () => archive.WakeMediaChat(authority, target, evidence)));
                 scan.After = target.Chat;
             }
             if (page.Count < 8)

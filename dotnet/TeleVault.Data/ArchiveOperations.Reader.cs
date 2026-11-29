@@ -1057,9 +1057,9 @@ internal sealed partial class ArchiveOperations
                        Phase = media.Acquisition == null ? null : (MediaRecoveryPhase?)media.Acquisition!.Phase,
                        Preview = media.Acquisition == null ? null : media.Acquisition!.Preview,
                        Status = job == null ? null : (ArchiveJobStatus?)job.Status,
-                       Condition = (job == null ? null : job.Condition) ?? (media.Acquisition == null ? null : media.Acquisition.Outcome),
+                       Condition = (job == null ? null : job.Condition) ?? (media.Acquisition == null ? null : media.Acquisition!.Outcome),
                        OutcomeAt = media.Acquisition == null || job != null && job.Condition != null &&
-                           job.Condition != media.Acquisition.Outcome ? null : media.Acquisition.OutcomeAt,
+                           job.Condition != media.Acquisition!.Outcome ? null : media.Acquisition!.OutcomeAt,
                        peer.Selected, control.Paused, control.SourceEnabled,
                    };
         var found = rows.ToArray();
