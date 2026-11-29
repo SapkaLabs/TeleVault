@@ -266,6 +266,9 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<MediaAcquisition>().HasOne(row => row.Blob).WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BlobId });
         // Original identity stays stable after the transient job is removed.
         model.Entity<MediaAcquisition>().HasIndex(row => new { row.WorkspaceId, row.JobId }).IsUnique();
+        model.Entity<MediaAcquisition>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Outcome, row.WaitingPeerId, row.MediaId })
+            .HasDatabaseName("IX_MediaAcquisition_AccessWait");
+        model.Entity<MediaAcquisition>().Property(row => row.SourceFailures).HasDefaultValue(0);
         Scoped<VerifiedChunk>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.BlobId, row.Offset });
         model.Entity<VerifiedChunk>().HasOne<Blob>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BlobId });
 

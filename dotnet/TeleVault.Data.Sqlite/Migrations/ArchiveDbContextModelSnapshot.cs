@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261127121858_ArchiveMetadataRetention";
+    public override string LastMigrationId => "20261129220000_MediaAcquisitionOutcomes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1102,6 +1102,12 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("JobId")
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("Outcome")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("OutcomeAt")
+                    .HasColumnType("INTEGER");
+
                 b.Property<int>("Phase")
                     .HasColumnType("INTEGER");
 
@@ -1132,10 +1138,18 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("Reserved")
                     .HasColumnType("INTEGER");
 
+                b.Property<int>("SourceFailures")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(0);
+
                 b.Property<int?>("VerifiedHeight")
                     .HasColumnType("INTEGER");
 
                 b.Property<int?>("VerifiedWidth")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("WaitingPeerId")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("WorkspaceId", "AccountId", "MediaId");
@@ -1144,6 +1158,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.HasIndex("WorkspaceId", "AccountId", "BlobId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "Outcome", "WaitingPeerId", "MediaId")
+                    .HasDatabaseName("IX_MediaAcquisition_AccessWait");
 
                 b.ToTable("MediaAcquisition");
             });
@@ -1186,6 +1203,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Position")
                     .HasColumnType("INTEGER");
 
+                b.Property<long?>("PriorIdenticalRevisionId")
+                    .HasColumnType("INTEGER");
+
                 b.Property<byte[]>("ProtectedLocator")
                     .HasColumnType("BLOB");
 
@@ -1194,6 +1214,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long?>("SourceId")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("SourceVariant")
+                    .HasColumnType("TEXT");
 
                 b.Property<byte[]>("Thumbnail")
                     .HasColumnType("BLOB");

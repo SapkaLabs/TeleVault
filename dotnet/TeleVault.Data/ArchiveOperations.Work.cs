@@ -99,6 +99,11 @@ internal sealed partial class ArchiveOperations
             select new { job, attempt }).Take(100).ToList();
         foreach (var match in interrupted)
         {
+            if (match.job.Kind == ArchiveJobKind.Media)
+            {
+                FinishClaim(match.job, match.attempt, AttemptOutcome.Interrupted, ArchiveJobStatus.Ready);
+                continue;
+            }
             bool attention = match.job.Failures >= RetryDelays.Length;
             FinishClaim(match.job, match.attempt, AttemptOutcome.Interrupted,
                 attention ? ArchiveJobStatus.NeedsAttention : ArchiveJobStatus.RetryScheduled,
@@ -418,15 +423,23 @@ internal sealed partial class ArchiveOperations
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(job);
         var id = new ArchiveJobId(job);
         var row = VisibleJobs(db, WorkspaceKey(workspace)).Include(jobRow => jobRow.Account).ThenInclude(account => account.Control)
-            .Include(jobRow => jobRow.Peer).SingleOrDefault(jobRow => jobRow.Id == id);
+            .Include(jobRow => jobRow.Peer).Include(jobRow => jobRow.Media).ThenInclude(media => media!.Acquisition)
+            .SingleOrDefault(jobRow => jobRow.Id == id);
         if (row is null)
             return RetryArchiveJob.Missing;
         if (row.Status is not (ArchiveJobStatus.NeedsAttention or ArchiveJobStatus.SourceUnavailable) ||
-            row.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing ||
+            row.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing or
+                ArchiveJobCondition.SourceRevisionUnavailable ||
             row.Kind != ArchiveJobKind.Projection && !CanRun(row))
             return RetryArchiveJob.Blocked;
         (row.Status, row.Failures, row.Condition, row.EligibleAt, row.AttemptId) = (ArchiveJobStatus.Ready, 0, null, 0, null);
         row.Episode++;
+        if (row.Media?.Acquisition is { } original)
+        {
+            original.SourceFailures = 0;
+            RecordMediaOutcome(original, null);
+            Notify(db, Scope(row), ArchiveResource.Archive, [row.PeerId]);
+        }
         Notify(db, Scope(row), ArchiveResource.Work);
         return RetryArchiveJob.Accepted;
     });

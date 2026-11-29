@@ -107,11 +107,13 @@ const media = z.object({
   length: z.optional(timestamp), width: z.optional(timestamp), height: z.optional(timestamp),
   duration_seconds: z.optional(z.nullable(z.number())),
   condition: z.optional(z.nullable(z.enum(["offline", "telegram", "storage_pressure", "storage_missing",
-    "authorization", "historical_bytes", "integrity_repair", "original_missing", "source_size_limit"]))),
+    "authorization", "historical_bytes", "integrity_repair", "original_missing", "source_size_limit", "waiting_for_chat_access",
+    "source_revision_unavailable", "automatic_retries_stopped", "legacy_media_reason_unknown", "ambiguous_media_failure"]))),
   transcript: z.optional(z.nullable(transcriptSummary)),
   mime: z.optional(text),
   has_retained_original: z.optional(z.boolean()),
   has_thumbnail: z.optional(z.boolean()),
+  download_assessment_at: z.optional(z.int()),
 });
 const transcriptRevision = z.object({ summary: transcriptSummary, text });
 const transcriptPage = z.object({ recording: media, revisions: z.array(transcriptRevision), next: z.nullable(z.int()) });

@@ -13,7 +13,8 @@ const states = z.enum([
 ]);
 const waits = z.enum([
   "offline", "telegram", "storage_pressure", "storage_missing", "authorization", "historical_bytes", "integrity_repair", "original_missing",
-  "source_size_limit",
+  "source_size_limit", "waiting_for_chat_access", "source_revision_unavailable", "automatic_retries_stopped",
+  "legacy_media_reason_unknown", "ambiguous_media_failure",
 ]);
 const job = z.object({
   id: z.int(),
@@ -92,6 +93,11 @@ const conditionLabels: Record<NonNullable<Job["condition"]>, string> = {
   integrity_repair: "Verified storage requires repair",
   original_missing: "Original missing from the archive volume",
   source_size_limit: "Exceeds the Telegram web-file size limit",
+  waiting_for_chat_access: "Waiting for chat access",
+  source_revision_unavailable: "This attachment revision is unavailable from Telegram",
+  automatic_retries_stopped: "Automatic retries stopped",
+  legacy_media_reason_unknown: "Original unavailable. The reason is unknown.",
+  ambiguous_media_failure: "Telegram could not confirm the attachment",
 };
 
 export function workStatusLabel({ status, condition, failures }: Pick<Job, "status" | "condition" | "failures">) {
@@ -208,8 +214,9 @@ export function WorkPanel({
               </button>}
             {(item.status === "needs_attention" || item.status === "source_unavailable") &&
               item.condition !== "integrity_repair" && item.condition !== "original_missing" &&
+              item.condition !== "source_revision_unavailable" &&
               <button className="quiet" disabled={retrying !== null} onClick={() => void retry(item)}>
-                {retrying === item.id ? "Retrying…" : "Retry"}
+                {retrying === item.id ? "Retrying…" : item.condition === "legacy_media_reason_unknown" ? "Check again" : "Retry"}
               </button>}
           </li>)}
         </ul>

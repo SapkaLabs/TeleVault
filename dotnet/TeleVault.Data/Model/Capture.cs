@@ -170,6 +170,8 @@ internal sealed class MediaRevision : IAccountRow
     public int Position { get; init; }
     public CapturedMediaKind Kind { get; init; }
     public SourceMediaId? SourceId { get; init; }
+    public string? SourceVariant { get; init; }
+    public MediaRevisionId? PriorIdenticalRevisionId { get; init; }
     public string? Mime { get; init; }
     public string? FileName { get; init; }
     public long? Length { get; init; }
@@ -197,6 +199,10 @@ internal sealed class MediaAcquisition : IAccountRow
     public byte[] Digest { get; set; } = new byte[32];
     public long Reserved { get; set; }
     public bool Damaged { get; set; }
+    public ArchiveJobCondition? Outcome { get; set; }
+    public long? OutcomeAt { get; set; }
+    public PeerId? WaitingPeerId { get; set; }
+    public int SourceFailures { get; set; }
     public long? AvailableAt { get; set; }
     public JobAttemptId? PublishedAttemptId { get; set; }
     public JobOwnerId? PublishedOwner { get; set; }

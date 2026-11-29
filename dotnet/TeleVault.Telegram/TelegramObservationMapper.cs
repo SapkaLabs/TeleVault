@@ -416,7 +416,8 @@ internal sealed partial class TelegramObservationMapper(Func<TelegramCaptureSecr
             ? protect(TelegramCaptureSecret.OriginalReference, Encode(location, dc)) : ImmutableArray<byte>.Empty;
         items.Add(new Attachment(new CapturedMedia(kind, id, mime, name, length >= 0 ? length : null, locator,
             DisplayKind: display, Width: width is > 0 and <= 32768 ? width : null, Height: height is > 0 and <= 32768 ? height : null,
-            DurationSeconds: duration is > 0 and < double.PositiveInfinity ? duration : null, Thumbnail: thumbnail)));
+            DurationSeconds: duration is > 0 and < double.PositiveInfinity ? duration : null, Thumbnail: thumbnail,
+            SourceVariant: location is InputPhotoFileLocation { thumb_size.Length: > 0 and <= 8 } photo ? photo.thumb_size : null)));
     }
 
     private void AddEvidence(IObject value, List<Attachment> items)

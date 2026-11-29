@@ -19,6 +19,125 @@ namespace TeleVault.Worker.Tests;
 public sealed class ArchiveMediaTransferTests
 {
     [TestMethod]
+    public async Task AccessWaitResumesAfterRestartAndKeepsRevisionUnavailableSeparate()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(MediaChunk.MaximumLength + 512, 512, 512);
+        var archive = fixture.Archive.Metadata;
+        var authority = fixture.Authority;
+        var runtime = AccessAdmission.ResolveRuntime(authority);
+        var reader = PrincipalFixture.Local(authority.Scope.WorkspaceId);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 111);
+        long chat = archive.ReadTelegramCatalog(authority.Scope, 0, "").Chats.Single().Id;
+        var source = new AccessAwareOriginalSource(peer);
+        var downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
+
+        Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source));
+        source.Access = TelegramChatReadAccess.Denied;
+        for (int turn = 0; turn < 3; turn++)
+            Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source));
+
+        CollectionAssert.AreEqual(new long[] { 0 }, source.Offsets.ToArray());
+        var blocked = archive.ReadArchiveJobs(1, null, 0).Where(job => job.Kind == ArchiveJobKind.Media).ToArray();
+        Assert.HasCount(3, blocked);
+        Assert.IsTrue(blocked.All(job => job.Condition == ArchiveJobCondition.WaitingForChatAccess));
+        Assert.AreEqual((long)MediaChunk.MaximumLength, blocked[0].Progress);
+        Assert.AreEqual(0, blocked[0].Failures);
+
+        fixture.Restart();
+        archive = fixture.Archive.Metadata;
+        authority = fixture.Authority;
+        runtime = AccessAdmission.ResolveRuntime(authority);
+        downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
+        source.Access = TelegramChatReadAccess.Readable;
+        for (int turn = 0; turn < 16 && await downloader.DownloadAsync(runtime, authority, source); turn++) { }
+        var media = new ReaderOperations(archive, fixture.Archive.BinaryStore, "synthetic", "")
+            .MessageInformation(reader, authority.Scope, new(chat, 1)).Media;
+        Assert.AreEqual(ReaderMediaAvailability.Available, media[0].State);
+        Assert.AreEqual(ArchiveJobCondition.SourceRevisionUnavailable, media[1].Condition);
+        Assert.AreEqual(ReaderMediaAvailability.Available, media[2].State);
+        archive.MaintainArchiveRetention(100, 1000);
+        Assert.IsFalse(archive.ReadArchiveJobs(1, null, 0).Any(job => job.Condition == ArchiveJobCondition.SourceRevisionUnavailable));
+        var retained = new ReaderOperations(archive, fixture.Archive.BinaryStore, "synthetic", "")
+            .MessageInformation(reader, authority.Scope, new(chat, 1)).Media;
+        Assert.AreEqual(ArchiveJobCondition.SourceRevisionUnavailable, retained[1].Condition);
+        Assert.IsFalse(await downloader.DownloadAsync(runtime, authority, source));
+        CollectionAssert.AreEqual(new long[] { 0, MediaChunk.MaximumLength, 0, 0 }, source.Offsets.ToArray());
+    }
+
+    [TestMethod]
+    public async Task AccessRestorationPagesAndIgnoresStaleOrRepeatedEvidence()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(512, Enumerable.Repeat(512L, 98).ToArray());
+        var archive = fixture.Archive.Metadata;
+        var authority = fixture.Authority;
+        var source = new AccessAwareOriginalSource(new TelegramPeer(TelegramPeerKind.Group, 111))
+        {
+            DenyDuringTransfer = true,
+        };
+        var downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
+
+        for (int turn = 0; turn < 99; turn++)
+            Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(authority), authority, source));
+        CollectionAssert.AreEqual(new long[] { 0 }, source.Offsets.ToArray());
+        var originalJobs = archive.ReadArchiveJobs(1, null, 0).Where(job => job.Kind == ArchiveJobKind.Media).ToArray();
+        Assert.HasCount(99, originalJobs);
+        Assert.IsTrue(originalJobs.All(job => job.Status == ArchiveJobStatus.Waiting && job.Failures == 0));
+
+        var target = archive.ReadWaitingMediaChats(authority, 0).Single();
+        Assert.IsFalse(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess));
+        source.Access = TelegramChatReadAccess.Readable;
+        Assert.IsTrue(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess));
+        Assert.HasCount(35, archive.ReadArchiveJobs(1, null, 0).Where(job => job.Condition == ArchiveJobCondition.WaitingForChatAccess).ToArray());
+
+        fixture.Restart();
+        archive = fixture.Archive.Metadata;
+        authority = fixture.Authority;
+        Assert.AreEqual(target.Peer, archive.ReadWaitingMediaChats(authority, 0).Single().Peer);
+        Assert.IsTrue(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess));
+        Assert.IsFalse(archive.WakeMediaChat(authority, target, source.KnownChatReadAccess));
+        CollectionAssert.AreEqual(originalJobs.Select(job => job.Id).ToArray(),
+            archive.ReadArchiveJobs(1, null, 0).Where(job => job.Kind == ArchiveJobKind.Media && job.Status == ArchiveJobStatus.Ready)
+                .Select(job => job.Id).ToArray());
+    }
+
+    [TestMethod]
+    public async Task CaptionEditKeepsExhaustedBudgetButReplacementIsEligible()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(512);
+        var archive = fixture.Archive.Metadata;
+        var authority = fixture.Authority;
+        var downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
+        var source = new BlockingOriginalClient((request, _) => request.SourceId == 777
+            ? throw new TelegramOriginalAmbiguousException()
+            : Task.FromResult(new TelegramOriginalChunk(new byte[512], true, [1])));
+        Task<bool> Turn() => downloader.DownloadAsync(AccessAdmission.ResolveRuntime(authority), authority, source);
+        long first = archive.ReadArchiveJobs(1, null, 0).Single(job => job.Kind == ArchiveJobKind.Media).Id;
+        for (int failure = 0; failure < 5; failure++)
+        {
+            Assert.IsTrue(await Turn());
+            if (failure < 4)
+                fixture.MakeRetryDue(first);
+        }
+        Assert.AreEqual(ArchiveJobCondition.AutomaticRetriesStopped,
+            archive.ReadArchiveJobs(1, null, 0).Single(job => job.Id == first).Condition);
+
+        fixture.EditAttachment(777, 11);
+        Assert.IsTrue(await Turn());
+        Assert.IsFalse(await Turn());
+        Assert.HasCount(5, source.Requests);
+        Assert.HasCount(2, archive.ReadArchiveJobs(1, null, 0)
+            .Where(job => job.Condition == ArchiveJobCondition.AutomaticRetriesStopped).ToArray());
+
+        fixture.EditAttachment(979, 12);
+        Assert.IsTrue(await Turn());
+        Assert.HasCount(6, source.Requests);
+        Assert.AreEqual(979L, source.Requests.Last());
+    }
+
+    [TestMethod]
     public async Task UnavailableOriginalDoesNotBlockBackfillOrDownloadsForANewlySelectedChat()
     {
         using var fixture = new Fixture();
@@ -56,7 +175,7 @@ public sealed class ArchiveMediaTransferTests
         var jobs = archive.ReadArchiveJobs(1, null, 0).Where(job => job.Kind == ArchiveJobKind.Media).ToArray();
         Assert.HasCount(2, jobs);
         Assert.HasCount(1, jobs.Where(job => job.Status == ArchiveJobStatus.Complete).ToArray());
-        Assert.AreEqual(ArchiveJobCondition.HistoricalBytes, jobs.Single(job => job.Status == ArchiveJobStatus.SourceUnavailable).Condition);
+        Assert.AreEqual(ArchiveJobCondition.SourceRevisionUnavailable, jobs.Single(job => job.Status == ArchiveJobStatus.SourceUnavailable).Condition);
         CollectionAssert.AreEqual(new long[] { 777, 801 }, source.Requests.ToArray());
         var detail = new ReaderOperations(archive, store, "synthetic", "").MessageInformation(reader, authority.Scope, new(chat.Id, 9));
         Assert.AreEqual(ReaderMediaAvailability.Available, detail.Media.Single().State);
@@ -663,6 +782,34 @@ public sealed class ArchiveMediaTransferTests
         }
     }
 
+    private sealed class AccessAwareOriginalSource(TelegramPeer peer) : ITelegramOriginalSource, ITelegramChatAccessSource
+    {
+        public TelegramChatReadAccess Access { get; set; } = TelegramChatReadAccess.Readable;
+        public bool DenyDuringTransfer { get; set; }
+        public List<long> Offsets { get; } = [];
+
+        public TelegramChatReadAccess KnownChatReadAccess(TelegramPeer requestedPeer) =>
+            requestedPeer == peer ? Access : TelegramChatReadAccess.Unknown;
+
+        public Task<TelegramChatReadAccess> RefreshChatReadAccessAsync(TelegramPeer requestedPeer, ImmutableArray<byte> _) =>
+            Task.FromResult(KnownChatReadAccess(requestedPeer));
+
+        public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
+        {
+            Offsets.Add(offset);
+            if (DenyDuringTransfer)
+            {
+                DenyDuringTransfer = false;
+                Access = TelegramChatReadAccess.Denied;
+                throw new TelegramOriginalChatAccessDeniedException();
+            }
+            if (request.SourceId == 778)
+                throw new TelegramOriginalUnavailableException();
+            bool firstChunk = request.SourceId == 777 && offset == 0;
+            return Task.FromResult(new TelegramOriginalChunk(new byte[firstChunk ? MediaChunk.MaximumLength : 512], !firstChunk, [1]));
+        }
+    }
+
     private sealed class BlockingOriginalClient(Func<TelegramOriginalRequest, long, Task<TelegramOriginalChunk>>? read = null,
         Func<TelegramHistoryRequest, Task<TelegramHistoryPage>>? readHistory = null)
         : ITelegramAccountClient, ITelegramLiveSource, ITelegramOriginalSource, ITelegramHistorySource
@@ -777,6 +924,16 @@ public sealed class ArchiveMediaTransferTests
                 [9], new PresentMessage("Synthetic audio", [item]));
             var receipt = Archive.Metadata.ReadLiveResume(Authority.Scope).Receipt;
             Assert.AreEqual(CaptureCommit.Committed, Archive.Metadata.CommitLive(new LiveCaptureBatch(Authority, receipt, Guid.NewGuid(), null, [observed])));
+        }
+
+        internal void EditAttachment(long sourceId, int position)
+        {
+            var file = new CapturedMedia(CapturedMediaKind.Document, sourceId, "application/octet-stream", "synthetic.bin", 512, [1]);
+            var observation = new MessageObservation(_peer, 1, new SourceTransition(0, position), [(byte)position],
+                new PresentMessage("Edited synthetic caption", [file]));
+            var receipt = Archive.Metadata.ReadLiveResume(Authority.Scope).Receipt;
+            Assert.AreEqual(CaptureCommit.Committed,
+                Archive.Metadata.CommitLive(new LiveCaptureBatch(Authority, receipt, Guid.NewGuid(), null, [observation])));
         }
 
         internal void Pause(bool paused) => _account = Archive.Metadata.TrySaveTelegramAuthorization(_account,

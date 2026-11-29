@@ -11,33 +11,62 @@ internal sealed partial class ArchiveOperations
     private const long ResumeMargin = 128L * 1024 * 1024;
     private static readonly int[] MediaTimeoutRetryDelays = [60, 300, 900, 3600];
 
-    public ArchiveMediaTransfer? TryClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes)
+    public ArchiveMediaTransfer? TryClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes) =>
+        ClaimMediaTransfer(authority, freeBytes, null, null).Transfer;
+
+    public MediaClaimResult ClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes,
+        MediaChatTarget? checkedChat, Func<TelegramPeer, TelegramChatReadAccess>? readAccess)
     {
         var scope = authority.Scope;
-        return _database.Write<ArchiveMediaTransfer?>(db =>
+        return _database.Write<MediaClaimResult>(db =>
         {
             if (!HasAuthority(db, authority))
-                return null;
+                return default;
             long now = Now;
             RecoverInterrupted(db, scope, now);
             if (!HasClaimSlot(db, scope, media: true))
-                return null;
+                return default;
 
-            var mediaJobs = db.InAccount<ArchiveJob>(scope).Where(row => row.Kind == ArchiveJobKind.Media);
-            if (mediaJobs.Any(row => row.Status == ArchiveJobStatus.Waiting &&
-                row.Condition == ArchiveJobCondition.Telegram && row.EligibleAt > now))
-                return null;
-
-            var job = ScheduledMediaJobs(mediaJobs).Where(row => row.Status == ArchiveJobStatus.Ready || row.EligibleAt <= now)
-                .Include(row => row.Peer).Include(row => row.Media).ThenInclude(row => row!.Observation).ThenInclude(row => row.Message)
+            var job = EligibleMediaClaims(db, scope, now).Include(row => row.Peer)
+                .Include(row => row.Media).ThenInclude(row => row!.Observation).ThenInclude(row => row.Message)
                 .Include(row => row.Media).ThenInclude(row => row!.Acquisition).ThenInclude(row => row!.Blob)
-                .OrderBy(row => row.Id).FirstOrDefault();
+                .FirstOrDefault();
             if (job is null)
-                return null;
+                return default;
             var media = job.Media!;
             var acquisition = media.Acquisition;
+            if (acquisition is null && media.PriorIdenticalRevisionId is { } previous)
+            {
+                var prior = db.InAccount<MediaAcquisition>(scope).SingleOrDefault(row => row.MediaId == previous);
+                if (InheritMediaOutcome(db, job, media, prior) is { } inherited)
+                {
+                    acquisition = inherited;
+                    if (job.Status != ArchiveJobStatus.Ready)
+                    {
+                        Notify(db, scope, ArchiveResource.Archive, [job.PeerId]);
+                        Notify(db, scope, ArchiveResource.Work);
+                        return new(null, Parked: true);
+                    }
+                }
+            }
             long received = acquisition?.Received ?? 0;
             var phase = acquisition?.Phase ?? MediaRecoveryPhase.Receiving;
+            var peer = new TelegramPeer(job.Peer.Kind, job.Peer.SourceId.Value);
+            if (MayReadTelegram(media.Kind, phase) && readAccess is not null)
+            {
+                if (checkedChat is null || checkedChat.Chat != job.PeerId.Value || checkedChat.Peer != peer)
+                    return default;
+                if (readAccess(peer) == TelegramChatReadAccess.Denied)
+                {
+                    acquisition ??= CreateMediaAcquisition(db, job, media.Id);
+                    RecordMediaOutcome(acquisition, ArchiveJobCondition.WaitingForChatAccess, job.PeerId);
+                    (job.Status, job.Condition, job.EligibleAt) =
+                        (ArchiveJobStatus.Waiting, ArchiveJobCondition.WaitingForChatAccess, 0);
+                    Notify(db, scope, ArchiveResource.Archive, [job.PeerId]);
+                    Notify(db, scope, ArchiveResource.Work);
+                    return new(null, Parked: true);
+                }
+            }
             long reserve = RequiredBytes(phase, received, media.Length);
             long margin = ReserveBytes + (StorageWaiting(job) ? ResumeMargin : 0);
             if (!Fits(db, job.Id, freeBytes, margin, reserve))
@@ -46,28 +75,16 @@ internal sealed partial class ArchiveOperations
                 job.Condition = ArchiveJobCondition.StoragePressure;
                 job.EligibleAt = now + ClaimSeconds;
                 Notify(db, scope, ArchiveResource.Work);
-                return null;
+                return default;
             }
 
-            if (acquisition is null)
-            {
-                var blob = new Blob
-                {
-                    WorkspaceId = job.WorkspaceId, AccountId = job.AccountId, Id = new(db.AllocateId()),
-                    StorageKey = MediaObjectKey.Create(),
-                };
-                acquisition = db.Add(new MediaAcquisition
-                {
-                    WorkspaceId = job.WorkspaceId, AccountId = job.AccountId,
-                    JobId = job.Id, MediaId = media.Id, BlobId = blob.Id, Blob = blob,
-                }).Entity;
-            }
+            acquisition ??= CreateMediaAcquisition(db, job, media.Id);
             acquisition.Reserved = reserve;
 
             var attempt = StartClaim(db, job, authority);
             var reference = acquisition.RefreshedLocator ?? media.ProtectedLocator!;
             var peers = db.InAccount<SourceCheckpoint>(scope).Select(row => row.ProtectedPeers).SingleOrDefault();
-            var source = new TelegramOriginalRequest(new(job.Peer.Kind, job.Peer.SourceId.Value),
+            var source = new TelegramOriginalRequest(peer,
                 checked((int)media.Observation.Message.SourceId.Value), media.Kind, media.SourceId!.Value.Value, media.Length,
                 ImmutableArray.Create(reference), peers is null ? [] : ImmutableArray.Create(peers));
             MediaChunk? verification = null;
@@ -78,15 +95,48 @@ internal sealed partial class ArchiveOperations
                 if (verification is null || verification.Length > received - acquisition.Checked)
                     throw new InvalidDataException("The original's verification range is missing or invalid.");
             }
-            return new(new MediaPublication(scope, media.Id, job.Id.Value, attempt.Id.Value, _owner.Value.ToString("N"),
+            return new(new ArchiveMediaTransfer(new MediaPublication(scope, media.Id, job.Id.Value, attempt.Id.Value, _owner.Value.ToString("N"),
                     authority.Generation, authority.PolicyRevision, authority.ControlRevision),
                 authority, phase, new(acquisition.Blob.StorageKey, received, ImmutableArray.Create(acquisition.Digest)),
-                acquisition.Checked, verification, source);
-        }, transfer =>
+                acquisition.Checked, verification, source));
+        }, result =>
         {
-            if (transfer is not null)
+            if (result.Transfer is { } transfer)
                 TrackClaim(scope, transfer.Claim.AttemptId);
         });
+    }
+
+    private static IQueryable<ArchiveJob> EligibleMediaClaims(ArchiveDbContext db, AccountArchive scope, long now)
+    {
+        var jobs = db.InAccount<ArchiveJob>(scope).Where(row => row.Kind == ArchiveJobKind.Media);
+        return ScheduledMediaJobs(jobs).Where(row => (row.Status == ArchiveJobStatus.Ready || row.EligibleAt <= now) &&
+            (row.Media!.PriorIdenticalRevisionId == null || row.Media.Acquisition != null || !jobs.Any(prior =>
+                prior.MediaId == row.Media.PriorIdenticalRevisionId &&
+                (prior.Status == ArchiveJobStatus.Ready || prior.Status == ArchiveJobStatus.Running ||
+                 prior.Status == ArchiveJobStatus.RetryScheduled || prior.Status == ArchiveJobStatus.Waiting))) &&
+            !MediaCooldowns(jobs, now).Any())
+            .OrderBy(row => row.Id);
+    }
+
+    private static IQueryable<ArchiveJob> MediaCooldowns(IQueryable<ArchiveJob> jobs, long now) =>
+        jobs.Where(blocker => blocker.Status == ArchiveJobStatus.Waiting && blocker.EligibleAt > now &&
+            (blocker.Condition == ArchiveJobCondition.Telegram || blocker.Condition == ArchiveJobCondition.Offline));
+
+    private static bool MayReadTelegram(CapturedMediaKind kind, MediaRecoveryPhase phase) =>
+        phase == MediaRecoveryPhase.Receiving && kind != CapturedMediaKind.CustomEmoji;
+
+    private static MediaAcquisition CreateMediaAcquisition(ArchiveDbContext db, ArchiveJob job, MediaRevisionId revision)
+    {
+        var blob = new Blob
+        {
+            WorkspaceId = job.WorkspaceId, AccountId = job.AccountId, Id = new(db.AllocateId()),
+            StorageKey = MediaObjectKey.Create(),
+        };
+        return db.Add(new MediaAcquisition
+        {
+            WorkspaceId = job.WorkspaceId, AccountId = job.AccountId,
+            JobId = job.Id, MediaId = revision, BlobId = blob.Id, Blob = blob,
+        }).Entity;
     }
 
     private static IQueryable<ArchiveJob> ScheduledMediaJobs(IQueryable<ArchiveJob> mediaJobs) =>
@@ -159,6 +209,7 @@ internal sealed partial class ArchiveOperations
             original.Checked = 0;
             original.Digest = digest.ToArray();
             original.Reserved = 0;
+            RecordMediaOutcome(original, null);
             original.Phase = complete ? MediaRecoveryPhase.VerifyStage : MediaRecoveryPhase.Receiving;
             original.RefreshedLocator = reference.ToArray();
             original.Preview ??= preview;
@@ -203,17 +254,39 @@ internal sealed partial class ArchiveOperations
         FinishMediaFailure(transfer, condition, retryAt);
 
     public DateTimeOffset? DeferTimedOutMediaTransfer(ArchiveMediaTransfer transfer, DateTimeOffset retryAt) =>
-        FinishMediaFailure(transfer, null, retryAt, MediaTimeoutRetryDelays);
+        FinishMediaFailure(transfer, ArchiveJobCondition.AmbiguousMediaFailure, retryAt);
 
-    private DateTimeOffset? FinishMediaFailure(ArchiveMediaTransfer transfer, ArchiveJobCondition? condition, DateTimeOffset? retryAt,
-        int[]? retryDelays = null) => _database.Write<DateTimeOffset?>(db =>
+    private DateTimeOffset? FinishMediaFailure(ArchiveMediaTransfer transfer, ArchiveJobCondition? condition, DateTimeOffset? retryAt) =>
+        _database.Write<DateTimeOffset?>(db =>
         {
             if (OwnedMedia(db, transfer) is not { } lease)
                 return null;
             lease.Original.Reserved = 0;
             if (condition == ArchiveJobCondition.Telegram && retryAt is { } until && until.Ticks % TimeSpan.TicksPerSecond != 0)
                 retryAt = until.AddSeconds(1);
-            FailClaim(lease.Job, lease.Attempt, condition, retryAt, retryDelays);
+            switch (condition)
+            {
+                case ArchiveJobCondition.AmbiguousMediaFailure:
+                    lease.Job.Failures = lease.Original.SourceFailures;
+                    FailClaim(lease.Job, lease.Attempt, null, retryAt, MediaTimeoutRetryDelays);
+                    lease.Original.SourceFailures = lease.Job.Failures;
+                    lease.Job.Condition = lease.Job.Status == ArchiveJobStatus.NeedsAttention
+                        ? ArchiveJobCondition.AutomaticRetriesStopped : ArchiveJobCondition.AmbiguousMediaFailure;
+                    RecordMediaOutcome(lease.Original, lease.Job.Condition);
+                    break;
+                case ArchiveJobCondition.WaitingForChatAccess:
+                    RecordMediaOutcome(lease.Original, condition, lease.Job.PeerId);
+                    FinishClaim(lease.Job, lease.Attempt, AttemptOutcome.Waiting, ArchiveJobStatus.Waiting, condition);
+                    break;
+                case ArchiveJobCondition.SourceRevisionUnavailable:
+                case ArchiveJobCondition.SourceSizeLimit:
+                    RecordMediaOutcome(lease.Original, condition);
+                    FinishClaim(lease.Job, lease.Attempt, AttemptOutcome.Unavailable, ArchiveJobStatus.SourceUnavailable, condition);
+                    break;
+                default:
+                    FailClaim(lease.Job, lease.Attempt, condition, retryAt);
+                    break;
+            }
             Notify(db, transfer.Claim.Scope, ArchiveResource.Archive, [lease.Job.PeerId]);
             Notify(db, transfer.Claim.Scope, ArchiveResource.Work);
             return lease.Job.Status == ArchiveJobStatus.RetryScheduled ? DateTimeOffset.FromUnixTimeSeconds(lease.Job.EligibleAt) : null;
@@ -223,7 +296,7 @@ internal sealed partial class ArchiveOperations
     {
         long now = CaptureTime;
         FinishSuccessfulClaim(lease.Job, lease.Attempt, complete, now);
-        lease.Job.Failures = 0;
+        lease.Job.Failures = complete ? 0 : lease.Original.SourceFailures;
         if (complete)
         {
             lease.Original.AvailableAt = now;

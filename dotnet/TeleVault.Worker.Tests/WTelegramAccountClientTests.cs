@@ -86,13 +86,26 @@ public sealed class WTelegramAccountClientTests
     [TestMethod]
     [DataRow(400, "MESSAGE_ID_INVALID")]
     [DataRow(400, "MSG_ID_INVALID")]
-    [DataRow(406, "CHANNEL_PRIVATE")]
-    public async Task PermanentSourceErrorsDuringOriginalRefreshReportUnavailable(int code, string reason)
+    public async Task InvalidMessageIdsDoNotProveDeletionDuringOriginalRefresh(int code, string reason)
     {
-        await Assert.ThrowsExactlyAsync<TelegramOriginalUnavailableException>(() =>
+        await Assert.ThrowsExactlyAsync<TelegramOriginalAmbiguousException>(() =>
             WTelegramAccountClient.ReadOriginalSourceReplyAsync(() => Task.FromException<int>(new RpcException(code, reason))));
         await Assert.ThrowsExactlyAsync<RpcException>(() =>
             WTelegramAccountClient.ReadOriginalSourceReplyAsync(() => Task.FromException<int>(new RpcException(500, "INTERNAL"))));
+    }
+
+    [TestMethod]
+    public async Task ScopedChannelDenialAndReadablePublicNonmembershipAreDistinct()
+    {
+        await Assert.ThrowsExactlyAsync<TelegramOriginalChatAccessDeniedException>(() =>
+            WTelegramAccountClient.ReadOriginalSourceReplyAsync(() => Task.FromException<int>(new RpcException(406, "CHANNEL_PRIVATE"))));
+        var peer = new TelegramPeer(TelegramPeerKind.Channel, 921);
+        var allowed = new Channel { id = peer.Id, flags = Channel.Flags.left, username = "synthetic_channel" };
+        var forbidden = new ChannelForbidden { id = peer.Id };
+        Assert.AreEqual(TelegramChatReadAccess.Readable, WTelegramAccountClient.ReadChatAccessReply(peer,
+            new Messages_ChannelMessages { messages = [], users = [], chats = new() { [peer.Id] = allowed } }));
+        Assert.AreEqual(TelegramChatReadAccess.Denied, WTelegramAccountClient.ReadChatAccessReply(peer,
+            new Messages_ChannelMessages { messages = [], users = [], chats = new() { [peer.Id] = forbidden } }));
     }
 
     [TestMethod]
@@ -101,10 +114,15 @@ public sealed class WTelegramAccountClientTests
         var target = new TelegramPeer(TelegramPeerKind.Channel, 921);
         var row = new Message { id = 42, peer_id = new PeerChannel { channel_id = target.Id } };
         Assert.AreSame(row, WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_Messages { messages = [row] }, target, 42));
-        Assert.ThrowsExactly<TelegramOriginalUnavailableException>(() =>
+        Assert.ThrowsExactly<TelegramOriginalAmbiguousException>(() =>
             WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_MessagesNotModified(), target, 42));
-        Assert.ThrowsExactly<TelegramOriginalUnavailableException>(() =>
+        Assert.ThrowsExactly<TelegramOriginalAmbiguousException>(() =>
             WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_Messages { messages = [row, row] }, target, 42));
+        Assert.ThrowsExactly<TelegramOriginalUnavailableException>(() =>
+            WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_ChannelMessages
+            {
+                messages = [new MessageEmpty { id = 42, peer_id = row.peer_id }],
+            }, target, 42));
     }
 
     [TestMethod]

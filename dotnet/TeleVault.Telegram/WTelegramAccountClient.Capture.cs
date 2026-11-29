@@ -86,8 +86,8 @@ internal sealed partial class WTelegramAccountClient
         }
         if (input is null)
             throw new TelegramCaptureUnavailableException(DateTimeOffset.UtcNow.AddSeconds(10));
-        var result = await ReadCaptureAsync(() => _client.Messages_GetHistory(input, offset_id: request.Before,
-            limit: TelegramHistory.PageSize), DiagnosticPhase.History, peerScoped: true);
+        var result = await ReadHistoryWithAccessAsync(request.Peer, () => _client.Messages_GetHistory(input, offset_id: request.Before,
+            limit: TelegramHistory.PageSize));
         if (_diagnostics is { } diagnostics)
             TelegramReplyDiagnostics.History(diagnostics, result);
         var history = new TelegramHistory(new TelegramObservationMapper(_session.ProtectCaptureRecord)).Map(request, result);

@@ -28,6 +28,11 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     void MarkMediaStoreInitialized();
     SqliteRuntime ReadRuntime();
     ArchiveMediaTransfer? TryClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes);
+    MediaChatTarget? ReadMediaClaimChat(LiveCaptureAuthority authority);
+    MediaClaimResult ClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes, MediaChatTarget? checkedChat,
+        Func<TelegramPeer, TelegramChatReadAccess>? readAccess);
+    IReadOnlyList<MediaChatTarget> ReadWaitingMediaChats(LiveCaptureAuthority authority, long after);
+    bool WakeMediaChat(LiveCaptureAuthority authority, MediaChatTarget target, Func<TelegramPeer, TelegramChatReadAccess> readAccess);
     RetryArchiveJob RecheckMediaStorage(long workspace, long job, long freeBytes);
     bool TryCommitMediaChunk(ArchiveMediaTransfer transfer, MediaChunk? chunk, bool complete, ImmutableArray<byte> reference,
         OriginalPreviewType? preview = null, string? displayAlt = null);

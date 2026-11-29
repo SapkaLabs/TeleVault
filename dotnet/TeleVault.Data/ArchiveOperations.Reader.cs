@@ -1056,7 +1056,9 @@ internal sealed partial class ArchiveOperations
                        Phase = media.Acquisition == null ? null : (MediaRecoveryPhase?)media.Acquisition!.Phase,
                        Preview = media.Acquisition == null ? null : media.Acquisition!.Preview,
                        Status = job == null ? null : (ArchiveJobStatus?)job.Status,
-                       Condition = job == null ? null : job.Condition,
+                       Condition = (job == null ? null : job.Condition) ?? (media.Acquisition == null ? null : media.Acquisition.Outcome),
+                       OutcomeAt = media.Acquisition == null || job != null && job.Condition != null &&
+                           job.Condition != media.Acquisition.Outcome ? null : media.Acquisition.OutcomeAt,
                        peer.Selected, control.Paused, control.SourceEnabled,
                    };
         var found = rows.ToArray();
@@ -1071,7 +1073,7 @@ internal sealed partial class ArchiveOperations
                     ? JsonSerializer.Serialize(new { row.Position, row.Kind, row.Source, row.Mime, Length = row.CapturedLength,
                         Width = row.CapturedWidth, Height = row.CapturedHeight, row.DurationSeconds, row.FileName })
                     : null, transcripts.GetValueOrDefault(row.Id), row.Mime, row.Phase == MediaRecoveryPhase.Available, row.Position,
-                row.HasThumbnail)).ToArray());
+                row.HasThumbnail, row.OutcomeAt)).ToArray());
     }
 
     private static string MediaSignature(AccountArchive scope, IReadOnlyList<ReaderMedia> media) => Convert.ToHexString(
@@ -1087,9 +1089,10 @@ internal sealed partial class ArchiveOperations
             return ReaderMediaAvailability.Repair;
         if (phase == MediaRecoveryPhase.Available)
             return ReaderMediaAvailability.Available;
-        if (status == ArchiveJobStatus.NeedsAttention)
+        if (status == ArchiveJobStatus.NeedsAttention || condition == ArchiveJobCondition.AutomaticRetriesStopped)
             return ReaderMediaAvailability.Failed;
-        if (!locator || status == ArchiveJobStatus.SourceUnavailable)
+        if (!locator || status == ArchiveJobStatus.SourceUnavailable ||
+            condition is ArchiveJobCondition.SourceRevisionUnavailable or ArchiveJobCondition.LegacyMediaReasonUnknown)
             return ReaderMediaAvailability.Unavailable;
         if (!selected)
             return ReaderMediaAvailability.Filtered;
@@ -1097,7 +1100,7 @@ internal sealed partial class ArchiveOperations
             return ReaderMediaAvailability.Unavailable;
         if (paused || status == ArchiveJobStatus.Paused)
             return ReaderMediaAvailability.Paused;
-        if (!enabled || status == ArchiveJobStatus.Waiting)
+        if (!enabled || status == ArchiveJobStatus.Waiting || condition == ArchiveJobCondition.WaitingForChatAccess)
             return ReaderMediaAvailability.Waiting;
         return status switch
         {
