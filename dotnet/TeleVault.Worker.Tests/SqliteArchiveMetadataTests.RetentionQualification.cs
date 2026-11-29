@@ -31,7 +31,7 @@ public sealed partial class SqliteArchiveMetadataTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
-    public void ExistingArchiveRetentionDrainsInBatchesAndPreservesReaderAndCaptureContracts()
+    public async Task ExistingArchiveRetentionDrainsInBatchesAndPreservesReaderAndCaptureContracts()
     {
         using var fixture = new TemporaryArchive();
         SeedRetentionPredecessor(fixture);
@@ -68,9 +68,19 @@ public sealed partial class SqliteArchiveMetadataTests
 
         // Mimic losing the worker after a backfill page and restarting from the recorded cursor.
         using var reopened = SqliteArchiveDatabase.Open(fixture.Root, fixture.Identity, create: false);
-        reopened.SuspendBulkWork(OtherRetentionAccount);
-        var resumed = reopened.TryClaimTelegramHistory(new(OtherRetentionAccount, 1, 0, 0));
-        Assert.IsNotNull(resumed);
+        reopened.RecoverBulkWork(OtherRetentionAccount);
+        var retry = reopened.ReadArchiveJobs(1, OtherRetentionAccount.AccountId, 0).Single();
+        Assert.AreEqual(ArchiveJobStatus.RetryScheduled, retry.Status);
+        Assert.AreEqual(4, retry.Progress);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        TelegramHistoryClaim? resumed;
+        do
+        {
+            resumed = reopened.TryClaimTelegramHistory(new(OtherRetentionAccount, 1, 0, 0));
+            if (resumed is null)
+                await Task.Delay(100, timeout.Token);
+        }
+        while (resumed is null);
         Assert.IsTrue(resumed.Backfill);
         Assert.AreEqual(72L, resumed.Job);
         Assert.AreEqual(10, resumed.Request.Before);
@@ -165,23 +175,37 @@ public sealed partial class SqliteArchiveMetadataTests
     {
         using var fixture = new TemporaryArchive();
         SeedRetentionPredecessor(fixture);
-        using var archive = SqliteArchiveDatabase.Open(fixture.Root, fixture.Identity, create: false);
+        var mount = SqliteArchiveDatabase.Mount(fixture.Root, fixture.Identity, create: false);
+        using var archive = new ArchiveOperations(mount, fixture.Identity);
         using var connection = OpenDatabase(fixture);
+        var failedSweep = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        mount.Write(db =>
+        {
+            ((SqliteConnection)db.Database.GetDbConnection()).CreateFunction("synthetic_sweep_failed", () =>
+            {
+                failedSweep.TrySetResult();
+                return 0;
+            });
+            return true;
+        });
         Execute(connection, """
             CREATE TRIGGER synthetic_busy_sweep BEFORE DELETE ON ArchiveJob
             WHEN OLD.Id = 62
-            BEGIN SELECT RAISE(ABORT, 'synthetic sweep interruption'); END;
+            BEGIN
+                SELECT synthetic_sweep_failed();
+                SELECT RAISE(ABORT, 'synthetic sweep interruption');
+            END;
             """);
-        Assert.ThrowsExactly<SqliteException>(() => archive.MaintainArchiveRetention(3, 5));
-        Assert.AreEqual(7L, Scalar(connection, "SELECT count(*) FROM CoverageInterval"));
-        Assert.AreEqual(1030L, Scalar(connection, "SELECT count(*) FROM ArchiveJob WHERE Status = 7"));
 
-        Execute(connection, "DROP TRIGGER synthetic_busy_sweep");
         using var maintenance = new ArchiveRetentionMaintenance(archive, 3, 5, TimeSpan.FromMilliseconds(50));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await maintenance.StartAsync(timeout.Token);
         try
         {
+            await failedSweep.Task.WaitAsync(timeout.Token);
+            Assert.AreEqual(7L, Scalar(connection, "SELECT count(*) FROM CoverageInterval"));
+            Assert.AreEqual(1030L, Scalar(connection, "SELECT count(*) FROM ArchiveJob WHERE Status = 7"));
+            Execute(connection, "DROP TRIGGER synthetic_busy_sweep");
             while ((long)Scalar(connection, "SELECT count(*) FROM ArchiveJob WHERE Status = 7")! > 0)
                 await Task.Delay(50, timeout.Token);
             Assert.AreEqual(5L, Scalar(connection, "SELECT count(*) FROM CoverageInterval"));
@@ -206,6 +230,9 @@ public sealed partial class SqliteArchiveMetadataTests
         db.Add(new ArchiveStore { Identity = fixture.Identity, LastId = 10_000 });
         db.SaveChanges();
         db.Database.ExecuteSql($"""
+            -- Schema 30 encodings used below: input 1 captured / 4 unresolved / 5 repeated.
+            -- Job 2 reconciliation / 3 media / 4 backfill; state 2 running / 7 complete.
+            -- Attempt 1 complete / 2 progress; media phase 5 available; original preview 3 WAV.
             INSERT INTO TelegramAccount (WorkspaceId, AccountId, Name, SortName)
             VALUES (1, 11, 'Synthetic first', 'synthetic first'), (1, 12, 'Synthetic second', 'synthetic second');
             INSERT INTO AccountControl (WorkspaceId, AccountId, Generation, Revision, PolicyRevision, SourceEnabled, Paused)
@@ -298,6 +325,7 @@ public sealed partial class SqliteArchiveMetadataTests
         var revisions = archive.ReadReaderHistory(RetentionAccount, RetainedAnchor, null).Revisions.OrderBy(revision => revision.Id).ToArray();
         CollectionAssert.AreEqual(new[] { "retained first synthetic", latest.Text }, revisions.Select(revision => revision.Text).ToArray());
         Assert.IsTrue(revisions.All(revision => revision.Provenance == ReaderProvenance.Reconciliation));
+        Assert.IsTrue(revisions.All(revision => revision.SeenAt == 1898831267));
         Assert.AreEqual(RetainedAnchor, archive.SearchReader(RetentionAccount, new("revised"), applicationUser: 2).Messages.Single().Anchor);
         Assert.IsEmpty(archive.SearchReader(OtherRetentionAccount, new("private"), applicationUser: 2).Messages);
         Assert.AreEqual(("receiving", true), archive.ReadTelegramCaptureHealth(RetentionAccount));
@@ -313,6 +341,10 @@ public sealed partial class SqliteArchiveMetadataTests
         Assert.AreEqual(3, replay.Events.Single().Cursor.Sequence);
         Assert.AreEqual(cursor, replay.Through);
         Assert.AreEqual(21, archive.ReadReaderSnapshot(1, 2).Chats.Single().Chat);
+        var selectedReader = archive.ReadWorkspaceAccess(1, 2);
+        Assert.IsNotNull(selectedReader);
+        Assert.IsEmpty(selectedReader.Accounts);
+        Assert.IsTrue(selectedReader.Chats.SetEquals([new(11, 21)]));
         AssertPlayableOriginal(archive, fixture);
     }
 
@@ -328,17 +360,32 @@ public sealed partial class SqliteArchiveMetadataTests
         CollectionAssert.AreEqual(chunk.Sha256.ToArray(), SHA256.HashData(bytes));
         CollectionAssert.AreEqual(RetainedBytes, bytes);
         Assert.IsNull(archive.ReadReaderOriginal(OtherRetentionAccount, RetainedMedia, RetainedAnchor));
+        Assert.IsNull(archive.ReadReaderOriginal(RetentionAccount, RetainedMedia, new(22, 17)));
     }
 
     private static string[] RetainedSqlFacts(TemporaryArchive fixture)
     {
         using var connection = OpenDatabase(fixture);
         return [
-            (string)Scalar(connection, "SELECT group_concat(Body, '|') FROM (SELECT Body FROM MessageObservationRow ORDER BY Id)")!,
+            (string)Scalar(connection, """
+                SELECT group_concat(Id || ':' || Origin || ':' || ObservedAt || ':' || Disposition || ':' || Deleted || ':' || Body, '|')
+                FROM (SELECT o.*, b.Origin, b.ObservedAt FROM MessageObservationRow o JOIN CaptureBatch b
+                    ON (o.WorkspaceId, o.AccountId, o.BatchId) = (b.WorkspaceId, b.AccountId, b.Id) ORDER BY o.Id)
+                """)!,
+            (string)Scalar(connection, """
+                SELECT group_concat(BatchId || ':' || Ordinal || ':' || Outcome || ':' || hex(ProtectedEvidence) || ':' ||
+                    coalesce(RepeatedObservationId, 0), '|')
+                FROM (SELECT * FROM CaptureInputRow WHERE BatchId <> 41 OR Ordinal <> 1 ORDER BY BatchId, Ordinal)
+                """)!,
             (string)Scalar(connection, "SELECT group_concat(Body, '|') FROM (SELECT Body FROM SearchDocument ORDER BY Id)")!,
-            (string)Scalar(connection, "SELECT group_concat(hex(Position), '|') FROM (SELECT Position FROM SourceCheckpoint ORDER BY AccountId)")!,
+            (long)Scalar(connection, "SELECT count(*) FROM SearchDocumentIndex WHERE SearchDocumentIndex MATCH 'revised'")! == 1 ? "searchable" : "missing",
+            (string)Scalar(connection, """
+                SELECT group_concat(Receipt || ':' || hex(Position) || ':' || hex(ProtectedPeers) || ':' || Connection, '|')
+                FROM (SELECT * FROM SourceCheckpoint ORDER BY AccountId)
+                """)!,
             (string)Scalar(connection, "SELECT group_concat(UserId || ':' || PeerId) FROM TelegramChatGrant")!,
             (string)Scalar(connection, "SELECT CAST(Floor AS TEXT) || ':' || HighWater FROM BrowserStream WHERE WorkspaceId = 1")!,
+            (string)Scalar(connection, "SELECT hex(Digest) || ':' || Received || ':' || Preview FROM MediaAcquisition WHERE MediaId = 61")!,
         ];
     }
 
@@ -375,7 +422,19 @@ public sealed partial class SqliteArchiveMetadataTests
         {
             "SELECT Id FROM CoverageInterval WHERE WorkspaceId = 1 AND AccountId = 11 ORDER BY Id DESC LIMIT 1 OFFSET 2",
             "SELECT Id FROM CoverageInterval ORDER BY Id DESC LIMIT 1 OFFSET 4",
-            "SELECT Id FROM ArchiveJob WHERE Status = 7 AND AttemptId IS NULL ORDER BY Id, WorkspaceId LIMIT 1024",
+            """
+            SELECT job.WorkspaceId, job.AccountId, job.Id FROM ArchiveJob job
+            JOIN Peer peer ON (peer.WorkspaceId, peer.AccountId, peer.Id) = (job.WorkspaceId, job.AccountId, job.PeerId)
+            WHERE job.Status = 7 AND job.AttemptId IS NULL
+                AND NOT EXISTS (
+                    SELECT 1 FROM JobAttempt attempt WHERE (attempt.WorkspaceId, attempt.AccountId, attempt.JobId) =
+                        (job.WorkspaceId, job.AccountId, job.Id) AND attempt.Result IS NULL)
+                AND (job.Kind = 2 OR job.Kind = 4 AND peer.InitialBackfillComplete
+                    OR job.Kind = 3 AND EXISTS (
+                        SELECT 1 FROM MediaAcquisition original WHERE (original.WorkspaceId, original.AccountId, original.JobId, original.MediaId) =
+                            (job.WorkspaceId, job.AccountId, job.Id, job.MediaId) AND original.Phase = 5 AND NOT original.Damaged))
+            ORDER BY job.Id, job.WorkspaceId LIMIT 1024
+            """,
             "SELECT 1 FROM JobAttempt WHERE WorkspaceId = 1 AND AccountId = 12 AND JobId = 72 AND Result IS NULL",
         })
         {
