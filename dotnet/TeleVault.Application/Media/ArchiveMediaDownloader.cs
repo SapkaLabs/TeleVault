@@ -129,8 +129,10 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         }
         catch (TelegramOriginalUnavailableException)
         {
-            archive.DeferMediaTransfer(transfer, ArchiveJobCondition.SourceRevisionUnavailable);
-            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.Unavailable);
+            bool terminal = access is null ? FinishUnavailable(TelegramChatReadAccess.Readable)
+                : access.UseKnownChatReadAccess(transfer.Source.Peer, FinishUnavailable);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed,
+                terminal ? DiagnosticOutcome.Unavailable : DiagnosticOutcome.AccessDenied);
         }
         catch (TelegramOriginalChatAccessDeniedException)
         {
@@ -236,10 +238,23 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
 
         void ParkDenied(TelegramChatReadAccess evidence)
         {
-            if (evidence == TelegramChatReadAccess.Readable)
-                archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Offline, DateTimeOffset.UtcNow);
-            else
+            if (evidence == TelegramChatReadAccess.Denied)
                 archive.DeferMediaTransfer(transfer, ArchiveJobCondition.WaitingForChatAccess);
+            else if (evidence == TelegramChatReadAccess.Unknown)
+                archive.DeferMediaTransfer(transfer, ArchiveJobCondition.ChatAccessUnconfirmed, DateTimeOffset.UtcNow.AddSeconds(5));
+            else
+                archive.DeferMediaTransfer(transfer, ArchiveJobCondition.Offline, DateTimeOffset.UtcNow);
+        }
+
+        bool FinishUnavailable(TelegramChatReadAccess evidence)
+        {
+            if (evidence != TelegramChatReadAccess.Readable)
+            {
+                ParkDenied(evidence);
+                return false;
+            }
+            archive.DeferMediaTransfer(transfer, ArchiveJobCondition.SourceRevisionUnavailable);
+            return true;
         }
 
         void Report(MediaAgentStage stage, int bytes = 0)

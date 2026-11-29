@@ -19,6 +19,31 @@ namespace TeleVault.Worker.Tests;
 public sealed class ArchiveMediaTransferTests
 {
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task StaleTransferReplyCannotOverrideCurrentChatAccess(bool unavailableReply)
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(512);
+        var archive = fixture.Archive.Metadata;
+        var authority = fixture.Authority;
+        var source = new AccessAwareOriginalSource(new(TelegramPeerKind.Group, 111))
+        {
+            StaleFailure = unavailableReply
+                ? (TelegramChatReadAccess.Denied, true)
+                : (TelegramChatReadAccess.Unknown, false),
+        };
+        var downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
+        Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(authority), authority, source));
+        var job = archive.ReadArchiveJobs(1, null, 0).Single(job => job.Kind == ArchiveJobKind.Media);
+        Assert.AreEqual(ArchiveJobStatus.Waiting, job.Status);
+        Assert.AreEqual(unavailableReply ? ArchiveJobCondition.WaitingForChatAccess : ArchiveJobCondition.ChatAccessUnconfirmed,
+            job.Condition);
+        Assert.AreEqual(0, job.Failures);
+        Assert.AreEqual(0, job.Progress);
+    }
+
+    [TestMethod]
     public async Task UnconfirmedChatAccessDefersThePeerWithoutSpendingAFileRetry()
     {
         using var fixture = new Fixture();
@@ -814,6 +839,7 @@ public sealed class ArchiveMediaTransferTests
     {
         public TelegramChatReadAccess Access { get; set; } = TelegramChatReadAccess.Readable;
         public bool DenyDuringTransfer { get; set; }
+        public (TelegramChatReadAccess Evidence, bool Unavailable)? StaleFailure { get; set; }
         public List<long> Offsets { get; } = [];
 
         public TelegramChatReadAccess KnownChatReadAccess(TelegramPeer requestedPeer) =>
@@ -825,6 +851,14 @@ public sealed class ArchiveMediaTransferTests
         public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
         {
             Offsets.Add(offset);
+            if (StaleFailure is { } stale)
+            {
+                StaleFailure = null;
+                Access = stale.Evidence;
+                if (stale.Unavailable)
+                    throw new TelegramOriginalUnavailableException();
+                throw new TelegramOriginalChatAccessDeniedException();
+            }
             if (DenyDuringTransfer)
             {
                 DenyDuringTransfer = false;

@@ -38,7 +38,7 @@ internal sealed partial class WTelegramAccountClient
         {
             var probe = _chatReadProbes.GetOrAdd(request.Peer, _ => new());
             long refresh = probe.BeginRequest();
-            try { encrypted = await RefreshOriginalAsync(request, original); }
+            try { encrypted = await RefreshOriginalAsync(request, original, probe, refresh); }
             catch (TelegramOriginalChatAccessDeniedException)
             {
                 probe.Observe(refresh, TelegramChatReadAccess.Denied);
@@ -234,7 +234,8 @@ internal sealed partial class WTelegramAccountClient
 
     private sealed record OriginalQueueLimits(int Small, int Large);
 
-    private async Task<ImmutableArray<byte>> RefreshOriginalAsync(TelegramOriginalRequest request, TelegramOriginalLocation original)
+    private async Task<ImmutableArray<byte>> RefreshOriginalAsync(TelegramOriginalRequest request,
+        TelegramOriginalLocation original, ChatReadProbe probe, long refresh)
     {
         var message = new InputMessageID { id = request.Message };
         Messages_MessagesBase response;
@@ -257,6 +258,7 @@ internal sealed partial class WTelegramAccountClient
         }
 
         var latest = ReadOriginalRefreshMessage(response, request.Peer, request.Message);
+        probe.Observe(refresh, TelegramChatReadAccess.Readable);
         var mapper = new TelegramObservationMapper(_session.ProtectCaptureRecord);
         if (mapper.MapMessage(latest, position: null, _ => null, request.Peer) is not MessageObservation { State: PresentMessage present })
             throw new TelegramOriginalAmbiguousException();
