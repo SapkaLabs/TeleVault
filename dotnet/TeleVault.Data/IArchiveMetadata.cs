@@ -102,6 +102,11 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderStatisticsPreference ReadStatisticsPreference(long workspace, long user);
     void WriteStatisticsPreference(long workspace, long user, ReaderStatisticsPreferenceChange value);
     long ReadVerifiedMediaBytes(long workspace);
+    OriginalConsolidationExclusions CountOriginalConsolidationExclusions(AccountArchive scope);
+    IReadOnlyList<OriginalDuplicateGroup> ReadOriginalDuplicateGroups(AccountArchive scope, OriginalDuplicateGroup? after, int limit);
+    IReadOnlyList<long> ReadOriginalDuplicatePaths(AccountArchive scope, OriginalDuplicateGroup group, long after, int limit);
+    OriginalConsolidationCandidate? ReadConsolidationCandidate(AccountArchive scope, long blob, OriginalDuplicateGroup group);
+    OriginalConsolidationCommit ConsolidateVerifiedOriginal(AccountArchive scope, long blob, VerifiedOriginalPublication proof, int limit);
     ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null);
     byte[]? ReadReaderThumbnail(AccountArchive scope, MediaRevisionId revision, long applicationUser);
     MediaManifest? FindOriginalForRepair(AccountArchive scope, ReaderAnchor attachment, MediaRevisionId revision);

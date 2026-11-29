@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129220100_SharedStoredOriginals";
+    public override string LastMigrationId => "20261129220200_OriginalConsolidationIndex";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1186,6 +1186,10 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("WorkspaceId", "AccountId", "Outcome", "WaitingPeerId", "MediaId")
                     .HasDatabaseName("IX_MediaAcquisition_AccessWait");
+
+                b.HasIndex("WorkspaceId", "AccountId", "Received", "BlobId")
+                    .HasDatabaseName("IX_MediaAcquisition_DuplicateCandidates")
+                    .HasFilter("Phase = 5 AND Damaged = 0");
 
                 b.ToTable("MediaAcquisition");
             });

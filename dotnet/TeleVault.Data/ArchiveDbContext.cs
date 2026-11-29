@@ -272,6 +272,8 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<MediaAcquisition>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Outcome, row.WaitingPeerId, row.MediaId })
             .HasDatabaseName("IX_MediaAcquisition_AccessWait");
         model.Entity<MediaAcquisition>().Property(row => row.SourceFailures).HasDefaultValue(0);
+        model.Entity<MediaAcquisition>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Received, row.BlobId })
+            .HasDatabaseName("IX_MediaAcquisition_DuplicateCandidates").HasFilter("Phase = 5 AND Damaged = 0");
         Scoped<VerifiedChunk>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.BlobId, row.Offset });
         model.Entity<VerifiedChunk>().HasOne<Blob>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BlobId });
 

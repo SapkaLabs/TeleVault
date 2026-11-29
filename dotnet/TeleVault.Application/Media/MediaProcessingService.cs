@@ -13,6 +13,9 @@ internal sealed class MediaProcessingService(IArchiveMetadata archive, IBinarySt
     private readonly Dictionary<AccountArchive, MediaProcessingStatus> _status = [];
     private long _attempt;
 
+    internal bool TryBeginOriginalMaintenance() => _capacity.Wait(0);
+    internal void EndOriginalMaintenance() => _capacity.Release();
+
     internal MediaProcessingStatus? Read(Principal principal, AccountArchive scope) =>
         AccessAdmission.InAccount(principal, scope, () =>
         {

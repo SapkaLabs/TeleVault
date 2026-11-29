@@ -105,12 +105,15 @@ public sealed class LocalArchive
             var repair = new OriginalRepairOperations(archive.Metadata, archive.BinaryStore);
             var recovery = new DetailRecoveryOperations(archive.Metadata);
             var exports = provider.GetRequiredService<PreparedChatExports>();
+            var consolidation = new OriginalConsolidation(archive.Metadata, archive.BinaryStore,
+                provider.GetRequiredService<MediaProcessingService>(), exports);
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
                 app.MapLocalReaders(access, new LocalReaders(archive.Metadata, access, TimeProvider.System));
                 app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata),
                     new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports));
                 app.MapArchiveWork(access, work);
+                app.MapOriginalConsolidation(access, consolidation);
                 app.MapArchiveReader(access, reader, localFiles, repair, recovery);
                 app.MapArchiveChatExports(access, exports);
                 app.MapOwnMessagePreview(access, new OwnMessagePreviewOperations(archive.Metadata, archive.BinaryStore,

@@ -1,0 +1,179 @@
+using TeleVault.Contracts;
+using TeleVault.Worker.Storage;
+
+namespace TeleVault.Application;
+
+internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinaryStore store, MediaProcessingService processing,
+    PreparedChatExports exports)
+{
+    private const int PageSize = 32;
+    private const int ReferenceBatchSize = 64;
+
+    internal OriginalConsolidationReport Run(Principal principal, AccountArchive scope, bool apply, CancellationToken cancellation)
+    {
+        AccessAdmission.InAccount(principal, scope, () => true, WorkspaceRole.Owner);
+        return apply
+            ? exports.DuringArchiveFileMaintenance(scope, () => Scan(principal, scope, apply, cancellation))
+            : Scan(principal, scope, apply, cancellation);
+    }
+
+    private OriginalConsolidationReport Scan(Principal principal, AccountArchive scope, bool apply, CancellationToken cancellation)
+    {
+        T Admit<T>(Func<T> operation) => AccessAdmission.InAccount(principal, scope, operation, WorkspaceRole.Owner);
+        var exclusions = Admit(() => archive.CountOriginalConsolidationExclusions(scope));
+        using var grant = principal.OpenStream();
+        using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellation, grant.Revoked);
+        var token = stopped.Token;
+        if (apply && !processing.TryBeginOriginalMaintenance())
+            throw new OriginalConsolidationBusyException();
+        try
+        {
+            long groups = 0, paths = 0, candidateBytes = 0, verified = 0, damaged = exclusions.UnverifiedOrDamaged;
+            long skipped = 0, repointed = 0, deferred = 0, reclaimed = 0, reclaimedBytes = 0;
+            OriginalDuplicateGroup? cursor = null;
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                var page = Admit(() => archive.ReadOriginalDuplicateGroups(scope, cursor, PageSize));
+                if (page.Count == 0)
+                    break;
+                foreach (var group in page)
+                {
+                    groups++;
+                    paths += group.Paths - 1;
+                    candidateBytes += (group.Paths - 1) * group.Length;
+                    long after = 0;
+                    while (true)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var objects = Admit(() => archive.ReadOriginalDuplicatePaths(scope, group, after, PageSize));
+                        if (objects.Count == 0)
+                            break;
+                        foreach (long id in objects)
+                        {
+                            var candidate = Admit(() => archive.ReadConsolidationCandidate(scope, id, group));
+                            if (candidate is not { Manifest: { } source })
+                            {
+                                if (candidate is not null)
+                                    damaged++;
+                                skipped++;
+                                continue;
+                            }
+
+                            SharedOriginals.VerifiedOriginalFile original;
+                            try { original = SharedOriginals.Verify(store, source, token); }
+                            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+                            {
+                                damaged++;
+                                skipped++;
+                                continue;
+                            }
+                            using (original)
+                            {
+                                verified++;
+                                if (apply)
+                                {
+                                    var result = Consolidate(principal, scope, id, source, original.Content, token);
+                                    repointed += result.Attachments;
+                                    if (result.State is OriginalConsolidationState.SourceChanged or OriginalConsolidationState.SurvivorChanged)
+                                        skipped++;
+                                }
+                            }
+                        }
+                        after = objects[^1];
+                    }
+                }
+                cursor = page[^1];
+            }
+
+            if (apply)
+            {
+                var originals = new SharedOriginals(archive, store);
+                long after = 0;
+                while (true)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var page = Admit(() => originals.Reclaim(scope, after, PageSize, token));
+                    deferred += page.Deferred;
+                    reclaimed += page.ReclaimedPaths;
+                    reclaimedBytes += page.ReclaimedBytes;
+                    if (page.Considered < PageSize)
+                        break;
+                    after = page.After;
+                }
+            }
+            return new(groups, paths, candidateBytes, verified, damaged, exclusions.Active, skipped, repointed, deferred, reclaimed, reclaimedBytes);
+        }
+        finally
+        {
+            if (apply)
+                processing.EndOriginalMaintenance();
+        }
+    }
+
+    private OriginalConsolidationCommit Consolidate(Principal principal, AccountArchive scope, long id, MediaManifest source,
+        OriginalContentIdentity content,
+        CancellationToken cancellation)
+    {
+        int repointed = 0;
+        for (int canonicalChanges = 0; canonicalChanges < 3;)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var canonical = Admit(() => archive.FindCanonicalOriginal(scope, content));
+            var survivor = canonical is not null && canonical.Key != source.Key ? canonical : null;
+            SharedOriginals.VerifiedOriginalFile? verified = null;
+            try
+            {
+                if (survivor is not null)
+                    verified = SharedOriginals.Verify(store, survivor, cancellation);
+            }
+            catch (Exception error) when (error is FileNotFoundException or InvalidDataException or EndOfStreamException &&
+                OriginalOperations.VolumeAvailable(store))
+            {
+                Reject(survivor!, missing: error is FileNotFoundException);
+                canonicalChanges++;
+                continue;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return new(OriginalConsolidationState.SurvivorChanged, repointed);
+            }
+
+            using (verified)
+            {
+                if (verified is not null && !verified.Content.Matches(content))
+                {
+                    Reject(survivor!, missing: false);
+                    canonicalChanges++;
+                    continue;
+                }
+                OriginalConsolidationCommit result;
+                do
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    result = Admit(() => archive.ConsolidateVerifiedOriginal(scope, id,
+                        new(source, content, survivor), ReferenceBatchSize));
+                    repointed += result.Attachments;
+                }
+                while (result.State == OriginalConsolidationState.Repointed && result.Attachments == ReferenceBatchSize);
+                if (result.State == OriginalConsolidationState.SourceChanged && repointed > 0)
+                    return new(OriginalConsolidationState.Repointed, repointed);
+                if (result.State != OriginalConsolidationState.SurvivorChanged)
+                    return new(result.State, repointed);
+            }
+            canonicalChanges++;
+        }
+        return new(OriginalConsolidationState.SurvivorChanged, repointed);
+
+        T Admit<T>(Func<T> operation) => AccessAdmission.InAccount(principal, scope, operation, WorkspaceRole.Owner);
+
+        void Reject(MediaManifest expected, bool missing) => Admit(() =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            archive.RejectCanonicalOriginal(scope, content, expected, missing);
+            return true;
+        });
+    }
+}
+
+internal sealed class OriginalConsolidationBusyException : InvalidOperationException;
