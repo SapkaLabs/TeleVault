@@ -29,6 +29,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
             throw new OriginalConsolidationBusyException();
         try
         {
+            using var identities = archive.OpenOriginalDigestTally();
             long groups = 0, paths = 0, candidateBytes = 0, verified = 0, damaged = exclusions.UnverifiedOrDamaged;
             long verifiedDuplicates = 0, verifiedDuplicateBytes = 0;
             long skipped = 0, repointed = 0, deferred = 0, reclaimed = 0, reclaimedBytes = 0;
@@ -44,7 +45,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
                     groups++;
                     paths += group.Paths - 1;
                     candidateBytes += (group.Paths - 1) * group.Length;
-                    var identities = new HashSet<string>(StringComparer.Ordinal);
+                    identities.Clear();
                     long after = 0;
                     while (true)
                     {
@@ -74,7 +75,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
                             using (original)
                             {
                                 verified++;
-                                if (!identities.Add(Convert.ToHexString(original.Content.Sha256.AsSpan())))
+                                if (!identities.Add(original.Content.Sha256.AsSpan()))
                                 {
                                     verifiedDuplicates++;
                                     verifiedDuplicateBytes += original.Content.Length;

@@ -10,6 +10,12 @@ internal enum OriginalConsolidationState { Indexed, Repointed, SourceChanged, Su
 
 internal readonly record struct OriginalConsolidationCommit(OriginalConsolidationState State, int Attachments);
 
+internal interface IOriginalDigestTally : IDisposable
+{
+    bool Add(ReadOnlySpan<byte> sha256);
+    void Clear();
+}
+
 /// <summary>Account-scoped original inventory and consolidation totals with no private archive identifiers.</summary>
 internal sealed record OriginalConsolidationReport(long CandidateGroups, long DuplicatePaths, long CandidateBytes,
     long VerifiedObjects, long VerifiedDuplicatePaths, long VerifiedDuplicateBytes,

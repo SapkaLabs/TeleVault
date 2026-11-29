@@ -11,6 +11,7 @@ internal interface IArchiveDatabase : IDisposable
     T ReadSnapshot<T>(Func<ArchiveDbContext, T> operation);
     T Write<T>(Func<ArchiveDbContext, T> operation, Action<T>? committed = null);
     SqliteRuntime ReadRuntime();
+    IOriginalDigestTally OpenOriginalDigestTally();
     ReaderSearchResult Search(ArchiveDbContext db, AccountArchive scope, ReaderSearchQuery query,
         string[] terms, long? selectedChatsUser);
     ReaderChangeResults ReadChangeRows(ArchiveDbContext db, AccountArchive scope, long? chat, ReaderChangeKind kind,

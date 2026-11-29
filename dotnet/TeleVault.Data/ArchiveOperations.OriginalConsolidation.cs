@@ -5,6 +5,8 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
+    public IOriginalDigestTally OpenOriginalDigestTally() => _database.OpenOriginalDigestTally();
+
     public OriginalConsolidationExclusions CountOriginalConsolidationExclusions(AccountArchive scope) =>
         _database.Read<OriginalConsolidationExclusions>(db =>
         {
