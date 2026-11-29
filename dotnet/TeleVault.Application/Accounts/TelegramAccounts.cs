@@ -817,7 +817,7 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
             lock (_state)
             {
                 pending = Read(started.Scope);
-                if (_stopping)
+                if (_stopping || pending.Authorization.Generation != started.Authorization.Generation)
                     return pending;
             }
             return await RevokeAsync(runtime, pending);
@@ -881,6 +881,8 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
                 }
                 catch (TelegramCaptureRequestTimeoutException)
                 {
+                    // Disconnect can already own the durable phase. Retire before its predecessor wait completes.
+                    await RetireCaptureClientAsync(runtime);
                     reply = new TelegramLoginReply.Failed(TelegramLoginProblem.ServiceUnavailable);
                 }
             }
@@ -947,25 +949,45 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
 
     private async Task<TelegramAccountSnapshot> RevokeAsync(AccountRuntime runtime, TelegramAccountSnapshot pending)
     {
+        var generation = pending.Authorization.Generation;
+        CancellationToken stopping;
         lock (_state)
         {
             pending = Read(pending.Scope);
-            if (_stopping || pending.Authorization.Phase is not Revoking)
+            if (_stopping || pending.Authorization.Generation != generation || pending.Authorization.Phase is not Revoking)
                 return pending;
             var deadline = Max(runtime.TelegramRetryAt, RetryAt(pending.Authorization.Phase));
             if (deadline > CaptureNow)
                 return DeferRevocation(runtime, pending, deadline, IsMismatchRevocation(pending.Authorization.Phase),
                     replaceClient: runtime.Recovery is PendingRevocation { ReplaceClient: true });
+
+            // Persist uncertainty before sending logout, including if the worker exits while the reply is in flight.
+            var unconfirmed = new Revoking(new(TelegramLoginProblem.RevocationUnconfirmed), IsMismatchRevocation(pending.Authorization.Phase));
+            if (pending.Authorization.Phase != unconfirmed)
+                pending = Save(pending, pending.Authorization with { Phase = unconfirmed });
+            stopping = _captureStop.Token;
         }
         var record = pending.Authorization;
         var client = MountClient(runtime, pending);
-        var reply = client is null ? new TelegramLoginReply.Failed(TelegramLoginProblem.RevocationUnconfirmed)
-            : await client.RevokeAsync(record.UnconfirmedLogin);
+        TelegramLoginReply reply;
+        var budget = new TelegramRequestBudget(_requestTimeout, _captureClock, stopping);
+        try
+        {
+            reply = client is null ? new TelegramLoginReply.Failed(TelegramLoginProblem.RevocationUnconfirmed)
+                : await budget.ReadAsync(() => client.RevokeAsync(record.UnconfirmedLogin));
+        }
+        catch (Exception error) when (error is TelegramCaptureRequestTimeoutException ||
+                                      error is OperationCanceledException && stopping.IsCancellationRequested)
+        {
+            await RetireCaptureClientAsync(runtime);
+            reply = new TelegramLoginReply.Failed(TelegramLoginProblem.RevocationUnconfirmed);
+        }
         TelegramAccountSnapshot completed;
         lock (_state)
         {
-            if (runtime.StopDrainExpired)
-                return Read(pending.Scope);
+            var current = Read(pending.Scope);
+            if (runtime.StopDrainExpired || current.Authorization.Generation != generation || current.Authorization.Revision != record.Revision)
+                return current;
             if (reply is TelegramLoginReply.Revoked)
             {
                 TelegramAccountPhase phase = IsMismatchRevocation(record.Phase)
@@ -979,10 +1001,7 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
             }
             else
             {
-                completed = Save(pending, record with
-                {
-                    Phase = new Revoking(new(TelegramLoginProblem.RevocationUnconfirmed), IsMismatchRevocation(record.Phase)),
-                });
+                completed = current;
             }
         }
 

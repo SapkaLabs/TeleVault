@@ -903,6 +903,73 @@ public sealed class TelegramAccountsTests
     }
 
     [TestMethod]
+    public async Task DisconnectReplacesTheTimedOutVerificationClientAndKeepsAnUnknownLogoutManual()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic timed logout account");
+        var principal = PrincipalFixture.Local(account.Scope.WorkspaceId);
+        var verifyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var verify = new TaskCompletionSource<TelegramLoginReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logout = new TaskCompletionSource<TelegramLoginReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var old = new SyntheticClient(new Authorized(222))
+        {
+            Verify = () => { verifyStarted.TrySetResult(); return verify.Task; },
+        };
+        var next = new SyntheticClient(new Authorized(222)) { Revoke = _ => logout.Task };
+        int mounts = 0;
+        long generation = 0;
+        var first = new TelegramAccounts(archive, (binding, requireExisting) =>
+        {
+            if (Interlocked.Increment(ref mounts) == 1)
+                return old;
+            Assert.IsTrue(requireExisting);
+            Assert.AreEqual(generation, binding.Generation);
+            Assert.IsTrue(old.Disposed);
+            return next;
+        }, requestTimeout: TimeSpan.FromSeconds(1));
+        try
+        {
+            var signedIn = await first.BeginAsync(principal, account.Scope, "+15550100001");
+            generation = signedIn.Authorization.Generation;
+            await first.StartAsync(CancellationToken.None);
+            await verifyStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var pending = await first.ControlAsync(principal, account.Scope, TelegramAccountControl.Disconnect).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.AreEqual(new TelegramAccountPhase.Revoking(new(TelegramLoginProblem.RevocationUnconfirmed)), pending.Authorization.Phase);
+            Assert.IsNotNull(pending.Authorization.Registration);
+            Assert.IsEmpty(old.RevocationRequests);
+            Assert.HasCount(1, next.RevocationRequests);
+            Assert.IsTrue(next.Disposed);
+            verify.SetResult(new Authorized(222));
+            logout.SetResult(new Revoked());
+        }
+        finally
+        {
+            verify.TrySetCanceled();
+            logout.TrySetCanceled();
+            await first.StopAsync(CancellationToken.None);
+        }
+
+        int restoredMounts = 0;
+        var restored = new TelegramAccounts(archive, (binding, requireExisting) =>
+        {
+            Interlocked.Increment(ref restoredMounts);
+            Assert.AreEqual(generation, binding.Generation);
+            Assert.IsTrue(requireExisting);
+            return new SyntheticClient(new Authorized(222));
+        });
+        try
+        {
+            await restored.StartAsync(CancellationToken.None);
+            Assert.AreEqual(0, Volatile.Read(ref restoredMounts));
+            var disconnected = await restored.ControlAsync(principal, account.Scope, TelegramAccountControl.RetryRevocation);
+            Assert.IsInstanceOfType<TelegramAccountPhase.Disconnected>(disconnected.Authorization.Phase);
+            Assert.AreEqual(1, Volatile.Read(ref restoredMounts));
+        }
+        finally { await restored.StopAsync(CancellationToken.None); }
+    }
+
+    [TestMethod]
     public async Task RecoveryRestoresDiscoveryAfterTheLastSelectedChatIsDeselected()
     {
         using var fixture = new Fixture();
@@ -1105,6 +1172,7 @@ public sealed class TelegramAccountsTests
         internal Func<Task<TelegramLoginReply>> SubmitPassword { get; init; } = () => Task.FromResult(initial);
         internal Func<Task<TelegramLoginReply>> Verify { get; init; } = () => Task.FromResult(initial);
         internal Queue<TelegramLoginReply> Revocations { get; init; } = new([new Revoked()]);
+        internal Func<bool, Task<TelegramLoginReply>>? Revoke { get; init; }
         internal Func<Func<IReadOnlyList<DiscoveredTelegramChat>, bool>, Task<bool>> Discover { get; init; } =
             publish => Task.FromResult(publish([]));
         internal List<bool> RevocationRequests { get; } = [];
@@ -1119,7 +1187,7 @@ public sealed class TelegramAccountsTests
         public Task<TelegramLoginReply> RevokeAsync(bool unconfirmedLogin)
         {
             RevocationRequests.Add(unconfirmedLogin);
-            return Task.FromResult(Revocations.Dequeue());
+            return Revoke?.Invoke(unconfirmedLogin) ?? Task.FromResult(Revocations.Dequeue());
         }
 
         public ValueTask DisposeAsync()
