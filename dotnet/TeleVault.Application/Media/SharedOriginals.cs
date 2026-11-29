@@ -41,7 +41,7 @@ internal sealed class SharedOriginals(IArchiveOriginals archive, IBinaryStore st
             using var survivor = candidate is not null && candidate.Key != source.Key
                 ? VerifyCandidate(authority, candidate, verified.Content, cancellationToken) : null;
 
-            switch (commit(new(source, verified.Content, survivor is null ? null : candidate)))
+            switch (commit(new(source, verified.Content, survivor is null ? null : candidate!.Manifest)))
             {
                 case OriginalPublicationResult.Attached: return true;
                 case OriginalPublicationResult.Superseded: return false;
@@ -51,12 +51,17 @@ internal sealed class SharedOriginals(IArchiveOriginals archive, IBinaryStore st
         }
     }
 
-    private VerifiedOriginalFile? VerifyCandidate(LiveCaptureAuthority authority, MediaManifest candidate,
+    private VerifiedOriginalFile? VerifyCandidate(LiveCaptureAuthority authority, CanonicalOriginal candidate,
         OriginalContentIdentity content, CancellationToken cancellationToken)
     {
+        if (candidate.Manifest is not { } manifest)
+        {
+            archive.RejectCanonicalOriginal(authority, content, candidate, missing: false);
+            return null;
+        }
         try
         {
-            var file = Verify(store, candidate, cancellationToken);
+            var file = Verify(store, manifest, cancellationToken);
             if (file.Content.Matches(content))
                 return file;
             file.Dispose();

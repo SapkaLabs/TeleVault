@@ -33,7 +33,7 @@ internal sealed class ArchiveOriginals(IArchiveOriginals metadata, IBinaryStore 
             AccessAdmission.InAccount(principal, scope, () =>
             {
                 metadata.MarkOriginalDamaged(scope, revision, error is FileNotFoundException,
-                    new(original.Key, original.Length, original.Digest, null, null));
+                    new(original.Key, original.Length, original.Digest, null, null, original.VerificationRevision));
                 return true;
             });
             throw;

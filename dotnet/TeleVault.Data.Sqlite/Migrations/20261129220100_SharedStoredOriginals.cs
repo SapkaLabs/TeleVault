@@ -10,6 +10,7 @@ public sealed partial class SharedStoredOriginals : Migration
         migrationBuilder.AddColumn<byte[]>("ContentSha256", "Blob", type: "BLOB", nullable: true);
         migrationBuilder.AddColumn<bool>("Canonical", "Blob", type: "INTEGER", nullable: true);
         migrationBuilder.AddColumn<bool>("Retired", "Blob", type: "INTEGER", nullable: false, defaultValue: false);
+        migrationBuilder.AddColumn<long>("VerificationRevision", "Blob", type: "INTEGER", nullable: false, defaultValue: 0L);
         migrationBuilder.AddColumn<string>("PublishedStorageKey", "MediaAcquisition", type: "TEXT", nullable: true);
         migrationBuilder.AddColumn<byte[]>("PublishedDigest", "MediaAcquisition", type: "BLOB", nullable: true);
         migrationBuilder.CreateIndex("IX_Blob_WorkspaceId_AccountId_ContentLength_ContentSha256_Canonical", "Blob",

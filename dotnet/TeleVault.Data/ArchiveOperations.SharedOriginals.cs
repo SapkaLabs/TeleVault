@@ -18,7 +18,8 @@ internal sealed partial class ArchiveOperations
         if (!Matches(original, claim, transfer.Prefix.Key, transfer.Prefix.Length, transfer.Prefix.Digest) ||
             original!.Phase != transfer.Phase || original.Checked != transfer.Checked)
             return null;
-        return ReadManifest(db, original);
+        try { return ReadManifest(db, original); }
+        catch (ArgumentException error) { throw new InvalidDataException("The staged original's manifest is invalid.", error); }
     });
 
     public bool IsOriginalPublicationAcknowledged(ArchiveMediaTransfer transfer) => _database.Read(db =>
@@ -27,10 +28,15 @@ internal sealed partial class ArchiveOperations
     public bool IsOriginalPublicationAcknowledged(MediaPublication claim, MediaManifest manifest) => _database.Read(db =>
         AlreadyPublished(db, claim, manifest.Key, manifest.Length, manifest.Digest));
 
-    public MediaManifest? FindCanonicalOriginal(AccountArchive scope, OriginalContentIdentity identity) => _database.Read(db =>
+    public CanonicalOriginal? FindCanonicalOriginal(AccountArchive scope, OriginalContentIdentity identity) => _database.Read<CanonicalOriginal?>(db =>
     {
         var blob = FindCanonicalBlob(db, scope, identity);
-        return blob is null ? null : LoadBlobManifest(db, blob, identity.Length);
+        if (blob is null)
+            return null;
+        MediaManifest? manifest;
+        try { manifest = LoadBlobManifest(db, blob, identity.Length); }
+        catch (Exception error) when (error is InvalidDataException or ArgumentException) { manifest = null; }
+        return new(blob.StorageKey, blob.VerificationRevision, manifest);
     });
 
     private static Blob? FindCanonicalBlob(ArchiveDbContext db, AccountArchive scope, OriginalContentIdentity identity)
@@ -44,7 +50,7 @@ internal sealed partial class ArchiveOperations
     {
         var chunks = db.InAccount<VerifiedChunk>(Scope(blob)).Where(row => row.BlobId == blob.Id)
             .OrderBy(row => row.Offset).ToList().Select(row => row.ToChunk()).ToImmutableArray();
-        return new MediaManifest(blob.StorageKey, length, chunks);
+        return new MediaManifest(blob.StorageKey, length, chunks, blob.VerificationRevision);
     }
 
     private static bool TryShareOriginal(ArchiveDbContext db, MediaAcquisition original, VerifiedOriginalPublication? proof)
@@ -54,6 +60,7 @@ internal sealed partial class ArchiveOperations
         var source = original.Blob;
         if (proof.Source.Key != source.StorageKey || proof.Source.Length != original.Received ||
             !original.Digest.AsSpan().SequenceEqual(proof.Source.Digest.AsSpan()) ||
+            proof.Source.VerificationRevision != source.VerificationRevision ||
             proof.Content.Length != original.Received || source.Retired)
             throw new InvalidDataException("The verified original no longer matches its publication.");
 
@@ -68,6 +75,7 @@ internal sealed partial class ArchiveOperations
         else if (canonical.Id != source.Id)
         {
             if (proof.VerifiedSurvivor is not { } survivor || survivor.Key != canonical.StorageKey ||
+                survivor.VerificationRevision != canonical.VerificationRevision ||
                 survivor.Length != original.Received)
                 return false;
             StoreVerifiedIdentity(source, proof.Content);
@@ -107,10 +115,34 @@ internal sealed partial class ArchiveOperations
         blob.Canonical = null;
     }
 
-    public void RejectCanonicalOriginal(AccountArchive scope, OriginalContentIdentity identity, MediaManifest expected, bool missing) =>
+    private static bool RestartDamagedStagedOriginal(ArchiveDbContext db, ArchiveJob job)
+    {
+        var scope = Scope(job);
+        var acquisition = job.Kind == ArchiveJobKind.Media && job.MediaId is { } media ? Acquisition(db, scope, media) : null;
+        if (acquisition is null || acquisition.Phase == MediaRecoveryPhase.Available || acquisition.PublishedAttemptId is not null ||
+            acquisition.AvailableAt is not null || acquisition.Blob.Retired || acquisition.Blob.Canonical == true ||
+            acquisition.Blob.ContentSha256 is not null || acquisition.JobId != job.Id)
+            return false;
+        RetireUnreferencedBlob(db, acquisition.Blob, acquisition.MediaId);
+        if (!acquisition.Blob.Retired)
+            return false;
+        var replacement = new Blob
+        {
+            WorkspaceId = acquisition.WorkspaceId, AccountId = acquisition.AccountId, Id = new(db.AllocateId()),
+            StorageKey = MediaObjectKey.Create(),
+        };
+        db.Add(replacement);
+        (acquisition.Blob, acquisition.BlobId) = (replacement, replacement.Id);
+        (acquisition.Phase, acquisition.Received, acquisition.Checked, acquisition.Reserved) = (MediaRecoveryPhase.Receiving, 0, 0, 0);
+        acquisition.Digest = new byte[32];
+        job.Progress = 0;
+        return true;
+    }
+
+    public void RejectCanonicalOriginal(AccountArchive scope, OriginalContentIdentity identity, CanonicalOriginal expected, bool missing) =>
         Write(db => RejectCanonicalOriginal(db, scope, identity, expected, missing));
 
-    public void RejectCanonicalOriginal(LiveCaptureAuthority authority, OriginalContentIdentity identity, MediaManifest expected, bool missing) =>
+    public void RejectCanonicalOriginal(LiveCaptureAuthority authority, OriginalContentIdentity identity, CanonicalOriginal expected, bool missing) =>
         Write(db =>
         {
             if (HasAuthority(db, authority))
@@ -118,14 +150,12 @@ internal sealed partial class ArchiveOperations
         });
 
     private void RejectCanonicalOriginal(ArchiveDbContext db, AccountArchive scope, OriginalContentIdentity identity,
-        MediaManifest expected, bool missing)
+        CanonicalOriginal expected, bool missing)
     {
         var blob = FindCanonicalBlob(db, scope, identity);
-        if (blob is null || blob.StorageKey != expected.Key)
+        if (blob is null || blob.StorageKey != expected.Key || blob.VerificationRevision != expected.VerificationRevision)
             return;
-        var references = db.InAccount<MediaAcquisition>(scope).Where(row =>
-            row.BlobId == blob.Id && row.Phase == MediaRecoveryPhase.Available && !row.Damaged).ToList();
-        UpdateSharedRepairState(db, scope, blob, references, missing, verified: false);
+        UpdateSharedRepairState(db, scope, blob, missing, verified: false);
     }
 
     public IReadOnlyList<RetiredOriginal> ReadRetiredOriginals(AccountArchive? scope, long after, int limit)

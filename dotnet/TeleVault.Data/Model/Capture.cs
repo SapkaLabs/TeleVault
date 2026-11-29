@@ -229,6 +229,7 @@ internal sealed class Blob : IAccountRow
     public byte[]? ContentSha256 { get; set; }
     public bool? Canonical { get; set; }
     public bool Retired { get; set; }
+    public long VerificationRevision { get; set; }
 }
 
 internal sealed class VerifiedChunk : IAccountRow

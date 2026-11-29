@@ -50,6 +50,7 @@ const conditionLabels: Record<NonNullable<Media["condition"]>, string> = {
   legacy_media_reason_unknown: "Original unavailable. The reason is unknown.",
   ambiguous_media_failure: "Telegram could not confirm the attachment",
   chat_access_unconfirmed: "Checking chat access",
+  staged_original_damaged: "The staged file failed verification",
 };
 
 export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts, playbackQueue, openRoundVideo, verify, desktop }: {

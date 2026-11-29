@@ -120,7 +120,14 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
         {
             cancellation.ThrowIfCancellationRequested();
             var canonical = Admit(() => archive.FindCanonicalOriginal(scope, content));
-            var survivor = canonical is not null && canonical.Key != source.Key ? canonical : null;
+            var alternate = canonical is not null && canonical.Key != source.Key ? canonical : null;
+            var survivor = alternate?.Manifest;
+            if (alternate is not null && survivor is null)
+            {
+                Reject(alternate, missing: false);
+                canonicalChanges++;
+                continue;
+            }
             SharedOriginals.VerifiedOriginalFile? verified = null;
             try
             {
@@ -130,7 +137,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
             catch (Exception error) when (error is FileNotFoundException or InvalidDataException or EndOfStreamException &&
                 OriginalOperations.VolumeAvailable(store))
             {
-                Reject(survivor!, missing: error is FileNotFoundException);
+                Reject(alternate!, missing: error is FileNotFoundException);
                 canonicalChanges++;
                 continue;
             }
@@ -143,7 +150,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
             {
                 if (verified is not null && !verified.Content.Matches(content))
                 {
-                    Reject(survivor!, missing: false);
+                    Reject(alternate!, missing: false);
                     canonicalChanges++;
                     continue;
                 }
@@ -167,7 +174,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
 
         T Admit<T>(Func<T> operation) => AccessAdmission.InAccount(principal, scope, operation, WorkspaceRole.Owner);
 
-        void Reject(MediaManifest expected, bool missing) => Admit(() =>
+        void Reject(CanonicalOriginal expected, bool missing) => Admit(() =>
         {
             cancellation.ThrowIfCancellationRequested();
             archive.RejectCanonicalOriginal(scope, content, expected, missing);

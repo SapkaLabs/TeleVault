@@ -97,10 +97,19 @@ internal sealed partial class ArchiveOperations
             MediaChunk? verification = null;
             if ((phase is MediaRecoveryPhase.VerifyStage or MediaRecoveryPhase.VerifyPublished) && acquisition.Checked < received)
             {
-                verification = db.InAccount<VerifiedChunk>(scope).SingleOrDefault(row =>
-                    row.BlobId == acquisition.BlobId && row.Offset == acquisition.Checked)?.ToChunk();
+                var chunk = db.InAccount<VerifiedChunk>(scope).SingleOrDefault(row =>
+                    row.BlobId == acquisition.BlobId && row.Offset == acquisition.Checked);
+                try { verification = chunk?.ToChunk(); }
+                catch (ArgumentException) { /* Invalid stored evidence requires an explicit transfer restart. */ }
                 if (verification is null || verification.Length > received - acquisition.Checked)
-                    throw new InvalidDataException("The original's verification range is missing or invalid.");
+                {
+                    acquisition.Reserved = 0;
+                    FinishClaim(job, attempt, AttemptOutcome.Damaged, ArchiveJobStatus.NeedsAttention,
+                        ArchiveJobCondition.StagedOriginalDamaged);
+                    Notify(db, scope, ArchiveResource.Archive, [job.PeerId]);
+                    Notify(db, scope, ArchiveResource.Work);
+                    return new(null, Parked: true);
+                }
             }
             return new(new ArchiveMediaTransfer(new MediaPublication(scope, media.Id, job.Id.Value, attempt.Id.Value, _owner.Value.ToString("N"),
                     authority.Generation, authority.PolicyRevision, authority.ControlRevision),
@@ -466,13 +475,13 @@ internal sealed partial class ArchiveOperations
         if (expected is not null)
         {
             var digest = expected.Digest.ToArray();
-            originals = originals.Where(row => row.Blob.StorageKey == expected.Key && row.Digest == digest && row.Received == expected.Length);
+            originals = originals.Where(row => row.Blob.StorageKey == expected.Key && row.Digest == digest &&
+                row.Received == expected.Length && row.Blob.VerificationRevision == expected.VerificationRevision);
         }
         var original = originals.Include(row => row.Blob).SingleOrDefault();
         if (original is null)
             return;
-        UpdateSharedRepairState(db, scope, original.Blob, SharedRepairReferences(db, scope, original.BlobId, damaged: false),
-            originalMissing, verified: false);
+        UpdateSharedRepairState(db, scope, original.Blob, originalMissing, verified: false);
     });
 
     public ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) =>
@@ -483,10 +492,14 @@ internal sealed partial class ArchiveOperations
         var originals = Available(db, scope, revision);
         var row = (from original in originals
                    join media in InAttachment(db, scope, attachment) on original.MediaId equals media.Id
-                   select new { original.Blob.StorageKey, original.Received, original.Digest, original.Preview, media.FileName })
+                   select new
+                   {
+                       original.Blob.StorageKey, original.Received, original.Digest, original.Preview, media.FileName,
+                       original.Blob.VerificationRevision,
+                   })
             .SingleOrDefault();
         return row is null ? null : new ReaderOriginal(row.StorageKey, row.Received,
-            ImmutableArray.Create(row.Digest), row.Preview, row.FileName);
+            ImmutableArray.Create(row.Digest), row.Preview, row.FileName, row.VerificationRevision);
     }
 
     private static IQueryable<MediaRevision> InAttachment(ArchiveDbContext db, AccountArchive scope, ReaderAnchor? attachment)
@@ -514,19 +527,15 @@ internal sealed partial class ArchiveOperations
         {
             byte[] digest = manifest.Digest.ToArray();
             var original = Available(db, scope, revision, includeDamaged: true).Include(row => row.Blob).SingleOrDefault(row =>
-                row.Blob.StorageKey == manifest.Key && row.Digest == digest && row.Received == manifest.Length);
+                row.Blob.StorageKey == manifest.Key && row.Digest == digest && row.Received == manifest.Length &&
+                row.Blob.VerificationRevision == manifest.VerificationRevision);
             if (original is null)
                 return false;
             var job = db.InAccount<ArchiveJob>(scope).SingleOrDefault(row => row.Id == original.JobId);
             if (job?.Status == ArchiveJobStatus.Running)
                 return false;
             if (verified is null)
-            {
-                var references = SharedRepairReferences(db, scope, original.BlobId, damaged: false);
-                if (original.Damaged)
-                    references.Add(original);
-                UpdateSharedRepairState(db, scope, original.Blob, references, originalMissing, verified: false);
-            }
+                UpdateSharedRepairState(db, scope, original.Blob, originalMissing, verified: false);
             else
             {
                 original.Preview ??= verified.Preview;
@@ -538,62 +547,83 @@ internal sealed partial class ArchiveOperations
                     if (FindCanonicalBlob(db, scope, content) is null)
                         IndexVerifiedOriginal(original.Blob, content);
                 }
-                var references = SharedRepairReferences(db, scope, original.BlobId, damaged: true);
-                if (!original.Damaged)
-                    references.Add(original);
-                UpdateSharedRepairState(db, scope, original.Blob, references, missing: false, verified: true);
+                UpdateSharedRepairState(db, scope, original.Blob, missing: false, verified: true);
             }
             return true;
         });
 
-    private static List<MediaAcquisition> SharedRepairReferences(ArchiveDbContext db, AccountArchive scope, BlobId blob, bool damaged) =>
-        db.InAccount<MediaAcquisition>(scope).Where(row => row.BlobId == blob && row.Phase == MediaRecoveryPhase.Available &&
-            row.Damaged == damaged).ToList();
-
-    private void UpdateSharedRepairState(ArchiveDbContext db, AccountArchive scope, Blob blob,
-        List<MediaAcquisition> references, bool missing, bool verified)
+    private void UpdateSharedRepairState(ArchiveDbContext db, AccountArchive scope, Blob blob, bool missing, bool verified)
     {
+        blob.VerificationRevision = checked(blob.VerificationRevision + 1);
         if (!verified)
             blob.Canonical = null;
-        if (references.Count == 0)
+        var originals = db.InAccount<MediaAcquisition>(scope).Where(row =>
+            row.BlobId == blob.Id && row.Phase == MediaRecoveryPhase.Available);
+        if (!originals.Any())
             return;
-        var revisionIds = references.Select(row => row.MediaId).ToArray();
-        var jobIds = references.Select(row => row.JobId).ToArray();
-        var peers = db.InAccount<MediaRevision>(scope).Where(row => revisionIds.Contains(row.Id))
-            .Select(row => new { row.Id, row.Observation.Message.PeerId }).ToDictionary(row => row.Id, row => row.PeerId);
-        var jobs = db.InAccount<ArchiveJob>(scope).Where(row => jobIds.Contains(row.Id)).ToDictionary(row => row.Id);
-        foreach (var reference in references)
+        var jobs = db.InAccount<ArchiveJob>(scope).Where(row =>
+            row.Kind == ArchiveJobKind.Media && row.Status != ArchiveJobStatus.Running &&
+            originals.Any(original => original.JobId == row.Id));
+        if (verified)
         {
-            var job = jobs.GetValueOrDefault(reference.JobId);
-            if (!verified)
-                RequireOriginalRepair(db, reference, peers[reference.MediaId], missing, job);
-            else
-            {
-                if (reference.Damaged)
-                    reference.AvailableAt = CaptureTime;
-                if (job?.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing)
-                {
-                    (job.Status, job.Condition, job.EligibleAt, job.AttemptId) = (ArchiveJobStatus.Complete, null, 0, null);
-                    job.LastSuccessAt = CaptureTime;
-                }
-            }
-            reference.Damaged = !verified;
+            long now = CaptureTime;
+            originals.Where(row => row.Damaged).ExecuteUpdate(row => row
+                .SetProperty(value => value.Damaged, false).SetProperty(value => value.AvailableAt, now));
+            jobs.Where(row => row.Condition == ArchiveJobCondition.IntegrityRepair || row.Condition == ArchiveJobCondition.OriginalMissing)
+                .ExecuteUpdate(row => row.SetProperty(value => value.Status, ArchiveJobStatus.Complete)
+                    .SetProperty(value => value.Condition, (ArchiveJobCondition?)null).SetProperty(value => value.EligibleAt, 0L)
+                    .SetProperty(value => value.AttemptId, (JobAttemptId?)null).SetProperty(value => value.LastSuccessAt, now));
         }
-        Notify(db, scope, ArchiveResource.Archive, peers.Values);
+        else
+        {
+            var condition = missing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair;
+            originals.Where(row => !row.Damaged).ExecuteUpdate(row => row.SetProperty(value => value.Damaged, true));
+            jobs.ExecuteUpdate(row => row.SetProperty(value => value.Status, ArchiveJobStatus.NeedsAttention)
+                .SetProperty(value => value.Condition, condition).SetProperty(value => value.EligibleAt, 0L)
+                .SetProperty(value => value.AttemptId, (JobAttemptId?)null));
+            RestorePrunedRepairJobs(db, scope, blob.Id, condition);
+        }
+        NotifySharedOriginalChange(db, scope, blob.Id);
         Notify(db, scope, ArchiveResource.Work);
     }
 
-    private static void RequireOriginalRepair(ArchiveDbContext db, MediaAcquisition original, PeerId peer, bool missing,
-        ArchiveJob? job)
+    private static void RestorePrunedRepairJobs(ArchiveDbContext db, AccountArchive scope, BlobId blob, ArchiveJobCondition condition)
     {
-        job ??= db.Add(new ArchiveJob
-        {
-            WorkspaceId = original.WorkspaceId, AccountId = original.AccountId, Id = original.JobId,
-            Kind = ArchiveJobKind.Media, Target = FormattableString.Invariant($"media:{original.MediaId.Value}"),
-            PeerId = peer, MediaId = original.MediaId, Progress = original.Received,
-        }).Entity;
-        (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
-            (ArchiveJobStatus.NeedsAttention, missing ? ArchiveJobCondition.OriginalMissing : ArchiveJobCondition.IntegrityRepair, 0, null);
+        db.Database.ExecuteSql($"""
+            INSERT INTO ArchiveJob (
+                WorkspaceId, AccountId, Id, Kind, Target, PeerId, MediaId, Status, Condition, Progress, Failures, EligibleAt, Episode
+            )
+            SELECT a.WorkspaceId, a.AccountId, a.JobId, {(int)ArchiveJobKind.Media}, 'media:' || a.MediaId,
+                   m.PeerId, a.MediaId, {(int)ArchiveJobStatus.NeedsAttention}, {(int)condition}, a.Received, 0, 0, 1
+            FROM MediaAcquisition a
+            JOIN MediaRevision r ON (r.WorkspaceId, r.AccountId, r.Id) = (a.WorkspaceId, a.AccountId, a.MediaId)
+            JOIN MessageObservationRow o ON (o.WorkspaceId, o.AccountId, o.Id) = (r.WorkspaceId, r.AccountId, r.ObservationId)
+            JOIN Message m ON (m.WorkspaceId, m.AccountId, m.Id) = (o.WorkspaceId, o.AccountId, o.MessageId)
+            WHERE (a.WorkspaceId, a.AccountId, a.BlobId) = ({scope.WorkspaceId}, {scope.AccountId}, {blob.Value})
+              AND a.Phase = {(int)MediaRecoveryPhase.Available}
+              AND NOT EXISTS (
+                  SELECT 1 FROM ArchiveJob j
+                  WHERE (j.WorkspaceId, j.AccountId, j.Id) = (a.WorkspaceId, a.AccountId, a.JobId)
+              )
+            """);
+    }
+
+    private static void NotifySharedOriginalChange(ArchiveDbContext db, AccountArchive scope, BlobId blob)
+    {
+        Notify(db, scope, ArchiveResource.Archive);
+        long notification = Stream(db, new(scope.WorkspaceId)).HighWater.Value;
+        // Insert precise chat grants in one statement before committing the enclosing archive write.
+        db.SaveChanges();
+        db.Database.ExecuteSql($"""
+            INSERT INTO BrowserNotificationChat (WorkspaceId, AccountId, NotificationId, PeerId)
+            SELECT DISTINCT a.WorkspaceId, a.AccountId, {notification}, m.PeerId
+            FROM MediaAcquisition a
+            JOIN MediaRevision r ON (r.WorkspaceId, r.AccountId, r.Id) = (a.WorkspaceId, a.AccountId, a.MediaId)
+            JOIN MessageObservationRow o ON (o.WorkspaceId, o.AccountId, o.Id) = (r.WorkspaceId, r.AccountId, r.ObservationId)
+            JOIN Message m ON (m.WorkspaceId, m.AccountId, m.Id) = (o.WorkspaceId, o.AccountId, o.MessageId)
+            WHERE (a.WorkspaceId, a.AccountId, a.BlobId) = ({scope.WorkspaceId}, {scope.AccountId}, {blob.Value})
+              AND a.Phase = {(int)MediaRecoveryPhase.Available}
+            """);
     }
 
     public MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset) =>

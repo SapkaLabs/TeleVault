@@ -68,7 +68,9 @@ internal sealed partial class ArchiveOperations
         VerifiedOriginalPublication proof, int limit) => _database.Write<OriginalConsolidationCommit>(db =>
     {
         var id = new BlobId(blob);
-        var source = db.InAccount<Blob>(scope).SingleOrDefault(row => row.Id == id && row.StorageKey == proof.Source.Key && !row.Retired);
+        var source = db.InAccount<Blob>(scope).SingleOrDefault(row =>
+            row.Id == id && row.StorageKey == proof.Source.Key &&
+            row.VerificationRevision == proof.Source.VerificationRevision && !row.Retired);
         if (source is null)
             return new(OriginalConsolidationState.SourceChanged, 0);
 
@@ -89,6 +91,7 @@ internal sealed partial class ArchiveOperations
         }
 
         if (proof.VerifiedSurvivor is not { } retained || retained.Key != survivor.StorageKey ||
+            retained.VerificationRevision != survivor.VerificationRevision ||
             retained.Length != proof.Source.Length)
             return new(OriginalConsolidationState.SurvivorChanged, 0);
         var survivorDigest = retained.Digest.ToArray();

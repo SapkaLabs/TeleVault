@@ -308,7 +308,8 @@ internal sealed partial class ArchiveOperations
         {
             ArchiveJobCondition.HistoricalBytes or ArchiveJobCondition.SourceSizeLimit =>
                 (AttemptOutcome.Unavailable, ArchiveJobStatus.SourceUnavailable, 0L),
-            ArchiveJobCondition.IntegrityRepair => (AttemptOutcome.Damaged, ArchiveJobStatus.NeedsAttention, 0L),
+            ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.StagedOriginalDamaged =>
+                (AttemptOutcome.Damaged, ArchiveJobStatus.NeedsAttention, 0L),
             { } => (AttemptOutcome.Waiting, ArchiveJobStatus.Waiting, retryAt?.ToUnixTimeSeconds() ?? now + ClaimSeconds),
             _ when attention => (AttemptOutcome.Failed, ArchiveJobStatus.NeedsAttention, 0L),
             _ => (AttemptOutcome.Failed, ArchiveJobStatus.RetryScheduled,
@@ -426,6 +427,8 @@ internal sealed partial class ArchiveOperations
             row.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing or
                 ArchiveJobCondition.SourceRevisionUnavailable ||
             row.Kind != ArchiveJobKind.Projection && !CanRun(row))
+            return RetryArchiveJob.Blocked;
+        if (row.Condition == ArchiveJobCondition.StagedOriginalDamaged && !RestartDamagedStagedOriginal(db, row))
             return RetryArchiveJob.Blocked;
         (row.Status, row.Failures, row.Condition, row.EligibleAt, row.AttemptId) = (ArchiveJobStatus.Ready, 0, null, 0, null);
         row.Episode++;

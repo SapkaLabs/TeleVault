@@ -24,6 +24,8 @@ internal sealed class OriginalContentIdentity
 internal sealed record VerifiedOriginalPublication(
     MediaManifest Source, OriginalContentIdentity Content, MediaManifest? VerifiedSurvivor);
 
+internal sealed record CanonicalOriginal(MediaObjectKey Key, long VerificationRevision, MediaManifest? Manifest);
+
 internal enum OriginalPublicationResult { Superseded, Attached, CanonicalChanged }
 
 internal sealed record RetiredOriginal(AccountArchive Scope, long Blob, MediaObjectKey Key);

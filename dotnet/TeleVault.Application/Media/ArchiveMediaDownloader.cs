@@ -61,7 +61,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
 
             if (transfer.Phase == MediaRecoveryPhase.Publish)
             {
-                store.MoveVerifiedStage(transfer.Prefix.Key, transfer.Prefix.Length);
+                CheckStagedStorage(() => store.MoveVerifiedStage(transfer.Prefix.Key, transfer.Prefix.Length));
                 if (AccessAdmission.InRuntime(principal, authority, () => archive.TryCommitMediaVerification(transfer)))
                     Record(DiagnosticLevel.Debug, DiagnosticEvent.OriginalProgress, DiagnosticOutcome.Complete);
                 return true;
@@ -73,11 +73,12 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
                     transfer.Checked + (transfer.VerificationChunk?.Length ?? 0) == transfer.Prefix.Length;
                 bool committed;
                 if (available)
-                    committed = await Task.Run(() => _sharedOriginals.Commit(principal, transfer, budget.Lifetime));
+                    committed = await Task.Run(() => CheckStagedStorage<bool>(
+                        () => _sharedOriginals.Commit(principal, transfer, budget.Lifetime)));
                 else
                 {
-                    store.VerifyTransferChunk(transfer.Prefix.Key, transfer.Prefix.Length, transfer.VerificationChunk,
-                        published: transfer.Phase == MediaRecoveryPhase.VerifyPublished);
+                    CheckStagedStorage(() => store.VerifyTransferChunk(transfer.Prefix.Key, transfer.Prefix.Length,
+                        transfer.VerificationChunk, published: transfer.Phase == MediaRecoveryPhase.VerifyPublished));
                     committed = AccessAdmission.InRuntime(principal, authority, () => archive.TryCommitMediaVerification(transfer));
                 }
                 if (committed)
@@ -97,7 +98,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             {
                 chunk = MediaChunk.FromBytes(transfer.Prefix.Length, bytes.Bytes);
                 Report(MediaAgentStage.Received, chunk.Length);
-                store.Stage(transfer.Prefix.Key, chunk, bytes.Bytes);
+                CheckStagedStorage(() => store.Stage(transfer.Prefix.Key, chunk, bytes.Bytes));
             }
             var preview = transfer.Prefix.Length == 0 ? OriginalPreviewTypes.FromPrefix(bytes.Bytes) : null;
             bool CommitReceived() => AccessAdmission.InRuntime(principal, authority,
@@ -200,7 +201,12 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.StoragePressure);
             Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.StoragePressure);
         }
-        catch (DirectoryNotFoundException)
+        catch (DamagedStagedOriginalException)
+        {
+            archive.DeferMediaTransfer(transfer, ArchiveJobCondition.StagedOriginalDamaged);
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.InvalidData);
+        }
+        catch (Exception error) when (error is DirectoryNotFoundException or DriveNotFoundException)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.StorageMissing);
             Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.Unavailable);
@@ -255,6 +261,25 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
                 RpcCode: delay?.RpcCode, RetryAfterSeconds: retryAfter, RpcReason: delay?.RpcReason, Phase: delay?.Phase));
         }
     }
+
+    private void CheckStagedStorage(Action check) => CheckStagedStorage(() =>
+    {
+        check();
+        return true;
+    });
+
+    private T CheckStagedStorage<T>(Func<T> check)
+    {
+        try { return check(); }
+        catch (Exception error) when (error is FileNotFoundException or EndOfStreamException or InvalidDataException)
+        {
+            if (!OriginalOperations.VolumeAvailable(store))
+                throw new DirectoryNotFoundException("The original volume is unavailable.", error);
+            throw new DamagedStagedOriginalException(error);
+        }
+    }
+
+    private sealed class DamagedStagedOriginalException(Exception cause) : IOException("The staged original failed verification.", cause);
 
     private async Task<bool> RefreshWaitingChatsAsync(Principal principal, LiveCaptureAuthority authority,
         ITelegramChatAccessSource access, TelegramRequestBudget budget)

@@ -164,4 +164,4 @@ internal abstract record ReaderPreferenceChange
 internal sealed class ReaderPreferenceConflictException() : InvalidOperationException("The reader setting revision changed.");
 
 internal sealed record ReaderOriginal(MediaObjectKey Key, long Length, ImmutableArray<byte> Digest,
-    OriginalPreviewType? Preview, string? FileName);
+    OriginalPreviewType? Preview, string? FileName, long VerificationRevision = 0);

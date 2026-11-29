@@ -525,6 +525,11 @@ partial class SharedStoredOriginals
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<long>("VerificationRevision")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(0L);
+
                 b.HasKey("WorkspaceId", "AccountId", "Id");
 
                 b.HasIndex("StorageKey")

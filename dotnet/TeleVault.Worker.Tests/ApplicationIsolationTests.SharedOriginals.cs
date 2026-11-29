@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Application;
 using TeleVault.Contracts;
@@ -96,6 +97,7 @@ public sealed partial class ApplicationIsolationTests
         File.Move(backup, path);
         Assert.AreEqual(OriginalCheckState.Verified,
             (await repair.CheckAsync(owner, authority.Scope, secondAnchor, secondRevision, CancellationToken.None)).State);
+        archive.MarkOriginalDamaged(authority.Scope, firstRevision, originalMissing: true, expected: a.Original);
         Assert.AreEqual(firstManifest.Key, archive.FindAvailableOriginal(authority.Scope, firstRevision)!.Key);
         Assert.IsNotEmpty(archive.ReadCompressedCopy(authority.Scope, firstAnchor, firstRevision, 1, CancellationToken.None));
 
@@ -114,6 +116,107 @@ public sealed partial class ApplicationIsolationTests
                 if (!await downloader.DownloadAsync(runtime, selected, source))
                     return;
             Assert.Fail("The synthetic transfer queue did not drain.");
+        }
+    }
+
+    [TestMethod]
+    public async Task CorruptStagingRequiresDeliberateRetryAndOnlyRetiresTheAbandonedObject()
+    {
+        using var fixture = new ArchiveFixture();
+        var archive = fixture.Metadata;
+        var store = fixture.CreateBinaryStore();
+        var scope = fixture.First.Scope;
+        byte[] bytes = "synthetic staged original"u8.ToArray();
+        var revision = fixture.CaptureUnfetchedAttachment(bytes.Length);
+        var downloader = new ArchiveMediaDownloader(archive, store);
+        var runtime = AccessAdmission.ResolveRuntime(fixture.First);
+        var source = new SharingOriginalSource(bytes, []);
+        Assert.IsTrue(await downloader.DownloadAsync(runtime, fixture.First, source));
+        string corrupt = Directory.EnumerateFiles(Path.Combine(fixture.Root, "media", "staging")).Single();
+        File.WriteAllBytes(corrupt, new byte[bytes.Length]);
+
+        Assert.IsTrue(await downloader.DownloadAsync(runtime, fixture.First, source));
+        var blocked = archive.ReadArchiveJobs(scope.WorkspaceId, scope.AccountId, 0).Single(job => job.Kind == ArchiveJobKind.Media);
+        Assert.AreEqual(ArchiveJobStatus.NeedsAttention, blocked.Status);
+        Assert.AreEqual(ArchiveJobCondition.StagedOriginalDamaged, blocked.Condition);
+        Assert.AreEqual((long)bytes.Length, blocked.Progress);
+        Assert.IsFalse(await downloader.DownloadAsync(runtime, fixture.First, source));
+        Assert.IsEmpty(archive.ReadRetiredOriginals(scope, 0, 10));
+
+        Assert.AreEqual(RetryArchiveJob.Accepted, archive.RetryJob(scope.WorkspaceId, blocked.Id));
+        var abandoned = archive.ReadRetiredOriginals(scope, 0, 10).Single();
+        Assert.AreEqual(Path.GetFileName(corrupt), abandoned.Key.Value);
+        Assert.AreEqual(0L, archive.ReadArchiveJobs(scope.WorkspaceId, scope.AccountId, 0).Single(job => job.Id == blocked.Id).Progress);
+        Assert.AreEqual((long)bytes.Length, new SharedOriginals(archive, store).Reclaim(scope, 0, 10, CancellationToken.None).ReclaimedBytes);
+        Assert.IsFalse(File.Exists(corrupt));
+
+        for (int phase = 0; phase < 4; phase++)
+            Assert.IsTrue(await downloader.DownloadAsync(runtime, fixture.First, source));
+        var retained = archive.FindAvailableOriginal(scope, revision);
+        Assert.IsNotNull(retained);
+        Assert.AreNotEqual(abandoned.Key, retained.Key);
+        using var copy = new MemoryStream();
+        await store.CopyPublishedRangeAsync(retained, 0, bytes.Length, copy, CancellationToken.None);
+        CollectionAssert.AreEqual(bytes, copy.ToArray());
+    }
+
+    [TestMethod]
+    public async Task CorruptCanonicalManifestDoesNotBlockPublicationOfIndependentlyVerifiedOriginal()
+    {
+        using var fixture = new ArchiveFixture();
+        var archive = fixture.Metadata;
+        var store = fixture.CreateBinaryStore();
+        var scope = fixture.First.Scope;
+        byte[] bytes = "synthetic original with corrupt canonical metadata"u8.ToArray();
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        CapturedMedia media = new(CapturedMediaKind.Document, 81, "application/octet-stream", null, bytes.Length, ProtectedLocator: [7]);
+        fixture.CommitFixtures([
+            new MessageObservation(peer, 18, new(0, 3), [18], new PresentMessage("First capture", [media])),
+        ]);
+        var first = Recording(18);
+        var downloader = new ArchiveMediaDownloader(archive, store);
+        var runtime = AccessAdmission.ResolveRuntime(fixture.First);
+        var source = new SharingOriginalSource(bytes, []);
+        await FinishDownload();
+        var original = archive.FindAvailableOriginal(scope, first)!;
+        fixture.MaintainRetention();
+
+        using (var connection = new SqliteConnection($"Data Source={Path.Combine(fixture.Root, "archive.sqlite3")};Pooling=False"))
+        {
+            connection.Open();
+            using var damage = connection.CreateCommand();
+            damage.CommandText = """
+                DELETE FROM VerifiedChunk
+                WHERE (WorkspaceId, AccountId, BlobId) IN
+                    (SELECT WorkspaceId, AccountId, Id FROM Blob WHERE StorageKey = $key)
+                """;
+            damage.Parameters.AddWithValue("$key", original.Key.Value);
+            Assert.AreEqual(1, damage.ExecuteNonQuery());
+        }
+
+        fixture.CommitFixtures([
+            new MessageObservation(peer, 19, new(0, 4), [19], new PresentMessage("Second capture", [media with { SourceId = 82 }])),
+        ], previousReceipt: 2);
+        var second = Recording(19);
+        // Source ID 82 deliberately delivers this fixture in several chunks.
+        for (int turn = 0; turn < 12 && archive.FindAvailableOriginal(scope, second) is null; turn++)
+            Assert.IsTrue(await downloader.DownloadAsync(runtime, fixture.First,
+                new SharingOriginalSource(bytes, [], splitSecondAt: 20)));
+        var survivor = archive.FindAvailableOriginal(scope, second);
+        Assert.IsNotNull(survivor);
+        Assert.AreNotEqual(original.Key, survivor.Key);
+        Assert.IsNull(archive.FindAvailableOriginal(scope, first));
+        Assert.IsTrue(archive.ReadArchiveJobs(scope.WorkspaceId, scope.AccountId, 0)
+            .Any(job => job.Condition == ArchiveJobCondition.IntegrityRepair));
+        Assert.IsEmpty(archive.ReadRetiredOriginals(scope, 0, 10));
+
+        MediaRevisionId Recording(long id) => new(archive.ReadReaderTimeline(scope, fixture.FirstChat,
+            new(ReaderTimelinePage.Latest)).Rows.Single(row => row.Anchor.Message == id).Media.Single().Id);
+
+        async Task FinishDownload()
+        {
+            for (int turn = 0; turn < 4; turn++)
+                Assert.IsTrue(await downloader.DownloadAsync(runtime, fixture.First, source));
         }
     }
 
@@ -187,6 +290,32 @@ public sealed partial class ApplicationIsolationTests
             }));
         }
 
+        var owner = PrincipalFixture.Local(scope.WorkspaceId);
+        var account = archive.ReadTelegramAccount(scope)!;
+        var disconnected = archive.TrySaveTelegramAuthorization(account, account.Authorization with
+        {
+            Registration = null, Phase = new TelegramAccountPhase.Disconnected(),
+        });
+        Assert.IsNotNull(disconnected);
+        using var exports = new PreparedChatExports(fixture.ExportWriter(), fixture.Root);
+        var erasure = new ArchiveErasure(archive, store, exports);
+        string sharedPath = Path.Combine(fixture.Root, "media", "originals", first.Key.Value);
+        using (store.OpenPublishedOriginal(first.Key, first.Length))
+        {
+            // The confirmed erasure removes both attachment references but defers unlinking the open file.
+            Assert.AreEqual(ArchiveErasureResult.CleanupPending,
+                erasure.Delete(owner, scope, disconnected.Authorization.Revision, disconnected.Name, CancellationToken.None));
+            Assert.IsTrue(File.Exists(sharedPath));
+            Assert.IsNull(archive.FindAvailableOriginal(scope, publishing[0].Claim.Revision));
+            Assert.IsNull(archive.FindAvailableOriginal(scope, publishing[1].Claim.Revision));
+            Assert.AreEqual(first.Key, archive.ReadArchiveErasureFiles(scope, 10).Single());
+        }
+        var pending = archive.ReadTelegramAccount(scope)!;
+        Assert.AreEqual(ArchiveErasureResult.Complete,
+            erasure.Delete(owner, scope, pending.Authorization.Revision, pending.Name, CancellationToken.None));
+        Assert.IsFalse(File.Exists(sharedPath));
+        Assert.IsEmpty(archive.ReadArchiveErasureFiles(scope, 10));
+
         MessageObservation Attachment(int message, long sourceId) => new(source, message, new(0, message - 15), [(byte)message],
             new PresentMessage("Synthetic original", [new(CapturedMediaKind.Document, sourceId, "application/octet-stream", null,
                 bytes.Length, ProtectedLocator: [7])]));
@@ -199,12 +328,12 @@ public sealed partial class ApplicationIsolationTests
         }
     }
 
-    private sealed class SharingOriginalSource(byte[] bytes, byte[] different) : ITelegramOriginalSource
+    private sealed class SharingOriginalSource(byte[] bytes, byte[] different, int splitSecondAt = 1024) : ITelegramOriginalSource
     {
         public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
         {
             var content = request.SourceId == 83 ? different : bytes;
-            int end = request.SourceId == 82 && offset == 0 ? 1024 : content.Length;
+            int end = request.SourceId == 82 && offset == 0 ? Math.Min(splitSecondAt, content.Length) : content.Length;
             return Task.FromResult(new TelegramOriginalChunk(content[(int)offset..end], end == content.Length, [7]));
         }
     }
