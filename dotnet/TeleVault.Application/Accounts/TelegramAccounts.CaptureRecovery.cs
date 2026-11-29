@@ -71,6 +71,14 @@ internal sealed partial class TelegramAccounts
             return true;
         }
 
+        if (recovery is PendingRevocation)
+        {
+            if (account.Authorization.Phase is Revoking { Problem.Kind: TelegramLoginProblem.Wait } &&
+                Max(runtime.TelegramRetryAt, RetryAt(account.Authorization.Phase)) <= now)
+                StartRevocation(runtime, account);
+            return true;
+        }
+
         if (recovery is VerifyCaptureClient verification && CanVerifyCapture(account, verification) &&
             Max(runtime.TelegramRetryAt, runtime.LiveRetryAt) <= now)
             Schedule(runtime, () => RecoverCaptureAsync(account.Scope, runtime, verification));
@@ -81,8 +89,7 @@ internal sealed partial class TelegramAccounts
         account.Authorization is { TelegramUser: not null, Registration: not null } authorization &&
         authorization.Generation == recovery.Generation && (recovery.FromStartup
             ? authorization.Phase is Connected or Interrupted { Problem.Kind: TelegramLoginProblem.ServiceUnavailable or TelegramLoginProblem.Wait }
-            : authorization.Phase is Connected { Paused: false } && (archive.ReadTelegramLivePlan(account.Scope) is { HasSelection: true } ||
-                archive.ReadActiveOwnMessageCleanup(account.Scope) is not null));
+            : authorization.Phase is Connected { Paused: false });
 
     private async Task<bool> RecoverCaptureAsync(AccountArchive scope, AccountRuntime runtime, VerifyCaptureClient recovery)
     {
@@ -235,6 +242,7 @@ internal sealed partial class TelegramAccounts
 
     private void PersistTelegramWait(TelegramAccountSnapshot account, DateTimeOffset deadline)
     {
+        deadline = RoundUpDeadline(deadline);
         var auth = account.Authorization;
         if (auth.Phase is Connected connected && (connected.CaptureRetryAt is null || connected.CaptureRetryAt < deadline))
             Save(account, auth with { Phase = connected with { CaptureRetryAt = deadline } });
@@ -353,6 +361,7 @@ internal sealed partial class TelegramAccounts
     private abstract record CaptureRecovery(long Generation);
     private sealed record VerifyCaptureClient(long Generation, bool FromStartup, int Failures = 0) : CaptureRecovery(Generation);
     private sealed record RetireRevokedClient(long Generation) : CaptureRecovery(Generation);
+    private sealed record PendingRevocation(long Generation, bool ReplaceClient) : CaptureRecovery(Generation);
     private sealed record CaptureFailureSeries(Guid Operation, DiagnosticPhase Phase, DiagnosticOutcome Outcome,
         DateTimeOffset First, DateTimeOffset Last, long Count, long? ReportedCount, DateTimeOffset? LastReport = null);
 }

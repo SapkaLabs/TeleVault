@@ -138,12 +138,14 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
                     return Task.FromResult(Save(current, current.Authorization with { Phase = new Disconnected() }));
                 case (TelegramAccountControl.Disconnect, Connected or Checking or Interrupted):
                     return StartRevocation(runtime, current);
-                case (TelegramAccountControl.RetryRevocation, Revoking { Problem: not null }) when RetryAt(phase) <= DateTimeOffset.UtcNow:
+                case (TelegramAccountControl.RetryRevocation, Revoking { Problem: not null })
+                    when RetryAt(phase) <= CaptureNow && runtime.TelegramRetryAt <= CaptureNow:
                     RequireIdle(runtime);
                     return StartRevocation(runtime, current);
                 case (TelegramAccountControl.RetryVerification, Interrupted { Problem.Kind:
                     TelegramLoginProblem.OutcomeUnknown or TelegramLoginProblem.ServiceUnavailable or TelegramLoginProblem.Wait })
-                    when RetryAt(phase) <= CaptureNow && runtime.TelegramRetryAt <= CaptureNow:
+                    when runtime.Recovery is null && RetryAt(phase) <= CaptureNow &&
+                        Max(runtime.TelegramRetryAt, runtime.LiveRetryAt) <= CaptureNow:
                     RequireIdle(runtime);
                     return StartVerification(runtime, current);
                 default:
@@ -256,7 +258,7 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
                         when record.TelegramUser.HasValue && record.Registration.HasValue:
                         QueueStartupVerification(account, Runtime(account.Scope));
                         break;
-                    case Revoking { Problem: null }:
+                    case Revoking { Problem: null or { Kind: TelegramLoginProblem.Wait } }:
                         StartRevocation(Runtime(account.Scope), account);
                         break;
                     case Requesting:
@@ -792,25 +794,51 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
 
     private Task<TelegramAccountSnapshot> StartRevocation(AccountRuntime runtime, TelegramAccountSnapshot current)
     {
-        var problem = current.Authorization.Phase is Revoking { Problem.Kind: TelegramLoginProblem.IdentityMismatch } mismatch
-            ? mismatch.Problem : null;
-        var started = Save(current, current.Authorization with { Attempt = null, Phase = new Revoking(problem) });
+        var auth = current.Authorization;
+        var retryAt = Max(runtime.TelegramRetryAt, RetryAt(auth.Phase));
+        bool identityMismatch = IsMismatchRevocation(auth.Phase);
+        bool replaceClient = runtime.Recovery is VerifyCaptureClient or PendingRevocation { ReplaceClient: true };
+        if (retryAt > CaptureNow)
+            return Task.FromResult(DeferRevocation(runtime, current, retryAt, identityMismatch, replaceClient));
+
+        var phase = new Revoking(identityMismatch ? new(TelegramLoginProblem.IdentityMismatch) : null);
+        var started = Save(current, auth with { Attempt = null, Phase = phase });
+        runtime.Recovery = null;
+        runtime.CancelCapture();
         var predecessor = runtime.Pending;
         var bulk = runtime.Bulk;
         return Schedule(runtime, async () =>
         {
             await Task.WhenAll(DrainCommandAsync(predecessor), DrainCommandAsync(bulk));
+            if (replaceClient)
+                await RetireCaptureClientAsync(runtime);
 
             TelegramAccountSnapshot pending;
             lock (_state)
             {
                 pending = Read(started.Scope);
-                if (runtime.StopDrainExpired)
+                if (_stopping)
                     return pending;
             }
             return await RevokeAsync(runtime, pending);
         });
     }
+
+    private TelegramAccountSnapshot DeferRevocation(AccountRuntime runtime, TelegramAccountSnapshot current, DateTimeOffset retryAt,
+        bool identityMismatch, bool replaceClient)
+    {
+        retryAt = RoundUpDeadline(retryAt);
+        var phase = new Revoking(new(TelegramLoginProblem.Wait, retryAt), identityMismatch);
+        var auth = current.Authorization;
+        var waiting = auth.Phase == phase ? current : Save(current, auth with { Attempt = null, Phase = phase });
+        runtime.TelegramRetryAt = retryAt;
+        runtime.Recovery = new PendingRevocation(auth.Generation, replaceClient);
+        runtime.CancelCapture();
+        return waiting;
+    }
+
+    private static bool IsMismatchRevocation(TelegramAccountPhase phase) =>
+        phase is Revoking { IdentityMismatch: true } or Revoking { Problem.Kind: TelegramLoginProblem.IdentityMismatch };
 
     private static async Task DrainCommandAsync(Task? pending)
     {
@@ -857,6 +885,8 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
                 }
             }
 
+            if (reply is TelegramLoginReply.Failed { Problem: TelegramLoginProblem.Wait, RetryAt: { } retryAt } wait)
+                reply = wait with { RetryAt = RoundUpDeadline(retryAt) };
             var completed = Finish(runtime, started, request, previous, reply);
             if (request == Request.Verify)
             {
@@ -917,6 +947,16 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
 
     private async Task<TelegramAccountSnapshot> RevokeAsync(AccountRuntime runtime, TelegramAccountSnapshot pending)
     {
+        lock (_state)
+        {
+            pending = Read(pending.Scope);
+            if (_stopping || pending.Authorization.Phase is not Revoking)
+                return pending;
+            var deadline = Max(runtime.TelegramRetryAt, RetryAt(pending.Authorization.Phase));
+            if (deadline > CaptureNow)
+                return DeferRevocation(runtime, pending, deadline, IsMismatchRevocation(pending.Authorization.Phase),
+                    replaceClient: runtime.Recovery is PendingRevocation { ReplaceClient: true });
+        }
         var record = pending.Authorization;
         var client = MountClient(runtime, pending);
         var reply = client is null ? new TelegramLoginReply.Failed(TelegramLoginProblem.RevocationUnconfirmed)
@@ -928,15 +968,21 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
                 return Read(pending.Scope);
             if (reply is TelegramLoginReply.Revoked)
             {
-                TelegramAccountPhase phase = record.Phase is Revoking { Problem.Kind: TelegramLoginProblem.IdentityMismatch }
+                TelegramAccountPhase phase = IsMismatchRevocation(record.Phase)
                     ? new Interrupted(new(TelegramLoginProblem.FreshLoginRequired)) : new Disconnected();
                 completed = Save(pending, record with { Registration = null, UnconfirmedLogin = false, Phase = phase });
             }
+            else if (reply is TelegramLoginReply.Failed { Problem: TelegramLoginProblem.Wait, RetryAt: { } retryAt })
+            {
+                completed = DeferRevocation(runtime, pending, Max(runtime.TelegramRetryAt, retryAt), IsMismatchRevocation(record.Phase),
+                    replaceClient: false);
+            }
             else
             {
-                var problem = reply is TelegramLoginReply.Failed { Problem: TelegramLoginProblem.Wait } wait
-                    ? new TelegramAccountProblem(wait.Problem, wait.RetryAt) : new(TelegramLoginProblem.RevocationUnconfirmed);
-                completed = Save(pending, record with { Phase = new Revoking(problem) });
+                completed = Save(pending, record with
+                {
+                    Phase = new Revoking(new(TelegramLoginProblem.RevocationUnconfirmed), IsMismatchRevocation(record.Phase)),
+                });
             }
         }
 
@@ -984,11 +1030,18 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         _ => new Interrupted(new(TelegramLoginProblem.OutcomeUnknown)),
     };
 
-    private static DateTimeOffset RetryAt(TelegramAccountPhase phase) => (phase switch
+    private static DateTimeOffset RetryAt(TelegramAccountPhase phase) => phase is Connected { CaptureRetryAt: { } captureRetryAt }
+        ? captureRetryAt : (phase switch
     {
         Code code => code.Problem, Password password => password.Problem,
         Interrupted interrupted => interrupted.Problem, Revoking revoking => revoking.Problem, _ => null,
     })?.RetryAt ?? DateTimeOffset.MinValue;
+
+    private static DateTimeOffset RoundUpDeadline(DateTimeOffset value)
+    {
+        var seconds = DateTimeOffset.FromUnixTimeSeconds(value.ToUnixTimeSeconds());
+        return seconds < value ? seconds.AddSeconds(1) : seconds;
+    }
 
     private TelegramAccountSnapshot Read(AccountArchive scope) =>
         archive.ReadTelegramAccount(scope)
@@ -1073,6 +1126,7 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
                 }
                 finally
                 {
+                    // Complete any atomic protected-session write before another client can use this session.
                     client.FenceSession();
                     lifetime?.Dispose();
                 }
