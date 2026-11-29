@@ -68,6 +68,7 @@ public sealed partial class ApplicationIsolationTests
         Assert.AreEqual(1L, dryRun.ActiveExclusions);
         Assert.AreEqual(0L, dryRun.ReclaimedBytes);
         Assert.AreEqual(duplicate.Manifest.Key, archive.FindAvailableOriginal(scope, duplicate.Revision)!.Key);
+        Assert.AreEqual(0L, Audited("original-consolidation-completed"));
 
         Execute("""
             CREATE TRIGGER synthetic_before_repoint BEFORE UPDATE OF BlobId ON MediaAcquisition
@@ -76,6 +77,7 @@ public sealed partial class ApplicationIsolationTests
         Assert.ThrowsExactly<SqliteException>(() => operation.Run(owner, scope, true, CancellationToken.None));
         Assert.AreEqual(duplicate.Manifest.Key, archive.FindAvailableOriginal(scope, duplicate.Revision)!.Key);
         Assert.IsTrue(File.Exists(PathFor(duplicate.Manifest)));
+        Assert.AreEqual(1L, Audited("original-consolidation-interrupted"));
         Execute("DROP TRIGGER synthetic_before_repoint");
 
         var reference = originalReader.Locate(owner, scope, duplicate.Revision, new(fixture.FirstChat, 19))!;
@@ -102,6 +104,7 @@ public sealed partial class ApplicationIsolationTests
             Assert.AreEqual(1L, report.RepointedAttachments);
             Assert.AreEqual(0L, report.ReclaimedBytes);
             Assert.AreEqual(1L, report.DeferredCleanup);
+            Assert.AreEqual(1L, Audited("original-consolidation-cleanup-deferred"));
             Assert.AreEqual(good.Manifest.Key, archive.FindAvailableOriginal(scope, duplicate.Revision)!.Key);
             Assert.IsTrue(File.Exists(PathFor(duplicate.Manifest)));
             Array.Clear(buffer);
@@ -254,6 +257,23 @@ public sealed partial class ApplicationIsolationTests
             using var command = connection.CreateCommand();
             command.CommandText = sql;
             command.ExecuteNonQuery();
+        }
+
+        long Audited(string outcome)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT count(*) FROM SecurityAuditEvent started
+                JOIN SecurityAuditEvent finished ON (finished.WorkspaceId, finished.AccountId, finished.ActorId, finished.Revision) =
+                    (started.WorkspaceId, started.AccountId, started.ActorId, started.Revision)
+                WHERE started.WorkspaceId = $workspace AND started.AccountId = $account AND started.ActorId = $owner
+                    AND started.Action = 'original-consolidation-started' AND finished.Action = $outcome;
+                """;
+            command.Parameters.AddWithValue("$workspace", scope.WorkspaceId);
+            command.Parameters.AddWithValue("$account", scope.AccountId);
+            command.Parameters.AddWithValue("$owner", owner.ApplicationUser);
+            command.Parameters.AddWithValue("$outcome", outcome);
+            return (long)command.ExecuteScalar()!;
         }
     }
 }

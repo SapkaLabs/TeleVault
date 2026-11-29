@@ -21,14 +21,18 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
     private OriginalConsolidationReport Scan(Principal principal, AccountArchive scope, bool apply, CancellationToken cancellation)
     {
         T Admit<T>(Func<T> operation) => AccessAdmission.InAccount(principal, scope, operation, WorkspaceRole.Owner);
-        var exclusions = Admit(() => archive.CountOriginalConsolidationExclusions(scope));
         using var grant = principal.OpenStream();
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellation, grant.Revoked);
         var token = stopped.Token;
         if (apply && !processing.TryBeginOriginalMaintenance())
             throw new OriginalConsolidationBusyException();
+        OriginalConsolidationAudit? audit = null;
+        var outcome = OriginalConsolidationOutcome.Interrupted;
         try
         {
+            if (apply)
+                audit = Admit(() => archive.BeginOriginalConsolidation(scope, principal.ApplicationUser));
+            var exclusions = Read(() => archive.CountOriginalConsolidationExclusions(scope, token));
             using var identities = archive.OpenOriginalDigestTally();
             long groups = 0, paths = 0, candidateBytes = 0, verified = 0, damaged = exclusions.UnverifiedOrDamaged;
             long verifiedDuplicates = 0, verifiedDuplicateBytes = 0;
@@ -37,7 +41,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                var page = Admit(() => archive.ReadOriginalDuplicateGroups(scope, cursor, PageSize));
+                var page = Read(() => archive.ReadOriginalDuplicateGroups(scope, cursor, PageSize, token));
                 if (page.Count == 0)
                     break;
                 foreach (var group in page)
@@ -50,12 +54,12 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
                     while (true)
                     {
                         token.ThrowIfCancellationRequested();
-                        var objects = Admit(() => archive.ReadOriginalDuplicatePaths(scope, group, after, PageSize));
+                        var objects = Read(() => archive.ReadOriginalDuplicatePaths(scope, group, after, PageSize, token));
                         if (objects.Count == 0)
                             break;
                         foreach (long id in objects)
                         {
-                            var candidate = Admit(() => archive.ReadConsolidationCandidate(scope, id, group));
+                            var candidate = Read(() => archive.ReadConsolidationCandidate(scope, id, group, token));
                             if (candidate is not { Manifest: { } source })
                             {
                                 if (candidate is not null)
@@ -111,8 +115,9 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
                     after = page.After;
                 }
             }
-            return new(groups, paths, candidateBytes, verified, verifiedDuplicates, verifiedDuplicateBytes, damaged,
-                exclusions.Active, skipped, repointed, deferred, reclaimed, reclaimedBytes);
+            outcome = deferred > 0 ? OriginalConsolidationOutcome.CleanupDeferred : OriginalConsolidationOutcome.Completed;
+            return Admit(() => new OriginalConsolidationReport(groups, paths, candidateBytes, verified, verifiedDuplicates,
+                verifiedDuplicateBytes, damaged, exclusions.Active, skipped, repointed, deferred, reclaimed, reclaimedBytes));
         }
         catch (OperationCanceledException) when (grant.Revoked.IsCancellationRequested && !cancellation.IsCancellationRequested)
         {
@@ -120,8 +125,23 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
         }
         finally
         {
-            if (apply)
-                processing.EndOriginalMaintenance();
+            try
+            {
+                if (audit is not null)
+                    archive.FinishOriginalConsolidation(audit, outcome);
+            }
+            finally
+            {
+                if (apply)
+                    processing.EndOriginalMaintenance();
+            }
+        }
+
+        T Read<T>(Func<T> read)
+        {
+            Admit(() => true);
+            token.ThrowIfCancellationRequested();
+            return read();
         }
     }
 

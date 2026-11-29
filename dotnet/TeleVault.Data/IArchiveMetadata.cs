@@ -103,11 +103,16 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     void WriteStatisticsPreference(long workspace, long user, ReaderStatisticsPreferenceChange value);
     long ReadVerifiedMediaBytes(long workspace);
     IOriginalDigestTally OpenOriginalDigestTally();
-    OriginalConsolidationExclusions CountOriginalConsolidationExclusions(AccountArchive scope);
-    IReadOnlyList<OriginalDuplicateGroup> ReadOriginalDuplicateGroups(AccountArchive scope, OriginalDuplicateGroup? after, int limit);
-    IReadOnlyList<long> ReadOriginalDuplicatePaths(AccountArchive scope, OriginalDuplicateGroup group, long after, int limit);
-    OriginalConsolidationCandidate? ReadConsolidationCandidate(AccountArchive scope, long blob, OriginalDuplicateGroup group);
+    OriginalConsolidationExclusions CountOriginalConsolidationExclusions(AccountArchive scope, CancellationToken cancellation = default);
+    IReadOnlyList<OriginalDuplicateGroup> ReadOriginalDuplicateGroups(AccountArchive scope, OriginalDuplicateGroup? after, int limit,
+        CancellationToken cancellation = default);
+    IReadOnlyList<long> ReadOriginalDuplicatePaths(AccountArchive scope, OriginalDuplicateGroup group, long after, int limit,
+        CancellationToken cancellation = default);
+    OriginalConsolidationCandidate? ReadConsolidationCandidate(AccountArchive scope, long blob, OriginalDuplicateGroup group,
+        CancellationToken cancellation = default);
     OriginalConsolidationCommit ConsolidateVerifiedOriginal(AccountArchive scope, long blob, VerifiedOriginalPublication proof, int limit);
+    OriginalConsolidationAudit BeginOriginalConsolidation(AccountArchive scope, long actor);
+    void FinishOriginalConsolidation(OriginalConsolidationAudit audit, OriginalConsolidationOutcome outcome);
     ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null);
     byte[]? ReadReaderThumbnail(AccountArchive scope, MediaRevisionId revision, long applicationUser);
     MediaManifest? FindOriginalForRepair(AccountArchive scope, ReaderAnchor attachment, MediaRevisionId revision);

@@ -7,6 +7,10 @@ internal sealed partial class SqliteArchiveDatabase
 {
     public IOriginalDigestTally OpenOriginalDigestTally()
     {
+        const long maximumBytes = 256L * 1024 * 1024;
+        var volume = new DriveInfo(Path.GetPathRoot(Path.GetTempPath())!);
+        if (volume.AvailableFreeSpace < ArchiveStorageFacts.VolumeReserve + maximumBytes)
+            throw new IOException("The temporary volume has insufficient space for the original inventory.");
         // SQLite allocates a private temporary database for an empty filename.
         var connection = new SqliteConnection("Data Source=;Pooling=False");
         try
@@ -17,6 +21,8 @@ internal sealed partial class SqliteArchiveDatabase
                 PRAGMA journal_mode = OFF;
                 PRAGMA synchronous = OFF;
                 PRAGMA cache_size = -256;
+                PRAGMA page_size = 4096;
+                PRAGMA max_page_count = 65536;
                 CREATE TABLE DigestTally (Identity BLOB NOT NULL PRIMARY KEY) WITHOUT ROWID;
                 """;
             initialize.ExecuteNonQuery();

@@ -7,8 +7,8 @@ internal sealed partial class ArchiveOperations
 {
     public IOriginalDigestTally OpenOriginalDigestTally() => _database.OpenOriginalDigestTally();
 
-    public OriginalConsolidationExclusions CountOriginalConsolidationExclusions(AccountArchive scope) =>
-        _database.Read<OriginalConsolidationExclusions>(db =>
+    public OriginalConsolidationExclusions CountOriginalConsolidationExclusions(AccountArchive scope, CancellationToken cancellation = default) =>
+        _database.ReadViewer<OriginalConsolidationExclusions>(db =>
         {
             var blobs = db.InAccount<Blob>(scope).Where(blob => !blob.Retired);
             var originals = db.InAccount<MediaAcquisition>(scope);
@@ -17,43 +17,24 @@ internal sealed partial class ArchiveOperations
             return new(blobs.LongCount(blob => originals.Any(row => row.BlobId == blob.Id &&
                     (row.Phase != MediaRecoveryPhase.Available || row.Damaged))),
                 blobs.LongCount(blob => originals.Any(row => row.BlobId == blob.Id && jobs.Any(job => job.Id == row.JobId))));
-        });
+        }, cancellation);
 
     public IReadOnlyList<OriginalDuplicateGroup> ReadOriginalDuplicateGroups(AccountArchive scope,
-        OriginalDuplicateGroup? after, int limit) => _database.Read(db =>
-        // Available = 5, Complete = 7, Cancelled = 8. The literal availability predicate matches the SQLite partial index.
-        db.Database.SqlQuery<OriginalDuplicateGroup>($"""
-            SELECT acquisition.Received AS Length, COUNT(DISTINCT acquisition.BlobId) AS Paths
-            FROM MediaAcquisition AS acquisition
-            JOIN Blob AS blob ON (blob.WorkspaceId, blob.AccountId, blob.Id) =
-                (acquisition.WorkspaceId, acquisition.AccountId, acquisition.BlobId)
-            WHERE acquisition.WorkspaceId = {scope.WorkspaceId} AND acquisition.AccountId = {scope.AccountId}
-                AND acquisition.Phase = 5 AND acquisition.Damaged = 0 AND blob.Retired = 0
-                AND acquisition.Received > {after?.Length ?? -1}
-                AND NOT EXISTS (
-                    SELECT 1 FROM MediaAcquisition AS reference
-                    LEFT JOIN ArchiveJob AS job ON (job.WorkspaceId, job.AccountId, job.Id) =
-                        (reference.WorkspaceId, reference.AccountId, reference.JobId)
-                    WHERE (reference.WorkspaceId, reference.AccountId, reference.BlobId) =
-                        (acquisition.WorkspaceId, acquisition.AccountId, acquisition.BlobId)
-                        AND (reference.Phase <> 5 OR reference.Damaged <> 0 OR job.Status NOT IN (7, 8))
-                )
-            GROUP BY acquisition.Received
-            HAVING COUNT(DISTINCT acquisition.BlobId) > 1
-            ORDER BY acquisition.Received LIMIT {limit}
-            """).ToArray());
+        OriginalDuplicateGroup? after, int limit, CancellationToken cancellation = default) =>
+        _database.ReadViewer(db => _database.ReadOriginalDuplicateGroups(db, scope, after, limit), cancellation);
 
     public IReadOnlyList<long> ReadOriginalDuplicatePaths(AccountArchive scope, OriginalDuplicateGroup group,
-        long after, int limit) => _database.Read(db =>
+        long after, int limit, CancellationToken cancellation = default) => _database.ReadViewer(db =>
     {
         var cursor = new BlobId(after);
         return ConsolidationSources(db, scope).Where(row => row.Phase == MediaRecoveryPhase.Available && !row.Damaged &&
                 row.Received == group.Length && row.BlobId > cursor)
             .Select(row => row.BlobId).Distinct().OrderBy(id => id).Take(limit).AsEnumerable().Select(id => id.Value).ToArray();
-    });
+    }, cancellation);
 
-    public OriginalConsolidationCandidate? ReadConsolidationCandidate(AccountArchive scope, long blob, OriginalDuplicateGroup group) =>
-        _database.Read<OriginalConsolidationCandidate?>(db =>
+    public OriginalConsolidationCandidate? ReadConsolidationCandidate(AccountArchive scope, long blob, OriginalDuplicateGroup group,
+        CancellationToken cancellation = default) =>
+        _database.ReadViewer<OriginalConsolidationCandidate?>(db =>
         {
             var id = new BlobId(blob);
             var original = ConsolidationSources(db, scope).Where(row => row.BlobId == id &&
@@ -65,7 +46,28 @@ internal sealed partial class ArchiveOperations
             try { return new(blob, ReadManifest(db, original)); }
             catch (InvalidDataException) { return new(blob, null); }
             catch (ArgumentException) { return new(blob, null); }
+        }, cancellation);
+
+    public OriginalConsolidationAudit BeginOriginalConsolidation(AccountArchive scope, long actor) =>
+        _database.Write(db =>
+        {
+            var target = Account(db, scope) ?? throw MissingTarget();
+            long revision = db.AllocateId();
+            Audit(db, target.WorkspaceId, target.AccountId, new(actor), "original-consolidation-started", revision);
+            return new OriginalConsolidationAudit(scope, actor, revision);
         });
+
+    public void FinishOriginalConsolidation(OriginalConsolidationAudit audit, OriginalConsolidationOutcome outcome) => Write(db =>
+    {
+        var action = outcome switch
+        {
+            OriginalConsolidationOutcome.Completed => "original-consolidation-completed",
+            OriginalConsolidationOutcome.CleanupDeferred => "original-consolidation-cleanup-deferred",
+            _ => "original-consolidation-interrupted",
+        };
+        Audit(db, new(audit.Scope.WorkspaceId), new TelegramAccountId(audit.Scope.AccountId), new ApplicationUserId(audit.Actor),
+            action, audit.Revision);
+    });
 
     public OriginalConsolidationCommit ConsolidateVerifiedOriginal(AccountArchive scope, long blob,
         VerifiedOriginalPublication proof, int limit) => _database.Write<OriginalConsolidationCommit>(db =>

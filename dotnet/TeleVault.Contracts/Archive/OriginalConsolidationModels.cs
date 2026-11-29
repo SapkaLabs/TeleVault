@@ -9,6 +9,8 @@ internal sealed record OriginalConsolidationExclusions(long UnverifiedOrDamaged,
 internal enum OriginalConsolidationState { Indexed, Repointed, SourceChanged, SurvivorChanged }
 
 internal readonly record struct OriginalConsolidationCommit(OriginalConsolidationState State, int Attachments);
+internal sealed record OriginalConsolidationAudit(AccountArchive Scope, long Actor, long Revision);
+internal enum OriginalConsolidationOutcome { Completed, CleanupDeferred, Interrupted }
 
 internal interface IOriginalDigestTally : IDisposable
 {
