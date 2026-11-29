@@ -17,7 +17,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
     private readonly ConcurrentDictionary<AccountArchive, AccessWakeScan> _accessScans = new();
 
     internal async Task<bool> DownloadAsync(Principal principal, LiveCaptureAuthority authority, ITelegramOriginalSource source,
-        TelegramRequestBudget budget = default)
+        TelegramRequestBudget budget = default, Action<TelegramCaptureUnavailableException>? observeLateAccountWait = null)
     {
         AccessAdmission.InRuntime(principal, authority, () => true);
         var access = source as ITelegramChatAccessSource;
@@ -27,11 +27,11 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         MediaChatTarget? checkedChat = null;
         if (access is not null)
         {
-            woken = await RefreshWaitingChatsAsync(principal, authority, access, probeBudget);
+            woken = await RefreshWaitingChatsAsync(principal, authority, access, probeBudget, observeLateAccountWait);
             checkedChat = AccessAdmission.InRuntime(principal, authority, () => archive.ReadMediaClaimChat(authority));
             if (checkedChat is not null)
             {
-                try { await probeBudget.ReadAsync(() => access.RefreshChatReadAccessAsync(checkedChat.Peer, checkedChat.ProtectedPeers)); }
+                try { await RefreshAccessAsync(access, checkedChat, probeBudget, observeLateAccountWait); }
                 catch (TelegramCaptureRequestTimeoutException) { probeTimedOut = true; }
             }
         }
@@ -332,7 +332,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
     private sealed class DamagedStagedOriginalException(Exception cause) : IOException("The staged original failed verification.", cause);
 
     private async Task<bool> RefreshWaitingChatsAsync(Principal principal, LiveCaptureAuthority authority,
-        ITelegramChatAccessSource access, TelegramRequestBudget budget)
+        ITelegramChatAccessSource access, TelegramRequestBudget budget, Action<TelegramCaptureUnavailableException>? observeLateAccountWait)
     {
         var scan = _accessScans.GetOrAdd(authority.Scope, _ => new());
         if (!scan.Turn.Wait(0))
@@ -350,7 +350,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
                 scan.After = target.Chat;
                 try
                 {
-                    if (await budget.ReadAsync(() => access.RefreshChatReadAccessAsync(target.Peer, target.ProtectedPeers)) == TelegramChatReadAccess.Readable)
+                    if (await RefreshAccessAsync(access, target, budget, observeLateAccountWait) == TelegramChatReadAccess.Readable)
                         woken |= access.UseKnownChatReadAccess(target.Peer, evidence =>
                             AccessAdmission.InRuntime(principal, authority, () => archive.WakeMediaChat(authority, target, evidence)));
                 }
@@ -364,6 +364,32 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             return woken;
         }
         finally { scan.Turn.Release(); }
+    }
+
+    private static async Task<TelegramChatReadAccess> RefreshAccessAsync(ITelegramChatAccessSource access,
+        MediaChatTarget target, TelegramRequestBudget budget, Action<TelegramCaptureUnavailableException>? observeLateAccountWait)
+    {
+        Task<TelegramChatReadAccess>? pending = null;
+        try
+        {
+            return await budget.ReadAsync(() => pending = access.RefreshChatReadAccessAsync(target.Peer, target.ProtectedPeers));
+        }
+        catch (TelegramCaptureRequestTimeoutException)
+        {
+            if (pending is not null && observeLateAccountWait is not null)
+                TelegramRequestBudget.Observe(ObserveLateWaitAsync(pending, observeLateAccountWait));
+            throw;
+        }
+    }
+
+    private static async Task ObserveLateWaitAsync(Task<TelegramChatReadAccess> pending,
+        Action<TelegramCaptureUnavailableException> observeLateAccountWait)
+    {
+        try { await pending; }
+        catch (TelegramCaptureUnavailableException delay) when (delay is { FloodWait: true, RetryScope: TelegramRetryScope.Account })
+        {
+            observeLateAccountWait(delay);
+        }
     }
 
     private sealed class AccessWakeScan

@@ -75,13 +75,17 @@ public sealed class ArchiveMediaTransferTests
         var downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
         var runtime = AccessAdmission.ResolveRuntime(authority);
         var budget = new TelegramRequestBudget(TimeSpan.FromMilliseconds(50), TimeProvider.System, CancellationToken.None);
+        var observed = new TaskCompletionSource<TelegramCaptureUnavailableException>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source, budget));
+            Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source, budget, wait => observed.TrySetResult(wait)));
             var waiting = archive.ReadArchiveJobs(1, null, 0).Single(job => job.Condition == ArchiveJobCondition.ChatAccessUnconfirmed);
             Assert.AreEqual(0, waiting.Failures);
             Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source, budget));
             CollectionAssert.AreEqual(new[] { other }, source.Transfers.ToArray());
+            var until = DateTimeOffset.UtcNow.AddMinutes(1);
+            pending.TrySetException(new TelegramCaptureUnavailableException(until, floodWait: true));
+            Assert.AreEqual(until, (await observed.Task.WaitAsync(TimeSpan.FromSeconds(5))).RetryAt);
         }
         finally { pending.TrySetResult(TelegramChatReadAccess.Unknown); }
     }

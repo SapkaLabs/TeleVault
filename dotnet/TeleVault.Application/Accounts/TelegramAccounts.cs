@@ -624,7 +624,8 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
     {
         try
         {
-            return CanRunMedia(runtime) && await downloader.DownloadAsync(principal, authority, source, budget);
+            return CanRunMedia(runtime) && await downloader.DownloadAsync(principal, authority, source, budget,
+                delay => DelayTelegram(authority, runtime, budget, delay.RetryAt, delay.Phase ?? DiagnosticPhase.FileReferenceRefresh));
         }
         catch (TelegramCaptureRequestTimeoutException)
         {

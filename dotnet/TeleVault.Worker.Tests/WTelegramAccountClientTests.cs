@@ -195,6 +195,8 @@ public sealed class WTelegramAccountClientTests
         clock.Now += TimeSpan.FromSeconds(21);
         Assert.AreEqual(TelegramChatReadAccess.Unknown, probe.Read().Access);
         Assert.AreEqual(TelegramChatReadAccess.Denied, probe.UseLatest(access => access));
+        probe.InvalidateEvidenceThrough(probe.BeginRequest());
+        Assert.AreEqual(TelegramChatReadAccess.Denied, probe.UseLatest(access => access));
         probe.Invalidate();
         Assert.AreEqual(TelegramChatReadAccess.Unknown, probe.UseLatest(access => access));
     }

@@ -181,8 +181,7 @@ internal sealed partial class WTelegramAccountClient : ITelegramChatAccessSource
             {
                 if (request < _observed)
                     return;
-                _observed = request;
-                _latest = TelegramChatReadAccess.Unknown;
+                // A file-specific reply refreshes the cache without changing authoritative chat evidence.
                 _refreshAt = default;
             }
         }
