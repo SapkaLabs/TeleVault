@@ -11,26 +11,27 @@ internal static class OriginalConsolidationEndpoints
     internal static void MapOriginalConsolidation(this WebApplication app, OwnerBrowserAccess access, OriginalConsolidation operation)
     {
         var scope = app.MapGroup("/api/v1/work/accounts/{account:long:min(1)}/original-consolidation");
-        scope.MapGet("", async (HttpRequest request, long account, CancellationToken cancellation) =>
-        {
-            var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
-            var target = new AccountArchive(principal.Workspace, account);
-            return TypedResults.Ok(await Task.Run(() => operation.Run(principal, target, false, cancellation), cancellation));
-        }).WithName("InventoryArchiveOriginals").WithSummary("Verify original file candidates and report potential savings");
+        scope.MapGet("", (HttpRequest request, long account, CancellationToken cancellation) =>
+            RunAsync(request, account, apply: false, cancellation))
+            .WithName("InventoryArchiveOriginals").WithSummary("Verify original file candidates and report potential savings");
 
-        scope.MapPost("", async Task<Results<Ok<OriginalConsolidationReport>, Conflict>> (
-            HttpRequest request, long account, CancellationToken cancellation) =>
+        scope.MapPost("", (HttpRequest request, long account, CancellationToken cancellation) =>
+            RunAsync(request, account, apply: true, cancellation))
+            .WithName("ConsolidateArchiveOriginals").WithSummary("Share verified identical originals and reclaim unreferenced files");
+
+        async Task<Results<Ok<OriginalConsolidationReport>, Conflict>> RunAsync(
+            HttpRequest request, long account, bool apply, CancellationToken cancellation)
         {
             var principal = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
             var target = new AccountArchive(principal.Workspace, account);
             try
             {
-                return TypedResults.Ok(await Task.Run(() => operation.Run(principal, target, true, cancellation), cancellation));
+                return TypedResults.Ok(await Task.Run(() => operation.Run(principal, target, apply, cancellation), cancellation));
             }
             catch (OriginalConsolidationBusyException)
             {
                 return TypedResults.Conflict();
             }
-        }).WithName("ConsolidateArchiveOriginals").WithSummary("Share verified identical originals and reclaim unreferenced files");
+        }
     }
 }

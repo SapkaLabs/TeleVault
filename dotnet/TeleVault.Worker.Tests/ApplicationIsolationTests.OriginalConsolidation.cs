@@ -157,6 +157,7 @@ public sealed partial class ApplicationIsolationTests
         try
         {
             await verifying.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.ThrowsExactly<OriginalConsolidationBusyException>(() => operation.Run(owner, scope, false, CancellationToken.None));
             for (int attempt = 0; attempt < 16; attempt++)
                 if (!await downloader.DownloadAsync(runtime, fixture.First, new SharingOriginalSource(content, content)))
                     break;

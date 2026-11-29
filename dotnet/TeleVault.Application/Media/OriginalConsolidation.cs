@@ -9,13 +9,20 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
 {
     private const int PageSize = 32;
     private const int ReferenceBatchSize = 64;
+    private int _activeScan;
 
     internal OriginalConsolidationReport Run(Principal principal, AccountArchive scope, bool apply, CancellationToken cancellation)
     {
         AccessAdmission.InAccount(principal, scope, () => true, WorkspaceRole.Owner);
-        return apply
-            ? exports.DuringArchiveFileMaintenance(scope, () => Scan(principal, scope, apply, cancellation))
-            : Scan(principal, scope, apply, cancellation);
+        if (Interlocked.CompareExchange(ref _activeScan, 1, 0) != 0)
+            throw new OriginalConsolidationBusyException();
+        try
+        {
+            return apply
+                ? exports.DuringArchiveFileMaintenance(scope, () => Scan(principal, scope, apply, cancellation))
+                : Scan(principal, scope, apply, cancellation);
+        }
+        finally { Volatile.Write(ref _activeScan, 0); }
     }
 
     private OriginalConsolidationReport Scan(Principal principal, AccountArchive scope, bool apply, CancellationToken cancellation)
