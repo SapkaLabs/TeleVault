@@ -22,6 +22,7 @@ public sealed class ArchiveMediaTransferTests
     [DataRow(0)]
     [DataRow(1)]
     [DataRow(2)]
+    [DataRow(3)]
     public async Task StaleTransferReplyCannotOverrideCurrentChatAccess(int reply)
     {
         using var fixture = new Fixture();
@@ -34,8 +35,10 @@ public sealed class ArchiveMediaTransferTests
             {
                 0 => (TelegramChatReadAccess.Unknown, new TelegramOriginalChatAccessDeniedException()),
                 1 => (TelegramChatReadAccess.Denied, new TelegramOriginalUnavailableException()),
-                _ => (TelegramChatReadAccess.Denied, new TelegramOriginalAmbiguousException()),
+                2 => (TelegramChatReadAccess.Denied, new TelegramOriginalAmbiguousException()),
+                _ => (TelegramChatReadAccess.Unknown, new TelegramOriginalAmbiguousException()),
             },
+            Latest = reply == 3 ? TelegramChatReadAccess.Denied : null,
         };
         var downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(authority), authority, source));
@@ -45,6 +48,42 @@ public sealed class ArchiveMediaTransferTests
             job.Condition);
         Assert.AreEqual(0, job.Failures);
         Assert.AreEqual(0, job.Progress);
+    }
+
+    [TestMethod]
+    public async Task AnUnresponsiveAccessProbeLeavesOtherChatsEligible()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive.Metadata;
+        var first = archive.TryClaimTelegramHistory(fixture.Authority)!;
+        Assert.IsTrue(archive.TryCommitTelegramHistory(first, new(first.Request, 0, 0, [])));
+        fixture.Enqueue(512);
+        var other = new TelegramPeer(TelegramPeerKind.Group, 112);
+        Assert.IsTrue(archive.TryPublishTelegramDiscovery(fixture.Authority, [new(other, "Another synthetic chat")]));
+        var catalog = archive.ReadTelegramCatalog(fixture.Authority.Scope, 0, "Another synthetic chat");
+        Assert.IsNotNull(archive.TrySetTelegramSelection(fixture.Authority.Scope, catalog.Revisions.Desired,
+            [new(catalog.Chats.Single().Id, true)]));
+        var authority = fixture.Authority;
+        var history = archive.TryClaimTelegramHistory(authority)!;
+        Assert.AreEqual(other, history.Request.Peer);
+        var media = new CapturedMedia(CapturedMediaKind.Document, 801, "application/octet-stream", "synthetic.bin", 512, [1]);
+        var message = new MessageObservation(other, 9, null, [2], new PresentMessage("Synthetic file", [media]));
+        Assert.IsTrue(archive.TryCommitTelegramHistory(history, new(history.Request, 9, 9, [message])));
+
+        var pending = new TaskCompletionSource<TelegramChatReadAccess>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new ScopedProbeSource(other, pending.Task);
+        var downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
+        var runtime = AccessAdmission.ResolveRuntime(authority);
+        var budget = new TelegramRequestBudget(TimeSpan.FromMilliseconds(50), TimeProvider.System, CancellationToken.None);
+        try
+        {
+            Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source, budget));
+            var waiting = archive.ReadArchiveJobs(1, null, 0).Single(job => job.Condition == ArchiveJobCondition.ChatAccessUnconfirmed);
+            Assert.AreEqual(0, waiting.Failures);
+            Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source, budget));
+            CollectionAssert.AreEqual(new[] { other }, source.Transfers.ToArray());
+        }
+        finally { pending.TrySetResult(TelegramChatReadAccess.Unknown); }
     }
 
     [TestMethod]
@@ -871,12 +910,16 @@ public sealed class ArchiveMediaTransferTests
     private sealed class AccessAwareOriginalSource(TelegramPeer peer) : ITelegramOriginalSource, ITelegramChatAccessSource
     {
         public TelegramChatReadAccess Access { get; set; } = TelegramChatReadAccess.Readable;
+        public TelegramChatReadAccess? Latest { get; set; }
         public bool DenyDuringTransfer { get; set; }
         public (TelegramChatReadAccess Evidence, Exception Error)? StaleFailure { get; set; }
         public List<long> Offsets { get; } = [];
 
         public TelegramChatReadAccess KnownChatReadAccess(TelegramPeer requestedPeer) =>
             requestedPeer == peer ? Access : TelegramChatReadAccess.Unknown;
+
+        public T UseLatestChatReadAccess<T>(TelegramPeer requestedPeer, Func<TelegramChatReadAccess, T> use) =>
+            use(requestedPeer == peer ? Latest ?? Access : TelegramChatReadAccess.Unknown);
 
         public Task<TelegramChatReadAccess> RefreshChatReadAccessAsync(TelegramPeer requestedPeer, ImmutableArray<byte> _) =>
             Task.FromResult(KnownChatReadAccess(requestedPeer));
@@ -900,6 +943,24 @@ public sealed class ArchiveMediaTransferTests
                 throw new TelegramOriginalUnavailableException();
             bool firstChunk = request.SourceId == 777 && offset == 0;
             return Task.FromResult(new TelegramOriginalChunk(new byte[firstChunk ? MediaChunk.MaximumLength : 512], !firstChunk, [1]));
+        }
+    }
+
+    private sealed class ScopedProbeSource(TelegramPeer readable, Task<TelegramChatReadAccess> pending)
+        : ITelegramOriginalSource, ITelegramChatAccessSource
+    {
+        internal List<TelegramPeer> Transfers { get; } = [];
+
+        public TelegramChatReadAccess KnownChatReadAccess(TelegramPeer peer) => peer == readable
+            ? TelegramChatReadAccess.Readable : TelegramChatReadAccess.Unknown;
+
+        public Task<TelegramChatReadAccess> RefreshChatReadAccessAsync(TelegramPeer peer, ImmutableArray<byte> _) =>
+            peer == readable ? Task.FromResult(TelegramChatReadAccess.Readable) : pending;
+
+        public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
+        {
+            Transfers.Add(request.Peer);
+            return Task.FromResult(new TelegramOriginalChunk(new byte[512], true, [1]));
         }
     }
 

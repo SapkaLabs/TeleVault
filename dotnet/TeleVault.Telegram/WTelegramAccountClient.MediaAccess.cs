@@ -15,10 +15,14 @@ internal sealed partial class WTelegramAccountClient : ITelegramChatAccessSource
     public T UseKnownChatReadAccess<T>(TelegramPeer peer, Func<TelegramChatReadAccess, T> use) =>
         _chatReadProbes.GetOrAdd(peer, _ => new()).Use(use);
 
+    public T UseLatestChatReadAccess<T>(TelegramPeer peer, Func<TelegramChatReadAccess, T> use) =>
+        _chatReadProbes.GetOrAdd(peer, _ => new()).UseLatest(use);
+
     public async Task<TelegramChatReadAccess> RefreshChatReadAccessAsync(TelegramPeer peer, ImmutableArray<byte> protectedPeers)
     {
         var probe = _chatReadProbes.GetOrAdd(peer, _ => new());
-        await probe.Turn.WaitAsync();
+        if (!probe.Turn.Wait(0))
+            return probe.Read().Access;
         try
         {
             var prior = probe.Read();
@@ -110,13 +114,15 @@ internal sealed partial class WTelegramAccountClient : ITelegramChatAccessSource
             probe.Invalidate();
     }
 
-    internal sealed class ChatReadProbe
+    internal sealed class ChatReadProbe(TimeProvider? clock = null)
     {
         private readonly Lock _state = new();
         private TelegramChatReadAccess _access;
+        private TelegramChatReadAccess _latest;
         private DateTimeOffset _refreshAt;
         private long _issued;
         private long _observed;
+        private DateTimeOffset Now => (clock ?? TimeProvider.System).GetUtcNow();
         internal SemaphoreSlim Turn { get; } = new(1);
 
         internal (TelegramChatReadAccess Access, bool Fresh) Read()
@@ -130,6 +136,12 @@ internal sealed partial class WTelegramAccountClient : ITelegramChatAccessSource
         {
             lock (_state)
                 return use(ReadCurrent().Access);
+        }
+
+        internal T UseLatest<T>(Func<TelegramChatReadAccess, T> use)
+        {
+            lock (_state)
+                return use(_latest);
         }
 
         internal long BeginRequest()
@@ -146,7 +158,9 @@ internal sealed partial class WTelegramAccountClient : ITelegramChatAccessSource
                     return ReadCurrent().Access;
                 _observed = request;
                 _access = access;
-                _refreshAt = DateTimeOffset.UtcNow.AddSeconds(access == TelegramChatReadAccess.Unknown ? 5 : 20);
+                if (access != TelegramChatReadAccess.Unknown)
+                    _latest = access;
+                _refreshAt = Now.AddSeconds(access == TelegramChatReadAccess.Unknown ? 5 : 20);
                 return access;
             }
         }
@@ -156,6 +170,7 @@ internal sealed partial class WTelegramAccountClient : ITelegramChatAccessSource
             lock (_state)
             {
                 _observed = ++_issued;
+                _latest = TelegramChatReadAccess.Unknown;
                 _refreshAt = default;
             }
         }
@@ -167,13 +182,14 @@ internal sealed partial class WTelegramAccountClient : ITelegramChatAccessSource
                 if (request < _observed)
                     return;
                 _observed = request;
+                _latest = TelegramChatReadAccess.Unknown;
                 _refreshAt = default;
             }
         }
 
         private (TelegramChatReadAccess Access, bool Fresh) ReadCurrent()
         {
-            bool fresh = _refreshAt > DateTimeOffset.UtcNow;
+            bool fresh = _refreshAt > Now;
             return (fresh ? _access : TelegramChatReadAccess.Unknown, fresh);
         }
     }

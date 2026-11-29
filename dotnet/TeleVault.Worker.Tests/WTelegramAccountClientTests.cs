@@ -187,6 +187,25 @@ public sealed class WTelegramAccountClientTests
     }
 
     [TestMethod]
+    public void ProbeExpiryDoesNotEraseAuthoritativeDenialForInFlightWork()
+    {
+        var clock = new ProbeClock();
+        var probe = new WTelegramAccountClient.ChatReadProbe(clock);
+        probe.Observe(probe.BeginRequest(), TelegramChatReadAccess.Denied);
+        clock.Now += TimeSpan.FromSeconds(21);
+        Assert.AreEqual(TelegramChatReadAccess.Unknown, probe.Read().Access);
+        Assert.AreEqual(TelegramChatReadAccess.Denied, probe.UseLatest(access => access));
+        probe.Invalidate();
+        Assert.AreEqual(TelegramChatReadAccess.Unknown, probe.UseLatest(access => access));
+    }
+
+    private sealed class ProbeClock : TimeProvider
+    {
+        internal DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [TestMethod]
     public void DialogFolderListCanContainAnEmptyEntryAlongsideRealFolders()
     {
         DialogFilterBase folder = new DialogFilter
