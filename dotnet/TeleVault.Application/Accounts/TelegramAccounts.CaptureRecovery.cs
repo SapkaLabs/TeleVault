@@ -8,6 +8,22 @@ internal sealed partial class TelegramAccounts
     private const int ClientFaultLimit = 3;
     private static readonly TimeSpan CaptureDiagnosticInterval = TimeSpan.FromMinutes(1);
 
+    private void ResetCaptureGeneration(AccountRuntime runtime, AccountArchive scope, long generation)
+    {
+        FlushCaptureFailures(runtime, DiagnosticEvent.TelegramRetry);
+        runtime.Recovery = null;
+        runtime.TelegramRetryAt = default;
+        runtime.MediaRetryAt = default;
+        runtime.LiveRetryAt = default;
+        runtime.BulkRetryAt = default;
+        runtime.NextLiveTurn = default;
+        runtime.NextLiveStream = 0;
+        runtime.NextFolderAttempt = default;
+        runtime.ChannelRetryAt.Clear();
+        runtime.ConnectionFaults = 0;
+        liveness?.RecordRetry(scope, generation, null);
+    }
+
     private void QueueStartupVerification(TelegramAccountSnapshot account, AccountRuntime runtime)
     {
         var auth = account.Authorization;
@@ -64,7 +80,7 @@ internal sealed partial class TelegramAccounts
     private bool CanVerifyCapture(TelegramAccountSnapshot account, VerifyCaptureClient recovery) =>
         account.Authorization is { TelegramUser: not null, Registration: not null } authorization &&
         authorization.Generation == recovery.Generation && (recovery.FromStartup
-            ? authorization.Phase is Interrupted { Problem.Kind: TelegramLoginProblem.ServiceUnavailable or TelegramLoginProblem.Wait }
+            ? authorization.Phase is Connected or Interrupted { Problem.Kind: TelegramLoginProblem.ServiceUnavailable or TelegramLoginProblem.Wait }
             : authorization.Phase is Connected { Paused: false } && (archive.ReadTelegramLivePlan(account.Scope) is { HasSelection: true } ||
                 archive.ReadActiveOwnMessageCleanup(account.Scope) is not null));
 
@@ -80,7 +96,20 @@ internal sealed partial class TelegramAccounts
             client = MountClient(runtime, account);
         }
 
-        var reply = client is null ? new TelegramLoginReply.Failed(TelegramLoginProblem.ServiceUnavailable) : await client.VerifyAsync();
+        TelegramLoginReply reply;
+        var budget = CaptureBudget(runtime);
+        try
+        {
+            reply = client is null ? new TelegramLoginReply.Failed(TelegramLoginProblem.ServiceUnavailable) : await budget.ReadAsync(client.VerifyAsync);
+        }
+        catch (TelegramCaptureRequestTimeoutException)
+        {
+            reply = new TelegramLoginReply.Failed(TelegramLoginProblem.ServiceUnavailable);
+        }
+        catch (OperationCanceledException) when (budget.Lifetime.IsCancellationRequested)
+        {
+            return false;
+        }
         TelegramAccountSnapshot? revoke = null;
         lock (_state)
         {
@@ -114,6 +143,7 @@ internal sealed partial class TelegramAccounts
                     break;
                 case TelegramLoginReply.Failed { Problem: TelegramLoginProblem.Wait, RetryAt: { } retryAt }:
                     runtime.TelegramRetryAt = Max(runtime.TelegramRetryAt, retryAt);
+                    PersistTelegramWait(account, runtime.TelegramRetryAt);
                     AddCaptureFailure(runtime, DiagnosticPhase.SourceConnection, DiagnosticOutcome.Backoff, CaptureNow);
                     ReportCaptureRetry(scope, auth.Generation, runtime);
                     break;
@@ -136,19 +166,19 @@ internal sealed partial class TelegramAccounts
     private async Task RetireCaptureClientAsync(AccountRuntime runtime)
     {
         try { await runtime.RetireAsync(); }
-        catch (Exception error) when (error is IOException or InvalidOperationException or AggregateException)
+        catch (Exception error) when (error is IOException or InvalidOperationException or AggregateException or TimeoutException)
         {
             // The client reference is cleared before disposal. A failed disposal cannot return it to service.
             diagnostics?.TeardownFailed(DiagnosticPhase.DisposeTelegramClient, error);
         }
     }
 
-    private void RecordLiveFailure(LiveCaptureAuthority authority, AccountRuntime runtime, DiagnosticPhase phase,
+    private void RecordLiveFailure(LiveCaptureAuthority authority, AccountRuntime runtime, TelegramRequestBudget budget, DiagnosticPhase phase,
         DiagnosticOutcome outcome, DateTimeOffset suggestedRetry, bool connectionFault)
     {
         lock (_state)
         {
-            if (_stopping || runtime.Recovery is not null || archive.ReadTelegramDiscoveryAuthority(authority.Scope) != authority)
+            if (!IsCurrentCapture(authority, runtime, budget))
                 return;
 
             var now = CaptureNow;
@@ -159,6 +189,7 @@ internal sealed partial class TelegramAccounts
             {
                 archive.FenceTelegramCapture(authority.Scope);
                 runtime.Recovery = new VerifyCaptureClient(authority.Generation, false);
+                runtime.CancelCapture();
             }
             else if (!connectionFault)
             {
@@ -168,26 +199,55 @@ internal sealed partial class TelegramAccounts
         }
     }
 
-    private void DelayTelegram(LiveCaptureAuthority authority, AccountRuntime runtime, DateTimeOffset retryAt, DiagnosticPhase phase)
+    private void CaptureRequestHung(LiveCaptureAuthority authority, AccountRuntime runtime, TelegramRequestBudget budget, DiagnosticPhase phase)
     {
         lock (_state)
         {
-            if (_stopping || Read(authority.Scope).Authorization is not { Phase: Connected } account ||
-                account.Generation != authority.Generation)
+            if (!IsCurrentCapture(authority, runtime, budget))
+                return;
+
+            runtime.ConnectionFaults = ClientFaultLimit - 1;
+            RecordLiveFailure(authority, runtime, budget, phase, DiagnosticOutcome.Transport, CaptureNow, connectionFault: true);
+        }
+    }
+
+    private bool IsCurrentCapture(LiveCaptureAuthority authority, AccountRuntime runtime, TelegramRequestBudget budget) =>
+        !_stopping && runtime.Recovery is null && !budget.Lifetime.IsCancellationRequested &&
+        budget.Lifetime == runtime.ClientLifetime && archive.ReadTelegramDiscoveryAuthority(authority.Scope) == authority;
+
+    private void DelayTelegram(LiveCaptureAuthority authority, AccountRuntime runtime, TelegramRequestBudget budget,
+        DateTimeOffset retryAt, DiagnosticPhase phase)
+    {
+        lock (_state)
+        {
+            var account = Read(authority.Scope);
+            if (_stopping || budget.Lifetime.IsCancellationRequested || budget.Lifetime != runtime.ClientLifetime ||
+                account.Authorization is not { Phase: Connected } auth || auth.Generation != authority.Generation)
                 return;
 
             runtime.TelegramRetryAt = Max(runtime.TelegramRetryAt, retryAt);
+            PersistTelegramWait(account, runtime.TelegramRetryAt);
             archive.MarkTelegramCaptureInterrupted(authority);
             AddCaptureFailure(runtime, phase, DiagnosticOutcome.Backoff, CaptureNow);
             ReportCaptureRetry(authority.Scope, authority.Generation, runtime);
         }
     }
 
-    private void CaptureContacted(LiveCaptureAuthority authority, AccountRuntime runtime)
+    private void PersistTelegramWait(TelegramAccountSnapshot account, DateTimeOffset deadline)
+    {
+        var auth = account.Authorization;
+        if (auth.Phase is Connected connected && (connected.CaptureRetryAt is null || connected.CaptureRetryAt < deadline))
+            Save(account, auth with { Phase = connected with { CaptureRetryAt = deadline } });
+        else if (auth.Phase is Interrupted { Problem.Kind: TelegramLoginProblem.Wait or TelegramLoginProblem.ServiceUnavailable } suspended &&
+                 (suspended.Problem.RetryAt is null || suspended.Problem.RetryAt < deadline))
+            Save(account, auth with { Phase = new Interrupted(new(TelegramLoginProblem.Wait, deadline)) });
+    }
+
+    private void CaptureContacted(LiveCaptureAuthority authority, AccountRuntime runtime, TelegramRequestBudget budget)
     {
         lock (_state)
         {
-            if (_stopping || runtime.Recovery is not null || archive.ReadTelegramDiscoveryAuthority(authority.Scope) != authority)
+            if (!IsCurrentCapture(authority, runtime, budget))
                 return;
 
             liveness?.Record(authority);
@@ -202,49 +262,61 @@ internal sealed partial class TelegramAccounts
         }
     }
 
-    private void CaptureAuthorizationLost(LiveCaptureAuthority authority, AccountRuntime runtime, Guid operation)
+    private void CaptureAuthorizationLost(LiveCaptureAuthority authority, AccountRuntime runtime, TelegramRequestBudget budget, Guid operation)
     {
         lock (_state)
         {
-            var account = Read(authority.Scope);
-            if (_stopping || account.Authorization.Generation != authority.Generation || account.Authorization.Phase is not Connected)
+            if (!IsCurrentCapture(authority, runtime, budget))
                 return;
+            var account = Read(authority.Scope);
 
             archive.MarkTelegramCaptureInterrupted(authority);
+            if (!SaveFreshLoginRequired(account, runtime, authority))
+                return;
             diagnostics?.Write(new(DiagnosticLevel.Warn, DiagnosticComponent.Telegram, DiagnosticEvent.TelegramDisconnected,
                 operation, Outcome: DiagnosticOutcome.AccessDenied));
-            SaveFreshLoginRequired(account, runtime);
         }
     }
 
-    private void SaveFreshLoginRequired(TelegramAccountSnapshot account, AccountRuntime runtime)
+    private bool SaveFreshLoginRequired(TelegramAccountSnapshot account, AccountRuntime runtime, LiveCaptureAuthority? authority = null)
     {
         var auth = account.Authorization;
-        Save(account, auth with { Attempt = null, Registration = null, UnconfirmedLogin = false,
-            Phase = new Interrupted(new(TelegramLoginProblem.FreshLoginRequired)) });
+        if (archive.TrySaveTelegramAuthorization(account, auth with { Attempt = null, Registration = null, UnconfirmedLogin = false,
+                Phase = new Interrupted(new(TelegramLoginProblem.FreshLoginRequired)) }, authority) is null)
+            return false;
         runtime.Recovery = new RetireRevokedClient(auth.Generation);
+        runtime.CancelCapture();
         runtime.LiveRetryAt = default;
         runtime.ConnectionFaults = 0;
         FlushCaptureFailures(runtime, DiagnosticEvent.TelegramRetry);
         liveness?.RecordRetry(account.Scope, auth.Generation, null);
+        return true;
     }
 
     private void ReportCaptureRetry(AccountArchive scope, long generation, AccountRuntime runtime)
     {
+        var now = CaptureNow;
         var deadline = Max(runtime.TelegramRetryAt, runtime.LiveRetryAt);
-        DashboardCaptureRetry? retry = deadline == default ? null
-            : new(deadline, deadline == runtime.TelegramRetryAt ? DashboardCaptureRetryScope.Telegram
+        DashboardCaptureRetry? retry = null;
+        if (deadline > now)
+            retry = new(deadline, deadline == runtime.TelegramRetryAt ? DashboardCaptureRetryScope.Telegram
                 : runtime.Recovery is VerifyCaptureClient ? DashboardCaptureRetryScope.Connection : DashboardCaptureRetryScope.LiveCapture);
+        else
+        {
+            DateTimeOffset? peer = runtime.ChannelRetryAt.Values.Where(at => at > now).Select(at => (DateTimeOffset?)at).Min();
+            if (peer is { } at && (runtime.MediaRetryAt <= now || at <= runtime.MediaRetryAt))
+                retry = new(at, DashboardCaptureRetryScope.Peer);
+            else if (runtime.MediaRetryAt > now)
+                retry = new(runtime.MediaRetryAt, DashboardCaptureRetryScope.OriginalTransfer);
+        }
         liveness?.RecordRetry(scope, generation, retry);
     }
 
     private long AddCaptureFailure(AccountRuntime runtime, DiagnosticPhase phase, DiagnosticOutcome outcome, DateTimeOffset now)
     {
-        if (runtime.CaptureFailures is not { } failure || (failure.Phase, failure.Outcome) != (phase, outcome))
-        {
-            FlushCaptureFailures(runtime, DiagnosticEvent.TelegramRetry);
+        var key = (phase, outcome);
+        if (!runtime.CaptureFailures.TryGetValue(key, out var failure))
             failure = new(Guid.NewGuid(), phase, outcome, now, now, 0, null);
-        }
 
         failure = failure with { Last = now, Count = failure.Count + 1 };
         if (failure.ReportedCount is null || now - failure.First >= CaptureDiagnosticInterval &&
@@ -253,15 +325,16 @@ internal sealed partial class TelegramAccounts
             WriteCaptureFailures(failure, DiagnosticEvent.TelegramRetry);
             failure = failure with { ReportedCount = failure.Count, LastReport = now };
         }
-        runtime.CaptureFailures = failure;
+        runtime.CaptureFailures[key] = failure;
         return failure.Count;
     }
 
     private void FlushCaptureFailures(AccountRuntime runtime, DiagnosticEvent outcome)
     {
-        if (runtime.CaptureFailures is { } failure && (outcome == DiagnosticEvent.CaptureResumed || failure.ReportedCount != failure.Count))
-            WriteCaptureFailures(failure, outcome);
-        runtime.CaptureFailures = null;
+        foreach (var failure in runtime.CaptureFailures.Values)
+            if (outcome == DiagnosticEvent.CaptureResumed || failure.ReportedCount != failure.Count)
+                WriteCaptureFailures(failure, outcome);
+        runtime.CaptureFailures.Clear();
     }
 
     private void WriteCaptureFailures(CaptureFailureSeries failure, DiagnosticEvent outcome) =>

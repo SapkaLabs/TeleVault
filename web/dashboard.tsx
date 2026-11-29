@@ -23,6 +23,7 @@ const captureKinds: Record<NonNullable<DashboardAccount["last_capture_kind"]>, s
 };
 const captureRetryLabels: Record<NonNullable<DashboardAccount["capture_retry"]>["scope"], string> = {
   live_capture: "Next capture retry", connection: "Next connection retry", telegram: "Telegram retry after",
+  peer: "Next chat retry", original_transfer: "Next original download retry",
 };
 const coverageLabels: Record<NonNullable<DashboardAccount["last_capture_coverage"]>, string> = {
   unverified: "Coverage could not be verified", interrupted: "Capture coverage interrupted", ambiguous: "Ambiguous source changes",

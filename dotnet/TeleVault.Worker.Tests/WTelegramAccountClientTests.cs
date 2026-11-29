@@ -56,6 +56,32 @@ public sealed class WTelegramAccountClientTests
     }
 
     [TestMethod]
+    public void RepeatedSdkWarningsKeepTheirCountsAcrossAlternatingCategories()
+    {
+        RuntimeHelpers.RunClassConstructor(typeof(WTelegramAccountClient).TypeHandle);
+        var sink = new LibraryLogSink();
+        using (new WTelegramLibraryLog(new WorkerDiagnostics(Guid.NewGuid(), sink)))
+        {
+            for (int index = 0; index < 25; index++)
+            {
+                Helpers.Log(4, "SocketException ConnectionReset (10054): synthetic details");
+                Helpers.Log(4, "→ RpcError -503 Timedout synthetic detail");
+            }
+            Assert.HasCount(2, sink.Events);
+        }
+        Assert.HasCount(4, sink.Events);
+        foreach (var episode in sink.Events.GroupBy(item => item.Entry.Operation))
+        {
+            var samples = episode.Select(item => item.Entry).ToArray();
+            Assert.HasCount(2, samples);
+            Assert.AreEqual(1L, samples[0].Count);
+            Assert.AreEqual(25L, samples[1].Count);
+            Assert.AreEqual(samples[0].FirstOccurredAt, samples[1].FirstOccurredAt);
+            Assert.IsTrue(samples[1].LastOccurredAt >= samples[0].LastOccurredAt);
+        }
+    }
+
+    [TestMethod]
     public async Task FileMigrationRetriesTheReadOnTheReportedDataCenter()
     {
         List<int> calls = [];

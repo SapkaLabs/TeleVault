@@ -35,7 +35,7 @@ internal abstract record TelegramAccountPhase
     internal sealed record Code(TelegramCodePrompt Prompt, TelegramAccountProblem? Problem = null) : TelegramAccountPhase;
     internal sealed record Password(TelegramAccountProblem? Problem = null) : TelegramAccountPhase;
     internal sealed record Checking : TelegramAccountPhase;
-    internal sealed record Connected(bool Paused) : TelegramAccountPhase;
+    internal sealed record Connected(bool Paused, DateTimeOffset? CaptureRetryAt = null) : TelegramAccountPhase;
     internal sealed record Interrupted(TelegramAccountProblem Problem) : TelegramAccountPhase;
     internal sealed record Revoking(TelegramAccountProblem? Problem = null) : TelegramAccountPhase;
 }

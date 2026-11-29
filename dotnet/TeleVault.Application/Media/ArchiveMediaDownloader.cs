@@ -15,7 +15,8 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
     private readonly SharedOriginals _sharedOriginals = new(archive, store);
     private readonly ConcurrentDictionary<AccountArchive, AccessWakeScan> _accessScans = new();
 
-    internal async Task<bool> DownloadAsync(Principal principal, LiveCaptureAuthority authority, ITelegramOriginalSource source)
+    internal async Task<bool> DownloadAsync(Principal principal, LiveCaptureAuthority authority, ITelegramOriginalSource source,
+        TelegramRequestBudget budget = default)
     {
         AccessAdmission.InRuntime(principal, authority, () => true);
         var access = source as ITelegramChatAccessSource;
@@ -23,10 +24,10 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         MediaChatTarget? checkedChat = null;
         if (access is not null)
         {
-            woken = await RefreshWaitingChatsAsync(principal, authority, access);
+            woken = await RefreshWaitingChatsAsync(principal, authority, access, budget);
             checkedChat = AccessAdmission.InRuntime(principal, authority, () => archive.ReadMediaClaimChat(authority));
             if (checkedChat is not null)
-                await access.RefreshChatReadAccessAsync(checkedChat.Peer, checkedChat.ProtectedPeers);
+                await budget.ReadAsync(() => access.RefreshChatReadAccessAsync(checkedChat.Peer, checkedChat.ProtectedPeers));
         }
 
         long free = store.AvailableBytes;
@@ -70,7 +71,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
                     transfer.Checked + (transfer.VerificationChunk?.Length ?? 0) == transfer.Prefix.Length;
                 bool committed;
                 if (available)
-                    committed = await Task.Run(() => _sharedOriginals.Commit(principal, transfer, CancellationToken.None));
+                    committed = await Task.Run(() => _sharedOriginals.Commit(principal, transfer, budget.Lifetime));
                 else
                 {
                     store.VerifyTransferChunk(transfer.Prefix.Key, transfer.Prefix.Length, transfer.VerificationChunk,
@@ -83,7 +84,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
                 return true;
             }
 
-            var bytes = await source.ReadOriginalChunkAsync(transfer.Source, transfer.Prefix.Length);
+            var bytes = await budget.ReadAsync(() => source.ReadOriginalChunkAsync(transfer.Source, transfer.Prefix.Length));
             if (!archive.IsMediaTransferCurrent(transfer))
             {
                 _operations.TryRemove(new KeyValuePair<(AccountArchive Scope, long Job), DiagnosticTransfer>(key, operation));
@@ -169,6 +170,12 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.AccessDenied);
             throw;
         }
+        catch (Exception error) when (error is TelegramCaptureRequestTimeoutException ||
+                                      error is OperationCanceledException && budget.Lifetime.IsCancellationRequested)
+        {
+            _operations.TryRemove(new KeyValuePair<(AccountArchive Scope, long Job), DiagnosticTransfer>(key, operation));
+            throw;
+        }
         catch (IOException error) when ((uint)error.HResult is 0x80070070 or 0x80070027)
         {
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.StoragePressure);
@@ -223,7 +230,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
     }
 
     private async Task<bool> RefreshWaitingChatsAsync(Principal principal, LiveCaptureAuthority authority,
-        ITelegramChatAccessSource access)
+        ITelegramChatAccessSource access, TelegramRequestBudget budget)
     {
         var scan = _accessScans.GetOrAdd(authority.Scope, _ => new());
         if (!scan.Turn.Wait(0))
@@ -238,7 +245,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             var page = AccessAdmission.InRuntime(principal, authority, () => archive.ReadWaitingMediaChats(authority, scan.After));
             foreach (var target in page)
             {
-                if (await access.RefreshChatReadAccessAsync(target.Peer, target.ProtectedPeers) == TelegramChatReadAccess.Readable)
+                if (await budget.ReadAsync(() => access.RefreshChatReadAccessAsync(target.Peer, target.ProtectedPeers)) == TelegramChatReadAccess.Readable)
                     woken |= AccessAdmission.InRuntime(principal, authority, () => archive.WakeMediaChat(authority, target, access.KnownChatReadAccess));
                 scan.After = target.Chat;
             }

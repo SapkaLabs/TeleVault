@@ -131,11 +131,12 @@ internal sealed partial class ArchiveOperations
                 Registration(db, row.WorkspaceId)?.Revision.Value == owner.RegistrationRevision;
         });
 
-    public TelegramAccountSnapshot? TrySaveTelegramAuthorization(TelegramAccountSnapshot expected, TelegramAccountAuthorization proposed) =>
+    public TelegramAccountSnapshot? TrySaveTelegramAuthorization(TelegramAccountSnapshot expected, TelegramAccountAuthorization proposed,
+        LiveCaptureAuthority? captureAuthority = null) =>
         _database.Write(db =>
         {
             var row = Account(db, expected.Scope, includeControl: true);
-            if (row is null)
+            if (row is null || captureAuthority is { } authority && (authority.Scope != expected.Scope || !HasAuthority(db, authority)))
                 return null;
             var current = Authorization(row);
             if (current.Phase is TelegramAccountPhase.Disconnected && db.InAccount<ArchiveErasureFile>(expected.Scope).Any() ||

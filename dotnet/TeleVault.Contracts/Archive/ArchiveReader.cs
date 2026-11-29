@@ -7,7 +7,7 @@ internal sealed record ReaderAccount(long Id, string Name);
 
 internal enum DashboardConnection { Disconnected, SigningIn, Connected, Interrupted, Revoking }
 internal enum DashboardCaptureState { Off, Paused, Waiting, Receiving, Backfilling, Interrupted, Stale }
-internal enum DashboardCaptureRetryScope { LiveCapture, Connection, Telegram }
+internal enum DashboardCaptureRetryScope { LiveCapture, Connection, Telegram, Peer, OriginalTransfer }
 internal sealed record DashboardCaptureRetry(DateTimeOffset At, DashboardCaptureRetryScope Scope);
 
 /// <summary>Capture and authorization status for one account the application user can read.</summary>

@@ -132,7 +132,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     TelegramAccountSnapshot CreateTelegramAccount(long workspace, string name);
     bool IsTelegramSessionCurrent(TelegramSessionOwner owner);
     TelegramAccountSnapshot? TrySaveTelegramAuthorization(
-        TelegramAccountSnapshot expected, TelegramAccountAuthorization proposed);
+        TelegramAccountSnapshot expected, TelegramAccountAuthorization proposed, LiveCaptureAuthority? captureAuthority = null);
     TelegramHistoryClaim? TryClaimTelegramHistory(LiveCaptureAuthority authority);
     bool TryCommitTelegramHistory(TelegramHistoryClaim claim, TelegramHistoryPage page);
     void RetryTelegramHistory(TelegramHistoryClaim claim, DateTimeOffset retryAt, ArchiveJobCondition? condition = null);

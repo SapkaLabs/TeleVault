@@ -19,10 +19,12 @@ internal interface ITelegramFolderSource
 internal sealed record TelegramChannelRead(TelegramDifferencePage<int> Page, ImmutableArray<byte> ProtectedPeers);
 
 internal enum TelegramCaptureFailureKind { SourceRequest, ClientConnection, PeerAccess, LocalSession, ClientSessionWrite }
+internal enum TelegramRetryScope { Account, OriginalTransfer }
 
 internal sealed class TelegramCaptureUnavailableException(DateTimeOffset retryAt, bool floodWait = false,
     DiagnosticPhase? phase = null, int? rpcCode = null, TelegramRpcReason? rpcReason = null,
-    TelegramCaptureFailureKind kind = TelegramCaptureFailureKind.SourceRequest) : IOException("Telegram capture is unavailable.")
+    TelegramCaptureFailureKind kind = TelegramCaptureFailureKind.SourceRequest,
+    TelegramRetryScope retryScope = TelegramRetryScope.Account) : IOException("Telegram capture is unavailable.")
 {
     internal DateTimeOffset RetryAt { get; } = retryAt;
     internal bool FloodWait { get; } = floodWait;
@@ -30,7 +32,7 @@ internal sealed class TelegramCaptureUnavailableException(DateTimeOffset retryAt
     internal int? RpcCode { get; } = rpcCode;
     internal TelegramRpcReason? RpcReason { get; } = rpcReason;
     internal TelegramCaptureFailureKind Kind { get; } = kind;
-    internal bool MediaOnlyWait => FloodWait && Phase is DiagnosticPhase.FileRequest or DiagnosticPhase.MediaDataCenter or DiagnosticPhase.MediaConfiguration;
+    internal TelegramRetryScope RetryScope { get; } = retryScope;
 }
 
 internal sealed class TelegramSourceAuthorizationLostException() : IOException("The Telegram account requires a fresh sign-in.");

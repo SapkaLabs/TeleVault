@@ -20,7 +20,8 @@ internal sealed class DetailRecoveryOperations(IArchiveMetadata archive, TimePro
     internal DetailRecoveryReport Queue(Principal principal, AccountArchive scope, long chat, DetailRecoverySelection selection) =>
         AccessAdmission.InAccount(principal, scope, () => archive.QueueDetailRecovery(scope, chat, selection), WorkspaceRole.Operator);
 
-    internal async Task<bool> ReceiveAsync(Principal principal, LiveCaptureAuthority authority, ITelegramDetailSource source)
+    internal async Task<bool> ReceiveAsync(Principal principal, LiveCaptureAuthority authority, ITelegramDetailSource source,
+        TelegramRequestBudget budget = default)
     {
         if (AccessAdmission.InRuntime(principal, authority, () => archive.TryClaimDetailRecovery(authority)) is not { } work)
             return false;
@@ -29,7 +30,7 @@ internal sealed class DetailRecoveryOperations(IArchiveMetadata archive, TimePro
         try
         {
             var resume = archive.ReadLiveResume(authority.Scope);
-            var observations = await source.ReadDetailsAsync(work.Request, resume.ProtectedPeers);
+            var observations = await budget.ReadAsync(() => source.ReadDetailsAsync(work.Request, resume.ProtectedPeers));
             AccessAdmission.InRuntime(principal, authority, () => archive.TryCommitDetailRecovery(work, observations));
         }
         catch (TelegramCaptureUnavailableException delay)

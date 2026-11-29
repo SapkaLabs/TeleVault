@@ -263,6 +263,8 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
     private static bool IsFloodWait(RpcException error) =>
         error.X >= 0 && error.Message is "FLOOD_WAIT_X" or "FLOOD_PREMIUM_WAIT_X";
 
+    public void FenceSession() => _session.Retire();
+
     public async ValueTask DisposeAsync()
     {
         _challenge = null;
@@ -273,7 +275,7 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
         }
         finally
         {
-            _session.Retire();
+            FenceSession();
             _peerLookupTurn.Dispose();
         }
     }

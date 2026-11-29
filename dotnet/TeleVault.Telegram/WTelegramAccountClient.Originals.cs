@@ -15,6 +15,8 @@ internal sealed partial class WTelegramAccountClient
     private readonly Lock _originalWait = new();
     private DateTimeOffset _originalRetryAt;
     private DiagnosticPhase _originalRetryPhase;
+    private DateTimeOffset _originalAccountRetryAt;
+    private DiagnosticPhase _originalAccountRetryPhase;
 
     public async Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
     {
@@ -153,7 +155,8 @@ internal sealed partial class WTelegramAccountClient
         catch (RpcException error) when (error.Code == 420 && error.X > 0)
         {
             // Publish the cooldown before a queued transfer can take this slot.
-            throw RecordOriginalWait(DateTimeOffset.UtcNow.AddSeconds(error.X), DiagnosticPhase.FileRequest, error.Code);
+            var scope = error.Message == "FLOOD_PREMIUM_WAIT_X" ? TelegramRetryScope.OriginalTransfer : TelegramRetryScope.Account;
+            throw RecordOriginalWait(DateTimeOffset.UtcNow.AddSeconds(error.X), DiagnosticPhase.FileRequest, error.Code, scope);
         }
         finally { queue.Release(); }
     }
@@ -191,29 +194,41 @@ internal sealed partial class WTelegramAccountClient
         }
         catch (TelegramCaptureUnavailableException wait) when (wait.FloodWait)
         {
-            throw RecordOriginalWait(wait.RetryAt, wait.Phase ?? phase, wait.RpcCode);
+            throw RecordOriginalWait(wait.RetryAt, wait.Phase ?? phase, wait.RpcCode, wait.RetryScope);
         }
     }
 
     private void CheckOriginalWait()
     {
         lock (_originalWait)
-            if (_originalRetryAt > DateTimeOffset.UtcNow)
-                throw new TelegramCaptureUnavailableException(_originalRetryAt, floodWait: true, phase: _originalRetryPhase,
-                    rpcReason: TelegramRpcReason.FloodWait);
+        {
+            bool account = _originalAccountRetryAt > DateTimeOffset.UtcNow;
+            var retryAt = account ? _originalAccountRetryAt : _originalRetryAt;
+            if (retryAt > DateTimeOffset.UtcNow)
+                throw new TelegramCaptureUnavailableException(retryAt, floodWait: true,
+                    phase: account ? _originalAccountRetryPhase : _originalRetryPhase, rpcReason: TelegramRpcReason.FloodWait,
+                    retryScope: account ? TelegramRetryScope.Account : TelegramRetryScope.OriginalTransfer);
+        }
     }
 
-    private TelegramCaptureUnavailableException RecordOriginalWait(DateTimeOffset retryAt, DiagnosticPhase phase, int? rpcCode)
+    private TelegramCaptureUnavailableException RecordOriginalWait(DateTimeOffset retryAt, DiagnosticPhase phase, int? rpcCode, TelegramRetryScope scope)
     {
         lock (_originalWait)
         {
-            if (retryAt > _originalRetryAt)
+            if (scope == TelegramRetryScope.Account && retryAt > _originalAccountRetryAt)
+            {
+                _originalAccountRetryAt = retryAt;
+                _originalAccountRetryPhase = phase;
+            }
+            else if (scope == TelegramRetryScope.OriginalTransfer && retryAt > _originalRetryAt)
             {
                 _originalRetryAt = retryAt;
                 _originalRetryPhase = phase;
             }
-            return new TelegramCaptureUnavailableException(_originalRetryAt, floodWait: true, phase: _originalRetryPhase,
-                rpcCode: rpcCode, rpcReason: TelegramRpcReason.FloodWait);
+            bool account = scope == TelegramRetryScope.Account;
+            return new TelegramCaptureUnavailableException(account ? _originalAccountRetryAt : _originalRetryAt, floodWait: true,
+                phase: account ? _originalAccountRetryPhase : _originalRetryPhase, rpcCode: rpcCode,
+                rpcReason: TelegramRpcReason.FloodWait, retryScope: scope);
         }
     }
 

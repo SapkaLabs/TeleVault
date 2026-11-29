@@ -14,7 +14,7 @@ const dashboardAccount = z.object({
   last_capture_check_at: z.optional(z.nullable(z.string())),
   last_successful_contact_at: z.optional(z.nullable(z.string())),
   last_committed_change_at: z.optional(z.nullable(z.string())),
-  capture_retry: z.optional(z.nullable(z.object({ at: z.string(), scope: z.enum(["live_capture", "connection", "telegram"]) }))),
+  capture_retry: z.optional(z.nullable(z.object({ at: z.string(), scope: z.enum(["live_capture", "connection", "telegram", "peer", "original_transfer"]) }))),
   has_known_capture_gap: z.optional(z.boolean()),
   last_capture_kind: z.optional(z.nullable(z.enum(["legacy", "live", "backfill", "reconciliation"]))),
   last_capture_coverage: z.optional(z.nullable(z.enum(["unverified", "interrupted", "ambiguous"]))),
