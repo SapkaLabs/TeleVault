@@ -581,49 +581,18 @@ internal sealed partial class ArchiveOperations
             jobs.ExecuteUpdate(row => row.SetProperty(value => value.Status, ArchiveJobStatus.NeedsAttention)
                 .SetProperty(value => value.Condition, condition).SetProperty(value => value.EligibleAt, 0L)
                 .SetProperty(value => value.AttemptId, (JobAttemptId?)null));
-            RestorePrunedRepairJobs(db, scope, blob.Id, condition);
+            _database.RestorePrunedOriginalRepairJobs(db, scope, blob.Id, condition);
         }
         NotifySharedOriginalChange(db, scope, blob.Id);
         Notify(db, scope, ArchiveResource.Work);
     }
 
-    private static void RestorePrunedRepairJobs(ArchiveDbContext db, AccountArchive scope, BlobId blob, ArchiveJobCondition condition)
-    {
-        db.Database.ExecuteSql($"""
-            INSERT INTO ArchiveJob (
-                WorkspaceId, AccountId, Id, Kind, Target, PeerId, MediaId, Status, Condition, Progress, Failures, EligibleAt, Episode
-            )
-            SELECT a.WorkspaceId, a.AccountId, a.JobId, {(int)ArchiveJobKind.Media}, 'media:' || a.MediaId,
-                   m.PeerId, a.MediaId, {(int)ArchiveJobStatus.NeedsAttention}, {(int)condition}, a.Received, 0, 0, 1
-            FROM MediaAcquisition a
-            JOIN MediaRevision r ON (r.WorkspaceId, r.AccountId, r.Id) = (a.WorkspaceId, a.AccountId, a.MediaId)
-            JOIN MessageObservationRow o ON (o.WorkspaceId, o.AccountId, o.Id) = (r.WorkspaceId, r.AccountId, r.ObservationId)
-            JOIN Message m ON (m.WorkspaceId, m.AccountId, m.Id) = (o.WorkspaceId, o.AccountId, o.MessageId)
-            WHERE (a.WorkspaceId, a.AccountId, a.BlobId) = ({scope.WorkspaceId}, {scope.AccountId}, {blob.Value})
-              AND a.Phase = {(int)MediaRecoveryPhase.Available}
-              AND NOT EXISTS (
-                  SELECT 1 FROM ArchiveJob j
-                  WHERE (j.WorkspaceId, j.AccountId, j.Id) = (a.WorkspaceId, a.AccountId, a.JobId)
-              )
-            """);
-    }
-
-    private static void NotifySharedOriginalChange(ArchiveDbContext db, AccountArchive scope, BlobId blob)
+    private void NotifySharedOriginalChange(ArchiveDbContext db, AccountArchive scope, BlobId blob)
     {
         Notify(db, scope, ArchiveResource.Archive);
         long notification = Stream(db, new(scope.WorkspaceId)).HighWater.Value;
-        // Insert precise chat grants in one statement before committing the enclosing archive write.
         db.SaveChanges();
-        db.Database.ExecuteSql($"""
-            INSERT INTO BrowserNotificationChat (WorkspaceId, AccountId, NotificationId, PeerId)
-            SELECT DISTINCT a.WorkspaceId, a.AccountId, {notification}, m.PeerId
-            FROM MediaAcquisition a
-            JOIN MediaRevision r ON (r.WorkspaceId, r.AccountId, r.Id) = (a.WorkspaceId, a.AccountId, a.MediaId)
-            JOIN MessageObservationRow o ON (o.WorkspaceId, o.AccountId, o.Id) = (r.WorkspaceId, r.AccountId, r.ObservationId)
-            JOIN Message m ON (m.WorkspaceId, m.AccountId, m.Id) = (o.WorkspaceId, o.AccountId, o.MessageId)
-            WHERE (a.WorkspaceId, a.AccountId, a.BlobId) = ({scope.WorkspaceId}, {scope.AccountId}, {blob.Value})
-              AND a.Phase = {(int)MediaRecoveryPhase.Available}
-            """);
+        _database.AddOriginalRepairNotificationChats(db, scope, blob, notification);
     }
 
     public MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset) =>

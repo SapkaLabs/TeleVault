@@ -12,6 +12,8 @@ internal interface IArchiveDatabase : IDisposable
     T Write<T>(Func<ArchiveDbContext, T> operation, Action<T>? committed = null);
     SqliteRuntime ReadRuntime();
     IOriginalDigestTally OpenOriginalDigestTally();
+    void RestorePrunedOriginalRepairJobs(ArchiveDbContext db, AccountArchive scope, BlobId blob, ArchiveJobCondition condition);
+    void AddOriginalRepairNotificationChats(ArchiveDbContext db, AccountArchive scope, BlobId blob, long notification);
     ReaderSearchResult Search(ArchiveDbContext db, AccountArchive scope, ReaderSearchQuery query,
         string[] terms, long? selectedChatsUser);
     ReaderChangeResults ReadChangeRows(ArchiveDbContext db, AccountArchive scope, long? chat, ReaderChangeKind kind,
