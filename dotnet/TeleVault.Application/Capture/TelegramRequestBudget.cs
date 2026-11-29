@@ -3,11 +3,13 @@ namespace TeleVault.Worker.Telegram;
 internal sealed class TelegramCaptureRequestTimeoutException() : TimeoutException("A Telegram capture request timed out.");
 
 /// <summary>Bounds remote waits without detaching the application code that owns archive claims.</summary>
-internal readonly record struct TelegramRequestBudget(TimeSpan Timeout, TimeProvider Clock, CancellationToken Lifetime)
+internal readonly record struct TelegramRequestBudget(TimeSpan Timeout, TimeProvider Clock, CancellationToken Lifetime,
+    Action? BeforeRequest = null)
 {
     internal async Task<T> ReadAsync<T>(Func<Task<T>> read)
     {
         Lifetime.ThrowIfCancellationRequested();
+        BeforeRequest?.Invoke();
         var request = read();
         await WaitAsync(request);
         return await request;
@@ -16,6 +18,7 @@ internal readonly record struct TelegramRequestBudget(TimeSpan Timeout, TimeProv
     internal async Task RunAsync(Func<Task> run)
     {
         Lifetime.ThrowIfCancellationRequested();
+        BeforeRequest?.Invoke();
         await WaitAsync(run());
     }
 

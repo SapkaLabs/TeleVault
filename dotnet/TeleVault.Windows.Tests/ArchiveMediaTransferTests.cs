@@ -74,8 +74,13 @@ public sealed class ArchiveMediaTransferTests
         var source = new ScopedProbeSource(other, pending.Task);
         var downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
         var runtime = AccessAdmission.ResolveRuntime(authority);
-        var budget = new TelegramRequestBudget(TimeSpan.FromMilliseconds(50), TimeProvider.System, CancellationToken.None);
         var observed = new TaskCompletionSource<TelegramCaptureUnavailableException>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var budget = new TelegramRequestBudget(TimeSpan.FromMilliseconds(50), TimeProvider.System, CancellationToken.None,
+            () =>
+            {
+                if (observed.Task.IsCompletedSuccessfully)
+                    throw observed.Task.Result;
+            });
         try
         {
             Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source, budget, wait => observed.TrySetResult(wait)));
@@ -86,6 +91,11 @@ public sealed class ArchiveMediaTransferTests
             var until = DateTimeOffset.UtcNow.AddMinutes(1);
             pending.TrySetException(new TelegramCaptureUnavailableException(until, floodWait: true));
             Assert.AreEqual(until, (await observed.Task.WaitAsync(TimeSpan.FromSeconds(5))).RetryAt);
+            fixture.MakeRetryDue(waiting.Id);
+            int probeCount = source.Probes;
+            await Assert.ThrowsExactlyAsync<TelegramCaptureUnavailableException>(() =>
+                downloader.DownloadAsync(runtime, authority, source, budget));
+            Assert.AreEqual(probeCount, source.Probes);
         }
         finally { pending.TrySetResult(TelegramChatReadAccess.Unknown); }
     }
@@ -954,12 +964,16 @@ public sealed class ArchiveMediaTransferTests
         : ITelegramOriginalSource, ITelegramChatAccessSource
     {
         internal List<TelegramPeer> Transfers { get; } = [];
+        internal int Probes { get; private set; }
 
         public TelegramChatReadAccess KnownChatReadAccess(TelegramPeer peer) => peer == readable
             ? TelegramChatReadAccess.Readable : TelegramChatReadAccess.Unknown;
 
-        public Task<TelegramChatReadAccess> RefreshChatReadAccessAsync(TelegramPeer peer, ImmutableArray<byte> _) =>
-            peer == readable ? Task.FromResult(TelegramChatReadAccess.Readable) : pending;
+        public Task<TelegramChatReadAccess> RefreshChatReadAccessAsync(TelegramPeer peer, ImmutableArray<byte> _)
+        {
+            Probes++;
+            return peer == readable ? Task.FromResult(TelegramChatReadAccess.Readable) : pending;
+        }
 
         public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
         {

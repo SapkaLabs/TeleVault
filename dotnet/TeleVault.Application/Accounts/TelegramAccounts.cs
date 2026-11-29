@@ -624,7 +624,8 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
     {
         try
         {
-            return CanRunMedia(runtime) && await downloader.DownloadAsync(principal, authority, source, budget,
+            var mediaBudget = budget with { BeforeRequest = () => AdmitMediaRequest(runtime, budget) };
+            return CanRunMedia(runtime) && await downloader.DownloadAsync(principal, authority, source, mediaBudget,
                 delay => DelayTelegram(authority, runtime, budget, delay.RetryAt, delay.Phase ?? DiagnosticPhase.FileReferenceRefresh));
         }
         catch (TelegramCaptureRequestTimeoutException)
@@ -650,6 +651,21 @@ internal sealed partial class TelegramAccounts(IArchiveMetadata archive,
         finally
         {
             _mediaSlots.Release();
+        }
+    }
+
+    private void AdmitMediaRequest(AccountRuntime runtime, TelegramRequestBudget budget)
+    {
+        lock (_state)
+        {
+            budget.Lifetime.ThrowIfCancellationRequested();
+            var now = CaptureNow;
+            if (runtime.TelegramRetryAt > now)
+                throw new TelegramCaptureUnavailableException(runtime.TelegramRetryAt, floodWait: true,
+                    phase: DiagnosticPhase.BulkCapture, retryScope: TelegramRetryScope.Account);
+            if (runtime.MediaRetryAt > now)
+                throw new TelegramCaptureUnavailableException(runtime.MediaRetryAt, floodWait: true,
+                    phase: DiagnosticPhase.BulkCapture, retryScope: TelegramRetryScope.OriginalTransfer);
         }
     }
 
