@@ -637,7 +637,7 @@ internal sealed partial class ArchiveOperations
         var blobs = db.InAccount<Blob>(scope).Where(blob => blob.StorageKey == original.Key &&
             originals.Any(attached =>
                 (attached.BlobId == blob.Id && attached.Digest == digest) ||
-                (blob.Retired && blob.ContentLength == original.Length && blob.ContentSha256 != null &&
+                (blob.ContentLength == original.Length && blob.ContentSha256 != null &&
                     attached.Blob.ContentLength == blob.ContentLength && attached.Blob.ContentSha256 == blob.ContentSha256)));
         var row = (from chunk in db.InAccount<VerifiedChunk>(scope)
                    join saved in blobs on chunk.BlobId equals saved.Id

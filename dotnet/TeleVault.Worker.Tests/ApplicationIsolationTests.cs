@@ -1161,6 +1161,7 @@ public sealed partial class ApplicationIsolationTests
     private sealed class FixtureArchiveFiles : IArchiveFiles
     {
         internal Action<string>? OpeningOutput { get; set; }
+        internal Action<string>? OpeningFile { get; set; }
         internal IOException? PinFailure { get; set; }
 
         public string LocalPath(string path) => Path.GetFullPath(path);
@@ -1179,6 +1180,7 @@ public sealed partial class ApplicationIsolationTests
 
         public FileStream OpenFile(string path, FileAccess access, FileShare share, FileMode mode)
         {
+            OpeningFile?.Invoke(path);
             if (Path.GetFileName(path).StartsWith(".televault-export-", StringComparison.Ordinal))
                 OpeningOutput?.Invoke(path);
             return new FileStream(path, mode, access, share);

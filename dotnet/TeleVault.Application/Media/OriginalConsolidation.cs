@@ -1,4 +1,5 @@
 using TeleVault.Contracts;
+using TeleVault.Worker.Browser;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Application;
@@ -29,6 +30,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
         try
         {
             long groups = 0, paths = 0, candidateBytes = 0, verified = 0, damaged = exclusions.UnverifiedOrDamaged;
+            long verifiedDuplicates = 0, verifiedDuplicateBytes = 0;
             long skipped = 0, repointed = 0, deferred = 0, reclaimed = 0, reclaimedBytes = 0;
             OriginalDuplicateGroup? cursor = null;
             while (true)
@@ -42,6 +44,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
                     groups++;
                     paths += group.Paths - 1;
                     candidateBytes += (group.Paths - 1) * group.Length;
+                    var identities = new HashSet<string>(StringComparer.Ordinal);
                     long after = 0;
                     while (true)
                     {
@@ -71,6 +74,11 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
                             using (original)
                             {
                                 verified++;
+                                if (!identities.Add(Convert.ToHexString(original.Content.Sha256.AsSpan())))
+                                {
+                                    verifiedDuplicates++;
+                                    verifiedDuplicateBytes += original.Content.Length;
+                                }
                                 if (apply)
                                 {
                                     var result = Consolidate(principal, scope, id, source, original.Content, token);
@@ -93,7 +101,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
-                    var page = Admit(() => originals.Reclaim(scope, after, PageSize, token));
+                    var page = originals.Reclaim(scope, after, PageSize, token, principal);
                     deferred += page.Deferred;
                     reclaimed += page.ReclaimedPaths;
                     reclaimedBytes += page.ReclaimedBytes;
@@ -102,7 +110,12 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
                     after = page.After;
                 }
             }
-            return new(groups, paths, candidateBytes, verified, damaged, exclusions.Active, skipped, repointed, deferred, reclaimed, reclaimedBytes);
+            return new(groups, paths, candidateBytes, verified, verifiedDuplicates, verifiedDuplicateBytes, damaged,
+                exclusions.Active, skipped, repointed, deferred, reclaimed, reclaimedBytes);
+        }
+        catch (OperationCanceledException) when (grant.Revoked.IsCancellationRequested && !cancellation.IsCancellationRequested)
+        {
+            throw new BrowserAccessExpiredException();
         }
         finally
         {

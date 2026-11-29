@@ -12,5 +12,6 @@ internal readonly record struct OriginalConsolidationCommit(OriginalConsolidatio
 
 /// <summary>Account-scoped original inventory and consolidation totals with no private archive identifiers.</summary>
 internal sealed record OriginalConsolidationReport(long CandidateGroups, long DuplicatePaths, long CandidateBytes,
-    long VerifiedObjects, long UnverifiedOrDamagedObjects, long ActiveExclusions, long SkippedObjects,
+    long VerifiedObjects, long VerifiedDuplicatePaths, long VerifiedDuplicateBytes,
+    long UnverifiedOrDamagedObjects, long ActiveExclusions, long SkippedObjects,
     long RepointedAttachments, long DeferredCleanup, long ReclaimedPaths, long ReclaimedBytes);

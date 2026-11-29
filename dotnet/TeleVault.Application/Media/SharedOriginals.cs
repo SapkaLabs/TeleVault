@@ -103,9 +103,10 @@ internal sealed class SharedOriginals(IArchiveOriginals archive, IBinaryStore st
         }
     }
 
-    internal OriginalReclaimPage Reclaim(AccountArchive? scope, long after, int limit, CancellationToken cancellationToken)
+    internal OriginalReclaimPage Reclaim(AccountArchive? scope, long after, int limit, CancellationToken cancellationToken,
+        Principal? owner = null)
     {
-        var originals = archive.ReadRetiredOriginals(scope, after, limit);
+        var originals = Admit(() => archive.ReadRetiredOriginals(scope, after, limit));
         int deferred = 0;
         int paths = 0;
         long bytes = 0;
@@ -113,6 +114,7 @@ internal sealed class SharedOriginals(IArchiveOriginals archive, IBinaryStore st
         {
             cancellationToken.ThrowIfCancellationRequested();
             after = original.Blob;
+            Admit(() => true);
             OriginalFileRemoval removed;
             try { removed = store.DeleteRetiredOriginal(original.Key); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -123,11 +125,14 @@ internal sealed class SharedOriginals(IArchiveOriginals archive, IBinaryStore st
             paths += removed.Paths;
             bytes += removed.Bytes;
             if (removed.Complete)
-                archive.CompleteRetiredOriginal(original);
+                Admit(() => archive.CompleteRetiredOriginal(original));
             else
                 deferred++;
         }
         return new(after, originals.Count, deferred, paths, bytes);
+
+        T Admit<T>(Func<T> action) => owner is null
+            ? action() : AccessAdmission.InAccount(owner, scope!, action, WorkspaceRole.Owner);
     }
 
     internal sealed class VerifiedOriginalFile(IPublishedOriginal file, OriginalContentIdentity content) : IDisposable

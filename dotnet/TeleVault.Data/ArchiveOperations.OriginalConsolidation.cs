@@ -19,6 +19,7 @@ internal sealed partial class ArchiveOperations
 
     public IReadOnlyList<OriginalDuplicateGroup> ReadOriginalDuplicateGroups(AccountArchive scope,
         OriginalDuplicateGroup? after, int limit) => _database.Read(db =>
+        // Available = 5, Complete = 7, Cancelled = 8. The literal availability predicate matches the SQLite partial index.
         db.Database.SqlQuery<OriginalDuplicateGroup>($"""
             SELECT acquisition.Received AS Length, COUNT(DISTINCT acquisition.BlobId) AS Paths
             FROM MediaAcquisition AS acquisition

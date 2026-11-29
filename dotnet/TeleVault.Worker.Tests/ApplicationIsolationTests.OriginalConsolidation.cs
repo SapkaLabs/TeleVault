@@ -15,7 +15,8 @@ public sealed partial class ApplicationIsolationTests
         var archive = fixture.Metadata;
         var scope = fixture.First.Scope;
         var owner = PrincipalFixture.Local(scope.WorkspaceId);
-        var store = fixture.CreateBinaryStore();
+        var files = new FixtureArchiveFiles();
+        var store = LocalMediaStore.Open(fixture.Root, archive.Identity, create: true, files);
         var processing = new MediaProcessingService(archive, store, TimeProvider.System);
         using var exports = new PreparedChatExports(fixture.ExportWriter(originals: store), fixture.Root);
         var operation = new OriginalConsolidation(archive, store, processing, exports);
@@ -24,7 +25,7 @@ public sealed partial class ApplicationIsolationTests
         byte[] thumbnail = AttachmentThumbnailTests.SampleJpeg();
         byte[] content = Enumerable.Repeat((byte)65, 4096).ToArray();
         var foreign = fixture.Seed(WorkspaceA, 106, "Other account");
-        fixture.CommitFixtures([Media(18), Media(19), Media(20), Media(21), Media(22)], fixture.First);
+        fixture.CommitFixtures([Media(18), Media(19), Media(20), Media(21), Media(22), Media(30), Media(31)], fixture.First);
         fixture.CommitFixtures([Media(18)], foreign.Item1);
 
         using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -37,7 +38,18 @@ public sealed partial class ApplicationIsolationTests
         var missing = SeedLegacy(fixture.First, fixture.FirstChat, 20);
         var corrupt = SeedLegacy(fixture.First, fixture.FirstChat, 21);
         var busy = SeedLegacy(fixture.First, fixture.FirstChat, 22);
+        var distinct = SeedLegacy(fixture.First, fixture.FirstChat, 31, different: true);
         var other = SeedLegacy(foreign.Item1, foreign.Item2, 18);
+        var secondReference = Revision(fixture.First, fixture.FirstChat, 30);
+        Execute($"""
+            INSERT INTO MediaAcquisition (WorkspaceId, AccountId, MediaId, JobId, BlobId, Phase, Received, Checked, Digest, Reserved, Damaged)
+            SELECT existing.WorkspaceId, existing.AccountId, work.MediaId, work.Id, existing.BlobId, existing.Phase,
+                existing.Received, existing.Checked, existing.Digest, 0, 0
+            FROM MediaAcquisition existing JOIN ArchiveJob work
+                ON (work.WorkspaceId, work.AccountId) = (existing.WorkspaceId, existing.AccountId)
+            WHERE existing.MediaId = {duplicate.Revision.Value} AND work.MediaId = {secondReference.Value};
+            UPDATE ArchiveJob SET Status = 7, Progress = {content.Length} WHERE MediaId = {secondReference.Value};
+            """);
         Assert.AreEqual(MediaProcessingState.Complete,
             await processing.CompressAsync(owner, fixture.First, duplicate.Revision, Guid.NewGuid(), CancellationToken.None));
         File.Delete(PathFor(missing.Manifest));
@@ -47,9 +59,11 @@ public sealed partial class ApplicationIsolationTests
         Assert.ThrowsExactly<KeyNotFoundException>(() => operation.Run(PrincipalFixture.Local(WorkspaceB), scope, false, CancellationToken.None));
         var dryRun = operation.Run(owner, scope, false, CancellationToken.None);
         Assert.AreEqual(1L, dryRun.CandidateGroups);
-        Assert.AreEqual(3L, dryRun.DuplicatePaths);
-        Assert.AreEqual(3L * content.Length, dryRun.CandidateBytes);
-        Assert.AreEqual(2L, dryRun.VerifiedObjects);
+        Assert.AreEqual(4L, dryRun.DuplicatePaths);
+        Assert.AreEqual(4L * content.Length, dryRun.CandidateBytes);
+        Assert.AreEqual(3L, dryRun.VerifiedObjects);
+        Assert.AreEqual(1L, dryRun.VerifiedDuplicatePaths);
+        Assert.AreEqual((long)content.Length, dryRun.VerifiedDuplicateBytes);
         Assert.AreEqual(2L, dryRun.UnverifiedOrDamagedObjects);
         Assert.AreEqual(1L, dryRun.ActiveExclusions);
         Assert.AreEqual(0L, dryRun.ReclaimedBytes);
@@ -67,14 +81,32 @@ public sealed partial class ApplicationIsolationTests
         var reference = originalReader.Locate(owner, scope, duplicate.Revision, new(fixture.FirstChat, 19))!;
         using (var opened = originalReader.Open(owner, reference))
         {
+            var group = archive.ReadOriginalDuplicateGroups(scope, null, 1).Single();
+            var candidate = archive.ReadOriginalDuplicatePaths(scope, group, 0, 32)
+                .Select(id => archive.ReadConsolidationCandidate(scope, id, group))
+                .Single(row => row?.Manifest?.Key == duplicate.Manifest.Key)!;
+            using (var verified = SharedOriginals.Verify(store, candidate.Manifest!, CancellationToken.None))
+            {
+                var canonical = archive.FindCanonicalOriginal(scope, verified.Content)!.Manifest!;
+                using var survivor = SharedOriginals.Verify(store, canonical, CancellationToken.None);
+                Assert.AreEqual(new OriginalConsolidationCommit(OriginalConsolidationState.Repointed, 1),
+                    archive.ConsolidateVerifiedOriginal(scope, candidate.Blob, new(candidate.Manifest!, verified.Content, canonical), 1));
+            }
+            Assert.IsEmpty(archive.ReadRetiredOriginals(scope, 0, 32));
+            var buffer = new byte[content.Length];
+            Assert.AreEqual(1024, opened.ReadBlock(owner, 0, buffer).Length);
+            Assert.AreEqual(content.Length - 1024, opened.ReadBlock(owner, 1024, buffer.AsSpan(1024)).Length);
+            CollectionAssert.AreEqual(content, buffer);
+
             var report = operation.Run(owner, scope, true, CancellationToken.None);
             Assert.AreEqual(1L, report.RepointedAttachments);
             Assert.AreEqual(0L, report.ReclaimedBytes);
             Assert.AreEqual(1L, report.DeferredCleanup);
             Assert.AreEqual(good.Manifest.Key, archive.FindAvailableOriginal(scope, duplicate.Revision)!.Key);
             Assert.IsTrue(File.Exists(PathFor(duplicate.Manifest)));
-            var buffer = new byte[content.Length];
-            Assert.AreEqual(content.Length, opened.ReadBlock(owner, 0, buffer).Length);
+            Array.Clear(buffer);
+            Assert.AreEqual(1024, opened.ReadBlock(owner, 0, buffer).Length);
+            Assert.AreEqual(content.Length - 1024, opened.ReadBlock(owner, 1024, buffer.AsSpan(1024)).Length);
             CollectionAssert.AreEqual(content, buffer);
         }
 
@@ -85,6 +117,12 @@ public sealed partial class ApplicationIsolationTests
         Assert.ThrowsExactly<SqliteException>(() => operation.Run(owner, scope, true, CancellationToken.None));
         Assert.IsFalse(File.Exists(PathFor(duplicate.Manifest)));
         Execute("DROP TRIGGER synthetic_after_unlink");
+        using (var moved = originalReader.Open(owner, reference))
+        {
+            var buffer = new byte[content.Length];
+            Assert.AreEqual(content.Length, moved.ReadBlock(owner, 0, buffer).Length);
+            CollectionAssert.AreEqual(content, buffer);
+        }
 
         var retry = operation.Run(owner, scope, true, CancellationToken.None);
         Assert.AreEqual(0L, retry.RepointedAttachments);
@@ -95,6 +133,7 @@ public sealed partial class ApplicationIsolationTests
         Assert.IsTrue(File.Exists(PathFor(good.Manifest)));
         Assert.IsTrue(File.Exists(PathFor(busy.Manifest)));
         Assert.IsTrue(File.Exists(PathFor(other.Manifest)));
+        Assert.AreEqual(distinct.Manifest.Key, archive.FindAvailableOriginal(scope, distinct.Revision)!.Key);
         Assert.AreEqual(other.Manifest.Key, archive.FindAvailableOriginal(foreign.Item1.Scope, other.Revision)!.Key);
         Assert.IsNotEmpty(archive.ReadCompressedCopy(scope, new(fixture.FirstChat, 19), duplicate.Revision, 1, CancellationToken.None));
         CollectionAssert.AreEqual(thumbnail, archive.ReadReaderThumbnail(scope, duplicate.Revision, 1));
@@ -104,24 +143,43 @@ public sealed partial class ApplicationIsolationTests
         var lateDuplicate = SeedLegacy(fixture.First, fixture.FirstChat, 23, split: true);
         var downloader = new ArchiveMediaDownloader(archive, store);
         var runtime = AccessAdmission.ResolveRuntime(fixture.First);
-        using var ready = new Barrier(2);
-        var consolidation = Task.Run(() =>
+        var verifying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var continueVerification = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        files.OpeningFile = path =>
         {
-            Assert.IsTrue(ready.SignalAndWait(TimeSpan.FromSeconds(10)));
-            return operation.Run(owner, scope, true, CancellationToken.None);
-        });
-        var acquisition = Task.Run(async () =>
+            if (path == PathFor(lateDuplicate.Manifest) && verifying.TrySetResult())
+                continueVerification.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        };
+        var consolidation = Task.Run(() => operation.Run(owner, scope, true, CancellationToken.None));
+        try
         {
-            Assert.IsTrue(ready.SignalAndWait(TimeSpan.FromSeconds(10)));
+            await verifying.Task.WaitAsync(TimeSpan.FromSeconds(10));
             for (int attempt = 0; attempt < 16; attempt++)
                 if (!await downloader.DownloadAsync(runtime, fixture.First, new SharingOriginalSource(content, content)))
-                    return;
-            Assert.Fail("The synthetic acquisition did not drain.");
-        });
-        await Task.WhenAll(consolidation, acquisition);
+                    break;
+            Assert.AreEqual(good.Manifest.Key, archive.FindAvailableOriginal(scope, Revision(fixture.First, fixture.FirstChat, 24))!.Key);
+        }
+        finally
+        {
+            continueVerification.TrySetResult();
+            files.OpeningFile = null;
+        }
         Assert.IsGreaterThanOrEqualTo(content.Length, (await consolidation).ReclaimedBytes);
         Assert.IsFalse(File.Exists(PathFor(lateDuplicate.Manifest)));
         Assert.AreEqual(good.Manifest.Key, archive.FindAvailableOriginal(scope, Revision(fixture.First, fixture.FirstChat, 24))!.Key);
+
+        // The previously indexed survivor is missing. A verified replacement must win without deleting either
+        // the only healthy matching copy or a distinct object of the same length.
+        File.Delete(PathFor(good.Manifest));
+        fixture.CommitFixtures([Media(25), Media(26)], previousReceipt: 3);
+        var available = SeedLegacy(fixture.First, fixture.FirstChat, 25);
+        var redundant = SeedLegacy(fixture.First, fixture.FirstChat, 26, split: true);
+        var afterLoss = operation.Run(owner, scope, true, CancellationToken.None);
+        Assert.AreEqual(1L, afterLoss.RepointedAttachments);
+        Assert.IsTrue(File.Exists(PathFor(available.Manifest)));
+        Assert.IsFalse(File.Exists(PathFor(redundant.Manifest)));
+        Assert.AreEqual(available.Manifest.Key, archive.FindAvailableOriginal(scope, redundant.Revision)!.Key);
+        Assert.AreEqual(distinct.Manifest.Key, archive.FindAvailableOriginal(scope, distinct.Revision)!.Key);
 
         MessageObservation Media(int id) => new(peer, id, new(0, id), [(byte)id],
             new PresentMessage("Synthetic file", [new(CapturedMediaKind.Document, id, "application/octet-stream",
@@ -131,15 +189,22 @@ public sealed partial class ApplicationIsolationTests
             new(archive.ReadReaderTimeline(authority.Scope, chat, new(ReaderTimelinePage.Latest))
                 .Rows.Single(row => row.Anchor.Message == id).Media.Single().Id);
 
-        (MediaRevisionId Revision, MediaManifest Manifest) SeedLegacy(LiveCaptureAuthority authority, long chat, int id, bool split = false)
+        (MediaRevisionId Revision, MediaManifest Manifest) SeedLegacy(LiveCaptureAuthority authority, long chat, int id,
+            bool split = false, bool different = false)
         {
             var revision = Revision(authority, chat, id);
             var key = MediaObjectKey.Create();
-            var manifest = new MediaManifest(key, content.Length, split
-                ? [MediaChunk.FromBytes(0, content.AsSpan(0, 1024)), MediaChunk.FromBytes(1024, content.AsSpan(1024))]
-                : [MediaChunk.FromBytes(0, content)]);
+            var bytes = content;
+            if (different)
+            {
+                bytes = content.ToArray();
+                bytes[^1] ^= 0xff;
+            }
+            var manifest = new MediaManifest(key, bytes.Length, split
+                ? [MediaChunk.FromBytes(0, bytes.AsSpan(0, 1024)), MediaChunk.FromBytes(1024, bytes.AsSpan(1024))]
+                : [MediaChunk.FromBytes(0, bytes)]);
             foreach (var chunk in manifest.Chunks)
-                store.Stage(key, chunk, content.AsSpan((int)chunk.Offset, chunk.Length));
+                store.Stage(key, chunk, bytes.AsSpan((int)chunk.Offset, chunk.Length));
             store.Publish(manifest);
             using var transaction = connection.BeginTransaction();
             using var allocate = connection.CreateCommand();
