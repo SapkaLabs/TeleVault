@@ -11,6 +11,8 @@ internal sealed class TelegramOriginalAmbiguousException() : InvalidOperationExc
 
 internal sealed class TelegramOriginalChatAccessDeniedException() : InvalidOperationException("The Telegram account cannot read the source chat.");
 
+internal sealed class TelegramOriginalChatAccessUnconfirmedException() : InvalidOperationException("Telegram could not confirm chat access.");
+
 internal sealed class TelegramOriginalReferenceInvalidException() : InvalidOperationException("The archived Telegram reference could not be decoded.");
 
 internal sealed class TelegramOriginalSizeLimitException() : InvalidOperationException("The original exceeds the Telegram web-file size limit.");

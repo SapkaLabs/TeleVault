@@ -160,6 +160,17 @@ internal sealed partial class WTelegramAccountClient : ITelegramChatAccessSource
             }
         }
 
+        internal void InvalidateEvidenceThrough(long request)
+        {
+            lock (_state)
+            {
+                if (request < _observed)
+                    return;
+                _observed = request;
+                _refreshAt = default;
+            }
+        }
+
         private (TelegramChatReadAccess Access, bool Fresh) ReadCurrent()
         {
             bool fresh = _refreshAt > DateTimeOffset.UtcNow;

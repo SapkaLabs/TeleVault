@@ -139,6 +139,7 @@ public sealed class WTelegramAccountClientTests
     {
         var target = new TelegramPeer(TelegramPeerKind.Channel, 921);
         var row = new Message { id = 42, peer_id = new PeerChannel { channel_id = target.Id } };
+        bool readable = false;
         Assert.AreSame(row, WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_Messages { messages = [row] }, target, 42));
         Assert.ThrowsExactly<TelegramOriginalAmbiguousException>(() =>
             WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_MessagesNotModified(), target, 42));
@@ -148,13 +149,27 @@ public sealed class WTelegramAccountClientTests
             WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_ChannelMessages
             {
                 messages = [new MessageEmpty { id = 42, peer_id = row.peer_id }],
-            }, target, 42));
+            }, target, 42, () => readable = true));
+        Assert.IsTrue(readable);
         Assert.ThrowsExactly<TelegramOriginalChatAccessDeniedException>(() =>
             WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_ChannelMessages
             {
                 messages = [new MessageEmpty { id = 42, peer_id = row.peer_id }],
                 chats = new() { [target.Id] = new ChannelForbidden { id = target.Id } },
             }, target, 42));
+    }
+
+    [TestMethod]
+    public void FileChannelPrivateRequiresScopedAccessEvidence()
+    {
+        Assert.IsTrue(WTelegramAccountClient.IsOriginalChatAccessFailure(new RpcException(400, "CHANNEL_PRIVATE")));
+        Assert.IsFalse(WTelegramAccountClient.IsOriginalChatAccessFailure(new RpcException(400, "FILE_ID_INVALID")));
+        Assert.IsInstanceOfType<TelegramOriginalChatAccessDeniedException>(
+            WTelegramAccountClient.FileAccessFailure(TelegramChatReadAccess.Denied));
+        Assert.IsInstanceOfType<TelegramOriginalChatAccessUnconfirmedException>(
+            WTelegramAccountClient.FileAccessFailure(TelegramChatReadAccess.Unknown));
+        Assert.IsInstanceOfType<TelegramOriginalAmbiguousException>(
+            WTelegramAccountClient.FileAccessFailure(TelegramChatReadAccess.Readable));
     }
 
     [TestMethod]

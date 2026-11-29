@@ -33,7 +33,7 @@ internal sealed partial class WTelegramAccountClient
         }
         if (original.Location is InputDocument)
             throw new TelegramOriginalReferenceInvalidException();
-        var downloaded = await DownloadChunkAsync(original, offset, request.Length);
+        var downloaded = await DownloadScopedChunkAsync(request, original, offset);
         if (downloaded.Bytes is null)
         {
             var probe = _chatReadProbes.GetOrAdd(request.Peer, _ => new());
@@ -45,7 +45,7 @@ internal sealed partial class WTelegramAccountClient
                 throw;
             }
             original = ReadOriginalLocation(encrypted);
-            downloaded = await DownloadChunkAsync(original, offset, request.Length);
+            downloaded = await DownloadScopedChunkAsync(request, original, offset);
         }
 
         byte[] bytes = downloaded.Bytes ?? throw new TelegramOriginalAmbiguousException();
@@ -64,6 +64,28 @@ internal sealed partial class WTelegramAccountClient
         return new TelegramOriginalChunk(bytes, complete, encrypted);
     }
 
+    private async Task<(byte[]? Bytes, int DataCenter)> DownloadScopedChunkAsync(
+        TelegramOriginalRequest request, TelegramOriginalLocation original, long offset)
+    {
+        var probe = _chatReadProbes.GetOrAdd(request.Peer, _ => new());
+        long started = probe.BeginRequest();
+        try { return await DownloadChunkAsync(original, offset, request.Length); }
+        catch (OriginalChatAccessProbeRequiredException)
+        {
+            // Upload denial can refer to membership even when a public chat remains readable.
+            probe.InvalidateEvidenceThrough(started);
+            var access = await RefreshChatReadAccessAsync(request.Peer, request.ProtectedPeers);
+            throw FileAccessFailure(access);
+        }
+    }
+
+    internal static Exception FileAccessFailure(TelegramChatReadAccess observed) => observed switch
+    {
+        TelegramChatReadAccess.Denied => new TelegramOriginalChatAccessDeniedException(),
+        TelegramChatReadAccess.Unknown => new TelegramOriginalChatAccessUnconfirmedException(),
+        _ => new TelegramOriginalAmbiguousException(),
+    };
+
     private async Task<TelegramOriginalChunk> DownloadEmojiAsync(long id, ImmutableArray<byte> reference)
     {
         var documents = await RefreshOriginalSourceAsync(() => _client.Messages_GetCustomEmojiDocuments([id]));
@@ -71,7 +93,9 @@ internal sealed partial class WTelegramAccountClient
         if (matching is not [{ dc_id: > 0, size: > 0 and <= CapturedEmojiOriginal.MaximumBytes } document] ||
             document.attributes?.OfType<DocumentAttributeCustomEmoji>().FirstOrDefault() is not { } classification)
             throw new TelegramOriginalAmbiguousException();
-        var (bytes, _) = await DownloadChunkAsync(TelegramOriginalLocation.ForDocument(document), 0, document.size);
+        byte[]? bytes;
+        try { (bytes, _) = await DownloadChunkAsync(TelegramOriginalLocation.ForDocument(document), 0, document.size); }
+        catch (OriginalChatAccessProbeRequiredException) { throw new TelegramOriginalAmbiguousException(); }
         if (bytes is null || bytes.Length != document.size)
             throw new TelegramOriginalAmbiguousException();
         bool recognized = (document.mime_type, OriginalPreviewTypes.FromPrefix(bytes)) switch
@@ -151,6 +175,10 @@ internal sealed partial class WTelegramAccountClient
         catch (RpcException error) when (IsOriginalItemFailure(error))
         {
             throw new TelegramOriginalAmbiguousException();
+        }
+        catch (RpcException error) when (IsOriginalChatAccessFailure(error))
+        {
+            throw new OriginalChatAccessProbeRequiredException();
         }
         catch (RpcException error) when (error.Code == 420 && error.X > 0)
         {
@@ -257,8 +285,8 @@ internal sealed partial class WTelegramAccountClient
             response = await RefreshOriginalSourceAsync(() => _client.Messages_GetMessages([message]));
         }
 
-        var latest = ReadOriginalRefreshMessage(response, request.Peer, request.Message);
-        probe.Observe(refresh, TelegramChatReadAccess.Readable);
+        var latest = ReadOriginalRefreshMessage(response, request.Peer, request.Message,
+            () => probe.Observe(refresh, TelegramChatReadAccess.Readable));
         var mapper = new TelegramObservationMapper(_session.ProtectCaptureRecord);
         if (mapper.MapMessage(latest, position: null, _ => null, request.Peer) is not MessageObservation { State: PresentMessage present })
             throw new TelegramOriginalAmbiguousException();
@@ -285,8 +313,7 @@ internal sealed partial class WTelegramAccountClient
     internal static async Task<T> ReadOriginalSourceReplyAsync<T>(Func<Task<T>> request)
     {
         try { return await request(); }
-        catch (RpcException error) when (error.Code is 400 or 403 or 406 &&
-            error.Message is "CHANNEL_PRIVATE" or "CHANNEL_PUBLIC_GROUP_NA" or "CHAT_FORBIDDEN")
+        catch (RpcException error) when (IsOriginalChatAccessFailure(error))
         {
             throw new TelegramOriginalChatAccessDeniedException();
         }
@@ -296,11 +323,17 @@ internal sealed partial class WTelegramAccountClient
         }
     }
 
+    internal static bool IsOriginalChatAccessFailure(RpcException error) => error.Code is 400 or 403 or 406 &&
+        error.Message is "CHANNEL_PRIVATE" or "CHANNEL_PUBLIC_GROUP_NA" or "CHAT_FORBIDDEN";
+
+    private sealed class OriginalChatAccessProbeRequiredException : InvalidOperationException;
+
     private static bool IsOriginalItemFailure(RpcException error) => error.Code is 400 or 403 or 406 &&
         error.Message is "FILE_ID_INVALID" or "LOCATION_INVALID" or "CHANNEL_INVALID" or
             "MESSAGE_ID_INVALID" or "MSG_ID_INVALID" or "PEER_ID_INVALID";
 
-    internal static Message ReadOriginalRefreshMessage(Messages_MessagesBase response, TelegramPeer peer, int message)
+    internal static Message ReadOriginalRefreshMessage(Messages_MessagesBase response, TelegramPeer peer, int message,
+        Action? noteReadable = null)
     {
         if (response is not (Messages_Messages or Messages_MessagesSlice or Messages_ChannelMessages) ||
             response.Messages is not { } messages)
@@ -312,6 +345,8 @@ internal sealed partial class WTelegramAccountClient
             (TelegramObservationMapper.ReadPeer(item.Peer) == peer ||
              peer.Kind == TelegramPeerKind.Channel && item is MessageEmpty && item.Peer is null))
             .Take(2).ToArray();
+        if (candidates is [Message or MessageEmpty])
+            noteReadable?.Invoke();
         return candidates switch
         {
             [Message match] => match,

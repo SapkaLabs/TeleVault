@@ -147,11 +147,21 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
                 ParkDenied(TelegramChatReadAccess.Denied);
             Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.AccessDenied);
         }
+        catch (TelegramOriginalChatAccessUnconfirmedException)
+        {
+            if (access is null)
+                ParkDenied(TelegramChatReadAccess.Unknown);
+            else
+                access.UseKnownChatReadAccess(transfer.Source.Peer, evidence =>
+                {
+                    ParkDenied(evidence);
+                    return true;
+                });
+            Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalRetry, DiagnosticOutcome.AccessDenied);
+        }
         catch (TelegramOriginalAmbiguousException)
         {
-            var scheduledAt = archive.DeferTimedOutMediaTransfer(transfer, DateTimeOffset.UtcNow);
-            Record(DiagnosticLevel.Warn, scheduledAt is null ? DiagnosticEvent.OriginalFailed : DiagnosticEvent.OriginalRetry,
-                DiagnosticOutcome.Unavailable, scheduledAt: scheduledAt);
+            RecordItemFailure(DateTimeOffset.UtcNow, DiagnosticOutcome.Unavailable);
         }
         catch (TelegramOriginalReferenceInvalidException)
         {
@@ -161,17 +171,13 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         catch (TelegramCaptureUnavailableException delay) when (delay is
             { FloodWait: false, Phase: DiagnosticPhase.FileRequest, RpcReason: TelegramRpcReason.RpcTimeout })
         {
-            var scheduledAt = archive.DeferTimedOutMediaTransfer(transfer, delay.RetryAt);
-            Record(DiagnosticLevel.Warn, scheduledAt is null ? DiagnosticEvent.OriginalFailed : DiagnosticEvent.OriginalRetry,
-                DiagnosticOutcome.Transport, delay: delay, scheduledAt: scheduledAt);
+            RecordItemFailure(delay.RetryAt, DiagnosticOutcome.Transport, delay);
         }
         catch (TelegramCaptureUnavailableException delay) when (!delay.FloodWait &&
             delay.Kind == TelegramCaptureFailureKind.SourceRequest && delay.RpcCode is >= 400 and < 500 &&
             delay.Phase is DiagnosticPhase.FileRequest or DiagnosticPhase.FileReferenceRefresh)
         {
-            var scheduledAt = archive.DeferTimedOutMediaTransfer(transfer, delay.RetryAt);
-            Record(DiagnosticLevel.Warn, scheduledAt is null ? DiagnosticEvent.OriginalFailed : DiagnosticEvent.OriginalRetry,
-                DiagnosticOutcome.Unavailable, delay: delay, scheduledAt: scheduledAt);
+            RecordItemFailure(delay.RetryAt, DiagnosticOutcome.Unavailable, delay);
         }
         catch (TelegramCaptureUnavailableException delay) when (!delay.FloodWait)
         {
@@ -192,8 +198,13 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             Record(DiagnosticLevel.Warn, DiagnosticEvent.OriginalFailed, DiagnosticOutcome.AccessDenied);
             throw;
         }
-        catch (Exception error) when (error is TelegramCaptureRequestTimeoutException ||
-                                      error is OperationCanceledException && budget.Lifetime.IsCancellationRequested)
+        catch (TelegramCaptureRequestTimeoutException)
+        {
+            // Keep the item delay before the account retires its stuck client and requeues running work.
+            RecordItemFailure(DateTimeOffset.UtcNow, DiagnosticOutcome.Transport);
+            throw;
+        }
+        catch (OperationCanceledException) when (budget.Lifetime.IsCancellationRequested)
         {
             _operations.TryRemove(new KeyValuePair<(AccountArchive Scope, long Job), DiagnosticTransfer>(key, operation));
             throw;
@@ -255,6 +266,23 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
             }
             archive.DeferMediaTransfer(transfer, ArchiveJobCondition.SourceRevisionUnavailable);
             return true;
+        }
+
+        void RecordItemFailure(DateTimeOffset retryAt, DiagnosticOutcome outcome, TelegramCaptureUnavailableException? delay = null)
+        {
+            (bool Blocked, DateTimeOffset? Scheduled) Decide(TelegramChatReadAccess evidence)
+            {
+                if (evidence == TelegramChatReadAccess.Denied && transfer.Source.Kind != CapturedMediaKind.CustomEmoji)
+                {
+                    ParkDenied(evidence);
+                    return (true, null);
+                }
+                return (false, archive.DeferTimedOutMediaTransfer(transfer, retryAt));
+            }
+            var result = access is null ? Decide(TelegramChatReadAccess.Unknown)
+                : access.UseKnownChatReadAccess(transfer.Source.Peer, Decide);
+            Record(DiagnosticLevel.Warn, result.Scheduled is null ? DiagnosticEvent.OriginalFailed : DiagnosticEvent.OriginalRetry,
+                result.Blocked ? DiagnosticOutcome.AccessDenied : outcome, delay: delay, scheduledAt: result.Scheduled);
         }
 
         void Report(MediaAgentStage stage, int bytes = 0)

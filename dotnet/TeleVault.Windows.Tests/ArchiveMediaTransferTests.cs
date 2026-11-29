@@ -19,9 +19,10 @@ namespace TeleVault.Worker.Tests;
 public sealed class ArchiveMediaTransferTests
 {
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task StaleTransferReplyCannotOverrideCurrentChatAccess(bool unavailableReply)
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public async Task StaleTransferReplyCannotOverrideCurrentChatAccess(int reply)
     {
         using var fixture = new Fixture();
         fixture.Enqueue(512);
@@ -29,18 +30,50 @@ public sealed class ArchiveMediaTransferTests
         var authority = fixture.Authority;
         var source = new AccessAwareOriginalSource(new(TelegramPeerKind.Group, 111))
         {
-            StaleFailure = unavailableReply
-                ? (TelegramChatReadAccess.Denied, true)
-                : (TelegramChatReadAccess.Unknown, false),
+            StaleFailure = reply switch
+            {
+                0 => (TelegramChatReadAccess.Unknown, new TelegramOriginalChatAccessDeniedException()),
+                1 => (TelegramChatReadAccess.Denied, new TelegramOriginalUnavailableException()),
+                _ => (TelegramChatReadAccess.Denied, new TelegramOriginalAmbiguousException()),
+            },
         };
         var downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
         Assert.IsTrue(await downloader.DownloadAsync(AccessAdmission.ResolveRuntime(authority), authority, source));
         var job = archive.ReadArchiveJobs(1, null, 0).Single(job => job.Kind == ArchiveJobKind.Media);
         Assert.AreEqual(ArchiveJobStatus.Waiting, job.Status);
-        Assert.AreEqual(unavailableReply ? ArchiveJobCondition.WaitingForChatAccess : ArchiveJobCondition.ChatAccessUnconfirmed,
+        Assert.AreEqual(reply == 0 ? ArchiveJobCondition.ChatAccessUnconfirmed : ArchiveJobCondition.WaitingForChatAccess,
             job.Condition);
         Assert.AreEqual(0, job.Failures);
         Assert.AreEqual(0, job.Progress);
+    }
+
+    [TestMethod]
+    public async Task UnresponsiveFileSettlesItsRetryBeforeClientReplacement()
+    {
+        using var fixture = new Fixture();
+        fixture.Enqueue(512, 512);
+        var archive = fixture.Archive.Metadata;
+        var authority = fixture.Authority;
+        var pending = new TaskCompletionSource<TelegramOriginalChunk>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new BlockingOriginalClient((request, _) => request.SourceId == 777
+            ? pending.Task : Task.FromResult(new TelegramOriginalChunk(new byte[512], true, [1])));
+        var downloader = new ArchiveMediaDownloader(archive, fixture.Archive.BinaryStore);
+        var runtime = AccessAdmission.ResolveRuntime(authority);
+        var budget = new TelegramRequestBudget(TimeSpan.FromMilliseconds(50), TimeProvider.System, CancellationToken.None);
+        try
+        {
+            await Assert.ThrowsExactlyAsync<TelegramCaptureRequestTimeoutException>(() =>
+                downloader.DownloadAsync(runtime, authority, source, budget));
+            var scheduled = archive.ReadArchiveJobs(1, null, 0).Single(job => job.Condition == ArchiveJobCondition.AmbiguousMediaFailure);
+            Assert.AreEqual(1, scheduled.Failures);
+            Assert.AreEqual(ArchiveJobStatus.RetryScheduled, scheduled.Status);
+            Assert.IsTrue(await downloader.DownloadAsync(runtime, authority, source));
+            CollectionAssert.AreEqual(new long[] { 777, 778 }, source.Requests.ToArray());
+        }
+        finally
+        {
+            pending.TrySetResult(new TelegramOriginalChunk(new byte[512], true, [1]));
+        }
     }
 
     [TestMethod]
@@ -839,7 +872,7 @@ public sealed class ArchiveMediaTransferTests
     {
         public TelegramChatReadAccess Access { get; set; } = TelegramChatReadAccess.Readable;
         public bool DenyDuringTransfer { get; set; }
-        public (TelegramChatReadAccess Evidence, bool Unavailable)? StaleFailure { get; set; }
+        public (TelegramChatReadAccess Evidence, Exception Error)? StaleFailure { get; set; }
         public List<long> Offsets { get; } = [];
 
         public TelegramChatReadAccess KnownChatReadAccess(TelegramPeer requestedPeer) =>
@@ -855,9 +888,7 @@ public sealed class ArchiveMediaTransferTests
             {
                 StaleFailure = null;
                 Access = stale.Evidence;
-                if (stale.Unavailable)
-                    throw new TelegramOriginalUnavailableException();
-                throw new TelegramOriginalChatAccessDeniedException();
+                throw stale.Error;
             }
             if (DenyDuringTransfer)
             {
