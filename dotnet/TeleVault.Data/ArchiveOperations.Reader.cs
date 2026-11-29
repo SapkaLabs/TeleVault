@@ -15,7 +15,8 @@ internal sealed partial class ArchiveOperations
     private const int HistorySize = 32;
 
     public long ReadVerifiedMediaBytes(long workspace) => _database.Read(db => db.InWorkspace<MediaAcquisition>(new(workspace))
-        .Where(row => row.Phase == MediaRecoveryPhase.Available && !row.Damaged).Sum(row => row.Received));
+        .Where(row => row.Phase == MediaRecoveryPhase.Available && !row.Damaged)
+        .Select(row => new { row.AccountId, row.BlobId, row.Received }).Distinct().Sum(row => row.Received));
 
     public IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace, long applicationUser) => _database.Read(db =>
         VisibleAccounts(db, WorkspaceKey(workspace), new(applicationUser)).OrderBy(row => row.SortName).ThenBy(row => row.AccountId)

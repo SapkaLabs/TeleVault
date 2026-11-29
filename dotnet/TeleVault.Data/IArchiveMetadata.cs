@@ -106,7 +106,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     byte[]? ReadReaderThumbnail(AccountArchive scope, MediaRevisionId revision, long applicationUser);
     MediaManifest? FindOriginalForRepair(AccountArchive scope, ReaderAnchor attachment, MediaRevisionId revision);
     bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest,
-        VerifiedDisplayMetadata? verified, bool originalMissing);
+        VerifiedDisplayMetadata? verified, bool originalMissing, OriginalContentIdentity? content = null);
     MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
     ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query, long? applicationUser = null, CancellationToken cancellation = default);
     void RebuildProjections(AccountArchive scope);

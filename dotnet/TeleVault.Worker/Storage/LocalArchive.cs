@@ -41,6 +41,11 @@ public sealed class LocalArchive
                 metadata.TrySaveTelegramRegistration, _protector, _files);
         });
         services.AddHostedService<MountGuard>();
+        services.AddHostedService(provider =>
+        {
+            var mounted = provider.GetRequiredService<MountedArchive>();
+            return new RetiredOriginalMaintenance(new(mounted.Metadata, mounted.BinaryStore));
+        });
         services.AddSingleton(_ => new CaptureLiveness(TimeProvider.System));
         services.AddSingleton(provider => new DownloadService(provider.GetRequiredService<MountedArchive>().Metadata,
             TimeProvider.System, new RecentMediaDownloads(TimeProvider.System)));

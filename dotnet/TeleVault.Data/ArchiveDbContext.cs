@@ -260,6 +260,9 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
         Scoped<Blob>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
         model.Entity<Blob>().HasIndex(row => row.StorageKey).IsUnique();
+        model.Entity<Blob>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.ContentLength, row.ContentSha256, row.Canonical }).IsUnique();
+        model.Entity<Blob>().HasIndex(row => new { row.Retired, row.Id });
+        model.Entity<Blob>().Property(row => row.Retired).HasDefaultValue(false);
         Scoped<MediaAcquisition>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
         model.Entity<MediaAcquisition>().HasOne<MediaRevision>().WithOne(row => row.Acquisition)
             .HasForeignKey<MediaAcquisition>(row => new { row.WorkspaceId, row.AccountId, row.MediaId });

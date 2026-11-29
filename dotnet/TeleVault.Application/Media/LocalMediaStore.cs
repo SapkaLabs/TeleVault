@@ -14,6 +14,8 @@ internal sealed class LocalMediaStore : IBinaryStore
     private readonly string _originals;
     private readonly DriveInfo _volume;
     private readonly IArchiveFiles _files;
+    private readonly Lock _originalGate = new();
+    private readonly Dictionary<MediaObjectKey, int> _originalUsers = [];
 
     private LocalMediaStore(string root, ArchiveIdentity identity, IArchiveFiles files)
     {
@@ -88,6 +90,7 @@ internal sealed class LocalMediaStore : IBinaryStore
 
     public void VerifyPublished(MediaManifest manifest)
     {
+        using var use = HoldOriginalObject(manifest.Key);
         using var pins = Pin();
         using var file = OpenOriginal(Path.Combine(_originals, manifest.Key.Value), manifest);
         Verify(file, manifest);
@@ -95,24 +98,85 @@ internal sealed class LocalMediaStore : IBinaryStore
 
     public IPublishedOriginal OpenPublishedOriginal(MediaObjectKey key, long length)
     {
-        var pins = Pin();
+        var use = HoldOriginalObject(key);
         try
         {
-            string path = Path.Combine(_originals, key.Value);
-            return new PinnedOriginal(OpenOriginal(path, length), pins, path);
+            var pins = Pin();
+            try
+            {
+                string path = Path.Combine(_originals, key.Value);
+                return new PinnedOriginal(OpenOriginal(path, length), pins, use, path);
+            }
+            catch
+            {
+                pins.Dispose();
+                throw;
+            }
         }
         catch
         {
-            pins.Dispose();
+            use.Dispose();
             throw;
+        }
+    }
+
+    public IDisposable HoldOriginalObject(MediaObjectKey key)
+    {
+        lock (_originalGate)
+            _originalUsers[key] = checked(_originalUsers.GetValueOrDefault(key) + 1);
+        return new OriginalUse(this, key);
+    }
+
+    private void ReleaseOriginalObject(MediaObjectKey key)
+    {
+        lock (_originalGate)
+        {
+            int remaining = _originalUsers[key] - 1;
+            if (remaining == 0)
+                _originalUsers.Remove(key);
+            else
+                _originalUsers[key] = remaining;
+        }
+    }
+
+    public OriginalFileRemoval DeleteRetiredOriginal(MediaObjectKey key)
+    {
+        lock (_originalGate)
+        {
+            if (_originalUsers.ContainsKey(key))
+                return default;
+            using var pins = Pin();
+            int paths = 0;
+            long bytes = 0;
+            foreach (string directory in new[] { _originals, _staging })
+            {
+                string path = Path.Combine(directory, key.Value);
+                try
+                {
+                    using var file = _files.OpenFile(path, FileAccess.Read, FileShare.Read | FileShare.Delete, FileMode.Open);
+                    long length = file.Length;
+                    File.Delete(path);
+                    paths++;
+                    bytes += length;
+                }
+                catch (FileNotFoundException) { }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+                { return new(false, paths, bytes); }
+            }
+            return new(true, paths, bytes);
         }
     }
 
     public void DeleteErasedObject(MediaObjectKey key)
     {
-        using var pins = Pin();
-        File.Delete(Path.Combine(_staging, key.Value));
-        File.Delete(Path.Combine(_originals, key.Value));
+        lock (_originalGate)
+        {
+            if (_originalUsers.ContainsKey(key))
+                throw new IOException("The original is still in use.");
+            using var pins = Pin();
+            File.Delete(Path.Combine(_staging, key.Value));
+            File.Delete(Path.Combine(_originals, key.Value));
+        }
     }
 
     public void MoveVerifiedStage(MediaObjectKey key, long length)
@@ -184,8 +248,7 @@ internal sealed class LocalMediaStore : IBinaryStore
         if (start > manifest.Length || length > manifest.Length - start)
             throw new ArgumentOutOfRangeException(nameof(length), "The range extends past the original.");
 
-        using var pins = Pin();
-        using var file = OpenOriginal(Path.Combine(_originals, manifest.Key.Value), manifest);
+        using var file = OpenPublishedOriginal(manifest.Key, manifest.Length);
         if (length == 0)
             return;
 
@@ -202,7 +265,7 @@ internal sealed class LocalMediaStore : IBinaryStore
                     break;
 
                 cancellationToken.ThrowIfCancellationRequested();
-                ReadVerifiedChunk(file, chunk, buffer);
+                file.ReadVerified(chunk, buffer);
                 int skip = (int)(Math.Max(start, chunk.Offset) - chunk.Offset);
                 int count = (int)(Math.Min(end, chunkEnd) - chunk.Offset) - skip;
                 await destination.WriteAsync(buffer.AsMemory(skip, count), cancellationToken).ConfigureAwait(false);
@@ -234,7 +297,14 @@ internal sealed class LocalMediaStore : IBinaryStore
         }
     }
 
-    private sealed class PinnedOriginal(FileStream file, StorePins pins, string path) : ILocalPublishedOriginal
+    private sealed class OriginalUse(LocalMediaStore store, MediaObjectKey key) : IDisposable
+    {
+        private LocalMediaStore? _store = store;
+
+        public void Dispose() => Interlocked.Exchange(ref _store, null)?.ReleaseOriginalObject(key);
+    }
+
+    private sealed class PinnedOriginal(FileStream file, StorePins pins, IDisposable use, string path) : ILocalPublishedOriginal
     {
         public string ManagedPath => path;
 
@@ -243,7 +313,11 @@ internal sealed class LocalMediaStore : IBinaryStore
         public void Dispose()
         {
             try { file.Dispose(); }
-            finally { pins.Dispose(); }
+            finally
+            {
+                try { pins.Dispose(); }
+                finally { use.Dispose(); }
+            }
         }
     }
 

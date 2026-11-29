@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129220000_MediaAcquisitionOutcomes";
+    public override string LastMigrationId => "20261129220100_SharedStoredOriginals";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -510,6 +510,20 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("Id")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool?>("Canonical")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("ContentLength")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("ContentSha256")
+                    .HasColumnType("BLOB");
+
+                b.Property<bool>("Retired")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
                 b.Property<string>("StorageKey")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -517,6 +531,11 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("WorkspaceId", "AccountId", "Id");
 
                 b.HasIndex("StorageKey")
+                    .IsUnique();
+
+                b.HasIndex("Retired", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "ContentLength", "ContentSha256", "Canonical")
                     .IsUnique();
 
                 b.ToTable("Blob");
@@ -1120,6 +1139,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long?>("PublishedControlRevision")
                     .HasColumnType("INTEGER");
 
+                b.Property<byte[]>("PublishedDigest")
+                    .HasColumnType("BLOB");
+
                 b.Property<long?>("PublishedGeneration")
                     .HasColumnType("INTEGER");
 
@@ -1128,6 +1150,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long?>("PublishedPolicyRevision")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("PublishedStorageKey")
+                    .HasColumnType("TEXT");
 
                 b.Property<long>("Received")
                     .HasColumnType("INTEGER");

@@ -12,6 +12,7 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
     DownloadService? downloadService = null)
 {
     private readonly ConcurrentDictionary<(AccountArchive Scope, long Job), DiagnosticTransfer> _operations = new();
+    private readonly SharedOriginals _sharedOriginals = new(archive, store);
     private readonly ConcurrentDictionary<AccountArchive, AccessWakeScan> _accessScans = new();
 
     internal async Task<bool> DownloadAsync(Principal principal, LiveCaptureAuthority authority, ITelegramOriginalSource source)
@@ -48,6 +49,13 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
         var renewal = archive.RenewBulkClaimUntilAsync(authority, transfer.Claim.JobId, transfer.Claim.AttemptId, finished.Token);
         try
         {
+            using var objectUse = store.HoldOriginalObject(transfer.Prefix.Key);
+            if (!archive.IsMediaTransferCurrent(transfer))
+            {
+                _operations.TryRemove(new KeyValuePair<(AccountArchive Scope, long Job), DiagnosticTransfer>(key, operation));
+                return true;
+            }
+
             if (transfer.Phase == MediaRecoveryPhase.Publish)
             {
                 store.MoveVerifiedStage(transfer.Prefix.Key, transfer.Prefix.Length);
@@ -58,19 +66,29 @@ internal sealed class ArchiveMediaDownloader(IArchiveMetadata archive, IBinarySt
 
             if (transfer.Phase is MediaRecoveryPhase.VerifyStage or MediaRecoveryPhase.VerifyPublished)
             {
-                store.VerifyTransferChunk(transfer.Prefix.Key, transfer.Prefix.Length, transfer.VerificationChunk,
-                    published: transfer.Phase == MediaRecoveryPhase.VerifyPublished);
-                if (AccessAdmission.InRuntime(principal, authority, () => archive.TryCommitMediaVerification(transfer)))
+                bool available = transfer.Phase == MediaRecoveryPhase.VerifyPublished &&
+                    transfer.Checked + (transfer.VerificationChunk?.Length ?? 0) == transfer.Prefix.Length;
+                bool committed;
+                if (available)
+                    committed = await Task.Run(() => _sharedOriginals.Commit(principal, transfer, CancellationToken.None));
+                else
                 {
-                    bool available = transfer.Phase == MediaRecoveryPhase.VerifyPublished &&
-                        transfer.Checked + (transfer.VerificationChunk?.Length ?? 0) == transfer.Prefix.Length;
+                    store.VerifyTransferChunk(transfer.Prefix.Key, transfer.Prefix.Length, transfer.VerificationChunk,
+                        published: transfer.Phase == MediaRecoveryPhase.VerifyPublished);
+                    committed = AccessAdmission.InRuntime(principal, authority, () => archive.TryCommitMediaVerification(transfer));
+                }
+                if (committed)
                     Record(DiagnosticLevel.Debug, available ? DiagnosticEvent.OriginalPublished : DiagnosticEvent.OriginalProgress,
                         DiagnosticOutcome.Complete, transfer.VerificationChunk?.Length);
-                }
                 return true;
             }
 
             var bytes = await source.ReadOriginalChunkAsync(transfer.Source, transfer.Prefix.Length);
+            if (!archive.IsMediaTransferCurrent(transfer))
+            {
+                _operations.TryRemove(new KeyValuePair<(AccountArchive Scope, long Job), DiagnosticTransfer>(key, operation));
+                return true;
+            }
             MediaChunk? chunk = null;
             if (bytes.Bytes.Length != 0)
             {

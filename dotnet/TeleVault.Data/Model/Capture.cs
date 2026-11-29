@@ -192,7 +192,7 @@ internal sealed class MediaAcquisition : IAccountRow
     public TelegramAccountId AccountId { get; init; }
     public MediaRevisionId MediaId { get; init; }
     public ArchiveJobId JobId { get; init; }
-    public BlobId BlobId { get; init; }
+    public BlobId BlobId { get; set; }
     public MediaRecoveryPhase Phase { get; set; } = MediaRecoveryPhase.Receiving;
     public long Received { get; set; }
     public long Checked { get; set; }
@@ -209,12 +209,14 @@ internal sealed class MediaAcquisition : IAccountRow
     public OwnershipGeneration? PublishedGeneration { get; set; }
     public PolicyRevision? PublishedPolicyRevision { get; set; }
     public ControlRevision? PublishedControlRevision { get; set; }
+    public MediaObjectKey? PublishedStorageKey { get; set; }
+    public byte[]? PublishedDigest { get; set; }
     public byte[]? RefreshedLocator { get; set; }
     public OriginalPreviewType? Preview { get; set; }
     public int? VerifiedWidth { get; set; }
     public int? VerifiedHeight { get; set; }
     public string? DisplayAlt { get; set; }
-    public Blob Blob { get; init; } = null!;
+    public Blob Blob { get; set; } = null!;
 }
 
 internal sealed class Blob : IAccountRow
@@ -223,6 +225,10 @@ internal sealed class Blob : IAccountRow
     public TelegramAccountId AccountId { get; init; }
     public BlobId Id { get; init; }
     public MediaObjectKey StorageKey { get; init; } = null!;
+    public long? ContentLength { get; set; }
+    public byte[]? ContentSha256 { get; set; }
+    public bool? Canonical { get; set; }
+    public bool Retired { get; set; }
 }
 
 internal sealed class VerifiedChunk : IAccountRow

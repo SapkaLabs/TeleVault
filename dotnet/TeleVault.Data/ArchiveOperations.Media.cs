@@ -222,7 +222,13 @@ internal sealed partial class ArchiveOperations
         });
     }
 
-    public bool TryCommitMediaVerification(ArchiveMediaTransfer transfer)
+    public bool TryCommitMediaVerification(ArchiveMediaTransfer transfer) =>
+        CommitMediaVerification(transfer, null) == OriginalPublicationResult.Attached;
+
+    public OriginalPublicationResult CommitVerifiedOriginal(ArchiveMediaTransfer transfer, VerifiedOriginalPublication proof) =>
+        CommitMediaVerification(transfer, proof);
+
+    private OriginalPublicationResult CommitMediaVerification(ArchiveMediaTransfer transfer, VerifiedOriginalPublication? proof)
     {
         long verified = checked(transfer.Checked + (transfer.VerificationChunk?.Length ?? 0));
         if (verified > transfer.Prefix.Length)
@@ -240,13 +246,20 @@ internal sealed partial class ArchiveOperations
         {
             if (OwnedMedia(db, transfer) is not { } lease)
                 return phase == MediaRecoveryPhase.Available &&
-                    AlreadyPublished(db, transfer.Claim, transfer.Prefix.Key, transfer.Prefix.Length, transfer.Prefix.Digest);
+                    AlreadyPublished(db, transfer.Claim, transfer.Prefix.Key, transfer.Prefix.Length, transfer.Prefix.Digest)
+                    ? OriginalPublicationResult.Attached : OriginalPublicationResult.Superseded;
+            if (phase == MediaRecoveryPhase.Available)
+            {
+                if (!TryShareOriginal(db, lease.Original, proof))
+                    return OriginalPublicationResult.CanonicalChanged;
+                RecordPublicationReceipt(lease.Original, transfer.Prefix.Key, transfer.Prefix.Digest);
+            }
             lease.Original.Phase = phase;
             lease.Original.Checked = transfer.Phase == MediaRecoveryPhase.Publish ? 0 : verified;
             AdvanceMedia(db, lease, phase == MediaRecoveryPhase.Available);
             if (phase == MediaRecoveryPhase.Available)
                 Notify(db, transfer.Claim.Scope, ArchiveResource.Archive, [lease.Job.PeerId]);
-            return true;
+            return OriginalPublicationResult.Attached;
         });
     }
 
@@ -334,41 +347,65 @@ internal sealed partial class ArchiveOperations
 
     private sealed record MediaLease(ArchiveJob Job, JobAttempt Attempt, MediaAcquisition Original);
 
-    public bool TryAttachPublishedOriginal(MediaPublication claim, MediaManifest manifest) => _database.Write(db =>
+    public bool TryAttachPublishedOriginal(MediaPublication claim, MediaManifest manifest) =>
+        AttachPublishedOriginal(claim, manifest, null) == OriginalPublicationResult.Attached;
+
+    public OriginalPublicationResult CommitVerifiedOriginal(MediaPublication claim, VerifiedOriginalPublication proof) =>
+        AttachPublishedOriginal(claim, proof.Source, proof);
+
+    private OriginalPublicationResult AttachPublishedOriginal(MediaPublication claim, MediaManifest manifest, VerifiedOriginalPublication? proof) => _database.Write(db =>
     {
         if (AlreadyPublished(db, claim, manifest.Key, manifest.Length, manifest.Digest))
-            return true;
+            return OriginalPublicationResult.Attached;
+        if (DetachedPublicationLease(db, claim, manifest) is not { } lease)
+            return OriginalPublicationResult.Superseded;
+        if (!TryShareOriginal(db, lease.Original, proof))
+            return OriginalPublicationResult.CanonicalChanged;
+        RecordPublicationReceipt(lease.Original, manifest.Key, manifest.Digest);
+        lease.Original.Phase = MediaRecoveryPhase.Available;
+        lease.Original.Checked = lease.Original.Received;
+        lease.Job.Progress = lease.Original.Received;
+        AdvanceMedia(db, lease, true);
+        Notify(db, claim.Scope, ArchiveResource.Archive, [lease.Job.PeerId]);
+        return OriginalPublicationResult.Attached;
+    });
+
+    private MediaLease? DetachedPublicationLease(ArchiveDbContext db, MediaPublication claim, MediaManifest manifest)
+    {
         if (!Guid.TryParseExact(claim.ProcessEpoch, "N", out var owner) || owner == _owner.Value ||
             !HasAuthority(db, new(claim.Scope, claim.Generation, claim.PolicyRevision, claim.ControlRevision)))
-            return false;
+            return null;
         var original = Acquisition(db, claim.Scope, claim.Revision);
         if (!Matches(original, claim, manifest.Key, manifest.Length, manifest.Digest) ||
             original!.Phase is not (MediaRecoveryPhase.Publish or MediaRecoveryPhase.VerifyPublished))
-            return false;
+            return null;
         var job = db.InAccount<ArchiveJob>(claim.Scope).Single(row => row.Id == original.JobId);
         var attempt = PublicationAttempt(db, claim);
         if (attempt is null || attempt.Result is not null || attempt.ExpiresAt <= Now || attempt.Episode != job.Episode ||
             job.Kind != ArchiveJobKind.Media || job.Status != ArchiveJobStatus.Running || job.AttemptId != attempt.Id ||
             !db.InAccount<Peer>(claim.Scope).Any(row => row.Id == job.PeerId && row.Selected))
-            return false;
-        original.Phase = MediaRecoveryPhase.Available;
-        original.Checked = original.Received;
-        job.Progress = original.Received;
-        AdvanceMedia(db, new(job, attempt, original), true);
-        Notify(db, claim.Scope, ArchiveResource.Archive, [job.PeerId]);
-        return true;
-    });
+            return null;
+        return new(job, attempt, original);
+    }
 
     private static bool AlreadyPublished(ArchiveDbContext db, MediaPublication claim, MediaObjectKey key,
         long length, ImmutableArray<byte> digest)
     {
         var original = Acquisition(db, claim.Scope, claim.Revision);
-        return Matches(original, claim, key, length, digest) && original!.Phase == MediaRecoveryPhase.Available &&
+        return original is { Phase: MediaRecoveryPhase.Available } && original.JobId.Value == claim.JobId &&
+            original.Received == length && (original.PublishedStorageKey ?? original.Blob.StorageKey) == key &&
+            (original.PublishedDigest ?? original.Digest).AsSpan().SequenceEqual(digest.AsSpan()) &&
             Guid.TryParseExact(claim.ProcessEpoch, "N", out var owner) && original.PublishedOwner == new JobOwnerId(owner) &&
             original.PublishedAttemptId == new JobAttemptId(claim.AttemptId) &&
             original.PublishedGeneration == new OwnershipGeneration(claim.Generation) &&
             original.PublishedPolicyRevision == new PolicyRevision(claim.PolicyRevision) &&
             original.PublishedControlRevision == new ControlRevision(claim.ControlRevision);
+    }
+
+    private static void RecordPublicationReceipt(MediaAcquisition original, MediaObjectKey key, ImmutableArray<byte> digest)
+    {
+        original.PublishedStorageKey = key;
+        original.PublishedDigest = digest.ToArray();
     }
 
     private static JobAttempt? PublicationAttempt(ArchiveDbContext db, MediaPublication claim)
@@ -405,9 +442,7 @@ internal sealed partial class ArchiveOperations
 
     internal static MediaManifest ReadManifest(ArchiveDbContext db, MediaAcquisition original)
     {
-        var chunks = db.InAccount<VerifiedChunk>(Scope(original)).Where(row => row.BlobId == original.BlobId)
-            .OrderBy(row => row.Offset).ToList().Select(row => row.ToChunk()).ToImmutableArray();
-        var manifest = new MediaManifest(original.Blob.StorageKey, original.Received, chunks);
+        var manifest = LoadBlobManifest(db, original.Blob, original.Received);
         if (!manifest.Digest.AsSpan().SequenceEqual(original.Digest))
             throw new InvalidDataException("The archived media manifest checksum does not match its chunk records.");
         return manifest;
@@ -421,16 +456,11 @@ internal sealed partial class ArchiveOperations
             var digest = expected.Digest.ToArray();
             originals = originals.Where(row => row.Blob.StorageKey == expected.Key && row.Digest == digest && row.Received == expected.Length);
         }
-        var original = originals.SingleOrDefault();
+        var original = originals.Include(row => row.Blob).SingleOrDefault();
         if (original is null)
             return;
-        original.Damaged = true;
-        var peer = db.InAccount<MediaRevision>(scope).Where(row => row.Id == revision)
-            .Select(row => row.Observation.Message.PeerId).Single();
-        var job = db.InAccount<ArchiveJob>(scope).SingleOrDefault(row => row.Id == original.JobId);
-        RequireOriginalRepair(db, original, peer, originalMissing, job);
-        Notify(db, scope, ArchiveResource.Archive, [peer]);
-        Notify(db, scope, ArchiveResource.Work);
+        UpdateSharedRepairState(db, scope, original.Blob, SharedRepairReferences(db, scope, original.BlobId, damaged: false),
+            originalMissing, verified: false);
     });
 
     public ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) =>
@@ -467,40 +497,79 @@ internal sealed partial class ArchiveOperations
         });
 
     public bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest,
-        VerifiedDisplayMetadata? verified, bool originalMissing) =>
+        VerifiedDisplayMetadata? verified, bool originalMissing, OriginalContentIdentity? content = null) =>
         _database.Write(db =>
         {
             byte[] digest = manifest.Digest.ToArray();
-            var original = Available(db, scope, revision, includeDamaged: true).SingleOrDefault(row =>
+            var original = Available(db, scope, revision, includeDamaged: true).Include(row => row.Blob).SingleOrDefault(row =>
                 row.Blob.StorageKey == manifest.Key && row.Digest == digest && row.Received == manifest.Length);
             if (original is null)
                 return false;
             var job = db.InAccount<ArchiveJob>(scope).SingleOrDefault(row => row.Id == original.JobId);
             if (job?.Status == ArchiveJobStatus.Running)
                 return false;
-            var peer = db.InAccount<MediaRevision>(scope).Where(row => row.Id == revision)
-                .Select(row => row.Observation.Message.PeerId).Single();
             if (verified is null)
-                RequireOriginalRepair(db, original, peer, originalMissing, job);
+            {
+                var references = SharedRepairReferences(db, scope, original.BlobId, damaged: false);
+                if (original.Damaged)
+                    references.Add(original);
+                UpdateSharedRepairState(db, scope, original.Blob, references, originalMissing, verified: false);
+            }
             else
             {
                 original.Preview ??= verified.Preview;
                 original.VerifiedWidth ??= verified.Width;
                 original.VerifiedHeight ??= verified.Height;
-                if (original.Damaged)
-                    original.AvailableAt = CaptureTime;
+                if (content is not null)
+                {
+                    StoreVerifiedIdentity(original.Blob, content);
+                    if (FindCanonicalBlob(db, scope, content) is null)
+                        IndexVerifiedOriginal(original.Blob, content);
+                }
+                var references = SharedRepairReferences(db, scope, original.BlobId, damaged: true);
+                if (!original.Damaged)
+                    references.Add(original);
+                UpdateSharedRepairState(db, scope, original.Blob, references, missing: false, verified: true);
+            }
+            return true;
+        });
+
+    private static List<MediaAcquisition> SharedRepairReferences(ArchiveDbContext db, AccountArchive scope, BlobId blob, bool damaged) =>
+        db.InAccount<MediaAcquisition>(scope).Where(row => row.BlobId == blob && row.Phase == MediaRecoveryPhase.Available &&
+            row.Damaged == damaged).ToList();
+
+    private void UpdateSharedRepairState(ArchiveDbContext db, AccountArchive scope, Blob blob,
+        List<MediaAcquisition> references, bool missing, bool verified)
+    {
+        if (!verified)
+            blob.Canonical = null;
+        if (references.Count == 0)
+            return;
+        var revisionIds = references.Select(row => row.MediaId).ToArray();
+        var jobIds = references.Select(row => row.JobId).ToArray();
+        var peers = db.InAccount<MediaRevision>(scope).Where(row => revisionIds.Contains(row.Id))
+            .Select(row => new { row.Id, row.Observation.Message.PeerId }).ToDictionary(row => row.Id, row => row.PeerId);
+        var jobs = db.InAccount<ArchiveJob>(scope).Where(row => jobIds.Contains(row.Id)).ToDictionary(row => row.Id);
+        foreach (var reference in references)
+        {
+            var job = jobs.GetValueOrDefault(reference.JobId);
+            if (!verified)
+                RequireOriginalRepair(db, reference, peers[reference.MediaId], missing, job);
+            else
+            {
+                if (reference.Damaged)
+                    reference.AvailableAt = CaptureTime;
                 if (job?.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing)
                 {
-                    (job.Status, job.Condition, job.EligibleAt, job.AttemptId) =
-                        (ArchiveJobStatus.Complete, null, 0, null);
+                    (job.Status, job.Condition, job.EligibleAt, job.AttemptId) = (ArchiveJobStatus.Complete, null, 0, null);
                     job.LastSuccessAt = CaptureTime;
                 }
             }
-            original.Damaged = verified is null;
-            Notify(db, scope, ArchiveResource.Archive, [peer]);
-            Notify(db, scope, ArchiveResource.Work);
-            return true;
-        });
+            reference.Damaged = !verified;
+        }
+        Notify(db, scope, ArchiveResource.Archive, peers.Values);
+        Notify(db, scope, ArchiveResource.Work);
+    }
 
     private static void RequireOriginalRepair(ArchiveDbContext db, MediaAcquisition original, PeerId peer, bool missing,
         ArchiveJob? job)
@@ -522,9 +591,14 @@ internal sealed partial class ArchiveOperations
         ReaderOriginal original, long offset)
     {
         var digest = original.Digest.ToArray();
-        var originals = Available(db, scope, revision).Where(row => row.Blob.StorageKey == original.Key && row.Digest == digest);
+        var originals = Available(db, scope, revision);
+        var blobs = db.InAccount<Blob>(scope).Where(blob => blob.StorageKey == original.Key &&
+            originals.Any(attached =>
+                (attached.BlobId == blob.Id && attached.Digest == digest) ||
+                (blob.Retired && blob.ContentLength == original.Length && blob.ContentSha256 != null &&
+                    attached.Blob.ContentLength == blob.ContentLength && attached.Blob.ContentSha256 == blob.ContentSha256)));
         var row = (from chunk in db.InAccount<VerifiedChunk>(scope)
-                   join saved in originals on chunk.BlobId equals saved.BlobId
+                   join saved in blobs on chunk.BlobId equals saved.Id
                    where chunk.Offset <= offset
                    orderby chunk.Offset descending
                    select chunk).FirstOrDefault();
