@@ -1,5 +1,9 @@
 # Original consolidation qualification
 
+Opening an existing archive with schema 35 schedules a single startup pass per Telegram account with retained originals. The worker verifies the existing files against their recorded checksums in the background, indexes verified originals, and shares byte-identical files within each account. It checkpoints progress in SQLite so a restart can resume an unfinished pass. Fresh archives have no startup backlog. New downloads use the shared-original index automatically.
+
+Files that are temporarily unavailable or have active work are retried. The pass skips originals with confirmed missing or damaged bytes and keeps their archive records. Retired files that still have open readers are eligible for background cleanup after those readers close.
+
 The archive owner can request an inventory or apply consolidation to one Telegram account using the local Viewer API. Both operations require a current owner session for the entire account. Use the Viewer origin and its normal authorization header.
 
 | Method | Route | Effect |
@@ -19,4 +23,4 @@ After the owner authorizes application-starting tests, run the consolidation fix
 dotnet test dotnet/TeleVault.Worker.Tests/TeleVault.Worker.Tests.csproj -c Release --filter "FullyQualifiedName~Consolidation"
 ```
 
-The fixtures use synthetic accounts and managed files. Record the candidate commit and the observed results from inventory, apply, interruption and retry. Applying consolidation to a live archive is a separate owner action. [Consolidation #245](https://github.com/SapkaLabs/TeleVault/issues/245)
+The fixtures use synthetic accounts and managed files. Record the candidate commit and the observed results from inventory, apply, interruption and retry. Verify that the startup pass resumes after reopening the archive and that subsequent starts leave the completed pass alone. Opening the live archive in the new build will start the pass there. [Consolidation #245](https://github.com/SapkaLabs/TeleVault/issues/245)

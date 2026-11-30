@@ -57,6 +57,20 @@ public sealed class LocalArchive
         });
         services.AddSingleton(provider =>
         {
+            var archive = provider.GetRequiredService<MountedArchive>();
+            return new PreparedChatExports(new ChatExportWriter(archive.Metadata,
+                originals: new OriginalOperations(archive.Metadata, archive.BinaryStore)), _data.Root);
+        });
+        services.AddSingleton(provider =>
+        {
+            var archive = provider.GetRequiredService<MountedArchive>();
+            return new OriginalConsolidation(archive.Metadata, archive.BinaryStore,
+                provider.GetRequiredService<MediaProcessingService>(), provider.GetRequiredService<PreparedChatExports>());
+        });
+        services.AddHostedService(provider => new StartupOriginalConsolidation(
+            provider.GetRequiredService<MountedArchive>().Metadata, provider.GetRequiredService<OriginalConsolidation>()));
+        services.AddSingleton(provider =>
+        {
             var mounted = provider.GetRequiredService<MountedArchive>();
             var metadata = mounted.Metadata;
             var diagnostics = provider.GetService<WorkerDiagnostics>();
@@ -86,12 +100,6 @@ public sealed class LocalArchive
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();
-            return new PreparedChatExports(new ChatExportWriter(archive.Metadata,
-                originals: new OriginalOperations(archive.Metadata, archive.BinaryStore)), _data.Root);
-        });
-        services.AddSingleton(provider =>
-        {
-            var archive = provider.GetRequiredService<MountedArchive>();
             var api = new TelegramOperations(archive.Metadata, provider.GetRequiredService<ProtectedTelegramRegistration>(),
                 provider.GetRequiredService<TelegramAccounts>());
             string version = typeof(ArchiveWorkerHost).Assembly.GetName().Version!.ToString(3);
@@ -105,8 +113,7 @@ public sealed class LocalArchive
             var repair = new OriginalRepairOperations(archive.Metadata, archive.BinaryStore);
             var recovery = new DetailRecoveryOperations(archive.Metadata);
             var exports = provider.GetRequiredService<PreparedChatExports>();
-            var consolidation = new OriginalConsolidation(archive.Metadata, archive.BinaryStore,
-                provider.GetRequiredService<MediaProcessingService>(), exports);
+            var consolidation = provider.GetRequiredService<OriginalConsolidation>();
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
                 app.MapLocalReaders(access, new LocalReaders(archive.Metadata, access, TimeProvider.System));

@@ -130,6 +130,7 @@ internal sealed class AccountControl : IAccountRow
     public bool HasKnownCaptureGap { get; set; }
     public CaptureBatchId? CoverageBatchId { get; set; }
     public CaptureCoverage? BatchCoverage { get; set; }
+    public long? OriginalConsolidationThrough { get; set; }
 }
 
 internal sealed class OwnMessageCleanupRow : IAccountRow

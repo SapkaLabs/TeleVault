@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129220200_OriginalConsolidationIndex";
+    public override string LastMigrationId => "20261130120000_StartupOriginalConsolidation";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -43,6 +43,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER")
                     .HasDefaultValue(false);
+
+                b.Property<long?>("OriginalConsolidationThrough")
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("Paused")
                     .HasColumnType("INTEGER");

@@ -43,10 +43,55 @@ internal sealed partial class ArchiveOperations
                 .OrderBy(row => row.MediaId).Include(row => row.Blob).FirstOrDefault();
             if (original is null)
                 return null;
-            try { return new(blob, ReadManifest(db, original)); }
-            catch (InvalidDataException) { return new(blob, null); }
-            catch (ArgumentException) { return new(blob, null); }
+            return new(blob, ReadConsolidationManifest(db, original));
         }, cancellation);
+
+    public IReadOnlyList<OriginalConsolidationUpgrade> ReadOriginalConsolidationUpgrades(CancellationToken cancellation) =>
+        _database.ReadViewer<IReadOnlyList<OriginalConsolidationUpgrade>>(db => db.Set<AccountControl>()
+            .Where(row => row.OriginalConsolidationThrough != null).OrderBy(row => row.WorkspaceId).ThenBy(row => row.AccountId)
+            .Select(row => new OriginalConsolidationUpgrade(new(row.WorkspaceId.Value, row.AccountId.Value),
+                row.OriginalConsolidationThrough!.Value)).ToArray(), cancellation);
+
+    public IReadOnlyList<long> ReadUpgradeOriginals(OriginalConsolidationUpgrade upgrade, int limit, CancellationToken cancellation) =>
+        _database.ReadViewer<IReadOnlyList<long>>(db =>
+        {
+            var bound = new BlobId(upgrade.Through);
+            var candidates = AvailableConsolidationSources(db, upgrade.Scope);
+            return db.InAccount<Blob>(upgrade.Scope).Where(blob => blob.Id <= bound && !blob.Retired &&
+                    candidates.Any(row => row.BlobId == blob.Id))
+                .OrderByDescending(blob => blob.Id).Take(limit).Select(blob => blob.Id).AsEnumerable().Select(id => id.Value).ToArray();
+        }, cancellation);
+
+    public UpgradeOriginalCandidate ReadUpgradeOriginal(AccountArchive scope, long blob, CancellationToken cancellation) =>
+        _database.ReadViewer(db =>
+        {
+            var id = new BlobId(blob);
+            var activeJobs = ActiveConsolidationJobs(db, scope);
+            var candidates = AvailableConsolidationSources(db, scope).Where(row => row.BlobId == id);
+            var original = candidates.OrderBy(row => row.MediaId).Include(row => row.Blob).FirstOrDefault();
+            if (original is null)
+                return new UpgradeOriginalCandidate(null, false);
+            if (candidates.Any(row => activeJobs.Any(job => job.Id == row.JobId)))
+                return new UpgradeOriginalCandidate(null, true);
+            return new(ReadConsolidationManifest(db, original), false);
+        }, cancellation);
+
+    public bool AdvanceOriginalConsolidationUpgrade(OriginalConsolidationUpgrade upgrade, long? through) => _database.Write(db =>
+    {
+        var control = db.InAccount<AccountControl>(upgrade.Scope).SingleOrDefault();
+        if (control is null || control.OriginalConsolidationThrough != upgrade.Through)
+            return false;
+        control.OriginalConsolidationThrough = through;
+        if (through is null)
+            Audit(db, control.WorkspaceId, control.AccountId, null, "startup-original-consolidation-completed", db.AllocateId());
+        return true;
+    });
+
+    private static MediaManifest? ReadConsolidationManifest(ArchiveDbContext db, MediaAcquisition original)
+    {
+        try { return ReadManifest(db, original); }
+        catch (Exception error) when (error is InvalidDataException or ArgumentException) { return null; }
+    }
 
     public OriginalConsolidationAudit BeginOriginalConsolidation(AccountArchive scope, long actor) =>
         _database.Write(db =>
@@ -120,9 +165,18 @@ internal sealed partial class ArchiveOperations
     private static IQueryable<MediaAcquisition> ConsolidationSources(ArchiveDbContext db, AccountArchive scope)
     {
         var originals = db.InAccount<MediaAcquisition>(scope);
-        var active = db.InAccount<ArchiveJob>(scope).Where(job =>
-            job.Status != ArchiveJobStatus.Complete && job.Status != ArchiveJobStatus.Cancelled);
-        return originals.Where(row => !row.Blob.Retired && !originals.Any(reference => reference.BlobId == row.BlobId &&
-            (reference.Phase != MediaRecoveryPhase.Available || reference.Damaged || active.Any(job => job.Id == reference.JobId))));
+        var active = ActiveConsolidationJobs(db, scope);
+        return AvailableConsolidationSources(db, scope).Where(row => !originals.Any(reference => reference.BlobId == row.BlobId &&
+            active.Any(job => job.Id == reference.JobId)));
     }
+
+    private static IQueryable<MediaAcquisition> AvailableConsolidationSources(ArchiveDbContext db, AccountArchive scope)
+    {
+        var originals = db.InAccount<MediaAcquisition>(scope);
+        return originals.Where(row => !row.Blob.Retired && !originals.Any(reference => reference.BlobId == row.BlobId &&
+            (reference.Phase != MediaRecoveryPhase.Available || reference.Damaged)));
+    }
+
+    private static IQueryable<ArchiveJob> ActiveConsolidationJobs(ArchiveDbContext db, AccountArchive scope) =>
+        db.InAccount<ArchiveJob>(scope).Where(job => job.Status != ArchiveJobStatus.Complete && job.Status != ArchiveJobStatus.Cancelled);
 }

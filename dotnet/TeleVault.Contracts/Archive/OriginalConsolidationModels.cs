@@ -4,6 +4,10 @@ internal sealed record OriginalDuplicateGroup(long Length, long Paths);
 
 internal sealed record OriginalConsolidationCandidate(long Blob, MediaManifest? Manifest);
 
+internal sealed record OriginalConsolidationUpgrade(AccountArchive Scope, long Through);
+
+internal sealed record UpgradeOriginalCandidate(MediaManifest? Manifest, bool Active);
+
 internal sealed record OriginalConsolidationExclusions(long UnverifiedOrDamaged, long Active);
 
 internal enum OriginalConsolidationState { Indexed, Repointed, SourceChanged, SurvivorChanged }

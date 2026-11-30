@@ -14,15 +14,81 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
     internal OriginalConsolidationReport Run(Principal principal, AccountArchive scope, bool apply, CancellationToken cancellation)
     {
         AccessAdmission.InAccount(principal, scope, () => true, WorkspaceRole.Owner);
+        return DuringScan(scope, apply, () => Scan(principal, scope, apply, cancellation));
+    }
+
+    internal void RunUpgrade(OriginalConsolidationUpgrade upgrade, CancellationToken cancellation)
+    {
+        while (DuringScan(upgrade.Scope, apply: true, () => ScanUpgradeBatch(upgrade, cancellation)) is { } through)
+            upgrade = upgrade with { Through = through };
+    }
+
+    private T DuringScan<T>(AccountArchive scope, bool apply, Func<T> scan)
+    {
         if (Interlocked.CompareExchange(ref _activeScan, 1, 0) != 0)
             throw new OriginalConsolidationBusyException();
         try
         {
-            return apply
-                ? exports.DuringArchiveFileMaintenance(scope, () => Scan(principal, scope, apply, cancellation))
-                : Scan(principal, scope, apply, cancellation);
+            if (!apply)
+                return scan();
+            return exports.DuringArchiveFileMaintenance(scope, () =>
+            {
+                if (!processing.TryBeginOriginalMaintenance())
+                    throw new OriginalConsolidationBusyException();
+                try { return scan(); }
+                finally { processing.EndOriginalMaintenance(); }
+            });
         }
         finally { Volatile.Write(ref _activeScan, 0); }
+    }
+
+    private long? ScanUpgradeBatch(OriginalConsolidationUpgrade upgrade, CancellationToken cancellation)
+    {
+        var page = archive.ReadUpgradeOriginals(upgrade, PageSize, cancellation);
+        long through = upgrade.Through;
+        foreach (long blob in page)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (!ConsolidateUpgradeOriginal(upgrade.Scope, blob, cancellation))
+            {
+                if (through != upgrade.Through)
+                    archive.AdvanceOriginalConsolidationUpgrade(upgrade, through);
+                return null;
+            }
+            through = blob - 1;
+        }
+
+        cancellation.ThrowIfCancellationRequested();
+        long? next = page.Count < PageSize || through == 0 ? null : through;
+        if (next is null)
+            Reclaim(scope: upgrade.Scope, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        return archive.AdvanceOriginalConsolidationUpgrade(upgrade, next) ? next : null;
+    }
+
+    private bool ConsolidateUpgradeOriginal(AccountArchive scope, long blob, CancellationToken cancellation)
+    {
+        var candidate = archive.ReadUpgradeOriginal(scope, blob, cancellation);
+        if (candidate.Active)
+            return false;
+        if (candidate.Manifest is not { } source)
+            return true;
+
+        SharedOriginals.VerifiedOriginalFile original;
+        try { original = SharedOriginals.Verify(store, source, cancellation); }
+        catch (Exception error) when (error is FileNotFoundException or InvalidDataException or EndOfStreamException &&
+            OriginalOperations.VolumeAvailable(store))
+        {
+            return true;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        using (original)
+            return Consolidate(scope, blob, source, original.Content, cancellation).State is
+                OriginalConsolidationState.Indexed or OriginalConsolidationState.Repointed;
     }
 
     private OriginalConsolidationReport Scan(Principal principal, AccountArchive scope, bool apply, CancellationToken cancellation)
@@ -31,8 +97,6 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
         using var grant = principal.OpenStream();
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellation, grant.Revoked);
         var token = stopped.Token;
-        if (apply && !processing.TryBeginOriginalMaintenance())
-            throw new OriginalConsolidationBusyException();
         OriginalConsolidationAudit? audit = null;
         var outcome = OriginalConsolidationOutcome.Interrupted;
         try
@@ -93,7 +157,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
                                 }
                                 if (apply)
                                 {
-                                    var result = Consolidate(principal, scope, id, source, original.Content, token);
+                                    var result = Consolidate(scope, id, source, original.Content, token, principal);
                                     repointed += result.Attachments;
                                     if (result.State is OriginalConsolidationState.SourceChanged or OriginalConsolidationState.SurvivorChanged)
                                         skipped++;
@@ -107,21 +171,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
             }
 
             if (apply)
-            {
-                var originals = new SharedOriginals(archive, store);
-                long after = 0;
-                while (true)
-                {
-                    token.ThrowIfCancellationRequested();
-                    var page = originals.Reclaim(scope, after, PageSize, token, principal);
-                    deferred += page.Deferred;
-                    reclaimed += page.ReclaimedPaths;
-                    reclaimedBytes += page.ReclaimedBytes;
-                    if (page.Considered < PageSize)
-                        break;
-                    after = page.After;
-                }
-            }
+                (deferred, reclaimed, reclaimedBytes) = Reclaim(scope, token, principal);
             outcome = deferred > 0 ? OriginalConsolidationOutcome.CleanupDeferred : OriginalConsolidationOutcome.Completed;
             return Admit(() => new OriginalConsolidationReport(groups, paths, candidateBytes, verified, verifiedDuplicates,
                 verifiedDuplicateBytes, damaged, exclusions.Active, skipped, repointed, deferred, reclaimed, reclaimedBytes));
@@ -132,16 +182,8 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
         }
         finally
         {
-            try
-            {
-                if (audit is not null)
-                    archive.FinishOriginalConsolidation(audit, outcome);
-            }
-            finally
-            {
-                if (apply)
-                    processing.EndOriginalMaintenance();
-            }
+            if (audit is not null)
+                archive.FinishOriginalConsolidation(audit, outcome);
         }
 
         T Read<T>(Func<T> read)
@@ -152,9 +194,26 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
         }
     }
 
-    private OriginalConsolidationCommit Consolidate(Principal principal, AccountArchive scope, long id, MediaManifest source,
-        OriginalContentIdentity content,
-        CancellationToken cancellation)
+    private (long Deferred, long Reclaimed, long Bytes) Reclaim(AccountArchive scope, CancellationToken cancellation,
+        Principal? principal = null)
+    {
+        var originals = new SharedOriginals(archive, store);
+        long deferred = 0, reclaimed = 0, bytes = 0, after = 0;
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var page = originals.Reclaim(scope, after, PageSize, cancellation, principal);
+            deferred += page.Deferred;
+            reclaimed += page.ReclaimedPaths;
+            bytes += page.ReclaimedBytes;
+            if (page.Considered < PageSize)
+                return (deferred, reclaimed, bytes);
+            after = page.After;
+        }
+    }
+
+    private OriginalConsolidationCommit Consolidate(AccountArchive scope, long id, MediaManifest source,
+        OriginalContentIdentity content, CancellationToken cancellation, Principal? principal = null)
     {
         int repointed = 0;
         for (int canonicalChanges = 0; canonicalChanges < 3;)
@@ -213,7 +272,8 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
         }
         return new(OriginalConsolidationState.SurvivorChanged, repointed);
 
-        T Admit<T>(Func<T> operation) => AccessAdmission.InAccount(principal, scope, operation, WorkspaceRole.Owner);
+        T Admit<T>(Func<T> operation) => principal is null ? operation() :
+            AccessAdmission.InAccount(principal, scope, operation, WorkspaceRole.Owner);
 
         void Reject(CanonicalOriginal expected, bool missing) => Admit(() =>
         {

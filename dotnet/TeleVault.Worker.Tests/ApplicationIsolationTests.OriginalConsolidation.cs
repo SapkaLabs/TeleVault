@@ -1,4 +1,6 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Application;
 using TeleVault.Worker.Storage;
@@ -197,58 +199,13 @@ public sealed partial class ApplicationIsolationTests
             bool split = false, bool different = false)
         {
             var revision = Revision(authority, chat, id);
-            var key = MediaObjectKey.Create();
             var bytes = content;
             if (different)
             {
                 bytes = content.ToArray();
                 bytes[^1] ^= 0xff;
             }
-            var manifest = new MediaManifest(key, bytes.Length, split
-                ? [MediaChunk.FromBytes(0, bytes.AsSpan(0, 1024)), MediaChunk.FromBytes(1024, bytes.AsSpan(1024))]
-                : [MediaChunk.FromBytes(0, bytes)]);
-            foreach (var chunk in manifest.Chunks)
-                store.Stage(key, chunk, bytes.AsSpan((int)chunk.Offset, chunk.Length));
-            store.Publish(manifest);
-            using var transaction = connection.BeginTransaction();
-            using var allocate = connection.CreateCommand();
-            allocate.Transaction = transaction;
-            allocate.CommandText = "UPDATE ArchiveStore SET LastId = LastId + 1 RETURNING LastId";
-            var blob = (long)allocate.ExecuteScalar()!;
-            using var seed = connection.CreateCommand();
-            seed.Transaction = transaction;
-            seed.CommandText = """
-                INSERT INTO Blob (WorkspaceId, AccountId, Id, StorageKey) VALUES ($workspace, $account, $blob, $key);
-                INSERT INTO MediaAcquisition (WorkspaceId, AccountId, MediaId, JobId, BlobId, Phase, Received, Checked, Digest, Reserved, Damaged)
-                SELECT $workspace, $account, $media, Id, $blob, 5, $length, $length, $manifestDigest, 0, 0 FROM ArchiveJob
-                WHERE WorkspaceId = $workspace AND AccountId = $account AND MediaId = $media;
-                UPDATE ArchiveJob SET Status = 7, Progress = $length
-                WHERE WorkspaceId = $workspace AND AccountId = $account AND MediaId = $media;
-                """;
-            seed.Parameters.AddWithValue("$workspace", authority.Scope.WorkspaceId);
-            seed.Parameters.AddWithValue("$account", authority.Scope.AccountId);
-            seed.Parameters.AddWithValue("$blob", blob);
-            seed.Parameters.AddWithValue("$key", key.Value);
-            seed.Parameters.AddWithValue("$media", revision.Value);
-            seed.Parameters.AddWithValue("$length", content.Length);
-            seed.Parameters.AddWithValue("$manifestDigest", manifest.Digest.ToArray());
-            Assert.AreEqual(3, seed.ExecuteNonQuery());
-            seed.CommandText = """
-                INSERT INTO VerifiedChunk (WorkspaceId, AccountId, BlobId, Offset, Length, Digest)
-                VALUES ($workspace, $account, $blob, $offset, $chunkLength, $chunkDigest)
-                """;
-            var offset = seed.Parameters.AddWithValue("$offset", 0L);
-            var length = seed.Parameters.AddWithValue("$chunkLength", 0);
-            var digest = seed.Parameters.AddWithValue("$chunkDigest", Array.Empty<byte>());
-            foreach (var chunk in manifest.Chunks)
-            {
-                offset.Value = chunk.Offset;
-                length.Value = chunk.Length;
-                digest.Value = chunk.Sha256.ToArray();
-                Assert.AreEqual(1, seed.ExecuteNonQuery());
-            }
-            transaction.Commit();
-            return (revision, manifest);
+            return (revision, PublishLegacyOriginal(connection, store, authority.Scope, revision, bytes, split));
         }
 
         string PathFor(MediaManifest manifest) => Path.Combine(fixture.Root, "media", "originals", manifest.Key.Value);
@@ -276,5 +233,151 @@ public sealed partial class ApplicationIsolationTests
             command.Parameters.AddWithValue("$outcome", outcome);
             return (long)command.ExecuteScalar()!;
         }
+    }
+
+    [TestMethod]
+    public void StartupConsolidationUpgradesResumesAndRunsOncePerAccount()
+    {
+        using var fixture = new ArchiveFixture();
+        var archive = fixture.Metadata;
+        var identity = archive.Identity;
+        var scope = fixture.First.Scope;
+        var otherScope = fixture.Second.Scope;
+        var files = new FixtureArchiveFiles();
+        var store = LocalMediaStore.Open(fixture.Root, identity, create: true, files);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        byte[] matching = Enumerable.Repeat((byte)45, 4096).ToArray();
+        byte[] unique = Enumerable.Repeat((byte)46, 4096).ToArray();
+        fixture.CommitFixtures([Media(81), Media(82), Media(83)], fixture.First);
+        fixture.CommitFixtures([Media(81)], fixture.Second);
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(fixture.Root, "archive.sqlite3"), Pooling = false, ForeignKeys = true,
+        }.ToString());
+        connection.Open();
+
+        var first = Revision(scope, fixture.FirstChat, 81);
+        var second = Revision(scope, fixture.FirstChat, 82);
+        var singleton = Revision(scope, fixture.FirstChat, 83);
+        var foreign = Revision(otherScope, fixture.SecondChat, 81);
+        var redundant = PublishLegacyOriginal(connection, store, scope, first, matching);
+        var survivor = PublishLegacyOriginal(connection, store, scope, second, matching, split: true);
+        var distinct = PublishLegacyOriginal(connection, store, scope, singleton, unique);
+        var isolated = PublishLegacyOriginal(connection, store, otherScope, foreign, matching);
+        Assert.IsEmpty(archive.ReadOriginalConsolidationUpgrades(CancellationToken.None));
+
+        archive.Dispose();
+        using (var predecessor = SqliteArchiveDatabase.Context(connection))
+            predecessor.GetService<IMigrator>().Migrate("20261129220200_OriginalConsolidationIndex");
+
+        using (var upgraded = SqliteArchiveDatabase.Open(fixture.Root, identity, create: false))
+        {
+            var pending = upgraded.ReadOriginalConsolidationUpgrades(CancellationToken.None);
+            Assert.AreEqual(2, pending.Count);
+            files.OpeningFile = path =>
+            {
+                if (path == PathFor(survivor))
+                    throw new IOException("Synthetic temporary read failure.");
+            };
+            Assert.IsFalse(ProcessPending(upgraded));
+            var deferred = upgraded.ReadOriginalConsolidationUpgrades(CancellationToken.None).Single();
+            Assert.AreEqual(scope, deferred.Scope);
+            Assert.IsLessThan(pending.Single(item => item.Scope == scope).Through, deferred.Through);
+            Assert.AreEqual(redundant.Key, upgraded.FindAvailableOriginal(scope, first)!.Key);
+            Assert.AreEqual(isolated.Key, upgraded.FindAvailableOriginal(otherScope, foreign)!.Key);
+        }
+
+        files.OpeningFile = path =>
+        {
+            if (path == PathFor(distinct))
+                Assert.Fail("The checkpointed original was verified again.");
+        };
+        using (var reopened = SqliteArchiveDatabase.Open(fixture.Root, identity, create: false))
+        {
+            Assert.IsTrue(ProcessPending(reopened));
+            Assert.AreEqual(survivor.Key, reopened.FindAvailableOriginal(scope, first)!.Key);
+            Assert.AreEqual(survivor.Key, reopened.FindAvailableOriginal(scope, second)!.Key);
+            Assert.AreEqual(isolated.Key, reopened.FindAvailableOriginal(otherScope, foreign)!.Key);
+            Assert.IsFalse(File.Exists(PathFor(redundant)));
+            files.OpeningFile = null;
+            using var verified = SharedOriginals.Verify(store, distinct, CancellationToken.None);
+            Assert.AreEqual(distinct.Key, reopened.FindCanonicalOriginal(scope, verified.Content)!.Key);
+        }
+
+        files.OpeningFile = _ => Assert.Fail("A completed startup pass opened a file.");
+        using (var reopened = SqliteArchiveDatabase.Open(fixture.Root, identity, create: false))
+            Assert.IsTrue(ProcessPending(reopened));
+        using var audit = connection.CreateCommand();
+        audit.CommandText = "SELECT COUNT(*) FROM SecurityAuditEvent WHERE Action = 'startup-original-consolidation-completed' AND ActorId IS NULL";
+        Assert.AreEqual(2L, audit.ExecuteScalar());
+
+        bool ProcessPending(IArchiveMetadata metadata)
+        {
+            var processing = new MediaProcessingService(metadata, store, TimeProvider.System);
+            using var exports = new PreparedChatExports(new ChatExportWriter(metadata), fixture.Root);
+            using var startup = new StartupOriginalConsolidation(metadata, new(metadata, store, processing, exports));
+            return startup.ProcessPending(CancellationToken.None);
+        }
+
+        string PathFor(MediaManifest manifest) => Path.Combine(fixture.Root, "media", "originals", manifest.Key.Value);
+
+        MessageObservation Media(int id) => new(peer, id, new(0, id), [(byte)id],
+            new PresentMessage("Synthetic file", [new(CapturedMediaKind.Document, id, "application/octet-stream",
+                "synthetic.bin", matching.Length, ProtectedLocator: [7])]));
+
+        MediaRevisionId Revision(AccountArchive account, long chat, int id) =>
+            new(archive.ReadReaderTimeline(account, chat, new(ReaderTimelinePage.Latest))
+                .Rows.Single(row => row.Anchor.Message == id).Media.Single().Id);
+    }
+
+    private static MediaManifest PublishLegacyOriginal(SqliteConnection connection, IBinaryStore store, AccountArchive scope,
+        MediaRevisionId revision, byte[] bytes, bool split = false)
+    {
+        var key = MediaObjectKey.Create();
+        var manifest = new MediaManifest(key, bytes.Length, split
+            ? [MediaChunk.FromBytes(0, bytes.AsSpan(0, 1024)), MediaChunk.FromBytes(1024, bytes.AsSpan(1024))]
+            : [MediaChunk.FromBytes(0, bytes)]);
+        foreach (var chunk in manifest.Chunks)
+            store.Stage(key, chunk, bytes.AsSpan((int)chunk.Offset, chunk.Length));
+        store.Publish(manifest);
+        using var transaction = connection.BeginTransaction();
+        using var allocate = connection.CreateCommand();
+        allocate.Transaction = transaction;
+        allocate.CommandText = "UPDATE ArchiveStore SET LastId = LastId + 1 RETURNING LastId";
+        var blob = (long)allocate.ExecuteScalar()!;
+        using var seed = connection.CreateCommand();
+        seed.Transaction = transaction;
+        seed.CommandText = """
+            INSERT INTO Blob (WorkspaceId, AccountId, Id, StorageKey) VALUES ($workspace, $account, $blob, $key);
+            INSERT INTO MediaAcquisition (WorkspaceId, AccountId, MediaId, JobId, BlobId, Phase, Received, Checked, Digest, Reserved, Damaged)
+            SELECT $workspace, $account, $media, Id, $blob, 5, $length, $length, $manifestDigest, 0, 0 FROM ArchiveJob
+            WHERE WorkspaceId = $workspace AND AccountId = $account AND MediaId = $media;
+            UPDATE ArchiveJob SET Status = 7, Progress = $length
+            WHERE WorkspaceId = $workspace AND AccountId = $account AND MediaId = $media;
+            """;
+        seed.Parameters.AddWithValue("$workspace", scope.WorkspaceId);
+        seed.Parameters.AddWithValue("$account", scope.AccountId);
+        seed.Parameters.AddWithValue("$blob", blob);
+        seed.Parameters.AddWithValue("$key", key.Value);
+        seed.Parameters.AddWithValue("$media", revision.Value);
+        seed.Parameters.AddWithValue("$length", bytes.Length);
+        seed.Parameters.AddWithValue("$manifestDigest", manifest.Digest.ToArray());
+        Assert.AreEqual(3, seed.ExecuteNonQuery());
+        seed.CommandText = """
+            INSERT INTO VerifiedChunk (WorkspaceId, AccountId, BlobId, Offset, Length, Digest)
+            VALUES ($workspace, $account, $blob, $offset, $chunkLength, $chunkDigest)
+            """;
+        var offset = seed.Parameters.AddWithValue("$offset", 0L);
+        var length = seed.Parameters.AddWithValue("$chunkLength", 0);
+        var digest = seed.Parameters.AddWithValue("$chunkDigest", Array.Empty<byte>());
+        foreach (var chunk in manifest.Chunks)
+        {
+            offset.Value = chunk.Offset;
+            length.Value = chunk.Length;
+            digest.Value = chunk.Sha256.ToArray();
+            Assert.AreEqual(1, seed.ExecuteNonQuery());
+        }
+        transaction.Commit();
+        return manifest;
     }
 }
