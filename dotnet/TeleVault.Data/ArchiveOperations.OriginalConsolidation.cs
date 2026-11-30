@@ -118,13 +118,14 @@ internal sealed partial class ArchiveOperations
             blob.OriginalConsolidationDeferred = false;
     });
 
-    public void FinishOriginalConsolidationUpgrade(AccountArchive scope) => Write(db =>
+    public bool FinishOriginalConsolidationUpgrade(AccountArchive scope) => _database.Write(db =>
     {
         var control = db.InAccount<AccountControl>(scope).SingleOrDefault();
         if (control?.OriginalConsolidationThrough != 0 || db.InAccount<Blob>(scope).Any(blob => blob.OriginalConsolidationDeferred))
-            return;
+            return false;
         control.OriginalConsolidationThrough = null;
         Audit(db, control.WorkspaceId, control.AccountId, null, "startup-original-consolidation-completed", db.AllocateId());
+        return true;
     });
 
     private static MediaManifest? ReadConsolidationManifest(ArchiveDbContext db, MediaAcquisition original)

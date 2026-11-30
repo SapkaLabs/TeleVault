@@ -37,13 +37,10 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
             }
         }
 
-        DuringScan(scope, apply: true, () =>
-        {
+        cancellation.ThrowIfCancellationRequested();
+        // Retirements are durable and can be reclaimed without blocking export or processing work.
+        if (archive.FinishOriginalConsolidationUpgrade(scope))
             Reclaim(scope, cancellation);
-            cancellation.ThrowIfCancellationRequested();
-            archive.FinishOriginalConsolidationUpgrade(scope);
-            return true;
-        });
     }
 
     private T DuringScan<T>(AccountArchive scope, bool apply, Func<T> scan)

@@ -117,7 +117,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     bool AdvanceOriginalConsolidationUpgrade(OriginalConsolidationUpgrade upgrade, long through, IReadOnlyList<long> deferred);
     IReadOnlyList<long> ReadDeferredUpgradeOriginals(AccountArchive scope, long after, int limit, CancellationToken cancellation);
     void ClearDeferredUpgradeOriginals(AccountArchive scope, IReadOnlyList<long> completed);
-    void FinishOriginalConsolidationUpgrade(AccountArchive scope);
+    bool FinishOriginalConsolidationUpgrade(AccountArchive scope);
     OriginalConsolidationCommit ConsolidateVerifiedOriginal(AccountArchive scope, long blob, VerifiedOriginalPublication proof, int limit);
     OriginalConsolidationAudit BeginOriginalConsolidation(AccountArchive scope, long actor);
     void FinishOriginalConsolidation(OriginalConsolidationAudit audit, OriginalConsolidationOutcome outcome);
