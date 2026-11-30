@@ -18,7 +18,7 @@ public sealed partial class ApplicationIsolationTests
         var scope = fixture.First.Scope;
         var owner = PrincipalFixture.Local(scope.WorkspaceId);
         var files = new FixtureArchiveFiles();
-        var store = LocalMediaStore.Open(fixture.Root, archive.Identity, create: true, files);
+        var store = fixture.CreateBinaryStore(files);
         var processing = new MediaProcessingService(archive, store, TimeProvider.System);
         using var exports = new PreparedChatExports(fixture.ExportWriter(originals: store), fixture.Root);
         var operation = new OriginalConsolidation(archive, store, processing, exports);
@@ -244,7 +244,7 @@ public sealed partial class ApplicationIsolationTests
         var scope = fixture.First.Scope;
         var otherScope = fixture.Second.Scope;
         var files = new FixtureArchiveFiles();
-        var store = LocalMediaStore.Open(fixture.Root, identity, create: true, files);
+        var store = fixture.CreateBinaryStore(files);
         var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
         byte[] matching = Enumerable.Repeat((byte)45, 4096).ToArray();
         byte[] unique = Enumerable.Repeat((byte)46, 4096).ToArray();
@@ -260,11 +260,11 @@ public sealed partial class ApplicationIsolationTests
         var second = Revision(scope, fixture.FirstChat, 82);
         var singleton = Revision(scope, fixture.FirstChat, 83);
         var foreign = Revision(otherScope, fixture.SecondChat, 81);
-        var redundant = PublishLegacyOriginal(connection, store, scope, first, matching);
-        var survivor = PublishLegacyOriginal(connection, store, scope, second, matching, split: true);
+        var survivor = PublishLegacyOriginal(connection, store, scope, first, matching);
+        var redundant = PublishLegacyOriginal(connection, store, scope, second, matching, split: true);
         var distinct = PublishLegacyOriginal(connection, store, scope, singleton, unique);
         var isolated = PublishLegacyOriginal(connection, store, otherScope, foreign, matching);
-        Assert.IsEmpty(archive.ReadOriginalConsolidationUpgrades(CancellationToken.None));
+        Assert.IsFalse(archive.HasPendingOriginalConsolidationUpgrades(CancellationToken.None));
 
         archive.Dispose();
         using (var predecessor = SqliteArchiveDatabase.Context(connection))
@@ -272,28 +272,40 @@ public sealed partial class ApplicationIsolationTests
 
         using (var upgraded = SqliteArchiveDatabase.Open(fixture.Root, identity, create: false))
         {
-            var pending = upgraded.ReadOriginalConsolidationUpgrades(CancellationToken.None);
-            Assert.AreEqual(2, pending.Count);
+            var pending = upgraded.ReadOriginalConsolidationUpgrades(null, 1, CancellationToken.None).Single();
+            Assert.AreEqual(scope, pending.Scope);
+            Assert.AreEqual(otherScope, upgraded.ReadOriginalConsolidationUpgrades(pending.Scope, 1, CancellationToken.None).Single().Scope);
             files.OpeningFile = path =>
             {
-                if (path == PathFor(survivor))
+                if (path == PathFor(redundant))
                     throw new IOException("Synthetic temporary read failure.");
             };
             Assert.IsFalse(ProcessPending(upgraded));
-            var deferred = upgraded.ReadOriginalConsolidationUpgrades(CancellationToken.None).Single();
+            var deferred = upgraded.ReadOriginalConsolidationUpgrades(null, 32, CancellationToken.None).Single();
             Assert.AreEqual(scope, deferred.Scope);
-            Assert.IsLessThan(pending.Single(item => item.Scope == scope).Through, deferred.Through);
-            Assert.AreEqual(redundant.Key, upgraded.FindAvailableOriginal(scope, first)!.Key);
+            Assert.AreEqual(0L, deferred.Through);
+            Assert.AreEqual(redundant.Key, upgraded.FindAvailableOriginal(scope, second)!.Key);
             Assert.AreEqual(isolated.Key, upgraded.FindAvailableOriginal(otherScope, foreign)!.Key);
+            using var verified = SharedOriginals.Verify(store, survivor, CancellationToken.None);
+            Assert.AreEqual(survivor.Key, upgraded.FindCanonicalOriginal(scope, verified.Content)!.Key);
         }
 
+        int survivorReads = 0;
         files.OpeningFile = path =>
         {
             if (path == PathFor(distinct))
                 Assert.Fail("The checkpointed original was verified again.");
+            if (path == PathFor(survivor) && ++survivorReads == 1)
+            {
+                files.PinFailure = new IOException("Synthetic unavailable volume.");
+                throw new InvalidDataException("Synthetic volume validation failure.");
+            }
         };
         using (var reopened = SqliteArchiveDatabase.Open(fixture.Root, identity, create: false))
         {
+            Assert.IsFalse(ProcessPending(reopened));
+            Assert.AreEqual(redundant.Key, reopened.FindAvailableOriginal(scope, second)!.Key);
+            files.PinFailure = null;
             Assert.IsTrue(ProcessPending(reopened));
             Assert.AreEqual(survivor.Key, reopened.FindAvailableOriginal(scope, first)!.Key);
             Assert.AreEqual(survivor.Key, reopened.FindAvailableOriginal(scope, second)!.Key);

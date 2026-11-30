@@ -46,11 +46,23 @@ internal sealed partial class ArchiveOperations
             return new(blob, ReadConsolidationManifest(db, original));
         }, cancellation);
 
-    public IReadOnlyList<OriginalConsolidationUpgrade> ReadOriginalConsolidationUpgrades(CancellationToken cancellation) =>
-        _database.ReadViewer<IReadOnlyList<OriginalConsolidationUpgrade>>(db => db.Set<AccountControl>()
-            .Where(row => row.OriginalConsolidationThrough != null).OrderBy(row => row.WorkspaceId).ThenBy(row => row.AccountId)
+    public IReadOnlyList<OriginalConsolidationUpgrade> ReadOriginalConsolidationUpgrades(AccountArchive? after, int limit,
+        CancellationToken cancellation) => _database.ReadViewer<IReadOnlyList<OriginalConsolidationUpgrade>>(db =>
+    {
+        var workspace = new WorkspaceId(after?.WorkspaceId ?? 0);
+        var account = new TelegramAccountId(after?.AccountId ?? 0);
+        return PendingConsolidationUpgrades(db)
+            .Where(row => row.WorkspaceId > workspace || (row.WorkspaceId == workspace && row.AccountId > account))
+            .OrderBy(row => row.WorkspaceId).ThenBy(row => row.AccountId).Take(limit).AsEnumerable()
             .Select(row => new OriginalConsolidationUpgrade(new(row.WorkspaceId.Value, row.AccountId.Value),
-                row.OriginalConsolidationThrough!.Value)).ToArray(), cancellation);
+                row.OriginalConsolidationThrough!.Value)).ToArray();
+    }, cancellation);
+
+    public bool HasPendingOriginalConsolidationUpgrades(CancellationToken cancellation) =>
+        _database.ReadViewer(db => PendingConsolidationUpgrades(db).Any(), cancellation);
+
+    private static IQueryable<AccountControl> PendingConsolidationUpgrades(ArchiveDbContext db) =>
+        db.Set<AccountControl>().Where(row => row.OriginalConsolidationThrough != null);
 
     public IReadOnlyList<long> ReadUpgradeOriginals(OriginalConsolidationUpgrade upgrade, int limit, CancellationToken cancellation) =>
         _database.ReadViewer<IReadOnlyList<long>>(db =>
@@ -76,15 +88,43 @@ internal sealed partial class ArchiveOperations
             return new(ReadConsolidationManifest(db, original), false);
         }, cancellation);
 
-    public bool AdvanceOriginalConsolidationUpgrade(OriginalConsolidationUpgrade upgrade, long? through) => _database.Write(db =>
+    public bool AdvanceOriginalConsolidationUpgrade(OriginalConsolidationUpgrade upgrade, long through, IReadOnlyList<long> deferred) => _database.Write(db =>
     {
         var control = db.InAccount<AccountControl>(upgrade.Scope).SingleOrDefault();
         if (control is null || control.OriginalConsolidationThrough != upgrade.Through)
             return false;
+        if (deferred.Count != 0)
+        {
+            var ids = deferred.Select(id => new BlobId(id)).ToArray();
+            foreach (var blob in db.InAccount<Blob>(upgrade.Scope).Where(blob => !blob.Retired && ids.Contains(blob.Id)))
+                blob.OriginalConsolidationDeferred = true;
+        }
         control.OriginalConsolidationThrough = through;
-        if (through is null)
-            Audit(db, control.WorkspaceId, control.AccountId, null, "startup-original-consolidation-completed", db.AllocateId());
         return true;
+    });
+
+    public IReadOnlyList<long> ReadDeferredUpgradeOriginals(AccountArchive scope, long after, int limit, CancellationToken cancellation) =>
+        _database.ReadViewer<IReadOnlyList<long>>(db =>
+        {
+            var cursor = new BlobId(after);
+            return db.InAccount<Blob>(scope).Where(blob => blob.OriginalConsolidationDeferred && blob.Id > cursor)
+                .OrderBy(blob => blob.Id).Take(limit).Select(blob => blob.Id).AsEnumerable().Select(id => id.Value).ToArray();
+        }, cancellation);
+
+    public void ClearDeferredUpgradeOriginals(AccountArchive scope, IReadOnlyList<long> completed) => Write(db =>
+    {
+        var ids = completed.Select(id => new BlobId(id)).ToArray();
+        foreach (var blob in db.InAccount<Blob>(scope).Where(blob => blob.OriginalConsolidationDeferred && ids.Contains(blob.Id)))
+            blob.OriginalConsolidationDeferred = false;
+    });
+
+    public void FinishOriginalConsolidationUpgrade(AccountArchive scope) => Write(db =>
+    {
+        var control = db.InAccount<AccountControl>(scope).SingleOrDefault();
+        if (control?.OriginalConsolidationThrough != 0 || db.InAccount<Blob>(scope).Any(blob => blob.OriginalConsolidationDeferred))
+            return;
+        control.OriginalConsolidationThrough = null;
+        Audit(db, control.WorkspaceId, control.AccountId, null, "startup-original-consolidation-completed", db.AllocateId());
     });
 
     private static MediaManifest? ReadConsolidationManifest(ArchiveDbContext db, MediaAcquisition original)
@@ -118,10 +158,10 @@ internal sealed partial class ArchiveOperations
         VerifiedOriginalPublication proof, int limit) => _database.Write<OriginalConsolidationCommit>(db =>
     {
         var id = new BlobId(blob);
-        var source = db.InAccount<Blob>(scope).SingleOrDefault(row =>
-            row.Id == id && row.StorageKey == proof.Source.Key &&
-            row.VerificationRevision == proof.Source.VerificationRevision && !row.Retired);
-        if (source is null)
+        var source = db.InAccount<Blob>(scope).SingleOrDefault(row => row.Id == id);
+        if (source is null || source.Retired)
+            return new(OriginalConsolidationState.SourceGone, 0);
+        if (source.StorageKey != proof.Source.Key || source.VerificationRevision != proof.Source.VerificationRevision)
             return new(OriginalConsolidationState.SourceChanged, 0);
 
         var sourceDigest = proof.Source.Digest.ToArray();

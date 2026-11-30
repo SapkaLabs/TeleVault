@@ -7,6 +7,8 @@ namespace TeleVault.Application;
 
 internal sealed class StartupOriginalConsolidation(IArchiveMetadata archive, OriginalConsolidation consolidation) : BackgroundService
 {
+    private const int PageSize = 32;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
@@ -22,16 +24,24 @@ internal sealed class StartupOriginalConsolidation(IArchiveMetadata archive, Ori
     {
         try
         {
-            foreach (var upgrade in archive.ReadOriginalConsolidationUpgrades(cancellation))
+            AccountArchive? after = null;
+            while (true)
             {
-                try { consolidation.RunUpgrade(upgrade, cancellation); }
-                catch (Exception error) when (error is DbException or ArchiveQueryBusyException or
-                    OriginalConsolidationBusyException or TelegramAccountConflictException)
+                var page = archive.ReadOriginalConsolidationUpgrades(after, PageSize, cancellation);
+                foreach (var upgrade in page)
                 {
-                    // A durable cursor lets the next tick retry this account independently.
+                    try { consolidation.RunUpgrade(upgrade, cancellation); }
+                    catch (Exception error) when (error is DbException or ArchiveQueryBusyException or
+                        OriginalConsolidationBusyException or TelegramAccountConflictException)
+                    {
+                        // A durable cursor lets the next tick retry this account independently.
+                    }
                 }
+                if (page.Count < PageSize)
+                    break;
+                after = page[^1].Scope;
             }
-            return archive.ReadOriginalConsolidationUpgrades(cancellation).Count == 0;
+            return !archive.HasPendingOriginalConsolidationUpgrades(cancellation);
         }
         catch (Exception error) when (error is DbException or ArchiveQueryBusyException)
         {

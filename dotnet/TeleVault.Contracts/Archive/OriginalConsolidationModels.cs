@@ -10,7 +10,7 @@ internal sealed record UpgradeOriginalCandidate(MediaManifest? Manifest, bool Ac
 
 internal sealed record OriginalConsolidationExclusions(long UnverifiedOrDamaged, long Active);
 
-internal enum OriginalConsolidationState { Indexed, Repointed, SourceChanged, SurvivorChanged }
+internal enum OriginalConsolidationState { Indexed, Repointed, SourceGone, SourceChanged, SurvivorChanged }
 
 internal readonly record struct OriginalConsolidationCommit(OriginalConsolidationState State, int Attachments);
 internal sealed record OriginalConsolidationAudit(AccountArchive Scope, long Actor, long Revision);

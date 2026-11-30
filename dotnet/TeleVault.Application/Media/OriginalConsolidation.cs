@@ -19,8 +19,31 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
 
     internal void RunUpgrade(OriginalConsolidationUpgrade upgrade, CancellationToken cancellation)
     {
-        while (DuringScan(upgrade.Scope, apply: true, () => ScanUpgradeBatch(upgrade, cancellation)) is { } through)
-            upgrade = upgrade with { Through = through };
+        var scope = upgrade.Scope;
+        if (upgrade.Through == 0)
+        {
+            long after = 0;
+            while (DuringScan(scope, apply: true, () => RetryUpgradeBatch(scope, after, cancellation)) is { } last)
+                after = last;
+        }
+        else
+        {
+            while (upgrade.Through > 0)
+            {
+                long? through = DuringScan(scope, apply: true, () => ScanUpgradeBatch(upgrade, cancellation));
+                if (through is null)
+                    return;
+                upgrade = upgrade with { Through = through.Value };
+            }
+        }
+
+        DuringScan(scope, apply: true, () =>
+        {
+            Reclaim(scope, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            archive.FinishOriginalConsolidationUpgrade(scope);
+            return true;
+        });
     }
 
     private T DuringScan<T>(AccountArchive scope, bool apply, Func<T> scan)
@@ -45,25 +68,34 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
     private long? ScanUpgradeBatch(OriginalConsolidationUpgrade upgrade, CancellationToken cancellation)
     {
         var page = archive.ReadUpgradeOriginals(upgrade, PageSize, cancellation);
-        long through = upgrade.Through;
+        var deferred = new List<long>();
         foreach (long blob in page)
         {
             cancellation.ThrowIfCancellationRequested();
             if (!ConsolidateUpgradeOriginal(upgrade.Scope, blob, cancellation))
-            {
-                if (through != upgrade.Through)
-                    archive.AdvanceOriginalConsolidationUpgrade(upgrade, through);
-                return null;
-            }
-            through = blob - 1;
+                deferred.Add(blob);
         }
 
         cancellation.ThrowIfCancellationRequested();
-        long? next = page.Count < PageSize || through == 0 ? null : through;
-        if (next is null)
-            Reclaim(scope: upgrade.Scope, cancellation);
+        long next = page.Count < PageSize ? 0 : page[^1] - 1;
+        return archive.AdvanceOriginalConsolidationUpgrade(upgrade, next, deferred) ? next : null;
+    }
+
+    private long? RetryUpgradeBatch(AccountArchive scope, long after, CancellationToken cancellation)
+    {
+        var page = archive.ReadDeferredUpgradeOriginals(scope, after, PageSize, cancellation);
+        var completed = new List<long>();
+        foreach (long blob in page)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (ConsolidateUpgradeOriginal(scope, blob, cancellation))
+                completed.Add(blob);
+        }
+
         cancellation.ThrowIfCancellationRequested();
-        return archive.AdvanceOriginalConsolidationUpgrade(upgrade, next) ? next : null;
+        if (completed.Count != 0)
+            archive.ClearDeferredUpgradeOriginals(scope, completed);
+        return page.Count == PageSize ? page[^1] : null;
     }
 
     private bool ConsolidateUpgradeOriginal(AccountArchive scope, long blob, CancellationToken cancellation)
@@ -88,7 +120,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
 
         using (original)
             return Consolidate(scope, blob, source, original.Content, cancellation).State is
-                OriginalConsolidationState.Indexed or OriginalConsolidationState.Repointed;
+                OriginalConsolidationState.Indexed or OriginalConsolidationState.Repointed or OriginalConsolidationState.SourceGone;
     }
 
     private OriginalConsolidationReport Scan(Principal principal, AccountArchive scope, bool apply, CancellationToken cancellation)
@@ -241,7 +273,7 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
                 canonicalChanges++;
                 continue;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
             {
                 return new(OriginalConsolidationState.SurvivorChanged, repointed);
             }
@@ -263,8 +295,6 @@ internal sealed class OriginalConsolidation(IArchiveMetadata archive, IBinarySto
                     repointed += result.Attachments;
                 }
                 while (result.State == OriginalConsolidationState.Repointed && result.Attachments == ReferenceBatchSize);
-                if (result.State == OriginalConsolidationState.SourceChanged && repointed > 0)
-                    return new(OriginalConsolidationState.Repointed, repointed);
                 if (result.State != OriginalConsolidationState.SurvivorChanged)
                     return new(result.State, repointed);
             }

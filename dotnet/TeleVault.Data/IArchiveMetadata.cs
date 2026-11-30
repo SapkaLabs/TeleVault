@@ -110,10 +110,14 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
         CancellationToken cancellation = default);
     OriginalConsolidationCandidate? ReadConsolidationCandidate(AccountArchive scope, long blob, OriginalDuplicateGroup group,
         CancellationToken cancellation = default);
-    IReadOnlyList<OriginalConsolidationUpgrade> ReadOriginalConsolidationUpgrades(CancellationToken cancellation);
+    IReadOnlyList<OriginalConsolidationUpgrade> ReadOriginalConsolidationUpgrades(AccountArchive? after, int limit, CancellationToken cancellation);
+    bool HasPendingOriginalConsolidationUpgrades(CancellationToken cancellation);
     IReadOnlyList<long> ReadUpgradeOriginals(OriginalConsolidationUpgrade upgrade, int limit, CancellationToken cancellation);
     UpgradeOriginalCandidate ReadUpgradeOriginal(AccountArchive scope, long blob, CancellationToken cancellation);
-    bool AdvanceOriginalConsolidationUpgrade(OriginalConsolidationUpgrade upgrade, long? through);
+    bool AdvanceOriginalConsolidationUpgrade(OriginalConsolidationUpgrade upgrade, long through, IReadOnlyList<long> deferred);
+    IReadOnlyList<long> ReadDeferredUpgradeOriginals(AccountArchive scope, long after, int limit, CancellationToken cancellation);
+    void ClearDeferredUpgradeOriginals(AccountArchive scope, IReadOnlyList<long> completed);
+    void FinishOriginalConsolidationUpgrade(AccountArchive scope);
     OriginalConsolidationCommit ConsolidateVerifiedOriginal(AccountArchive scope, long blob, VerifiedOriginalPublication proof, int limit);
     OriginalConsolidationAudit BeginOriginalConsolidation(AccountArchive scope, long actor);
     void FinishOriginalConsolidation(OriginalConsolidationAudit audit, OriginalConsolidationOutcome outcome);

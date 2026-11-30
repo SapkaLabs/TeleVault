@@ -4190,12 +4190,12 @@ public sealed partial class ApplicationIsolationTests
             return _archive.ReadTelegramLivePlan(First.Scope)!.Authority;
         }
 
-        internal IBinaryStore CreateBinaryStore()
+        internal IBinaryStore CreateBinaryStore(FixtureArchiveFiles? files = null)
         {
             var identity = new ArchiveIdentity("0123456789abcdef0123456789abcdef");
             Directory.CreateDirectory(Path.Combine(Root, "database"));
             File.WriteAllText(Path.Combine(Root, "database", "store.id"), identity.Value);
-            return LocalMediaStore.Open(Root, identity, create: true, new FixtureArchiveFiles());
+            return LocalMediaStore.Open(Root, identity, create: true, files ?? new FixtureArchiveFiles());
         }
 
         internal Task<bool> DownloadOriginalAsync(LiveCaptureAuthority authority, ITelegramOriginalSource source, IBinaryStore store) =>

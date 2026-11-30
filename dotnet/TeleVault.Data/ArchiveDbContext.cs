@@ -263,6 +263,10 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<Blob>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.ContentLength, row.ContentSha256, row.Canonical }).IsUnique();
         model.Entity<Blob>().HasIndex(row => new { row.Retired, row.Id });
         model.Entity<Blob>().Property(row => row.Retired).HasDefaultValue(false);
+        // The retry pass only visits the small set of files the startup scan could not finish.
+        model.Entity<Blob>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Id }, "IX_Blob_OriginalConsolidationDeferred")
+            .HasFilter("OriginalConsolidationDeferred");
+        model.Entity<Blob>().Property(row => row.OriginalConsolidationDeferred).HasDefaultValue(false);
         model.Entity<Blob>().Property(row => row.VerificationRevision).HasDefaultValue(0L);
         Scoped<MediaAcquisition>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
         model.Entity<MediaAcquisition>().HasOne<MediaRevision>().WithOne(row => row.Acquisition)

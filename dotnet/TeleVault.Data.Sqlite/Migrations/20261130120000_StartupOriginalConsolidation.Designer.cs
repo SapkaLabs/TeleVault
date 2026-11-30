@@ -519,6 +519,11 @@ partial class StartupOriginalConsolidation
                 b.Property<byte[]>("ContentSha256")
                     .HasColumnType("BLOB");
 
+                b.Property<bool>("OriginalConsolidationDeferred")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
                 b.Property<bool>("Retired")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER")
@@ -542,6 +547,9 @@ partial class StartupOriginalConsolidation
 
                 b.HasIndex("WorkspaceId", "AccountId", "ContentLength", "ContentSha256", "Canonical")
                     .IsUnique();
+
+                b.HasIndex(new[] { "WorkspaceId", "AccountId", "Id" }, "IX_Blob_OriginalConsolidationDeferred")
+                    .HasFilter("OriginalConsolidationDeferred");
 
                 b.ToTable("Blob");
             });

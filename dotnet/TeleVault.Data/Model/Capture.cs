@@ -221,6 +221,7 @@ internal sealed class MediaAcquisition : IAccountRow
 
 internal sealed class Blob : IAccountRow
 {
+    public bool OriginalConsolidationDeferred { get; set; }
     public WorkspaceId WorkspaceId { get; init; }
     public TelegramAccountId AccountId { get; init; }
     public BlobId Id { get; init; }
