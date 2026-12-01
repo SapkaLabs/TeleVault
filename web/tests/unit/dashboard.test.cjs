@@ -14,8 +14,12 @@ const render = build({
       import { loadDashboard } from "./reader-api";
       import { loadArchiveWork, WorkJobProgress, workStatusLabel } from "./work";
       import { AccountCard } from "./telegram-settings";
+      import { WorkspaceNavigation } from "./workspace-navigation";
       export { loadCatalog } from "./discovery";
       export { loadArchiveWork, workStatusLabel };
+      export function navigation(props) {
+        return renderToStaticMarkup(createElement(WorkspaceNavigation, { navigate() {}, ...props }));
+      }
       export function readDashboard(grant) { return loadDashboard(grant); }
       export function settingsAccount(account) {
         return renderToStaticMarkup(createElement(AccountCard, {
@@ -87,6 +91,45 @@ test("A stale Telegram capture check is separate from Paused and Off", async () 
   assert.match(summary, />Off</);
   assert.match(summary, /<dt>Capturing<\/dt><dd>0<\/dd>/);
   assert.match(dashboard({ sample, selected: 1 }), /Last successful Telegram check/);
+});
+
+test("Live sync keeps its own color when media, retries and other capture work need attention", async () => {
+  const { dashboard } = await render;
+  const sampled_at = "2030-03-04T05:06:07Z";
+  const retryAt = "2030-03-04T05:10:07Z";
+  const base = { id: 1, name: "Studio", connection: "connected", capture: "receiving", selected_chats: 1,
+    needs_attention: false, backfill_batches: null, last_capture_at: sampled_at,
+    media: { verified: 20, running: 0, queued: 0, source_unavailable: 2, attention: 0 } };
+  const sample = { sampled_at, accounts: [{ ...base, needs_attention: true, capture_work_needs_review: true,
+    media: { ...base.media, attention: 1 }, capture_retry: { scope: "original_transfer", at: retryAt } },
+    { ...base, id: 2, name: "Gallery" }] };
+  const { document } = new JSDOM(dashboard({ sample })).window;
+  const [studio, gallery] = document.querySelectorAll(".accounts-panel tbody tr");
+  const state = studio.querySelector('[data-label="Capture state"]');
+  assert.equal(state.textContent, "Live sync");
+  assert.equal(state.querySelector(".capture-status").dataset.tone, "receiving");
+  const work = studio.querySelector('[data-label="Current work"]');
+  assert.match(work.textContent, /1 media file needs review/);
+  assert.match(work.textContent, /Capture work needs review/);
+  assert.match(work.textContent, /Next original download retry/);
+  assert.equal(work.querySelector("time").dateTime, retryAt);
+  assert.match(gallery.textContent, /Watching for new messages/);
+  assert.doesNotMatch(gallery.textContent, /needs review|retry/i);
+  const stale = dashboard({ sample, stale: true });
+  assert.match(stale, /data-tone="unknown"[^>]*>Last reported · Live sync/);
+  assert.doesNotMatch(stale, /data-tone="receiving"/);
+});
+
+test("Workspace navigation opens an authorized account or offers a choice", async () => {
+  const { navigation } = await render;
+  const accounts = [{ id: 2, name: "Studio" }, { id: 3, name: "Gallery" }];
+  const route = { kind: "dashboard", selected: null };
+  const reader = navigation({ route, accounts, administrator: false });
+  assert.match(reader, /aria-haspopup="menu"[^>]*>Viewer</);
+  assert.doesNotMatch(reader, /Configuration|href="\/(2|3)"/);
+  assert.match(navigation({ route, accounts: [accounts[1]], administrator: false }), /href="\/3"[^>]*>Viewer</);
+  assert.match(navigation({ route: { ...route, selected: 2 }, accounts, administrator: true }), /href="\/2"[^>]*>Viewer</);
+  assert.doesNotMatch(navigation({ route: { ...route, selected: 99 }, accounts: [], administrator: false }), /Viewer|99|Configuration/);
 });
 
 test("Account capture shows separate contact, change and retry times and retains the coverage warning", async () => {
@@ -212,7 +255,7 @@ test("The dashboard distinguishes a coverage result from the live indicator and 
     { ...base, id: 2, last_capture_coverage: "ambiguous" },
   ] };
   const all = dashboard({ sample });
-  assert.match(all, />Live capture</);
+  assert.match(all, />Live sync</);
   assert.match(all, /Coverage could not be verified/);
   assert.match(all, /Ambiguous source changes/);
   const selected = dashboard({ sample, selected: 1 });
@@ -256,6 +299,7 @@ test("Account work requests current jobs and renders known media totals and unkn
   assert.match(progress({ ...media, total: null }), /64 bytes saved · Total unknown/);
   assert.match(progress(history), /3 batches captured · Total unknown/);
   assert.match(progress(history), /Last success not recorded/);
+  assert.doesNotMatch(progress({ ...history, status: "complete" }), /Last success not recorded/);
   assert.equal(workStatusLabel({ status: "needs_attention", failures: 4, condition: null }), "Automatic retries exhausted");
   assert.equal(workStatusLabel({ status: "needs_attention", failures: 1, condition: "original_missing" }), "Needs attention");
   assert.equal(workStatusLabel({ status: "retry_scheduled", failures: 2, condition: null }), "Retry scheduled");

@@ -803,17 +803,21 @@ test("Search distinguishes index outages, timeouts and unsupported or unavailabl
   });
 });
 
-test("The shared Viewer palette uses a single dark color scheme", () => {
+test("Sign-in, the Viewer and the installed shell use the same Afterhours palette", () => {
   const css = readFileSync(path.join(__dirname, "../../app.css"), "utf8");
   const root = css.match(/:root\s*\{([^}]*)\}/)[1];
-  const archive = css.match(/\.archive\s*\{([^}]*--canvas:[^}]*)\}/)[1];
   assert.match(root, /color-scheme: dark/);
-  assert.match(archive, /color-scheme: dark/);
-  for (const role of ["canvas", "chat-canvas", "ink", "paper", "pine", "selection"]) {
-    assert.match(archive, new RegExp("--" + role + ": #[0-9a-f]+"));
+  for (const [role, color] of Object.entries({ canvas: "#17191b", paper: "#1c1f21", ink: "#f1f0eb",
+    accent: "#f2be7d", good: "#9bd4c1", danger: "#f3a8a4", outgoing: "#30343b" })) {
+    assert.match(root, new RegExp("--" + role + ": " + color, "i"));
   }
+  assert.equal(css.match(/--canvas\s*:/g).length, 1);
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "../../manifest.webmanifest"), "utf8"));
+  assert.equal(manifest.theme_color, "#1c1f21");
+  assert.equal(manifest.background_color, "#17191b");
+  assert.match(readFileSync(path.join(__dirname, "../../index.html"), "utf8"), /name="theme-color" content="#1c1f21"/);
   assert.doesNotMatch(css, /data-theme|prefers-color-scheme/);
-  assert.match(css, /\.archive :is\(button, a, select, input, \[tabindex\]\):focus-visible\s*\{\s*outline: 2px solid var\(--pine\)/);
+  assert.match(css, /:focus-visible\s*\{\s*outline: 2px solid var\(--accent\)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.archive [^}]*scroll-behavior: auto/);
 });
 

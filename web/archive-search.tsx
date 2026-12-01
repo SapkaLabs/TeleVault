@@ -158,9 +158,11 @@ export function ArchiveSearch({ grant, account, chat, initialScope, tick, active
   const retry = error?.retry;
   return <section className="search-panel" aria-label="Search results"
     onKeyDown={event => handleSearchKeys(event, input.current ?? heading.current, dismiss)}>
-    <button className="quiet" onClick={dismiss}>Close search</button>
-    <h1 ref={heading} tabIndex={-1} data-page-heading data-route-focus={tag ? "search-entry" : undefined}>
-      {tag?.token ?? (initialScope ? topic ? "Search this topic" : "Search this chat" : "Search archive")}</h1>
+    <header className="page-heading">
+      <h1 ref={heading} tabIndex={-1} data-page-heading data-route-focus={tag ? "search-entry" : undefined}>
+        {tag?.token ?? (initialScope ? topic ? "Search this topic" : "Search this chat" : "Search archive")}</h1>
+      <button className="quiet" onClick={dismiss}>Close search</button>
+    </header>
     {tag ? <div className="tag-scope" role="group" aria-label="Tag search scope">{tagScopes.map(({ scope, label }) =>
       <button key={scope} className="quiet" disabled={scope === "chat" && chat === null} aria-pressed={scope === tag.scope}
         onClick={() => openTag({ token: tag.token, scope })}>{scope === "chat" && topic ? "This topic" : label}</button>

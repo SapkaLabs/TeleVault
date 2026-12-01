@@ -21,7 +21,7 @@ public sealed class BrowserShellTests
         try
         {
             await File.WriteAllTextAsync(Path.Combine(assets.FullName, "index.html"), shell);
-            foreach (string asset in new[] { "app.js", "app.css", "media-worker.js", "manifest.webmanifest" })
+            foreach (string asset in new[] { "app.js", "app.css", "media-worker.js", "manifest.webmanifest", "signin-archive-cutout.png" })
                 await File.WriteAllTextAsync(Path.Combine(assets.FullName, asset), "synthetic " + asset);
             await using var app = WebApplication.CreateSlimBuilder().Build();
             app.UseRouting();
@@ -48,6 +48,9 @@ public sealed class BrowserShellTests
                 var (status, _) = await ReadAsync(path);
                 Assert.AreEqual(StatusCodes.Status404NotFound, status, path);
             }
+            var (artStatus, art) = await ReadAsync("/signin-archive-cutout.png");
+            Assert.AreEqual(StatusCodes.Status200OK, artStatus);
+            Assert.AreEqual("synthetic signin-archive-cutout.png", art);
             var (manifestStatus, manifest) = await ReadAsync("/manifest.webmanifest");
             Assert.AreEqual(installable ? StatusCodes.Status200OK : StatusCodes.Status404NotFound, manifestStatus);
             if (installable)

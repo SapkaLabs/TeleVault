@@ -75,7 +75,7 @@ internal sealed partial class ArchiveOperations
                     CaptureAuthority: new(new AccountArchive(workspace, account.AccountId.Value), account.Generation.Value,
                         account.PolicyRevision.Value, account.ControlRevision.Value),
                     LastCommittedChangeAt: account.LastCommittedChangeAt is { } changed ? DateTimeOffset.FromUnixTimeSeconds(changed) : null,
-                    HasKnownCaptureGap: account.HasKnownCaptureGap);
+                    HasKnownCaptureGap: account.HasKnownCaptureGap, CaptureWorkNeedsReview: account.Attention);
             }).ToArray();
     });
 

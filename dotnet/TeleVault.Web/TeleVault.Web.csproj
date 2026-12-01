@@ -18,6 +18,8 @@
   <ItemGroup Condition="Exists('$(ReaderRoot)/dist/app.js')">
     <Content Include="$(ReaderRoot)/index.html;$(ReaderRoot)/app.css;$(ReaderRoot)/media-worker.js;$(ReaderRoot)/dist/app.js;$(ReaderRoot)/manifest.webmanifest;$(ReaderRoot)/viewer-192.png;$(ReaderRoot)/viewer-512.png"
              Link="reader/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(ReaderRoot)/../docs/design/assets/signin-archive-cutout.png" Link="reader/signin-archive-cutout.png"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(ReaderRoot)/node_modules/react/LICENSE" Link="licenses/react.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(ReaderRoot)/node_modules/react-dom/LICENSE" Link="licenses/react-dom.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(ReaderRoot)/node_modules/zod/LICENSE" Link="licenses/zod.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

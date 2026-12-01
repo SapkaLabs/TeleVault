@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { Follow, type Navigate } from "./dashboard";
+import { AccountIdentity, Follow, type Navigate } from "./dashboard";
 import { HttpError, type BrowserGrant } from "./protocol";
 import { configurationPath } from "./reader-route";
 import { ReaderSettingsDialog } from "./reader-settings";
@@ -50,6 +50,19 @@ const captureConnection = {
   receiving: "Receiving Telegram updates",
   interrupted: "Live capture interrupted",
 };
+
+function accountState(phase: TelegramAccount["phase"]) {
+  switch (phase.kind) {
+    case "connected": return phase.paused ? "Capture paused" : "Telegram connected";
+    case "disconnected": return "Disconnected";
+    case "interrupted": return "Authorization interrupted";
+    case "revoking": return "Revocation pending";
+    case "checking": return "Checking authorization";
+    case "requesting": return "Requesting login code";
+    case "code": return "Login code required";
+    case "password": return "Two-factor password required";
+  }
+}
 
 export function TelegramSettings({
   grant, cursor, lock, selected, navigate,
@@ -117,6 +130,17 @@ export function TelegramSettings({
   }
 
   const accounts = view?.accounts.filter(account => selected === undefined || account.id === selected) ?? [];
+  const registrationSection = view && selected === undefined && <section className="settings-section">
+    <h3>Telegram application registration</h3>
+    {view.registered ? <p>Telegram application registration is configured.</p> : <>
+      <p>{view.registration_unavailable
+        ? "Windows could not unlock the saved registration. Enter your Telegram application credentials again."
+        : "Enter your Telegram application credentials to connect accounts."}</p>
+      <RegistrationForm save={registration} saving={saving} />
+    </>}
+    {view.registered && <details><summary>Change registration</summary>
+      <RegistrationForm save={registration} saving={saving} /></details>}
+  </section>;
   return (
     <section className="account-settings" aria-label="Telegram accounts">
       <h1>{selected === undefined ? "Telegram accounts" : "Telegram account settings"}</h1>
@@ -127,20 +151,18 @@ export function TelegramSettings({
         <button type="button" className="quiet" onClick={() => setRefresh(value => value + 1)}>Retry</button></p>}
       {!view && !loadError && <p role="status">Loading accounts…</p>}
       {view && <>
-        {selected === undefined && <section className="settings-section">
-          {view.registered ? <p>Telegram application registration is configured.</p> : <>
-            <p>{view.registration_unavailable
-              ? "Windows could not unlock the saved registration. Enter your Telegram application credentials again."
-              : "Enter your Telegram application credentials to connect accounts."}</p>
-            <RegistrationForm save={registration} saving={saving} />
-          </>}
-          {view.registered && <details>
-            <summary>Change registration</summary>
-            <RegistrationForm save={registration} saving={saving} />
-          </details>}
-        </section>}
-        <section className="settings-section">
-          {selected === undefined && <h2>Accounts</h2>}
+        {!view.registered && registrationSection}
+        <section className="settings-section telegram-accounts">
+          {selected === undefined && <div className="account-list-heading"><h2>Accounts</h2>
+            {view.registered && <form className="settings-form" onSubmit={event => {
+              event.preventDefault();
+              const name = field(event.currentTarget, "name").trim();
+              void send(() => addAccount(grant, name));
+            }}>
+              <label>Account label<input name="name" required maxLength={96} /></label>
+              <button className="primary" type="submit" disabled={saving}>Add account</button>
+            </form>}</div>}
+          {selected === undefined && accounts.length === 0 && <p>No Telegram accounts yet.</p>}
           {selected !== undefined && accounts.length === 0 && <p role="status">This archive is unavailable.</p>}
           {accounts.map(account => <AccountCard
             key={account.id}
@@ -164,15 +186,8 @@ export function TelegramSettings({
                 : `File cleanup is pending for ${account.name}. Close open files or reconnect the archive drive, then retry.`);
             }, "This archive changed or an export is still running. Check the account status and try again.")}
           />)}
-          {selected === undefined && view.registered && <form className="settings-form" onSubmit={event => {
-            event.preventDefault();
-            const name = field(event.currentTarget, "name").trim();
-            void send(() => addAccount(grant, name));
-          }}>
-            <label>Account label<input name="name" required maxLength={96} /></label>
-            <button className="primary" type="submit" disabled={saving}>Add account</button>
-          </form>}
         </section>
+        {view.registered && registrationSection}
       </>}
     </section>
   );
@@ -219,9 +234,12 @@ export function AccountCard({
   );
 
   return <article className="account-card" aria-label={account.name}>
-    <h3>{account.name}</h3>
-    <Follow to={configurationPath("capture-policy", account.id)} navigate={navigate} className="quiet"
-      focusKey={`capture-policy-${account.id}`}>Review chat selection</Follow>
+    <header className="account-card-heading">
+      <h3><AccountIdentity account={account} /></h3>
+      <span className="account-phase" data-phase={phase.kind === "connected" && phase.paused ? "paused" : phase.kind}>{accountState(phase)}</span>
+      <Follow to={configurationPath("capture-policy", account.id)} navigate={navigate} className="quiet"
+        focusKey={`capture-policy-${account.id}`}>Review chat selection</Follow>
+    </header>
     {problem && <p role="status">{problemMessage(problem, now)}</p>}
     {showLogin && <form className="settings-form" onSubmit={event => {
       event.preventDefault();
@@ -255,7 +273,6 @@ export function AccountCard({
       <button className="primary" type="submit" disabled={disabled || waiting}>Verify password</button>
     </form>}
     {phase.kind === "connected" && <>
-      <p>{phase.paused ? "Capture paused" : "Telegram connected"}</p>
       {account.capture && <div role="status">
         <p>{captureConnection[account.capture.connection]}</p>
         <p>{account.capture.known_gap

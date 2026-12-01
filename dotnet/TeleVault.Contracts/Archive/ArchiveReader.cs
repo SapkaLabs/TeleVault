@@ -17,7 +17,7 @@ internal sealed record DashboardAccount(long Id, string Name, DashboardConnectio
     DateTimeOffset? LastCaptureCheckAt = null, CaptureCoverage? LastCaptureCoverage = null,
     [property: JsonIgnore] LiveCaptureAuthority? CaptureAuthority = null, MediaProcessingStatus? Processing = null,
     DateTimeOffset? LastSuccessfulContactAt = null, DateTimeOffset? LastCommittedChangeAt = null,
-    DashboardCaptureRetry? CaptureRetry = null, bool HasKnownCaptureGap = false);
+    DashboardCaptureRetry? CaptureRetry = null, bool HasKnownCaptureGap = false, bool CaptureWorkNeedsReview = false);
 internal sealed record DashboardMediaWork(int Queued, int Running, int Verified, int SourceUnavailable, int Attention,
     long BytesPerSecond = 0, DashboardMediaActivity? Activity = null, DateTimeOffset? SampledAt = null, bool ReportsStale = false, long UncommittedBytes = 0)
 {

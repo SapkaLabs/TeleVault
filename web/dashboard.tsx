@@ -11,7 +11,7 @@ type Filter = "all" | "active" | "attention";
 type MediaWork = NonNullable<DashboardAccount["media"]>;
 
 const captureLabels: Record<DashboardAccount["capture"], string> = {
-  receiving: "Live capture", backfilling: "Backfilling", waiting: "Waiting for capture",
+  receiving: "Live sync", backfilling: "Backfilling", waiting: "Waiting for capture",
   paused: "Paused", off: "Off", interrupted: "Interrupted", stale: "Capture check stale",
 };
 const connectionLabels: Record<DashboardAccount["connection"], string> = {
@@ -42,6 +42,10 @@ function mediaTotal(media: MediaWork) {
   return media.verified + media.queued + media.running + media.source_unavailable + media.attention;
 }
 
+function mediaReviewLabel(count: number) {
+  return count === 1 ? "1 media file needs review" : `${count.toLocaleString()} media files need review`;
+}
+
 function mediaActivityLabel(media: MediaWork | null | undefined, now: number | null) {
   if (!media) return "Queue status unavailable";
   if (now === null) return "Showing the last sample";
@@ -70,7 +74,7 @@ function mediaActivityLabel(media: MediaWork | null | undefined, now: number | n
     case "paused": return "Downloads paused";
     case "idle":
     case undefined:
-      if (media.attention > 0) return "Needs attention";
+      if (media.attention > 0) return mediaReviewLabel(media.attention);
       if (media.source_unavailable > 0) return "Some files are unavailable";
       if (media.queued + media.running > 0) return "Waiting to download";
       return media.verified > 0 ? "Downloads complete" : "No media discovered yet";
@@ -218,13 +222,42 @@ export function WorkerResourceSample({ sample, stale, failed, navigate, children
   </section>;
 }
 
-export function CaptureStatus({ account }: { account: DashboardAccount }) {
+export function CaptureStatus({ account, stale = false }: { account: DashboardAccount; stale?: boolean }) {
   const { dateTime } = useDisplayTime();
   const check = account.last_successful_contact_at ?? account.last_capture_check_at;
   const title = check ? `Last successful Telegram check ${dateTime(Date.parse(check) / 1000)}` : undefined;
-  return <span className="capture-status" data-tone={account.needs_attention ? "danger" : account.capture} title={title}>
-    {captureLabels[account.capture]}
+  return <span className="capture-status" data-tone={stale ? "unknown" : account.capture} title={title}>
+    {stale && "Last reported · "}{captureLabels[account.capture]}
   </span>;
+}
+
+function CurrentWork({ account }: { account: DashboardAccount }) {
+  const { dateTime } = useDisplayTime();
+  const retry = account.capture_retry;
+  const mediaAttention = account.media?.attention ?? 0;
+  const connectionIssue = account.connection === "revoking" ? "Waiting for Telegram to confirm disconnection"
+    : account.connection === "interrupted" ? "Telegram authorization check interrupted"
+    : account.capture === "interrupted" ? "Telegram capture interrupted"
+    : account.capture === "stale" ? "No recent successful Telegram check" : null;
+  if (connectionIssue || retry || mediaAttention > 0 || account.capture_work_needs_review || account.needs_attention) {
+    return <div className="current-work">
+      {connectionIssue && <span className="work-warning">{connectionIssue}</span>}
+      {retry && <span className="work-warning">{captureRetryLabels[retry.scope]}{" "}
+        <time dateTime={retry.at}>{dateTime(Date.parse(retry.at) / 1000)}</time></span>}
+      {mediaAttention > 0 && <span className="work-attention">{mediaReviewLabel(mediaAttention)}</span>}
+      {account.capture_work_needs_review && <span className="work-attention">Capture work needs review</span>}
+      {!connectionIssue && !retry && !mediaAttention && !account.capture_work_needs_review &&
+        <span>Review account activity</span>}
+    </div>;
+  }
+  if (account.capture === "backfilling") return <div className="current-work">Importing message history
+    {account.backfill_batches != null && <small>{account.backfill_batches.toLocaleString()} batches in current job</small>}
+  </div>;
+  if (account.capture === "off") return <span>{account.connection === "disconnected" ? "Account disconnected"
+    : account.connection === "signing_in" ? "Signing in to Telegram" : "No chats selected"}</span>;
+  if (account.capture === "receiving") return <span>Watching for new messages</span>;
+  if (account.capture === "paused") return <span>Paused by operator</span>;
+  return <span>Waiting for Telegram</span>;
 }
 
 export function AccountIdentity({ account }: { account: Pick<DashboardAccount, "id" | "name"> }) {
@@ -275,16 +308,20 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
     <header className="page-heading">
       <div>
         {selected !== null && <Follow to="/" navigate={navigate}>All accounts</Follow>}
-        <h1 tabIndex={-1} data-page-heading>{account?.name ?? "Account dashboard"}</h1>
+        <h1 tabIndex={-1} data-page-heading>{account ? `${account.name} activity` : "Account dashboard"}</h1>
         {account ? <p className="note">{connectionLabels[account.connection]} · {account.selected_chats} selected chats</p>
           : <p className="note dashboard-freshness" role={sample && (stale || error) ? "status" : undefined}>
             {sample && (stale || error) && selected === null ? `Showing the last sample from ${displayTime(sample.sampled_at)}.`
-              : "Capture activity across your Telegram accounts."}
+              : "Capture activity and archive health across your Telegram accounts."}
           </p>}
       </div>
-      <Follow to={account ? viewerPath(account.id) : "/configuration/telegram-accounts"} navigate={navigate} className="quiet">
-        {account ? "Open viewer" : "Manage accounts"}
-      </Follow>
+      <div className="heading-actions">
+        {account && <Follow to={configurationPath("telegram-accounts", account.id)} navigate={navigate}
+          className="quiet" focusKey="manage-account">Manage account</Follow>}
+        <Follow to={account ? viewerPath(account.id) : "/configuration/telegram-accounts"} navigate={navigate} className={account ? "primary" : "quiet"}>
+          {account ? "Open viewer" : "Manage accounts"}
+        </Follow>
+      </div>
     </header>
     {error && <p role="alert" className="error">{error} <button className="quiet" onClick={retry}>Retry</button></p>}
     {!sample && !error && <p role="status">Loading account dashboard…</p>}
@@ -292,19 +329,24 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
     {sample && selected !== null && !account && <p role="status">This archive is unavailable.</p>}
     {account && <>
       <section className="dashboard-panel account-summary" aria-label="Account status">
-        <Follow to={changeFeedPath(account.id)} navigate={navigate} className="quiet">What changed</Follow>
-        <Follow to={configurationPath("telegram-accounts", account.id)} navigate={navigate} className="quiet"
-          focusKey="manage-account">Manage account</Follow>
-        <CaptureStatus account={account} />
-        {account.needs_attention && <span className="error">Needs attention</span>}
-        <p className="note">{account.last_capture_at ? `Last capture ${displayTime(account.last_capture_at)}` : "No capture recorded"}
-          {account.last_capture_kind && ` · ${captureKinds[account.last_capture_kind]}`}
-          {account.last_capture_coverage && ` · ${coverageLabels[account.last_capture_coverage]}`}</p>
-        {contactAt && <p className="note">Last successful Telegram check <time dateTime={contactAt}>{displayTime(contactAt)}</time></p>}
-        {account.last_committed_change_at && <p className="note">Last committed message change <time dateTime={account.last_committed_change_at}>{displayTime(account.last_committed_change_at)}</time></p>}
-        {account.capture_retry && <p className="note">{captureRetryLabels[account.capture_retry.scope]} <time dateTime={account.capture_retry.at}>{displayTime(account.capture_retry.at)}</time></p>}
+        <div className="account-status-line">
+          <CaptureStatus account={account} stale={stale || Boolean(error)} />
+          <CurrentWork account={account} />
+          <Follow to={changeFeedPath(account.id)} navigate={navigate}>What changed</Follow>
+        </div>
+        <dl className="account-facts">
+          <div><dt>Last capture</dt><dd>{account.last_capture_at
+            ? <time dateTime={account.last_capture_at}>{displayTime(account.last_capture_at)}</time> : "No capture recorded"}
+            {account.last_capture_kind && ` · ${captureKinds[account.last_capture_kind]}`}
+            {account.last_capture_coverage && <small>{coverageLabels[account.last_capture_coverage]}</small>}</dd></div>
+          {contactAt && <div><dt>Last successful Telegram check</dt><dd><time dateTime={contactAt}>{displayTime(contactAt)}</time></dd></div>}
+          {account.last_committed_change_at && <div><dt>Last committed message change</dt><dd>
+            <time dateTime={account.last_committed_change_at}>{displayTime(account.last_committed_change_at)}</time></dd></div>}
+        </dl>
         {account.has_known_capture_gap && <p className="note">Earlier capture coverage has gaps.</p>}
       </section>
+      <WorkPanel key={account.id} grant={grant} sequence={sequence} lock={lock} mediaReady={mediaReady}
+        backendKnown={!stale && !error} account={account.id} />
       <section className="dashboard-panel account-summary" aria-label="Processing summary">
         <h2>Processing</h2>
         {account.media && <div className="account-media-progress">
@@ -329,8 +371,6 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
           : sample.transcript_connector_ready ? "Transcript connector ready" : "No transcript connector configured"}</p>
         <p className="note">{account.last_statistics_at ? `Statistics calculated ${displayTime(account.last_statistics_at)}` : "Statistics have not been calculated yet."}</p>
       </section>
-      <WorkPanel key={account.id} grant={grant} sequence={sequence} lock={lock} mediaReady={mediaReady}
-        backendKnown={!stale && !error} account={account.id} />
     </>}
     {sample && selected === null && <>
       <dl className="dashboard-counts" aria-label="Workspace overview">
@@ -352,31 +392,35 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
           </div>
           {accounts.length === 0 ? <p className="note panel-empty">No Telegram accounts are available. Use Configuration to connect an account.</p>
             : visible.length === 0 ? <p className="note panel-empty">No accounts match this filter.</p>
-            : <div className="dashboard-table"><table>
-              <colgroup><col className="account-column" /><col className="capture-column" /><col className="media-column" />
-                <col className="last-capture-column" /><col className="viewer-column" /></colgroup>
-              <thead><tr><th scope="col">Account</th><th scope="col">Capture</th>
-                <th scope="col">Media downloaded</th><th scope="col">Last capture</th>
-                <th scope="col"><span className="visually-hidden">Viewer</span></th></tr></thead>
-              <tbody>{visible.map(item => <tr key={item.id}>
-                <th scope="row"><Follow to={dashboardPath(item.id)} navigate={navigate} focusKey={`work-${item.id}`}><AccountIdentity account={item} /></Follow>
+            : <div className="dashboard-table"><table role="table" aria-labelledby="accounts-heading">
+              <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Account</th><th scope="col" role="columnheader">Capture state</th>
+                <th scope="col" role="columnheader">Current work</th><th scope="col" role="columnheader">Media downloaded</th>
+                <th scope="col" role="columnheader">Last capture</th><th scope="col" role="columnheader">Actions</th></tr></thead>
+              <tbody role="rowgroup">{visible.map(item => <tr role="row" key={item.id}>
+                <th scope="row" role="rowheader"><Follow to={dashboardPath(item.id)} navigate={navigate} focusKey={`work-${item.id}`}><AccountIdentity account={item} /></Follow>
                   <small>{item.selected_chats} selected {item.selected_chats === 1 ? "chat" : "chats"} · {connectionLabels[item.connection]}</small></th>
-                <td><CaptureStatus account={item} />{item.needs_attention && <small className="error">Needs attention</small>}
-                  {item.backfill_batches !== null && <small>{item.backfill_batches.toLocaleString()} batches in current job</small>}</td>
-                <td><MediaCount media={item.media} /></td>
-                <td>{item.last_capture_at ? <time dateTime={item.last_capture_at}>{displayTime(item.last_capture_at)}</time>
+                <td role="cell" data-label="Capture state"><CaptureStatus account={item} stale={stale || Boolean(error)} /></td>
+                <td role="cell" data-label="Current work"><CurrentWork account={item} /></td>
+                <td role="cell" data-label="Media downloaded"><MediaCount media={item.media} />
+                  {item.media && mediaTotal(item.media) > 0 && <progress className="media-progress-bar" value={item.media.verified}
+                    max={mediaTotal(item.media)} aria-label={`${item.name} verified originals`} />}</td>
+                <td role="cell" data-label="Last capture">{item.last_capture_at ? <time dateTime={item.last_capture_at}>{displayTime(item.last_capture_at)}</time>
                   : <span className="note">No capture recorded</span>}
                   {item.last_capture_coverage && <small>{coverageLabels[item.last_capture_coverage]}</small>}</td>
-                <td><Follow to={viewerPath(item.id)} className="quiet" navigate={navigate} focusKey={`viewer-${item.id}`}>Open viewer</Follow></td>
+                <td role="cell"><div className="row-actions">
+                  <Follow to={dashboardPath(item.id)} navigate={navigate}>Activity</Follow>
+                  <Follow to={viewerPath(item.id)} className="quiet" navigate={navigate} focusKey={`viewer-${item.id}`}>Open viewer</Follow>
+                </div></td>
               </tr>)}</tbody>
             </table></div>}
         </section>
         <WorkerFootprint grant={grant} stale={stale || Boolean(error)} lock={lock} navigate={navigate} accounts={accounts} now={mediaNow} />
         <section className="dashboard-panel recent-capture" aria-labelledby="activity-heading">
-          <div className="panel-heading"><h2 id="activity-heading">Recent capture</h2></div>
+          <div className="panel-heading"><h2 id="activity-heading">Recent activity</h2></div>
           {recent.length === 0 ? <p className="note panel-empty">No capture recorded.</p>
             : <ul className="capture-activity">{recent.map(item => <li key={item.id}>
               <Follow to={dashboardPath(item.id)} navigate={navigate}>{item.name}</Follow>
+              <span>{item.last_capture_kind ? captureKinds[item.last_capture_kind] : "Capture recorded"}</span>
               <time dateTime={item.last_capture_at ?? undefined}>{displayTime(item.last_capture_at ?? "")}</time>
             </li>)}</ul>}
         </section>

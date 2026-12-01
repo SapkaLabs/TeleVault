@@ -39,6 +39,7 @@ import { rememberDeletedExpansion, type DeletedMessageExpansions } from "./delet
 import { captureGalleryPosition, type GalleryPosition } from "./shared-media";
 import { OpenMessageLink } from "./message-link";
 import { ViewerAccess, ViewerThumbnailAccess, useViewerAdministrator } from "./viewer-access";
+import { WorkspaceBrand, WorkspaceNavigation } from "./workspace-navigation";
 
 type Connection = "Connecting" | "Connected" | "Reconnecting" | "Refresh needed";
 
@@ -346,16 +347,12 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
     <ArchiveAudio account={account?.id ?? null} grant={grant} ready={mediaReady} lock={lock}>
     <header className="masthead">
       <div className="masthead-brand">
-        <span className="brand-icon" aria-hidden="true">TV</span><span className="wordmark">TeleVault</span>
-        {viewer ? <><Follow to="/" navigate={navigate} className="quiet">Dashboard</Follow>
-          {account && <AccountIdentity account={account} />}</>
-          : <span className="workspace-label note">{readerName ?? "Local workspace"}</span>}
+        <WorkspaceBrand />
+        <WorkspaceNavigation route={route} accounts={(administrator ? dashboard?.accounts : sharedAccounts) ?? []}
+          administrator={administrator} navigate={navigate} />
       </div>
       <div className="session">
-        {status && (connection !== "Connected" || dashboardError
-          ? <Follow to={dashboardPath(status.id)} navigate={navigate} className="note">Capture status may be stale</Follow>
-          : status.needs_attention ? <Follow to={dashboardPath(status.id)} navigate={navigate}><CaptureStatus account={status} /></Follow>
-            : <CaptureStatus account={status} />)}
+        <span className="workspace-label note">{readerName ?? "Local workspace"}</span>
         {connection === "Refresh needed" && <button className="quiet" onClick={() => setRetry(value => value + 1)}>Refresh archive</button>}
         {viewer && account ? <ViewerMenu route={route} readerName={readerName} mediaClient={mediaClient}
           account={account.id} navigate={navigate} hideStatistics={statisticsPreference.hide_menu}
@@ -365,11 +362,15 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
         </>}
       </div>
     </header>
-    {!viewer && <nav className="workspace-nav" aria-label="Workspace">
-      <Follow to="/" navigate={navigate} current={route.kind === "dashboard"}>Dashboard</Follow>
-      {administrator && <Follow to="/configuration/telegram-accounts" navigate={navigate} current={route.kind === "configuration"}>Configuration</Follow>}
-      <span className="connection" data-connected={connection === "Connected"} role="status">{connection === "Connected" ? "Worker online" : connection}</span>
-    </nav>}
+    {viewer && account && <div className="viewer-account-bar">
+      <Follow to="/" navigate={navigate} className="viewer-dashboard-back">Dashboard</Follow>
+      <AccountIdentity account={account} />
+      {status && (connection !== "Connected" || dashboardError
+        ? <Follow to={dashboardPath(status.id)} navigate={navigate}>Capture status may be stale</Follow>
+        : <><CaptureStatus account={status} />
+          {status.needs_attention && <Follow to={dashboardPath(status.id)} navigate={navigate}>Review account activity</Follow>}</>)}
+      {!administrator && <span className="note">Read-only access</span>}
+    </div>}
     {!viewer && <div className="workspace-body">
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="note" role="status">{notice}</p>}
@@ -381,6 +382,7 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
         <header className="page-heading"><h1 tabIndex={-1} data-page-heading>Configuration</h1></header>
         <div className="configuration-body">
           <nav className="configuration-nav dashboard-panel" aria-label="Configuration sections">
+            <h2>Workspace settings</h2>
             <Follow to="/configuration/telegram-accounts" navigate={navigate} current={route.section === "telegram-accounts"}>Telegram accounts</Follow>
             <Follow to="/configuration/capture-policy" navigate={navigate} current={route.section === "capture-policy"}>Capture policy</Follow>
             <Follow to="/configuration/local-readers" navigate={navigate} current={route.section === "local-readers"}>Local readers</Follow>
@@ -405,7 +407,7 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
       {(route.kind === "missing" || !administrator && (route.kind === "configuration" || route.kind === "profile")) && <MissingArchive navigate={navigate} />}
     </div>}
     {viewer && (account
-      ? <Viewer key={route.account} route={route} position={position} navigate={navigate} returnTo={returnTo} grant={grant} tick={viewerTick} lock={lock} zoneControl={zoneControl}
+      ? <Viewer key={route.account} route={route} accountName={account.name} status={status} position={position} navigate={navigate} returnTo={returnTo} grant={grant} tick={viewerTick} lock={lock} zoneControl={zoneControl}
         wallpaper={wallpaper ?? plainWallpaper} mediaReady={mediaReady} mediaUnavailable={administrator && mediaClient === "unavailable"}
         hideStatistics={statisticsPreference.hide_menu} statisticsRefresh={statisticsPreference.refresh_minutes}
         notice={error || notice} deletedExpansions={{ opened: openedDeletions, remember: rememberDeletion }} />
@@ -414,6 +416,12 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
           ? <p role="alert">{dashboardError} <button className="quiet" onClick={() => setRetry(value => value + 1)}>Retry</button></p>
           : <p role="status">Opening account archive…</p>}
       </div>)}
+    <footer className="workspace-footer">
+      <span className="connection" data-connected={connection === "Connected"} role="status">
+        {{ Connected: "Archive worker online", Connecting: "Connecting to archive worker",
+          Reconnecting: "Reconnecting to archive worker", "Refresh needed": "Archive updates need a refresh" }[connection]}
+      </span>
+    </footer>
     {viewer && openedSettings && <ReaderSettingsDialog title={settings === "wallpaper" ? "Wallpaper" : "Notifications"}
       trigger={openedSettings.trigger} close={() => setSettings(null)}>
       {savedPreference.failed && <p role="alert" className="error">
@@ -449,9 +457,10 @@ function MissingArchive({ navigate }: { navigate: Navigate }) {
   </section>;
 }
 
-function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl, wallpaper, hideStatistics, statisticsRefresh,
+function Viewer({ route, accountName, status, position, navigate, returnTo, grant, tick, lock, mediaReady, mediaUnavailable, notice, zoneControl, wallpaper, hideStatistics, statisticsRefresh,
   deletedExpansions }: {
   route: Extract<ReturnType<typeof readRoute>, { kind: "viewer" }>;
+  accountName: string; status: DashboardSample["accounts"][number] | undefined;
   position: EntryPosition | undefined;
   navigate: Navigate; returnTo: (path: string, focus: string) => void; grant: BrowserGrant; tick: number; lock: () => void;
   mediaReady: boolean; mediaUnavailable: boolean;
@@ -725,9 +734,17 @@ function Viewer({ route, position, navigate, returnTo, grant, tick, lock, mediaR
         <ArchiveChanges grant={grant} account={account} chat={feed.chat} folder={feed.folder} tick={tick} lock={lock}
           navigate={navigate} active={changesActive && feed.chat === chat} />
       </div>)}
-      {!search && !scope && !statistics && !changes && <section className="reader-welcome">
-        <div><h1 tabIndex={-1} data-page-heading>Select a chat</h1><p className="note">Open a conversation from this account’s archive.</p>
-          {roster?.chats.length === 0 && <Follow to={configurationPath("capture-policy", account)} navigate={navigate} className="quiet">Choose chats to capture</Follow>}</div>
+      {!search && !scope && !statistics && !changes && <section className="reader-welcome account-landing">
+        <header className="page-heading"><div><h1 tabIndex={-1} data-page-heading>{accountName}</h1>
+          <p className="note">{status ? `${status.selected_chats} selected ${status.selected_chats === 1 ? "chat" : "chats"} · Account archive` : "Shared archive"}</p>
+        </div></header>
+        <section><h2>Choose a chat</h2><p>Open a conversation from the chat list to read its captured messages, attachments and edits.</p>
+          {administrator && roster?.chats.length === 0 && <Follow to={configurationPath("capture-policy", account)} navigate={navigate} className="quiet">Choose chats to capture</Follow>}
+        </section>
+        {status?.last_capture_at && <section><h2>Latest capture</h2>
+          <p><time dateTime={status.last_capture_at}>{dateTime(Date.parse(status.last_capture_at) / 1000)}</time></p>
+          <Follow to={dashboardPath(account)} navigate={navigate}>View account activity</Follow>
+        </section>}
       </section>}
       {openedSearch && <div className="search-space" hidden={!search}>
         <ArchiveSearch key={openedTag ? `${openedSearch.chat}:${topic}:${openedTag.scope}:${openedTag.token}`
