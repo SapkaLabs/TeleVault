@@ -13,7 +13,7 @@ import { ArchiveStorage, ReaderSettingsDialog } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { LocalReaderSettings } from "./local-reader-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, SharedArchiveDashboard, Follow, type Navigate } from "./dashboard";
-import { changeFeedPath, changedMessagesPath, configurationPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath,
+import { changeFeedPath, changedMessagesPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath,
   sharedMediaPath, tagSearchPath, viewerMessagePath, viewerPath, viewerSearchPath, type ChatFolder } from "./reader-route";
 import { readerEntries, readerFocusKey, restoreReaderFocus } from "./reader-history";
 import { type TagSearch } from "./search-tag";
@@ -33,7 +33,7 @@ import { plainWallpaper, WallpaperSettings } from "./reader-wallpaper";
 import { browserNotificationService, readerNotifications, requestReaderNotifications } from "./reader-notifications";
 import { useReaderPreference } from "./reader-personal-settings";
 import { appendChatRoster, refreshChatRoster } from "./chat-roster";
-import { ArchivedChatsEntry, ChatFolderTabs, ChatListBack } from "./chat-folder-navigation";
+import { ArchivedChatsEntry, ChatFolderTabs, ChatListBack, EmptyChatList } from "./chat-folder-navigation";
 import { coalescedReaderRead, readerRequests } from "./reader-requests";
 import { rememberDeletedExpansion, type DeletedMessageExpansions } from "./deleted-message-expansion";
 import { captureGalleryPosition, type GalleryPosition } from "./shared-media";
@@ -671,8 +671,7 @@ function Viewer({ route, accountName, status, position, navigate, returnTo, gran
             </span>
           </Follow>
         </li>)}</ul>
-        {roster?.chats.length === 0 && <p className="note">{folder === "archived" ? "No captured chats are in Telegram’s Archive."
-          : folder === null ? "No chats are available in this list yet." : "No captured chats in this folder."}</p>}
+        {roster?.chats.length === 0 && <EmptyChatList account={account} folder={folder} navigate={navigate} />}
         {roster?.next && <button className="quiet" ref={nextPage} aria-disabled={rosterBusy} onClick={() => void rosterAction.current?.("more")}>More chats</button>}
       </div>
       <div className="rail-actions">{zoneControl}{administrator && <Follow to={dashboardPath(account)} navigate={navigate} className="quiet">Capture status</Follow>}</div>
@@ -739,10 +738,7 @@ function Viewer({ route, accountName, status, position, navigate, returnTo, gran
         <header className="page-heading"><div><h1 tabIndex={-1} data-page-heading>{accountName}</h1>
           <p className="note">{status ? `${status.selected_chats} selected ${status.selected_chats === 1 ? "chat" : "chats"} · Account archive` : "Shared archive"}</p>
         </div></header>
-        <section><h2>Choose a chat</h2><p>Open a conversation from the chat list to read its captured messages, attachments and edits.</p>
-          {administrator && roster?.chats.length === 0 && <Follow to={configurationPath("capture-policy", account)} navigate={navigate}
-            className="quiet" focusKey="choose-capture-chats">Choose chats to capture</Follow>}
-        </section>
+        <section><h2>Choose a chat</h2><p>Open a conversation from the chat list to read its captured messages, attachments and edits.</p></section>
         {status?.last_capture_at && <section><h2>Latest capture</h2>
           <p><time dateTime={status.last_capture_at}>{dateTime(Date.parse(status.last_capture_at) / 1000)}</time></p>
           <Follow to={dashboardPath(account)} navigate={navigate} focusKey="landing-activity">View account activity</Follow>

@@ -137,7 +137,7 @@ test("Backfill, capture recovery and a persisted media retry remain visible toge
   const deadlines = item => [...work(item).querySelectorAll("time")].map(time => time.dateTime);
   const mediaOnly = row();
   assert.deepEqual(deadlines(mediaOnly), [retry_at]);
-  for (const text of ["Importing message history", "12 batches in current job", "2 media files need review", "Capture work needs review"]) {
+  for (const text of ["Importing message history", "12 backfill batches captured in this job", "2 media files need review", "Capture work needs review"]) {
     assert.ok(work(mediaOnly).textContent.includes(text), text);
   }
   assert.match(mediaOnly.querySelector('[data-label="Media downloaded"]').textContent, /3 unavailable/);
@@ -145,17 +145,29 @@ test("Backfill, capture recovery and a persisted media retry remain visible toge
   assert.deepEqual(deadlines(row({ capture_retry: { scope: "connection", at: captureAt } })), [captureAt, retry_at]);
   assert.deepEqual(deadlines(row({ capture_retry: { scope: "original_transfer", at: captureAt } })), [captureAt, retry_at]);
   const sameInstant = "2030-03-04T05:10:07.000Z";
-  assert.deepEqual(deadlines(row({ capture_retry: { scope: "original_transfer", at: sameInstant } })), [sameInstant]);
+  assert.deepEqual(deadlines(row({ capture_retry: { scope: "original_transfer", at: sameInstant } })), [retry_at]);
+  for (const reported of ["2030-03-04T05:10:06.425Z", "2030-03-04T05:10:06.0000001Z"]) {
+    assert.deepEqual(deadlines(row({ capture_retry: { scope: "original_transfer", at: reported } })), [retry_at]);
+    assert.deepEqual(deadlines(row({ capture_retry: { scope: "connection", at: reported } })), [reported, retry_at]);
+  }
+  const elapsed = work(row({ media: null, capture_retry: { scope: "connection", at: "2030-03-04T05:06:06Z" } }));
+  assert.match(elapsed.textContent, /Awaiting connection retry · eligible since/);
+  assert.doesNotMatch(elapsed.textContent, /Next connection retry/);
+  const staleCapture = work(row({ capture: "stale", backfill_batches: 1 })).textContent;
+  assert.match(staleCapture, /No recent successful Telegram check/);
+  assert.match(staleCapture, /1 backfill batch captured in this job/);
   for (const props of [{ stale: true }, { error: "Last refresh failed." }]) {
     const lastReport = work(row({}, props)).textContent;
     assert.match(lastReport, /Last report · Importing message history/);
-    assert.match(lastReport, /12 batches in last reported job/);
+    assert.match(lastReport, /12 backfill batches captured in this job/);
     assert.match(lastReport, /Previously scheduled original download retry/);
     assert.doesNotMatch(lastReport, /Next original download retry/);
   }
   const staleMedia = row({ media: { ...account.media, reports_stale: true } });
   assert.match(work(staleMedia).textContent, /Previously scheduled original download retry/);
-  assert.equal(staleMedia.querySelector('[data-label="Media downloaded"] time').dateTime, sampled_at);
+  const mediaCount = staleMedia.querySelector('[data-label="Media downloaded"]');
+  assert.match(mediaCount.textContent, /Download reports are stale\. Queue sampled/);
+  assert.equal(mediaCount.querySelector("time").dateTime, sampled_at);
 });
 
 test("Workspace navigation opens an authorized account or offers a choice", async () => {
@@ -268,12 +280,14 @@ test("Queue rows stay mounted as retries count down and progress or freshness ch
   const queue = document.querySelector(".worker-queue");
   const status = queue.querySelector(".worker-queue-status");
   assert.match(document.body.textContent, /Retry in 2 sec/);
+  assert.match(accountRow.textContent, /Next original download retry/);
   elapsed = 1000;
   await act(async () => tick());
   assert.match(document.body.textContent, /Retry in 1 sec/);
   elapsed = 2000;
   await act(async () => tick());
   assert.match(document.body.textContent, /Waiting to retry/);
+  assert.match(accountRow.textContent, /Awaiting original download retry · eligible since/);
   assert.strictEqual(document.querySelector(".worker-queue-status"), status);
   const [account] = sample.accounts;
   const updated = { ...sample, accounts: [{ ...account, media: { ...account.media, queued: 0, verified: 1,

@@ -2168,6 +2168,17 @@ test("Viewer touch layout uses one pane and bounded bottom sheets on narrow and 
   assert.match(phone, /env\(safe-area-inset-bottom\)/);
 });
 
+test("The empty chat list exposes scoped discovery to administrators", async () => {
+  const { EmptyChatList, ViewerAccess } = await logic;
+  const empty = (role, folder) => renderToStaticMarkup(createElement(ViewerAccess.Provider, { value: role },
+    createElement(EmptyChatList, { account: 7, folder, navigate() {} })));
+  assert.match(empty("administrator", null), /href="\/configuration\/capture-policy\?account=7"[^>]*>Discover chats/);
+  assert.doesNotMatch(empty("reader", null), /Discover chats|configuration/);
+  assert.match(empty("reader", null), /No chats are available/);
+  assert.doesNotMatch(empty("administrator", "archived"), /Discover chats/);
+  assert.doesNotMatch(empty("administrator", 4), /Discover chats/);
+});
+
 test("Roster navigation labels captured folder counts and keeps Archived chats separate", async () => {
   const { ChatFolderTabs, ArchivedChatsEntry } = await logic;
   const groups = { archived_count: 2, folders: [{ id: 8, name: "Proofs", emoji: "🖨", chat_count: 1 }] };
