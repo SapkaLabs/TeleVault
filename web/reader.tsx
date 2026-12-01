@@ -343,7 +343,8 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
   const savedPreference = settings === "wallpaper" ? wallpaperPreference : notificationPreference;
   const workspaceClass = viewer ? "archive viewer-shell" : "archive workspace-shell";
   return <main className={workspaceClass}
-    data-chat-open={viewer && (route.chat !== null || route.statistics || route.changes) && account !== undefined} data-search-open={viewer && route.search !== null}>
+    data-chat-open={viewer && account !== undefined && (route.chat !== null || route.statistics || route.changes === true)}
+    data-search-open={viewer && route.search !== null}>
     <ArchiveAudio account={account?.id ?? null} grant={grant} ready={mediaReady} lock={lock}>
     <header className="masthead">
       <div className="masthead-brand">
@@ -363,12 +364,12 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
       </div>
     </header>
     {viewer && account && <div className="viewer-account-bar">
-      <Follow to="/" navigate={navigate} className="viewer-dashboard-back">Dashboard</Follow>
+      <Follow to="/" navigate={navigate} className="viewer-dashboard-back" focusKey="workspace-dashboard">Dashboard</Follow>
       <AccountIdentity account={account} />
       {status && (connection !== "Connected" || dashboardError
-        ? <Follow to={dashboardPath(status.id)} navigate={navigate}>Capture status may be stale</Follow>
+        ? <Follow to={dashboardPath(status.id)} navigate={navigate} focusKey="viewer-capture-status">Capture status may be stale</Follow>
         : <><CaptureStatus account={status} />
-          {status.needs_attention && <Follow to={dashboardPath(status.id)} navigate={navigate}>Review account activity</Follow>}</>)}
+          {status.needs_attention && <Follow to={dashboardPath(status.id)} navigate={navigate} focusKey="viewer-capture-status">Review account activity</Follow>}</>)}
       {!administrator && <span className="note">Read-only access</span>}
     </div>}
     {!viewer && <div className="workspace-body">
@@ -663,7 +664,7 @@ function Viewer({ route, accountName, status, position, navigate, returnTo, gran
         {!roster && !rosterError && <p className="note" role="status">Loading chats…</p>}
         <ul>{roster?.chats.map(item => <li key={item.chat} data-roster-chat={item.chat}>
           <Follow to={viewerPath(account, item.chat, undefined, folder)} navigate={navigate} className="chat" current={item.chat === chat} focusKey={`chat-${item.chat}`}>
-            <span className="avatar" aria-hidden="true">{item.name.trim().slice(0, 2).toLocaleUpperCase()}</span>
+            <span className="avatar" data-chat-color={item.chat % 3} aria-hidden="true">{item.name.trim().slice(0, 2).toLocaleUpperCase()}</span>
             <span className="chat-label"><strong>{item.name}</strong>
               <span className="chat-preview" title={item.preview ?? undefined}>{item.preview ?? peerKind(item.peer_kind)}</span>
               {item.source_time !== null && <small>{dateTime(item.source_time)}</small>}
@@ -739,11 +740,12 @@ function Viewer({ route, accountName, status, position, navigate, returnTo, gran
           <p className="note">{status ? `${status.selected_chats} selected ${status.selected_chats === 1 ? "chat" : "chats"} · Account archive` : "Shared archive"}</p>
         </div></header>
         <section><h2>Choose a chat</h2><p>Open a conversation from the chat list to read its captured messages, attachments and edits.</p>
-          {administrator && roster?.chats.length === 0 && <Follow to={configurationPath("capture-policy", account)} navigate={navigate} className="quiet">Choose chats to capture</Follow>}
+          {administrator && roster?.chats.length === 0 && <Follow to={configurationPath("capture-policy", account)} navigate={navigate}
+            className="quiet" focusKey="choose-capture-chats">Choose chats to capture</Follow>}
         </section>
         {status?.last_capture_at && <section><h2>Latest capture</h2>
           <p><time dateTime={status.last_capture_at}>{dateTime(Date.parse(status.last_capture_at) / 1000)}</time></p>
-          <Follow to={dashboardPath(account)} navigate={navigate}>View account activity</Follow>
+          <Follow to={dashboardPath(account)} navigate={navigate} focusKey="landing-activity">View account activity</Follow>
         </section>}
       </section>}
       {openedSearch && <div className="search-space" hidden={!search}>

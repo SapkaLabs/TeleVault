@@ -51,7 +51,7 @@ const captureConnection = {
   interrupted: "Live capture interrupted",
 };
 
-function accountState(phase: TelegramAccount["phase"]) {
+function accountState(phase: TelegramAccount["phase"]): string {
   switch (phase.kind) {
     case "connected": return phase.paused ? "Capture paused" : "Telegram connected";
     case "disconnected": return "Disconnected";

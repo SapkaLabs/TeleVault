@@ -113,11 +113,49 @@ test("Live sync keeps its own color when media, retries and other capture work n
   assert.match(work.textContent, /Capture work needs review/);
   assert.match(work.textContent, /Next original download retry/);
   assert.equal(work.querySelector("time").dateTime, retryAt);
+  assert.equal(studio.querySelector('[data-route-focus="activity-1"]').textContent, "Activity");
   assert.match(gallery.textContent, /Watching for new messages/);
   assert.doesNotMatch(gallery.textContent, /needs review|retry/i);
   const stale = dashboard({ sample, stale: true });
   assert.match(stale, /data-tone="unknown"[^>]*>Last reported · Live sync/);
   assert.doesNotMatch(stale, /data-tone="receiving"/);
+});
+
+test("Backfill, capture recovery and a persisted media retry remain visible together", async () => {
+  const { dashboard } = await render;
+  const sampled_at = "2030-03-04T05:06:07Z";
+  const retry_at = "2030-03-04T05:10:07Z";
+  const account = { id: 1, name: "Studio", connection: "connected", capture: "backfilling", selected_chats: 1,
+    needs_attention: true, backfill_batches: 12, last_capture_at: sampled_at, capture_work_needs_review: true,
+    media: { verified: 1, running: 0, queued: 1, attention: 2, source_unavailable: 3,
+      activity: { phase: "retry_wait", received: 0, retry_at }, sampled_at } };
+  function row(changes = {}, props = {}) {
+    const { document } = new JSDOM(dashboard({ sample: { sampled_at, accounts: [{ ...account, ...changes }] }, ...props })).window;
+    return document.querySelector(".accounts-panel tbody tr");
+  }
+  const work = item => item.querySelector('[data-label="Current work"]');
+  const deadlines = item => [...work(item).querySelectorAll("time")].map(time => time.dateTime);
+  const mediaOnly = row();
+  assert.deepEqual(deadlines(mediaOnly), [retry_at]);
+  for (const text of ["Importing message history", "12 batches in current job", "2 media files need review", "Capture work needs review"]) {
+    assert.ok(work(mediaOnly).textContent.includes(text), text);
+  }
+  assert.match(mediaOnly.querySelector('[data-label="Media downloaded"]').textContent, /3 unavailable/);
+  const captureAt = "2030-03-04T05:12:07Z";
+  assert.deepEqual(deadlines(row({ capture_retry: { scope: "connection", at: captureAt } })), [captureAt, retry_at]);
+  assert.deepEqual(deadlines(row({ capture_retry: { scope: "original_transfer", at: captureAt } })), [captureAt, retry_at]);
+  const sameInstant = "2030-03-04T05:10:07.000Z";
+  assert.deepEqual(deadlines(row({ capture_retry: { scope: "original_transfer", at: sameInstant } })), [sameInstant]);
+  for (const props of [{ stale: true }, { error: "Last refresh failed." }]) {
+    const lastReport = work(row({}, props)).textContent;
+    assert.match(lastReport, /Last report · Importing message history/);
+    assert.match(lastReport, /12 batches in last reported job/);
+    assert.match(lastReport, /Previously scheduled original download retry/);
+    assert.doesNotMatch(lastReport, /Next original download retry/);
+  }
+  const staleMedia = row({ media: { ...account.media, reports_stale: true } });
+  assert.match(work(staleMedia).textContent, /Previously scheduled original download retry/);
+  assert.equal(staleMedia.querySelector('[data-label="Media downloaded"] time').dateTime, sampled_at);
 });
 
 test("Workspace navigation opens an authorized account or offers a choice", async () => {
@@ -130,6 +168,12 @@ test("Workspace navigation opens an authorized account or offers a choice", asyn
   assert.match(navigation({ route, accounts: [accounts[1]], administrator: false }), /href="\/3"[^>]*>Viewer</);
   assert.match(navigation({ route: { ...route, selected: 2 }, accounts, administrator: true }), /href="\/2"[^>]*>Viewer</);
   assert.doesNotMatch(navigation({ route: { ...route, selected: 99 }, accounts: [], administrator: false }), /Viewer|99|Configuration/);
+  const { document } = new JSDOM(navigation({ route, accounts: [accounts[0]], administrator: true })).window;
+  assert.equal(document.querySelector('[data-route-focus="workspace-viewer"]').getAttribute("href"), "/2");
+  assert.equal(document.querySelector('[data-route-focus="workspace-configuration"]').getAttribute("href"), "/configuration/telegram-accounts");
+  const unavailable = navigation({ route: { kind: "viewer", account: 99 }, accounts: [accounts[0]], administrator: true });
+  assert.match(unavailable, /aria-haspopup="menu"[^>]*>Viewer</);
+  assert.doesNotMatch(unavailable, /href="\/2"|\?account=|99/);
 });
 
 test("Account capture shows separate contact, change and retry times and retains the coverage warning", async () => {
