@@ -32,10 +32,21 @@ test("Viewer reopens archived group profiles after the worker restarts", { timeo
       const url = await launchUrl();
       await page.goto(url);
       await signInFixture(page, url);
-      await page.getByRole("link", { name: "Open viewer", exact: true }).first().click();
+      const openViewer = page.getByRole("link", { name: "Open viewer", exact: true }).first();
       const chats = page.getByRole("navigation", { name: "Chats" });
       if (run === 0) {
         await page.setViewportSize({ width: 360, height: 720 });
+        const accountPath = new URL(await openViewer.getAttribute("href"), url).pathname;
+        const roster = target => target.pathname === "/api/v1/reader/accounts" + accountPath + "/chats";
+        await page.route(roster, route => route.fulfill({ json: { chats: [], next: null } }));
+        await openViewer.click();
+        await chats.getByRole("link", { name: "Discover chats", exact: true }).waitFor();
+        assert.equal(await page.locator(".account-landing").isVisible(), false);
+        await page.goBack();
+        await page.unroute(roster);
+      }
+      await openViewer.click();
+      if (run === 0) {
         await chats.getByRole("link", { name: /Sketchbook/ }).waitFor();
         assert.equal(await page.locator("main").getAttribute("data-chat-open"), "false");
         assert.equal(await page.locator(".account-landing").isVisible(), false);

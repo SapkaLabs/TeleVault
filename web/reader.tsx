@@ -12,7 +12,7 @@ import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { LocalReaderSettings } from "./local-reader-settings";
-import { AccountIdentity, CaptureStatus, Dashboard, SharedArchiveDashboard, Follow, type Navigate } from "./dashboard";
+import { AccountIdentity, CaptureStatus, Dashboard, SharedArchiveDashboard, Follow, type DashboardReport, type Navigate } from "./dashboard";
 import { changeFeedPath, changedMessagesPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath,
   sharedMediaPath, tagSearchPath, viewerMessagePath, viewerPath, viewerSearchPath, type ChatFolder } from "./reader-route";
 import { readerEntries, readerFocusKey, restoreReaderFocus } from "./reader-history";
@@ -144,7 +144,8 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
   const mediaClient = useMediaClient(administrator ? grant : null);
   const mediaReady = administrator && mediaClient === "ready";
   const { route, position, navigate, returnTo, openMessageLink } = useNavigation();
-  const [dashboard, setDashboard] = useState<DashboardSample | null>(null);
+  const [dashboardReport, setDashboardReport] = useState<DashboardReport | null>(null);
+  const dashboard = dashboardReport?.sample;
   const [sharedAccounts, setSharedAccounts] = useState<ReaderAccount[] | null>(null);
   const dashboardRead = useRef<(() => void) | null>(null);
   const [dashboardError, setDashboardError] = useState("");
@@ -264,7 +265,7 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
     };
     const read = administrator
       ? coalescedReaderRead(signal => loadDashboard(grant, signal), sample => {
-        setDashboard(sample);
+        setDashboardReport({ sample, receivedAt: performance.now() });
         setDashboardError("");
       }, failed)
       : coalescedReaderRead(signal => loadAccounts(grant, signal), accounts => {
@@ -375,7 +376,7 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
     {!viewer && <div className="workspace-body">
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="note" role="status">{notice}</p>}
-      {route.kind === "dashboard" && (administrator ? <Dashboard grant={grant} selected={route.selected} sample={dashboard}
+      {route.kind === "dashboard" && (administrator ? <Dashboard grant={grant} selected={route.selected} report={dashboardReport}
         stale={connection !== "Connected"} error={dashboardError} retry={() => setRetry(value => value + 1)}
         navigate={navigate} sequence={sequence} lock={lock} mediaReady={mediaReady} />
         : <SharedArchiveDashboard accounts={sharedAccounts} error={dashboardError} retry={() => setRetry(value => value + 1)} navigate={navigate} />)}

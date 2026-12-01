@@ -206,7 +206,7 @@ export function WorkPanel({
               <td>
                 <span className="job-state" role="status" data-state={item.status}>{workStatusLabel(item)}</span>
                 {item.failures > 0 && <p>{item.failures} {item.failures === 1 ? "failed attempt" : "failed attempts"} in this retry episode</p>}
-                {item.status === "retry_scheduled" && item.eligible_at > 0 && <p>Eligible to retry {dateTime(item.eligible_at)}</p>}
+                {item.status === "retry_scheduled" && item.eligible_at > 0 && <p>Eligible to retry {dateTime(item.eligible_at, "second")}</p>}
                 {item.condition && <p>{conditionLabels[item.condition]}</p>}
               </td>
               <td>{view === "downloaded" ? formattedBytes(item.progress) : <WorkJobProgress job={item} />}</td>

@@ -13,12 +13,14 @@ export function displayTimeZone(value: string) {
 export function makeDisplayTime(timeZone: string) {
   const zone = displayTimeZone(timeZone);
   const timestamp = new Intl.DateTimeFormat("en", { timeZone: zone, dateStyle: "medium", timeStyle: "short" });
+  const timestampWithSeconds = new Intl.DateTimeFormat("en", { timeZone: zone, dateStyle: "medium", timeStyle: "medium" });
   const label = new Intl.DateTimeFormat("en", { timeZone: zone, dateStyle: "long" });
   const day = new Intl.DateTimeFormat("en", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
   const date = (value: number) => new Date(value * 1000);
   return {
     zone,
-    dateTime: (seconds: number | null) => seconds === null ? "Unknown time" : timestamp.format(date(seconds)),
+    dateTime: (seconds: number | null, precision: "minute" | "second" = "minute") => seconds === null ? "Unknown time"
+      : (precision === "second" ? timestampWithSeconds : timestamp).format(date(seconds)),
     label: (seconds: number) => label.format(date(seconds)),
     day: (seconds: number) => {
       const parts = day.formatToParts(date(seconds));

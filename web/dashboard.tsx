@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { loadStorage, type DashboardAccount, type DashboardSample, type ReaderAccount, type Storage } from "./reader-api";
 import { changeFeedPath, configurationPath, dashboardPath, viewerPath } from "./reader-route";
 import { HttpError, type BrowserGrant, type ChatScope } from "./protocol";
@@ -7,6 +7,7 @@ import { useDisplayTime } from "./display-time";
 import { formattedBytes } from "./format-bytes";
 
 export type Navigate = (path: string) => void;
+export type DashboardReport = { sample: DashboardSample; receivedAt: number };
 type Filter = "all" | "active" | "attention";
 type MediaWork = NonNullable<DashboardAccount["media"]>;
 
@@ -150,20 +151,17 @@ function WorkerMediaDownloads({ accounts, now, navigate }: {
   </section>;
 }
 
-function useDashboardClock(sample: DashboardSample | null, live: boolean) {
-  const anchor = useRef<{ sample: DashboardSample; started: number } | null>(null);
-  const [elapsed, setElapsed] = useState<{ sample: DashboardSample; milliseconds: number } | null>(null);
+function useDashboardClock(report: DashboardReport | null, live: boolean) {
+  const [tick, setTick] = useState(() => performance.now());
   useEffect(() => {
-    if (!sample || !sample.accounts.some(account =>
+    if (!live || !report || !report.sample.accounts.some(account =>
       account.capture_retry || account.media?.activity?.last_data_at || account.media?.activity?.retry_at)) return;
-    if (anchor.current?.sample !== sample) anchor.current = { sample, started: performance.now() };
-    if (!live) return;
-    const { started } = anchor.current;
-    const timer = window.setInterval(() => setElapsed({ sample, milliseconds: performance.now() - started }), 1000);
+    setTick(performance.now());
+    const timer = window.setInterval(() => setTick(performance.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [sample, live]);
-  if (!sample || !live) return null;
-  return Date.parse(sample.sampled_at) + (elapsed?.sample === sample ? elapsed.milliseconds : 0);
+  }, [report, live]);
+  if (!report || !live) return null;
+  return Date.parse(report.sample.sampled_at) + Math.max(0, tick - report.receivedAt);
 }
 
 export function Follow({ to, navigate, children, className, current, focusKey, menu }: {
@@ -247,7 +245,7 @@ export function CaptureStatus({ account, stale = false }: { account: DashboardAc
   </span>;
 }
 
-function matchesStoredTransferRetry(reported: string, stored: string) {
+function matchesStoredTransferRetry({ reported, stored }: { reported: string; stored: string }) {
   // SQLite rounds Telegram waits up to whole seconds. Even sub-millisecond .NET ticks count.
   const wholeSeconds = Math.floor(Date.parse(reported) / 1000);
   const roundedSeconds = wholeSeconds + (/\.\d*[1-9]/.test(reported) ? 1 : 0);
@@ -261,22 +259,25 @@ function CurrentWork({ account, now }: { account: DashboardAccount; now: number 
   const media = account.media;
   const mediaAttention = media?.attention ?? 0;
   const mediaRetry = media?.activity?.phase === "retry_wait" ? media.activity.retry_at : null;
-  const sameTransferRetry = retry?.scope === "original_transfer" && mediaRetry && matchesStoredTransferRetry(retry.at, mediaRetry);
+  const sameTransferRetry = retry?.scope === "original_transfer" && mediaRetry && matchesStoredTransferRetry({ reported: retry.at, stored: mediaRetry });
+  const distinctTransferRetries = retry?.scope === "original_transfer" && mediaRetry && !sameTransferRetry;
   const staleMedia = stale || media?.reports_stale === true;
   const connectionIssue = account.connection === "revoking" || account.connection === "interrupted" ||
     account.capture === "interrupted" || account.capture === "stale";
-  function deadline({ scope, at, lastReported }: NonNullable<typeof retry> & { lastReported: boolean }) {
+  function deadline({ label, at, lastReported }: { label: string; at: string; lastReported: boolean }) {
     const due = !lastReported && now !== null && Date.parse(at) <= now;
     return <span className={lastReported ? "note" : "work-warning"}>{lastReported ? "Previously scheduled " : due ? "Awaiting " : "Next "}
-      {captureRetryLabels[scope]}{due ? " · eligible since " : " "}<time dateTime={at}>{dateTime(Date.parse(at) / 1000)}</time></span>;
+      {label}{due ? " · eligible since " : " "}<time dateTime={at}>{dateTime(Date.parse(at) / 1000, "second")}</time></span>;
   }
   return <div className="current-work">
     <span className={connectionIssue && !stale ? "work-warning" : undefined}>
       {stale && "Last report · "}{connectionWork[account.connection] ?? captureWork[account.capture]}</span>
     {account.backfill_batches != null &&
       <small>{account.backfill_batches.toLocaleString()} backfill {account.backfill_batches === 1 ? "batch" : "batches"} captured in this job</small>}
-    {retry && deadline({ scope: retry.scope, at: sameTransferRetry && !staleMedia ? mediaRetry : retry.at, lastReported: stale })}
-    {mediaRetry && !sameTransferRetry && deadline({ scope: "original_transfer", at: mediaRetry, lastReported: staleMedia })}
+    {retry && deadline({ label: distinctTransferRetries ? "Telegram transfer retry" : captureRetryLabels[retry.scope],
+      at: sameTransferRetry && !staleMedia ? mediaRetry : retry.at, lastReported: stale })}
+    {mediaRetry && !sameTransferRetry && deadline({ label: distinctTransferRetries ? "queued download retry" : captureRetryLabels.original_transfer,
+      at: mediaRetry, lastReported: staleMedia })}
     {mediaAttention > 0 && <span className={staleMedia ? "note" : "work-attention"}>{staleMedia && "Last queue sample · "}{mediaReviewLabel(mediaAttention)}</span>}
     {account.capture_work_needs_review && <span className={stale ? "note" : "work-attention"}>{stale && "Last report · "}Capture work needs review</span>}
     {account.needs_attention && !connectionIssue && !retry && !mediaRetry && !mediaAttention && !account.capture_work_needs_review &&
@@ -312,8 +313,8 @@ export function SharedArchiveDashboard({ accounts, error, retry, navigate }: {
   </div>;
 }
 
-export function Dashboard({ grant, selected, sample, stale, error, retry, navigate, sequence, lock, mediaReady }: {
-  grant: BrowserGrant; selected: ChatScope["account"] | null; sample: DashboardSample | null;
+export function Dashboard({ grant, selected, report, stale, error, retry, navigate, sequence, lock, mediaReady }: {
+  grant: BrowserGrant; selected: ChatScope["account"] | null; report: DashboardReport | null;
   stale: boolean; error: string; retry: () => void; navigate: Navigate; sequence: number | undefined;
   lock: () => void; mediaReady: boolean;
 }) {
@@ -321,7 +322,8 @@ export function Dashboard({ grant, selected, sample, stale, error, retry, naviga
   const displayTime = (value: string) => dateTime(Date.parse(value) / 1000);
   const [filter, setFilter] = useState<Filter>("all");
   const lastSample = stale || Boolean(error);
-  const now = useDashboardClock(sample, !lastSample);
+  const now = useDashboardClock(report, !lastSample);
+  const sample = report?.sample;
   const accounts = sample?.accounts ?? [];
   const overviewCounts = [["Accounts", accounts.length], ["Capturing", accounts.filter(active).length],
     ["Paused", accounts.filter(item => item.capture === "paused").length],

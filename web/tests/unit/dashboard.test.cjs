@@ -27,9 +27,9 @@ const render = build({
         }));
       }
       export function progress(job) { return renderToStaticMarkup(createElement(WorkJobProgress, { job })); }
-      export function dashboardElement(props) {
+      export function dashboardElement({ sample, receivedAt = performance.now(), ...props } = {}) {
         return createElement(Dashboard, {
-          grant: {}, selected: null, sample: null, stale: false, error: "", navigate() {},
+          grant: {}, selected: null, report: sample ? { sample, receivedAt } : null, stale: false, error: "", navigate() {},
           lock() {}, retry() {}, mediaReady: false, ...props,
         });
       }
@@ -144,6 +144,12 @@ test("Backfill, capture recovery and a persisted media retry remain visible toge
   const captureAt = "2030-03-04T05:12:07Z";
   assert.deepEqual(deadlines(row({ capture_retry: { scope: "connection", at: captureAt } })), [captureAt, retry_at]);
   assert.deepEqual(deadlines(row({ capture_retry: { scope: "original_transfer", at: captureAt } })), [captureAt, retry_at]);
+  const sameMinute = work(row({ capture_retry: { scope: "original_transfer", at: "2030-03-04T05:10:20Z" } }));
+  assert.match(sameMinute.textContent, /Next Telegram transfer retry/);
+  assert.match(sameMinute.textContent, /Next queued download retry/);
+  const displayed = [...sameMinute.querySelectorAll("time")].map(time => time.textContent);
+  assert.match(displayed[0], /5:10:20/);
+  assert.match(displayed[1], /5:10:07/);
   const sameInstant = "2030-03-04T05:10:07.000Z";
   assert.deepEqual(deadlines(row({ capture_retry: { scope: "original_transfer", at: sameInstant } })), [retry_at]);
   for (const reported of ["2030-03-04T05:10:06.425Z", "2030-03-04T05:10:06.0000001Z"]) {
@@ -186,6 +192,22 @@ test("Workspace navigation opens an authorized account or offers a choice", asyn
   const unavailable = navigation({ route: { kind: "viewer", account: 99 }, accounts: [accounts[0]], administrator: true });
   assert.match(unavailable, /aria-haspopup="menu"[^>]*>Viewer</);
   assert.doesNotMatch(unavailable, /href="\/2"|\?account=|99/);
+});
+
+test("Returning to the dashboard retains the age of a cached retry deadline", async t => {
+  const { dashboard } = await render;
+  let clock = 100;
+  t.mock.method(performance, "now", () => clock);
+  const sample = { sampled_at: "2030-03-04T05:00:00Z", accounts: [{
+    id: 1, name: "Studio", connection: "connected", capture: "interrupted", selected_chats: 1, needs_attention: true,
+    backfill_batches: null, last_capture_at: null, capture_retry: { scope: "connection", at: "2030-03-04T05:00:02Z" },
+  }] };
+  const cached = { sample, receivedAt: clock };
+  assert.match(dashboard(cached), /Next connection retry/);
+  clock += 5000;
+  const reopened = dashboard(cached);
+  assert.match(reopened, /Awaiting connection retry · eligible since/);
+  assert.doesNotMatch(reopened, /Next connection retry/);
 });
 
 test("Account capture shows separate contact, change and retry times and retains the coverage warning", async () => {
