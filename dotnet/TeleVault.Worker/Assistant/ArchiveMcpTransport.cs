@@ -1,6 +1,7 @@
 using System.IO.Pipes;
 using System.Text;
 using Microsoft.Extensions.Hosting;
+using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Assistant;
 
@@ -24,23 +25,34 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
                 await pipe.WaitForConnectionAsync(stoppingToken).ConfigureAwait(false);
                 using var input = new StreamReader(pipe, Utf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
                 using var output = new StreamWriter(pipe, Utf8, leaveOpen: true) { NewLine = "\n" };
-                using var setup = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                setup.CancelAfter(TimeSpan.FromSeconds(5));
-                var lines = new ArchiveMcpLines(input);
-                if (await lines.ReadAsync(setup.Token).ConfigureAwait(false) is { Length: 64 } credential)
-                    await session().ServeAsync(lines, output, credential, stoppingToken).ConfigureAwait(false);
+                try
+                {
+                    using var setup = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                    setup.CancelAfter(TimeSpan.FromSeconds(5));
+                    var lines = new ArchiveMcpLines(input);
+                    if (await lines.ReadAsync(setup.Token).ConfigureAwait(false) is { Length: 64 } credential)
+                        await session().ServeAsync(lines, output, credential, stoppingToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    // Disconnect before writer disposal can attempt to flush a cancelled response.
+                    await pipe.DisposeAsync().ConfigureAwait(false);
+                }
             }
-            catch (Exception error) when (error is IOException or DecoderFallbackException or OperationCanceledException)
+            catch (Exception error) when (error is IOException or DecoderFallbackException or OperationCanceledException
+                                          or ObjectDisposedException or ArchiveConnectionUnavailableException)
             {
                 // Clients can close at any point. Never send their request data to diagnostics.
             }
         }
     }
 
-    internal static async Task<int> RunStdioAsync(Stream standardInput, Stream standardOutput)
+    internal static Task<int> RunStdioAsync(Stream standardInput, Stream standardOutput) =>
+        RunStdioAsync(standardInput, standardOutput, Environment.GetEnvironmentVariable("TELEVAULT_ARCHIVE_ID"),
+            Environment.GetEnvironmentVariable("TELEVAULT_MCP_CREDENTIAL"));
+
+    internal static async Task<int> RunStdioAsync(Stream standardInput, Stream standardOutput, string? archive, string? credential)
     {
-        string? archive = Environment.GetEnvironmentVariable("TELEVAULT_ARCHIVE_ID");
-        string? credential = Environment.GetEnvironmentVariable("TELEVAULT_MCP_CREDENTIAL");
         if (!IsHex(archive, 32) || !IsHex(credential, 64))
             return 2;
         try

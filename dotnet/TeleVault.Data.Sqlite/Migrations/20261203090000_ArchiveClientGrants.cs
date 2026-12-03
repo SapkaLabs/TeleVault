@@ -6,6 +6,7 @@ public sealed partial class ArchiveClientGrants : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.AddColumn<Guid>("ArchiveConnectionId", "SecurityAuditEvent", "TEXT", nullable: true);
         migrationBuilder.CreateTable("ArchiveClientGrant", table => new
         {
             Id = table.Column<Guid>("TEXT", nullable: false),
@@ -46,6 +47,7 @@ public sealed partial class ArchiveClientGrants : Migration
             );
             """);
         migrationBuilder.DropTable("ArchiveClientGrant");
+        migrationBuilder.DropColumn("ArchiveConnectionId", "SecurityAuditEvent");
         migrationBuilder.Sql("PRAGMA user_version = 35;");
     }
 }

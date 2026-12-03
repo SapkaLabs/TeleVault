@@ -1749,6 +1749,9 @@ partial class ArchiveClientGrants
                 b.Property<long?>("ActorId")
                     .HasColumnType("INTEGER");
 
+                b.Property<Guid?>("ArchiveConnectionId")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("At")
                     .HasColumnType("INTEGER");
 

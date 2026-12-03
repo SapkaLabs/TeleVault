@@ -1,8 +1,11 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Application;
 using TeleVault.Worker.Assistant;
 using TeleVault.Worker.Storage;
+using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Tests;
 
@@ -21,37 +24,62 @@ public sealed partial class ApplicationIsolationTests
         long chat = fixture.FirstChat;
         Assert.AreEqual(account, fixture.Second.Scope.AccountId);
         Assert.AreEqual(chat, fixture.SecondChat);
+        var allowedReader = fixture.CreateSelectedChatReader(chat);
         var projects = connections.Create(owner, "Projects", [new(account, chat)]);
         var community = connections.Create(otherOwner, "Community", [new(account, chat)]);
-        var (excluded, excludedChat) = fixture.Seed(WorkspaceA, 103, "Excluded");
+        var excluded = new TelegramPeer(TelegramPeerKind.Group, 444);
+        var permitted = new TelegramPeer(TelegramPeerKind.Group, 99);
+        Assert.IsTrue(fixture.Metadata.TryPublishTelegramDiscovery(fixture.First, [new(excluded, "Excluded")]));
+        var catalog = fixture.Metadata.ReadTelegramCatalog(fixture.First.Scope, 0, "Excluded");
+        long excludedChat = catalog.Chats.Single().Id;
+        Assert.IsNotNull(fixture.Metadata.TrySetTelegramSelection(fixture.First.Scope, catalog.Revisions.Desired, [new(excludedChat, true)]));
+        var authority = fixture.Metadata.ReadTelegramLivePlan(fixture.First.Scope)!.Authority;
+        fixture.CommitFixtures([
+            new MessageObservation(excluded, 17, new(0, 3), [2], new PresentMessage("pebble from Excluded", [])),
+            new MessageObservation(permitted, 18, new(0, 4), [3], new PresentMessage("Public reply", [], ReplyTo: 17)),
+            new MessageObservation(permitted, 19, new(0, 5), [4], new PresentMessage("Cross-chat reply", [],
+                ReplyTo: 17, ReplyPeer: excluded)),
+            .. Enumerable.Range(20, 24).Select(id => new MessageObservation(permitted, id, new(0, id - 14), [(byte)id],
+                new PresentMessage("pebble", []))),
+        ], authority);
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
 
         var chats = await CallArchiveMcpAsync(server, projects.Credential, "archive_chats", new { });
         Assert.HasCount(1, chats.GetProperty("evidence").EnumerateArray().ToArray());
         Assert.AreEqual("Synthetic chat A", chats.GetProperty("evidence")[0].GetProperty("name").GetString());
         var search = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat, query = "pebble" });
-        var hit = search.GetProperty("evidence").GetProperty("messages")[0];
+        var next = search.GetProperty("evidence").GetProperty("next").GetString();
+        Assert.IsNotNull(next);
+        var older = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat, query = "pebble", cursor = next });
+        var hit = older.GetProperty("evidence").GetProperty("messages").EnumerateArray().Single(row =>
+            row.GetProperty("message").GetString() == "17");
         StringAssert.Contains(hit.GetProperty("text").GetString(), "pebble from A");
         var citation = new Uri(hit.GetProperty("citation").GetString()!);
         var handle = Guid.ParseExact(citation.Segments[^1], "N");
-        Assert.AreEqual(new ReaderArchivedLinkTarget(account, chat, Message, null), fixture.Reader.ResolveArchivedMessageLink(owner, handle));
+        Assert.AreEqual(new ReaderArchivedLinkTarget(account, chat, Message, null), fixture.Reader.ResolveArchivedMessageLink(allowedReader, handle));
         var context = await CallArchiveMcpAsync(server, projects.Credential, "archive_history", new { account, chat, message = Message, direction = "around" });
-        Assert.AreEqual("pebble from A", context.GetProperty("evidence").GetProperty("messages")[0].GetProperty("text").GetString());
+        var contextRows = context.GetProperty("evidence").GetProperty("messages").EnumerateArray().ToArray();
+        Assert.AreEqual("pebble from A", contextRows[0].GetProperty("text").GetString());
+        Assert.AreEqual("17", contextRows.Single(row => row.GetProperty("message").GetString() == "18")
+            .GetProperty("reply").GetProperty("message").GetString());
+        Assert.IsFalse(contextRows.Single(row => row.GetProperty("message").GetString() == "19").TryGetProperty("reply", out _));
         var other = await CallArchiveMcpAsync(server, community.Credential, "archive_search", new { account, chat, query = "pebble" });
         StringAssert.Contains(other.GetRawText(), "pebble from B");
         Assert.IsFalse(other.GetRawText().Contains("pebble from A", StringComparison.Ordinal));
         var foreignLink = await CallArchiveMcpAsync(server, community.Credential, "archive_citation", new { handle = handle.ToString("N") });
         Assert.AreEqual("target_unavailable", foreignLink.GetProperty("error").GetString());
 
-        var hidden = await CallArchiveMcpAsync(server, projects.Credential, "archive_history", new { account = excluded.Scope.AccountId, chat = excludedChat });
+        var hidden = await CallArchiveMcpAsync(server, projects.Credential, "archive_history", new { account, chat = excludedChat });
         Assert.AreEqual("target_unavailable", hidden.GetProperty("error").GetString());
-        var revised = connections.Update(owner, projects.Connection.Id, 0, "Projects", true, [new(excluded.Scope.AccountId, excludedChat)]);
-        var stalePage = await CallArchiveMcpAsync(server, projects.Credential, "archive_history",
-            new { account, chat, message = Message, direction = "before" });
-        Assert.AreEqual("target_unavailable", stalePage.GetProperty("error").GetString());
+        using var prepared = connections.ReadForDelivery(projects.Credential, (_, _, _) => "Prepared synthetic result");
+        var revised = connections.Update(owner, projects.Connection.Id, 0, "Projects", true, [new(account, excludedChat)]);
+        Assert.IsTrue(prepared.Revoked.IsCancellationRequested);
+        Assert.ThrowsExactly<OperationCanceledException>(prepared.Admit);
+        var stalePage = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat, query = "pebble", cursor = next });
+        Assert.AreEqual("invalid_tool_arguments", stalePage.GetProperty("error").GetString());
         var staleLink = await CallArchiveMcpAsync(server, projects.Credential, "archive_citation", new { handle = handle.ToString("N") });
         Assert.AreEqual("target_unavailable", staleLink.GetProperty("error").GetString());
-        var added = await CallArchiveMcpAsync(server, projects.Credential, "archive_history", new { account = excluded.Scope.AccountId, chat = excludedChat });
+        var added = await CallArchiveMcpAsync(server, projects.Credential, "archive_history", new { account, chat = excludedChat });
         StringAssert.Contains(added.GetRawText(), "pebble from Excluded");
         connections.Update(owner, revised.Id, revised.Revision, revised.Name, false, []);
         var revoked = await CallArchiveMcpAsync(server, projects.Credential, "archive_chats", new { });
@@ -83,7 +111,7 @@ public sealed partial class ApplicationIsolationTests
         using var fixture = new ArchiveFixture();
         var server = new ArchiveMcpSession(new(fixture.Metadata), new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
         const string requests = """
-            {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}
+            {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
             {"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
             {"jsonrpc":"2.0","method":"notifications/initialized"}
             {"jsonrpc":"2.0","id":3,"method":"tools/list"}
@@ -101,12 +129,52 @@ public sealed partial class ApplicationIsolationTests
         Assert.AreEqual("archive_chats", listed.RootElement.GetProperty("result").GetProperty("tools")[0].GetProperty("name").GetString());
     }
 
+    [TestMethod]
+    public async Task McpStdioAdapterForwardsAPrivateArchiveReadAndDrainsAtEof()
+    {
+        using var fixture = new ArchiveFixture();
+        var connections = new ArchiveConnections(fixture.Metadata);
+        var grant = connections.Create(PrincipalFixture.Local(WorkspaceA), "Projects",
+            [new(fixture.First.Scope.AccountId, fixture.FirstChat)]);
+        string pipeId = Guid.NewGuid().ToString("N");
+        using var transport = new ArchiveMcpTransport(pipeId, () =>
+            new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin));
+        const string request = """
+            {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"archive_chats","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+            """;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(request + "\n"));
+        using var output = new MemoryStream();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await transport.StartAsync(deadline.Token);
+        try
+        {
+            Assert.AreEqual(0, await ArchiveMcpTransport.RunStdioAsync(input, output, pipeId, grant.Credential));
+            var result = Encoding.UTF8.GetString(output.ToArray());
+            StringAssert.Contains(result, "Synthetic chat A");
+            Assert.IsFalse(result.Contains(grant.Credential, StringComparison.Ordinal));
+        }
+        finally
+        {
+            await transport.StopAsync(deadline.Token);
+        }
+    }
+
     private static async Task<JsonElement> CallArchiveMcpAsync(ArchiveMcpSession server, string credential, string name, object arguments)
     {
         string request = JsonSerializer.Serialize(new
         {
             jsonrpc = "2.0", id = 1, method = "tools/call",
-            @params = new { _meta = new Dictionary<string, string> { ["io.modelcontextprotocol/protocolVersion"] = ArchiveMcpSession.ModernVersion }, name, arguments },
+            @params = new
+            {
+                _meta = new Dictionary<string, object>
+                {
+                    ["io.modelcontextprotocol/protocolVersion"] = ArchiveMcpSession.ModernVersion,
+                    ["io.modelcontextprotocol/clientCapabilities"] = new { },
+                },
+                name,
+                arguments = JsonSerializer.SerializeToElement(arguments,
+                    new JsonSerializerOptions { NumberHandling = JsonNumberHandling.WriteAsString }),
+            },
         });
         using var input = new StringReader(request + "\n");
         using var output = new StringWriter();

@@ -5,6 +5,8 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
+    private const int MaximumConnectionsPerOwner = 64;
+
     public IReadOnlyList<ArchiveConnection> ReadArchiveConnections(long workspace, long owner) => _database.ReadSnapshot(db =>
     {
         var key = WorkspaceKey(workspace);
@@ -30,8 +32,10 @@ internal sealed partial class ArchiveOperations
         var targets = ChatTargets(chats);
         RequireLocalReaderGrantTargets(db, key, ownerId, targets);
         RequireConnectionName(db, key, id, name);
-        var latest = db.Set<ApplicationUser>().OrderByDescending(row => row.Id).Select(row => row.Id).First();
-        var reader = new ApplicationUserId(checked(latest.Value + 1));
+        if (db.InWorkspace<ArchiveClientGrant>(key).Where(row => row.OwnerId == ownerId)
+            .OrderBy(row => row.Id).Skip(MaximumConnectionsPerOwner - 1).Any())
+            throw new ArchiveConnectionConflictException();
+        var reader = NextApplicationUserId(db);
         db.Add(new ApplicationUser { Id = reader });
         db.Add(new WorkspaceMembership { WorkspaceId = key, UserId = reader, Role = WorkspaceRole.Reader, Active = true });
         db.Add(new ArchiveClientGrant
@@ -40,7 +44,7 @@ internal sealed partial class ArchiveOperations
             Name = name, NormalizedName = name.ToUpperInvariant(), CredentialDigest = digest,
         });
         SetLocalReaderGrants(db, key, reader, targets);
-        Audit(db, key, null, ownerId, "archive-connection-created", 0);
+        Audit(db, key, null, ownerId, "archive-connection-created", 0, id);
         return new ArchiveConnection(id, name, 0, true, chats);
     });
 
@@ -62,7 +66,9 @@ internal sealed partial class ArchiveOperations
         grant.NormalizedName = name.ToUpperInvariant();
         reader.Active = active;
         reader.Revision = checked(reader.Revision + 1);
-        Audit(db, key, null, ownerId, active ? "archive-connection-updated" : "archive-connection-revoked", reader.Revision);
+        if (!active)
+            db.Remove(grant);
+        Audit(db, key, null, ownerId, active ? "archive-connection-updated" : "archive-connection-revoked", reader.Revision, id);
         return new ArchiveConnection(id, name, reader.Revision, active, chats);
     });
 
@@ -72,7 +78,7 @@ internal sealed partial class ArchiveOperations
         var row = db.Set<ArchiveClientGrant>().SingleOrDefault(grant => grant.CredentialDigest == digest &&
             memberships.Any(owner => owner.WorkspaceId == grant.WorkspaceId && owner.UserId == grant.OwnerId &&
                 owner.Role == WorkspaceRole.Owner && owner.Active));
-        return row is null ? null : new ArchiveConnectionIdentity(row.WorkspaceId.Value, row.ReaderId.Value, row.OwnerId.Value, row.Name);
+        return row is null ? null : new ArchiveConnectionIdentity(row.Id, row.WorkspaceId.Value, row.ReaderId.Value, row.OwnerId.Value, row.Name);
     });
 
     public bool ReadKnownCaptureGap(AccountArchive scope) => _database.Read(db =>

@@ -85,6 +85,7 @@ internal sealed class SecurityAuditEvent : IWorkspaceRow
     public SecurityAuditId Id { get; init; }
     public ApplicationUserId? ActorId { get; init; }
     public TelegramAccountId? AccountId { get; init; }
+    public Guid? ArchiveConnectionId { get; init; }
     public string Action { get; init; } = "";
     public long Revision { get; init; }
     public long At { get; init; }

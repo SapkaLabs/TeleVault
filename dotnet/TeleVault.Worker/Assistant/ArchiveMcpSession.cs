@@ -24,6 +24,10 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         MaxDepth = 32,
     };
+    private static readonly JsonSerializerOptions EvidenceJson = new(Json)
+    {
+        NumberHandling = JsonNumberHandling.WriteAsString,
+    };
 
     private string? _legacyVersion;
     private bool _legacyReady;
@@ -37,16 +41,21 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
-            var response = Handle(request, credential, deadline.Token);
+            var response = Handle(request, credential, deadline.Token, out var prepared);
+            using var delivery = prepared;
             if (response is null)
                 continue;
-            await output.WriteLineAsync(response.AsMemory(), deadline.Token).ConfigureAwait(false);
-            await output.FlushAsync(deadline.Token).ConfigureAwait(false);
+            using var release = delivery is null ? null : CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, delivery.Revoked);
+            delivery?.Admit();
+            var write = release?.Token ?? deadline.Token;
+            await output.WriteLineAsync(response.AsMemory(), write).ConfigureAwait(false);
+            await output.FlushAsync(write).ConfigureAwait(false);
         }
     }
 
-    private string? Handle(string line, string credential, CancellationToken cancellation)
+    private string? Handle(string line, string credential, CancellationToken cancellation, out ArchiveReadDelivery<string>? delivery)
     {
+        delivery = null;
         JsonElement? id = null;
         try
         {
@@ -77,10 +86,14 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
                 _legacyVersion = Versions.Skip(1).Contains(proposed, StringComparer.Ordinal) ? proposed : LegacyVersion;
                 return Result(id, new { protocolVersion = _legacyVersion, capabilities = Capabilities, serverInfo = ServerInfo, instructions = Instructions });
             }
-            string? version = GetString(Get(parameters, "_meta"), "io.modelcontextprotocol/protocolVersion");
+            var metadata = Get(parameters, "_meta");
+            string? version = GetString(metadata, "io.modelcontextprotocol/protocolVersion");
             bool modern = version == ModernVersion;
-            if (!modern && (version is not null || !_legacyReady && method != "ping"))
+            if (version is not null && !modern)
                 return Error(id, -32022, "Unsupported protocol version", new { supported = Versions, requested = version });
+            if (modern && Get(metadata, "io.modelcontextprotocol/clientCapabilities").ValueKind != JsonValueKind.Object ||
+                !modern && !_legacyReady && method != "ping")
+                return Error(id, -32602, "Missing MCP request metadata or initialization");
 
             return method switch
             {
@@ -89,7 +102,7 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
                     instructions = Instructions }),
                 "ping" => Result(id, modern ? new { resultType = "complete" } : new { }),
                 "tools/list" => Result(id, new { resultType = modern ? "complete" : null, tools = ArchiveMcpTools.Descriptions }),
-                "tools/call" => Call(id, parameters, credential, modern ? ModernVersion : _legacyVersion!, cancellation),
+                "tools/call" => Call(id, parameters, credential, modern ? ModernVersion : _legacyVersion!, cancellation, out delivery),
                 _ => Error(id, -32601, "Method not found"),
             };
         }
@@ -99,17 +112,23 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         }
     }
 
-    private string Call(JsonElement? id, JsonElement parameters, string credential, string version, CancellationToken cancellation)
+    private string Call(JsonElement? id, JsonElement parameters, string credential, string version, CancellationToken cancellation,
+        out ArchiveReadDelivery<string>? delivery)
     {
+        delivery = null;
+        if (!ArchiveMcpTools.Contains(GetString(parameters, "name")) ||
+            Get(parameters, "arguments").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Object))
+            return Error(id, -32602, "Unknown tool or invalid call structure");
         try
         {
-            return connections.Read(credential, (connection, principal) =>
+            delivery = connections.ReadForDelivery(credential, (connection, principal, revision) =>
             {
                 var origin = viewer() ?? throw new ArchiveConnectionUnavailableException();
-                var value = ArchiveMcpTools.Read(reader, principal, origin, parameters, cancellation);
+                var value = ArchiveMcpTools.Read(reader, connection, principal, revision, origin, parameters, cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 return ToolResult(id, version, new { connection = connection.Name, evidence = value }, false);
             });
+            return delivery.Content;
         }
         catch (Exception error) when (error is ArchiveConnectionUnavailableException or KeyNotFoundException or ArgumentException or
                                       ArchiveQueryBusyException or OperationCanceledException)
@@ -133,7 +152,7 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
     {
         resultType = version == ModernVersion ? "complete" : null,
         isError = failed,
-        content = new[] { new { type = "text", text = JsonSerializer.Serialize(value, Json) } },
+        content = new[] { new { type = "text", text = JsonSerializer.Serialize(value, EvidenceJson) } },
         _meta = new Dictionary<string, string> { ["televault/protocolVersion"] = version },
     });
 

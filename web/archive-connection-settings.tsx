@@ -14,6 +14,7 @@ export function ArchiveConnectionSettings({ grant, lock }: { grant: BrowserGrant
   const [setup, setSetup] = useState<ArchiveConnectionSetup | null>(null);
   const [reload, setReload] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     const request = new AbortController();
@@ -31,11 +32,12 @@ export function ArchiveConnectionSettings({ grant, lock }: { grant: BrowserGrant
 
   function saved(connection: ArchiveConnection, issued: ArchiveConnectionSetup | null) {
     setSettings(current => current && { ...current,
-      connections: [...current.connections.filter(item => item.id !== connection.id), connection]
+      connections: [...current.connections.filter(item => item.id !== connection.id), ...(connection.active ? [connection] : [])]
         .sort((first, second) => first.name.localeCompare(second.name)),
     });
     setSelection(connection.active ? { kind: "edit", connection } : null);
     setSetup(issued);
+    setNotice(connection.active ? "Connection saved." : "Connection revoked.");
   }
 
   return <section className="account-settings local-reader-settings">
@@ -48,6 +50,7 @@ export function ArchiveConnectionSettings({ grant, lock }: { grant: BrowserGrant
     {failed && <p className="error" role="alert">Could not load archive connections.{" "}
       <button type="button" className="quiet" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
     {!settings && !failed && <p role="status">Loading archive connections…</p>}
+    {notice && <p role="status">{notice}</p>}
     {settings && <div className="local-reader-layout">
       <ul className="local-reader-list" aria-label="Archive connections">
         {settings.connections.map(connection => <li key={connection.id}>
@@ -104,7 +107,7 @@ function ConnectionEditor({ grant, lock, accounts, connection, saved, reload }: 
     } catch (failure: unknown) {
       if (request.signal.aborted) return;
       if (failure instanceof HttpError && failure.status === 401) lock();
-      else if (failure instanceof HttpError && failure.status === 409) setError("This name is in use or the connection changed.");
+      else if (failure instanceof HttpError && failure.status === 409) setError("This name is in use, the connection changed, or the connection limit was reached.");
       else if (failure instanceof HttpError && failure.status === 404) setError("An account, chat or connection is unavailable.");
       else if (failure instanceof HttpError && failure.status === 400) setError("Check the name and select up to 200 chats.");
       else setError("Could not save the connection.");

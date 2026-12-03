@@ -21,7 +21,8 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
         return new AssistantSearch(result.Messages.Select(hit => new AssistantMessage(hit.Anchor.Chat, hit.Anchor.Message,
             hit.Observation, Clip(hit.Text), hit.SentAt, null, null, null, hit.Deleted,
             Citation(principal, scope, hit.Anchor, viewer))).ToArray(),
-            result.Next, result.MessageCount == 0 ? "no_matches" : "matches", Coverage(principal, scope, chat));
+            result.Next, result.Messages.Count > 0 ? "matches" : result.MessageCount == 0 ? "no_matches" : "page_exhausted",
+            Coverage(principal, scope, chat));
     }
 
     internal AssistantHistory History(Principal principal, Uri viewer, long account, long chat, ReaderTimelinePage direction, ReaderAnchor? anchor)

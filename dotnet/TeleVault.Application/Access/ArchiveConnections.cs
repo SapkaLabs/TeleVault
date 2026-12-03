@@ -7,6 +7,7 @@ namespace TeleVault.Application;
 internal sealed class ArchiveConnections(IArchiveMetadata archive)
 {
     private readonly Lock _admission = new();
+    private readonly Dictionary<Guid, HashSet<CancellationTokenSource>> _deliveries = [];
 
     internal IReadOnlyList<ArchiveConnection> List(Principal owner) =>
         AccessAdmission.InWorkspace(owner, owner.Workspace, () => archive.ReadArchiveConnections(owner.Workspace, owner.ApplicationUser),
@@ -29,28 +30,72 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(revision);
             lock (_admission)
-                return archive.UpdateArchiveConnection(owner.Workspace, owner.ApplicationUser, id, revision,
+            {
+                var saved = archive.UpdateArchiveConnection(owner.Workspace, owner.ApplicationUser, id, revision,
                     ValidateName(name), active, active ? ValidateChats(chats) : []);
+                if (_deliveries.Remove(id, out var deliveries))
+                    foreach (var delivery in deliveries)
+                        delivery.Cancel();
+                return saved;
+            }
         }, WorkspaceRole.Owner);
 
-    internal T Read<T>(string credential, Func<ArchiveConnectionIdentity, Principal, T> read)
+    internal ArchiveReadDelivery<T> ReadForDelivery<T>(string credential, Func<ArchiveConnectionIdentity, Principal, long, T> read)
     {
         if (credential.Length != 64 || !credential.All(char.IsAsciiHexDigitLower))
             throw new ArchiveConnectionUnavailableException();
+        string digest = Digest(credential);
         lock (_admission)
         {
-            var identity = archive.ReadArchiveConnectionIdentity(Digest(credential)) ?? throw new ArchiveConnectionUnavailableException();
-            var access = archive.ReadWorkspaceAccess(identity.Workspace, identity.Reader);
-            if (access is not { Role: WorkspaceRole.Reader, Accounts.Count: 0 })
-                throw new ArchiveConnectionUnavailableException();
-            return read(identity, new Principal(identity.Reader, identity.Workspace, new ReadAdmission(access)));
+            var (identity, access) = Resolve(digest);
+            var value = read(identity, new Principal(identity.Reader, identity.Workspace, new ReadAdmission(access)), access.Revision);
+            var revocation = new CancellationTokenSource();
+            if (!_deliveries.TryGetValue(identity.Id, out var deliveries))
+                _deliveries[identity.Id] = deliveries = [];
+            deliveries.Add(revocation);
+            return new ArchiveReadDelivery<T>(value, revocation.Token, AdmitRelease, Release);
+
+            void AdmitRelease()
+            {
+                lock (_admission)
+                {
+                    revocation.Token.ThrowIfCancellationRequested();
+                    var (_, current) = Resolve(digest);
+                    if (current.Revision != access.Revision || !current.Chats.SetEquals(access.Chats))
+                        throw new ArchiveConnectionUnavailableException();
+                }
+            }
+
+            void Release()
+            {
+                lock (_admission)
+                {
+                    if (_deliveries.TryGetValue(identity.Id, out var active))
+                    {
+                        active.Remove(revocation);
+                        if (active.Count == 0)
+                            _deliveries.Remove(identity.Id);
+                    }
+                    revocation.Dispose();
+                }
+            }
         }
+    }
+
+    private (ArchiveConnectionIdentity Identity, WorkspaceAccess Access) Resolve(string digest)
+    {
+        var identity = archive.ReadArchiveConnectionIdentity(digest) ?? throw new ArchiveConnectionUnavailableException();
+        var access = archive.ReadWorkspaceAccess(identity.Workspace, identity.Reader);
+        if (access is not { Role: WorkspaceRole.Reader, Accounts.Count: 0 })
+            throw new ArchiveConnectionUnavailableException();
+        return (identity, access);
     }
 
     private static string Digest(string secret) => Convert.ToHexStringLower(SHA256.HashData(Convert.FromHexString(secret)));
 
     private static string ValidateName(string name)
     {
+        ArgumentNullException.ThrowIfNull(name);
         string normalized = name.Trim();
         if (normalized.Length is < 1 or > 64 || normalized.Any(char.IsControl))
             throw new ArgumentException("Choose a connection name of up to 64 characters.");
@@ -59,6 +104,7 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
 
     private static GrantedChat[] ValidateChats(IReadOnlyList<GrantedChat> chats)
     {
+        ArgumentNullException.ThrowIfNull(chats);
         if (chats.Count > 200 || chats.Any(chat => chat.Account <= 0 || chat.Chat <= 0))
             throw new ArgumentException("Choose up to 200 explicit account and chat pairs.");
         return chats.Distinct().OrderBy(chat => chat.Account).ThenBy(chat => chat.Chat).ToArray();
@@ -73,4 +119,12 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
 
         public PrincipalStreamLease OpenStream() => throw new InvalidOperationException("Archive connections cannot open browser delivery.");
     }
+}
+
+internal sealed class ArchiveReadDelivery<T>(T content, CancellationToken revoked, Action admit, Action release) : IDisposable
+{
+    internal T Content { get; } = content;
+    internal CancellationToken Revoked { get; } = revoked;
+    internal void Admit() => admit();
+    public void Dispose() => release();
 }
