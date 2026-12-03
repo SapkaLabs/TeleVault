@@ -47,9 +47,35 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
         }
     }
 
-    internal static Task<int> RunStdioAsync(Stream standardInput, Stream standardOutput) =>
-        RunStdioAsync(standardInput, standardOutput, Environment.GetEnvironmentVariable("TELEVAULT_ARCHIVE_ID"),
-            Environment.GetEnvironmentVariable("TELEVAULT_MCP_CREDENTIAL"));
+    internal static async Task<int> RunStdioAsync(Stream standardInput, Stream standardOutput)
+    {
+        string? archive = Environment.GetEnvironmentVariable("TELEVAULT_ARCHIVE_ID");
+        try
+        {
+            string? path = Environment.GetEnvironmentVariable("TELEVAULT_MCP_CREDENTIAL_FILE");
+            string? credential = path is null
+                ? Environment.GetEnvironmentVariable("TELEVAULT_MCP_CREDENTIAL")
+                : await ReadCredentialAsync(path).ConfigureAwait(false);
+            return await RunStdioAsync(standardInput, standardOutput, archive, credential).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return 2;
+        }
+    }
+
+    private static async Task<string?> ReadCredentialAsync(string path)
+    {
+        if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+            return null;
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 128, useAsync: true);
+        if (file.Length > 128)
+            return null;
+        using var reader = new StreamReader(file, Utf8);
+        char[] secret = new char[128];
+        int count = await reader.ReadBlockAsync(secret.AsMemory()).ConfigureAwait(false);
+        return new string(secret, 0, count).TrimEnd('\r', '\n');
+    }
 
     internal static async Task<int> RunStdioAsync(Stream standardInput, Stream standardOutput, string? archive, string? credential)
     {
