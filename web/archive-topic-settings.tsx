@@ -86,7 +86,6 @@ function TopicEditor({ selection, grant, lock, connections, created, recorded, f
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
-  const receipt = useRef<{ payload: string; id: string } | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
 
   async function submit(action: TopicAction, change: (signal: AbortSignal) => Promise<void>) {
@@ -128,13 +127,10 @@ function TopicEditor({ selection, grant, lock, connections, created, recorded, f
       setError("Paste the sources JSON provided for the delivered answer.");
       return;
     }
-    const confirmation = receipt.current?.payload === payload ? receipt.current.id : crypto.randomUUID();
-    receipt.current = { payload, id: confirmation };
     void submit("record", async signal => {
-      await recordDeliveredAnswer(grant, topic.id, confirmation, sources, signal);
+      await recordDeliveredAnswer(grant, topic.id, sources, signal);
       if (signal.aborted) return;
       setPayload("");
-      receipt.current = null;
       recorded();
     });
   }

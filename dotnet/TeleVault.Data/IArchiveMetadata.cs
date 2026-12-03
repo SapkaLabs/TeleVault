@@ -23,7 +23,8 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
         TopicDelivery[] sources, CancellationToken cancellation);
     TopicResumeSnapshot ReadArchiveTopic(Principal principal, ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
         TopicCheckpoint? continuation, CancellationToken cancellation);
-    void AdmitArchiveTopicRead(Principal principal, ArchiveConnectionIdentity connection, ArchiveTopicId id, TopicResumeSnapshot page);
+    void AdmitArchiveTopicRead(Principal principal, ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
+        TopicResumeSnapshot page);
     bool ReadKnownCaptureGap(AccountArchive scope);
     IReadOnlyList<LocalReaderAccount> ReadLocalReaders(long workspace, long? reader = null);
     LocalReaderCredentials? ReadLocalReaderCredentials(long workspace, string name);

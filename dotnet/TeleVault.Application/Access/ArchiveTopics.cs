@@ -35,7 +35,7 @@ internal sealed class ArchiveTopics(IArchiveMetadata archive, ArchiveConnections
             return true;
         }, WorkspaceRole.Owner);
 
-    internal void RecordDelivered(Principal owner, Guid topic, Guid confirmation, TopicDeliveryInput[] sources,
+    internal void RecordDelivered(Principal owner, Guid topic, Guid? confirmation, TopicDeliveryInput[] sources,
         CancellationToken cancellation = default) => AccessAdmission.InWorkspace(owner, owner.Workspace, () =>
     {
         if (confirmation == Guid.Empty || sources.Length is < 1 or > MaximumSources)
@@ -43,8 +43,10 @@ internal sealed class ArchiveTopics(IArchiveMetadata archive, ArchiveConnections
         if (sources.Any(source => source is null || source.Claims.Length > MaximumClaims || source.Claims.Any(InvalidClaim) ||
             source.Checkpoint.Length is < 1 or > 768))
             throw new ArgumentException("Provide short claims with their exact archive evidence.");
-        string requestDigest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(sources)));
-        if (archive.HasArchiveTopicConfirmation(owner, new(topic), confirmation, requestDigest))
+        byte[] requestHash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(sources));
+        string requestDigest = Convert.ToHexStringLower(requestHash);
+        var receipt = confirmation ?? new Guid(requestHash.AsSpan(0, 16));
+        if (archive.HasArchiveTopicConfirmation(owner, new(topic), receipt, requestDigest))
             return true;
         var delivered = sources.Select(source =>
         {
@@ -55,7 +57,7 @@ internal sealed class ArchiveTopics(IArchiveMetadata archive, ArchiveConnections
         }).ToArray();
         if (delivered.Select(source => source.Checkpoint.Connection).Distinct().Count() != delivered.Length)
             throw new ArgumentException("Confirm each connection once.");
-        archive.RecordDeliveredTopicAnswer(owner, new(topic), confirmation, requestDigest, delivered, cancellation);
+        archive.RecordDeliveredTopicAnswer(owner, new(topic), receipt, requestDigest, delivered, cancellation);
         return true;
     }, WorkspaceRole.Owner);
 
@@ -71,9 +73,9 @@ internal sealed class ArchiveTopics(IArchiveMetadata archive, ArchiveConnections
         return (page, Protect(new(new(topic, connection.Id, page.PreviousDelivery, revision, page.ScopeDigest, page.Through), page.NextAfter)));
     }
 
-    internal void AdmitResume(Principal principal, ArchiveConnectionIdentity connection, Guid topic, TopicResumeSnapshot page)
+    internal void AdmitResume(Principal principal, ArchiveConnectionIdentity connection, long revision, Guid topic, TopicResumeSnapshot page)
     {
-        try { archive.AdmitArchiveTopicRead(principal, connection, new(topic), page); }
+        try { archive.AdmitArchiveTopicRead(principal, connection, revision, new(topic), page); }
         catch (KeyNotFoundException) { throw new ArchiveConnectionUnavailableException(); }
     }
 

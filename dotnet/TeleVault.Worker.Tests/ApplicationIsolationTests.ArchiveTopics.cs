@@ -42,9 +42,9 @@ public sealed partial class ApplicationIsolationTests
         var initialReceipt = Guid.NewGuid();
         topics.RecordDelivered(owner, topic.Id, initialReceipt, [initialDelivery]);
         var garden = await Resume(server, named, otherTopic.Id);
-        topics.RecordDelivered(owner, otherTopic.Id, Guid.NewGuid(), [
-            new(Checkpoint(garden), [new("Bring a rake for the garden.", [new(account, chat, 18, gardenObservation)])]),
-        ]);
+        var gardenDelivery = new TopicDeliveryInput(Checkpoint(garden),
+            [new("Bring a rake for the garden.", [new(account, chat, 18, gardenObservation)])]);
+        topics.RecordDelivered(owner, otherTopic.Id, null, [gardenDelivery]);
 
         fixture.CommitFixtures([new MessageObservation(peer, (int)Message, new(0, 5), [4],
             new PresentMessage("Correction: South Hall", [], SentAt: 10, EditedAt: 20))], previousReceipt: 2);
@@ -58,6 +58,7 @@ public sealed partial class ApplicationIsolationTests
         connections = new ArchiveConnections(reopened);
         topics = new ArchiveTopics(reopened, connections);
         topics.RecordDelivered(owner, topic.Id, initialReceipt, [initialDelivery]);
+        topics.RecordDelivered(owner, otherTopic.Id, null, [gardenDelivery]);
         Assert.ThrowsExactly<ArchiveTopicConflictException>(() => topics.RecordDelivered(owner, topic.Id, initialReceipt,
             [initialDelivery with { Claims = [] }]));
         server = new ArchiveMcpSession(connections, new(new(reopened, null!, "1.0.0", fixture.Root), reopened),
@@ -153,6 +154,12 @@ public sealed partial class ApplicationIsolationTests
             [new(Checkpoint(projectsResume), [])]));
         Assert.AreEqual("target_unavailable", (await CallArchiveMcpAsync(server, outsiders.Credential,
             "archive_topic_resume", new { topic = topic.Id })).GetProperty("error").GetString());
+        var foreignOwner = PrincipalFixture.Local(WorkspaceB);
+        var foreign = connections.Create(foreignOwner, "Projects", [new(fixture.Second.Scope.AccountId, fixture.SecondChat)]);
+        var foreignResult = await CallArchiveMcpAsync(server, foreign.Credential, "archive_topic_resume", new { topic = topic.Id });
+        var missingResult = await CallArchiveMcpAsync(server, foreign.Credential, "archive_topic_resume", new { topic = Guid.NewGuid() });
+        Assert.AreEqual(missingResult.GetProperty("error").GetString(), foreignResult.GetProperty("error").GetString());
+        Assert.AreEqual("target_unavailable", foreignResult.GetProperty("error").GetString());
 
         connections.Update(owner, projects.Connection.Id, projects.Connection.Revision, projects.Connection.Name, true, [new(account, chat)]);
         Assert.ThrowsExactly<ArchiveTopicConflictException>(() => topics.RecordDelivered(owner, topic.Id, Guid.NewGuid(),

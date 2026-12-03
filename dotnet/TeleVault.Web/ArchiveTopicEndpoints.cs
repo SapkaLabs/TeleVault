@@ -37,7 +37,7 @@ internal static class ArchiveTopicEndpoints
         {
             var owner = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
             var input = await BrowserAccessEndpoints.ReadBodyAsync<RecordDeliveredAnswerRequest>(request, cancellation, 128 * 1024);
-            topics.RecordDelivered(owner, id, input.Confirmation, input.Sources, cancellation);
+            topics.RecordDelivered(owner, id, null, input.Sources, cancellation);
             return TypedResults.NoContent();
         }).WithName("RecordArchiveTopicDeliveredAnswer").WithSummary("Confirm an answer already delivered to the owner");
 
@@ -53,6 +53,6 @@ internal static class ArchiveTopicEndpoints
     /// <summary>The owner's name and exact source selection for a tracked topic.</summary>
     private sealed record CreateTopicRequest(string Name, Guid[] Connections);
 
-    /// <summary>An explicit receipt identifier and the source claims the owner confirms receiving.</summary>
-    private sealed record RecordDeliveredAnswerRequest(Guid Confirmation, TopicDeliveryInput[] Sources);
+    /// <summary>The source claims the owner confirms receiving.</summary>
+    private sealed record RecordDeliveredAnswerRequest(TopicDeliveryInput[] Sources);
 }

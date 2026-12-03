@@ -45,11 +45,11 @@ export function parseDeliveredAnswer(payload: string) {
   }));
 }
 
-export async function recordDeliveredAnswer(grant: BrowserGrant, id: ArchiveTopic["id"], confirmation: string,
+export async function recordDeliveredAnswer(grant: BrowserGrant, id: ArchiveTopic["id"],
   sources: ReturnType<typeof parseDeliveredAnswer>, signal: AbortSignal) {
   await request(`${path}/${id}/delivered-answer`, {
     method: "POST", signal, headers: { ...auth(grant), "Content-Type": "application/json" },
-    body: JSON.stringify({ confirmation, sources }),
+    body: JSON.stringify({ sources }),
   });
 }
 

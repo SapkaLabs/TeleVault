@@ -67,6 +67,6 @@ internal static class ArchiveMcpTopicTool
             Observations = changes,
             Next = page.NextAfter.HasValue ? position : null,
             Checkpoint = page.NextAfter.HasValue ? null : position,
-        }, () => topics.AdmitResume(principal, connection, topic.Value, page));
+        }, () => topics.AdmitResume(principal, connection, revision, topic.Value, page));
     }
 }

@@ -13,7 +13,7 @@ internal sealed partial class ArchiveOperations
 
     public IReadOnlyList<ArchiveTopicSummary> ReadArchiveTopics(Principal owner) => _database.ReadSnapshot(db =>
     {
-        var topics = OwnedTopics(db, WorkspaceKey(owner.Workspace), new(owner.ApplicationUser));
+        var topics = OwnedTopics(db, WorkspaceKey(owner.Workspace), new(owner.ApplicationUser), owner.MembershipRevision);
         return topics.OrderBy(row => row.Name).ThenBy(row => row.Id).AsEnumerable().Select(TopicSummary).ToArray();
     });
 
@@ -22,7 +22,7 @@ internal sealed partial class ArchiveOperations
         {
             var workspaceId = WorkspaceKey(owner.Workspace);
             var ownerId = new ApplicationUserId(owner.ApplicationUser);
-            if (OwnedTopics(db, workspaceId, ownerId).Count() >= MaximumTopicsPerOwner)
+            if (OwnedTopics(db, workspaceId, ownerId, owner.MembershipRevision).Count() >= MaximumTopicsPerOwner)
                 throw new ArchiveTopicConflictException();
             var selected = connections.Select(connection =>
             {
@@ -38,12 +38,12 @@ internal sealed partial class ArchiveOperations
         });
 
     public void ForgetArchiveTopic(Principal owner, ArchiveTopicId id) =>
-        Write(db => db.Remove(RequireTopic(db, WorkspaceKey(owner.Workspace), new(owner.ApplicationUser), id)));
+        Write(db => db.Remove(RequireTopic(db, WorkspaceKey(owner.Workspace), new(owner.ApplicationUser), id, owner.MembershipRevision)));
 
     public bool HasArchiveTopicConfirmation(Principal owner, ArchiveTopicId id, Guid confirmation, string requestDigest) =>
         _database.ReadSnapshot(db =>
         {
-            var topic = RequireTopic(db, WorkspaceKey(owner.Workspace), new(owner.ApplicationUser), id);
+            var topic = RequireTopic(db, WorkspaceKey(owner.Workspace), new(owner.ApplicationUser), id, owner.MembershipRevision);
             return AlreadyConfirmed(topic, TopicConfirmations(topic), confirmation, requestDigest);
         });
 
@@ -52,7 +52,7 @@ internal sealed partial class ArchiveOperations
     {
         var workspaceId = WorkspaceKey(owner.Workspace);
         var ownerId = new ApplicationUserId(owner.ApplicationUser);
-        var topic = RequireTopic(db, workspaceId, ownerId, id);
+        var topic = RequireTopic(db, workspaceId, ownerId, id, owner.MembershipRevision);
         var confirmations = TopicConfirmations(topic);
         if (AlreadyConfirmed(topic, confirmations, confirmation, requestDigest))
             return;
@@ -116,31 +116,44 @@ internal sealed partial class ArchiveOperations
             changes.Length > TopicPageSize ? observations[^1].Observation : null, observations);
     }, cancellation);
 
-    public void AdmitArchiveTopicRead(Principal principal, ArchiveConnectionIdentity connection, ArchiveTopicId id, TopicResumeSnapshot page) =>
+    public void AdmitArchiveTopicRead(Principal principal, ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
+        TopicResumeSnapshot page) =>
         _database.ReadSnapshot(db =>
     {
         if (principal.Workspace != connection.Workspace || principal.ApplicationUser != connection.Reader)
             throw new ArchiveConnectionUnavailableException();
         var workspace = WorkspaceKey(principal.Workspace);
-        var topic = RequireTopic(db, workspace, new(connection.Owner), id);
+        var owner = new ApplicationUserId(connection.Owner);
+        var topic = RequireTopic(db, workspace, owner, id);
+        var grant = ReadTopicGrant(db, workspace, owner, connection.Id);
+        if (grant.Revision != grantRevision || grant.Reader.Value != principal.ApplicationUser || grant.ScopeDigest != page.ScopeDigest ||
+            !TopicConnections(topic).Any(source => source.Id == connection.Id))
+            throw new ArchiveConnectionUnavailableException();
         var prior = TopicDeliveries(topic).GetValueOrDefault(connection.Id);
+        var rows = TopicObservations(db, workspace, grant.Reader);
+        var observations = page.Observations.Select(row => new ObservationId(row.Observation)).ToArray();
         if (prior?.Confirmation != page.PreviousDelivery ||
             page.PriorClaims.Count > 0 && (prior is null || TopicClaimsWithSupport(db, workspace,
-                TopicObservations(db, workspace, new(principal.ApplicationUser)), page.PriorClaims.ToArray(), prior.Through).Length != page.PriorClaims.Count))
+                rows, page.PriorClaims.ToArray(), prior.Through).Length != page.PriorClaims.Count) ||
+            observations.Length > 0 && rows.Count(row => observations.Contains(row.Id)) != observations.Length)
             throw new ArchiveConnectionUnavailableException();
         return true;
     });
 
-    private static IQueryable<ArchiveTopic> OwnedTopics(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId owner)
+    private static IQueryable<ArchiveTopic> OwnedTopics(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId owner, long? revision)
     {
-        if (!db.InWorkspace<WorkspaceMembership>(workspace).Any(row =>
-            row.UserId == owner && row.Active && row.Role == WorkspaceRole.Owner))
+        var memberships = db.InWorkspace<WorkspaceMembership>(workspace)
+            .Where(row => row.UserId == owner && row.Active && row.Role == WorkspaceRole.Owner);
+        if (revision is { } expected)
+            memberships = memberships.Where(row => row.Revision == expected);
+        if (!memberships.Any())
             throw MissingTarget();
         return db.InWorkspace<ArchiveTopic>(workspace).Where(row => row.OwnerId == owner);
     }
 
-    private static ArchiveTopic RequireTopic(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId owner, ArchiveTopicId id) =>
-        OwnedTopics(db, workspace, owner).SingleOrDefault(row => row.Id == id.Value) ?? throw MissingTarget();
+    private static ArchiveTopic RequireTopic(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId owner, ArchiveTopicId id,
+        long? revision = null) =>
+        OwnedTopics(db, workspace, owner, revision).SingleOrDefault(row => row.Id == id.Value) ?? throw MissingTarget();
 
     private static ArchiveTopicSummary TopicSummary(ArchiveTopic topic) => new(topic.Id, topic.Name, TopicConnections(topic));
 
