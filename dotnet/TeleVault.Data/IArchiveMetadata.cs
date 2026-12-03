@@ -16,7 +16,9 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
         IReadOnlyList<GrantedChat> chats);
     ArchiveConnectionIdentity? ReadArchiveConnectionIdentity(string digest);
     bool ReadKnownCaptureGap(AccountArchive scope);
-    AssistantEvidencePage ReadAssistantBriefEvidence(long workspace, long reader, long? before, CancellationToken cancellation);
+    AssistantEvidencePage ReadAssistantBriefEvidence(Principal principal, long? before, CancellationToken cancellation);
+    IReadOnlyDictionary<ArchiveMessageReference, Guid> GetOrCreateReaderMessageLinks(Principal principal,
+        IReadOnlyList<ArchiveMessageReference> targets, CancellationToken cancellation);
     IReadOnlyList<LocalReaderAccount> ReadLocalReaders(long workspace, long? reader = null);
     LocalReaderCredentials? ReadLocalReaderCredentials(long workspace, string name);
     LocalReaderAccount CreateLocalReader(long workspace, long owner, string name, string passwordHash, IReadOnlyList<LocalReaderGrant> grants);

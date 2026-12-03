@@ -4,17 +4,27 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Assistant;
 
-internal sealed record ArchiveMcpPageCursor(Guid Connection, long Revision, long Account, long Chat, string Operation, string? QueryDigest = null)
+internal sealed record ArchiveMcpPageCursor(Guid Connection, long Revision, long Account, long Chat, string Operation,
+    string? QueryDigest = null, long? Message = null)
 {
     private static readonly byte[] SigningKey = RandomNumberGenerator.GetBytes(32);
 
-    internal string Encode(ReaderAnchor position)
+    internal string Encode(long position) => Encode(new Page(this, position, null));
+    internal string Encode(ReaderAnchor anchor) => Encode(new Page(this, anchor.Message, anchor.Chat));
+
+    private static string Encode(Page page)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new Page(this, position));
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(page);
         return Convert.ToBase64String(bytes) + "." + Convert.ToHexStringLower(HMACSHA256.HashData(SigningKey, bytes));
     }
 
-    internal ReaderAnchor Decode(string cursor)
+    internal long DecodePosition(string cursor) => Decode(cursor) is { AnchorChat: null } page
+        ? page.Key : throw new ArgumentException("Invalid archive page cursor.");
+
+    internal ReaderAnchor DecodeAnchor(string cursor) => Decode(cursor) is { AnchorChat: { } chat } page
+        ? new ReaderAnchor(chat, page.Key) : throw new ArgumentException("Invalid archive page cursor.");
+
+    private Page Decode(string cursor)
     {
         int separator = cursor.IndexOf('.');
         if (cursor.Length is > 2_048 || separator < 1 || cursor.Length - separator != 65)
@@ -25,7 +35,7 @@ internal sealed record ArchiveMcpPageCursor(Guid Connection, long Revision, long
             byte[] signature = Convert.FromHexString(cursor[(separator + 1)..]);
             if (CryptographicOperations.FixedTimeEquals(HMACSHA256.HashData(SigningKey, bytes), signature) &&
                 JsonSerializer.Deserialize<Page>(bytes) is { } page && page.Scope == this)
-                return page.Position;
+                return page;
         }
         catch (FormatException)
         {
@@ -34,5 +44,5 @@ internal sealed record ArchiveMcpPageCursor(Guid Connection, long Revision, long
         throw new ArgumentException("Invalid archive page cursor.");
     }
 
-    private sealed record Page(ArchiveMcpPageCursor Scope, ReaderAnchor Position);
+    private sealed record Page(ArchiveMcpPageCursor Scope, long Key, long? AnchorChat);
 }

@@ -14,10 +14,16 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
     internal AssistantBriefEvidence BriefEvidence(Principal principal, Uri viewer, long? before, CancellationToken cancellation) =>
         AccessAdmission.InWorkspace(principal, principal.Workspace, () =>
         {
-            var page = archive.ReadAssistantBriefEvidence(principal.Workspace, principal.ApplicationUser, before, cancellation);
-            return new AssistantBriefEvidence(page.Messages.Select(row => new CitedBriefMessage(row with { Text = Clip(row.Text) },
-                Citation(principal, new(principal.Workspace, row.Account), new(row.Chat, row.Message), viewer))).ToArray(), page.Next,
-                page.KnownAccountCaptureGap ? "known_account_capture_gap" : "completeness_unverified");
+            var page = archive.ReadAssistantBriefEvidence(principal, before, cancellation);
+            string coverage = page.KnownAccountCaptureGap ? "known_account_capture_gap" : "completeness_unverified";
+            if (page.Messages.Count == 0)
+                return new AssistantBriefEvidence([], null, coverage);
+            var references = page.Messages.Select(row => new ArchiveMessageReference(row.Account, new(row.Chat, row.Message))).ToArray();
+            foreach (var target in references.Select(item => new GrantedChat(item.Account, item.Anchor.Chat)).Distinct())
+                AccessAdmission.InChat(principal, new(principal.Workspace, target.Account), target.Chat, () => true);
+            var links = archive.GetOrCreateReaderMessageLinks(principal, references, cancellation);
+            return new AssistantBriefEvidence(page.Messages.Select((row, index) => new CitedBriefMessage(row with { Text = Clip(row.Text) },
+                ViewerLink(viewer, links[references[index]]))).ToArray(), page.Next, coverage);
         });
 
     internal AssistantSearch Search(Principal principal, Uri viewer, long account, long chat, string text, long? after,
@@ -61,6 +67,16 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
         return ViewerLink(viewer, handle);
     }
 
+    internal AssistantRevisions Revisions(Principal principal, Uri viewer, long account, ReaderAnchor anchor, long? after, long? around)
+    {
+        var scope = new AccountArchive(principal.Workspace, account);
+        var page = reader.History(principal, scope, anchor, after, around);
+        string citation = Citation(principal, scope, anchor, viewer);
+        return new AssistantRevisions(page.Revisions.Select(revision => new AssistantRevision(revision.Id, Clip(revision.Text),
+            revision.SentAt, revision.EditedAt, revision.SeenAt, revision.Provenance, revision.Resolution, revision.Deleted)).ToArray(),
+            page.CurrentObservation, page.FirstSeenEdited, page.Next, citation, Coverage(principal, scope, anchor.Chat));
+    }
+
     internal string Citation(Principal principal, AccountArchive scope, ReaderAnchor anchor, Uri viewer) =>
         ViewerLink(viewer, reader.CreateArchivedMessageLink(principal, scope, anchor));
 
@@ -82,3 +98,7 @@ internal sealed record AssistantSearch(IReadOnlyList<AssistantMessage> Messages,
 internal sealed record AssistantHistory(IReadOnlyList<AssistantMessage> Messages, ReaderAnchor? Older, ReaderAnchor? Newer, string Coverage);
 internal sealed record CitedBriefMessage(AssistantEvidenceMessage Message, string Citation);
 internal sealed record AssistantBriefEvidence(IReadOnlyList<CitedBriefMessage> Messages, long? Next, string Coverage);
+internal sealed record AssistantRevision(long Observation, string? Text, long? SentAt, long? EditedAt, long? ObservedAt,
+    ReaderProvenance Origin, ReaderResolution Resolution, bool Deleted);
+internal sealed record AssistantRevisions(IReadOnlyList<AssistantRevision> Revisions, long? CurrentObservation, bool FirstSeenEdited,
+    long? Next, string Citation, string Coverage);

@@ -16,6 +16,7 @@ internal static class ArchiveMcpTools
     private const string History = "archive_history";
     private const string Resolve = "archive_citation";
     private const string Brief = "archive_brief_evidence";
+    private const string Revisions = "archive_message_revisions";
     private static readonly object Identifier = new { type = "string", pattern = "^[1-9][0-9]{0,18}$" };
     private static readonly object String = new { type = "string" };
 
@@ -33,6 +34,10 @@ internal static class ArchiveMcpTools
             + "Follow citations and conversation context to verify corrections and discover worthwhile new topics. "
             + "Use next as cursor to see earlier observations. This tool only reads evidence.",
             ["connection"], new { connection = String, cursor = String }),
+        Describe(Revisions, "Read captured versions of one message, including historical or unresolved changes. "
+            + "Pass a relevant observation for context around that revision, or use next as cursor to continue forward.",
+            ["account", "chat", "message", "connection"],
+            new { account = Identifier, chat = Identifier, message = Identifier, connection = String, observation = Identifier, cursor = String }),
     ];
 
     private static readonly IReadOnlyDictionary<string, McpTool> Tools = Descriptions.ToDictionary(tool => tool.Name, StringComparer.Ordinal);
@@ -48,7 +53,7 @@ internal static class ArchiveMcpTools
         if (args.ValueKind == JsonValueKind.Object && args.EnumerateObject().Any(field => !schema.Properties.TryGetProperty(field.Name, out _)))
             throw new ArgumentException();
         string? requested = OptionalString(args, "connection");
-        if (name == Brief && string.IsNullOrWhiteSpace(requested))
+        if ((name is Brief or Revisions) && string.IsNullOrWhiteSpace(requested))
             throw new ArgumentException();
         if (requested is not null && !connection.Name.Equals(requested, StringComparison.OrdinalIgnoreCase))
             throw new ArchiveConnectionMismatchException();
@@ -60,6 +65,7 @@ internal static class ArchiveMcpTools
             Resolve => new { citation = reader.ResolveCitation(principal, origin,
                 Guid.TryParseExact(GetString(args, "handle"), "N", out var value) ? value : throw new ArgumentException()) },
             Brief => ReadBrief(reader, principal, origin, connection.Id, revision, args, cancellation),
+            Revisions => ReadRevisions(reader, principal, origin, connection.Id, revision, args),
             _ => throw new ArgumentException(),
         };
     }
@@ -68,9 +74,23 @@ internal static class ArchiveMcpTools
         JsonElement args, CancellationToken cancellation)
     {
         var scope = new ArchiveMcpPageCursor(connection, revision, 0, 0, Brief);
-        long? before = OptionalString(args, "cursor") is { } cursor ? scope.Decode(cursor).Message : null;
+        long? before = OptionalString(args, "cursor") is { } cursor ? scope.DecodePosition(cursor) : null;
         var page = reader.BriefEvidence(principal, origin, before, cancellation);
-        return new { page.Messages, Next = page.Next is { } position ? scope.Encode(new(0, position)) : null, page.Coverage };
+        return new { page.Messages, Next = page.Next is { } position ? scope.Encode(position) : null, page.Coverage };
+    }
+
+    private static object ReadRevisions(AssistantArchiveReader reader, Principal principal, Uri origin, Guid connection, long revision,
+        JsonElement args)
+    {
+        long account = RequiredId(args, "account");
+        long chat = RequiredId(args, "chat");
+        long message = RequiredId(args, "message");
+        var scope = new ArchiveMcpPageCursor(connection, revision, account, chat, Revisions, Message: message);
+        long? after = OptionalString(args, "cursor") is { } cursor ? scope.DecodePosition(cursor) : null;
+        long? around = OptionalId(args, "observation");
+        var page = reader.Revisions(principal, origin, account, new(chat, message), after, around);
+        return new { page.Revisions, page.CurrentObservation, page.FirstSeenEdited,
+            Next = page.Next is { } position ? scope.Encode(position) : null, page.Citation, page.Coverage };
     }
 
     private static object ReadSearch(AssistantArchiveReader reader, Principal principal, Uri origin, Guid connection, long revision,
@@ -83,9 +103,9 @@ internal static class ArchiveMcpTools
             throw new ArgumentException();
         string queryDigest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(query)));
         var scope = new ArchiveMcpPageCursor(connection, revision, account, chat, Search, queryDigest);
-        long? after = OptionalString(args, "cursor") is { } cursor ? scope.Decode(cursor).Message : null;
+        long? after = OptionalString(args, "cursor") is { } cursor ? scope.DecodePosition(cursor) : null;
         var result = reader.Search(principal, origin, account, chat, query, after, cancellation);
-        return new { result.Messages, Next = result.Next is { } position ? scope.Encode(new(chat, position)) : null,
+        return new { result.Messages, Next = result.Next is { } position ? scope.Encode(position) : null,
             result.Evidence, result.Coverage };
     }
 
@@ -110,8 +130,8 @@ internal static class ArchiveMcpTools
         {
             ReaderTimelinePage.Latest when message is null && cursor is null => null,
             ReaderTimelinePage.Around when message is { } id && cursor is null => new ReaderAnchor(chat, id),
-            ReaderTimelinePage.Before when cursor is not null && message is null => before.Decode(cursor),
-            ReaderTimelinePage.After when cursor is not null && message is null => after.Decode(cursor),
+            ReaderTimelinePage.Before when cursor is not null && message is null => before.DecodeAnchor(cursor),
+            ReaderTimelinePage.After when cursor is not null && message is null => after.DecodeAnchor(cursor),
             _ => throw new ArgumentException(),
         };
         var result = reader.History(principal, origin, account, chat, page, anchor);
