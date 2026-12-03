@@ -11,17 +11,17 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
         reader.Snapshot(principal, principal.Workspace).Chats
             .Select(chat => new AssistantChat(chat.Account, chat.Chat, chat.Name, chat.AccountName)).ToArray();
 
-    internal AssistantBriefEvidence BriefEvidence(Principal principal, Uri viewer, long? before, CancellationToken cancellation) =>
+    internal AssistantBriefEvidence BriefEvidence(Principal principal, Uri viewer, AssistantEvidenceWindow? window, CancellationToken cancellation) =>
         AccessAdmission.InWorkspace(principal, principal.Workspace, () =>
         {
-            var page = archive.ReadAssistantBriefEvidence(principal, before, cancellation);
+            var page = archive.ReadAssistantBriefEvidence(principal, window, cancellation);
             string coverage = page.KnownAccountCaptureGap ? "known_account_capture_gap" : "completeness_unverified";
             if (page.Messages.Count == 0)
-                return new AssistantBriefEvidence([], null, coverage);
+                return new AssistantBriefEvidence([], page.Through, null, coverage);
             var references = page.Messages.Select(row => new ArchiveMessageReference(row.Account, new(row.Chat, row.Message))).ToArray();
             var links = Citations(principal, viewer, references, cancellation);
             return new AssistantBriefEvidence(page.Messages.Select((row, index) => new CitedBriefMessage(row with { Text = Clip(row.Text) },
-                links[references[index]])).ToArray(), page.Next, coverage);
+                links[references[index]])).ToArray(), page.Through, page.Next, coverage);
         });
 
     internal IReadOnlyDictionary<ArchiveMessageReference, string> Citations(Principal principal, Uri viewer,
@@ -41,14 +41,17 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
             throw new ArgumentException("Provide a search query of up to 256 characters.");
         var scope = new AccountArchive(principal.Workspace, account);
         var result = reader.Search(principal, scope, new(text, Chat: chat, After: after), cancellation);
+        var links = Citations(principal, viewer, result.Messages.Select(hit => new ArchiveMessageReference(account, hit.Anchor)).ToArray(),
+            cancellation);
         return new AssistantSearch(result.Messages.Select(hit => new AssistantMessage(hit.Anchor.Chat, hit.Anchor.Message,
             hit.Observation, Clip(hit.Text), hit.SentAt, null, null, null, hit.Deleted,
-            Citation(principal, scope, hit.Anchor, viewer))).ToArray(),
+            links[new(account, hit.Anchor)])).ToArray(),
             result.Next, result.Messages.Count > 0 ? "matches" : result.MessageCount == 0 ? "no_matches" : "page_exhausted",
             Coverage(principal, scope, chat));
     }
 
-    internal AssistantHistory History(Principal principal, Uri viewer, long account, long chat, ReaderTimelinePage direction, ReaderAnchor? anchor)
+    internal AssistantHistory History(Principal principal, Uri viewer, long account, long chat, ReaderTimelinePage direction, ReaderAnchor? anchor,
+        CancellationToken cancellation)
     {
         var scope = new AccountArchive(principal.Workspace, account);
         if (anchor is { } boundary)
@@ -56,13 +59,16 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
         var timeline = reader.Timeline(principal, scope, chat, new(direction, anchor));
         if (direction == ReaderTimelinePage.Around && !timeline.Rows.Any(row => row.Anchor == anchor))
             throw new KeyNotFoundException();
+        var anchors = timeline.Rows.Select(row => row.Anchor).Concat(timeline.Rows.Select(row => row.Reply?.Anchor).OfType<ReaderAnchor>());
+        var links = Citations(principal, viewer, anchors.Select(target => new ArchiveMessageReference(account, target)).Distinct().ToArray(),
+            cancellation);
         return new AssistantHistory(timeline.Rows.Select(row =>
         {
             var reply = row.Reply?.Anchor is { } replyAnchor
-                ? new AssistantReply(replyAnchor.Chat, replyAnchor.Message, Citation(principal, scope, replyAnchor, viewer))
+                ? new AssistantReply(replyAnchor.Chat, replyAnchor.Message, links[new(account, replyAnchor)])
                 : null;
             return new AssistantMessage(row.Anchor.Chat, row.Anchor.Message, row.Observation, Clip(row.Text), row.SentAt,
-                row.EditedAt, row.ObservedAt, reply, row.Deleted, Citation(principal, scope, row.Anchor, viewer));
+                row.EditedAt, row.ObservedAt, reply, row.Deleted, links[new(account, row.Anchor)]);
         }).ToArray(),
             timeline.Older ? timeline.Rows[0].Anchor : null,
             timeline.Newer ? timeline.Rows[^1].Anchor : null,
@@ -83,12 +89,11 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
         var reference = new ArchiveMessageReference(account, anchor);
         string citation = Citations(principal, viewer, [reference], cancellation)[reference];
         return new AssistantRevisions(page.Revisions.Select(revision => new AssistantRevision(revision.Id, Clip(revision.Text),
-            revision.SentAt, revision.EditedAt, revision.SeenAt, revision.Provenance, revision.Resolution, revision.Deleted)).ToArray(),
+            revision.SentAt, revision.EditedAt, revision.SeenAt, revision.Provenance, revision.Resolution, revision.Deleted,
+            revision.Media.Select(media => new AssistantAttachmentReference(media.Id, media.Name, media.Mime, media.HasRetainedOriginal))
+                .Take(32).ToArray())).ToArray(),
             page.CurrentObservation, page.FirstSeenEdited, page.Next, citation, Coverage(principal, scope, anchor.Chat));
     }
-
-    internal string Citation(Principal principal, AccountArchive scope, ReaderAnchor anchor, Uri viewer) =>
-        ViewerLink(viewer, reader.CreateArchivedMessageLink(principal, scope, anchor));
 
     private string Coverage(Principal principal, AccountArchive scope, long chat) =>
         AccessAdmission.InChat(principal, scope, chat, () =>
@@ -107,8 +112,9 @@ internal sealed record AssistantReply(long Chat, long Message, string Citation);
 internal sealed record AssistantSearch(IReadOnlyList<AssistantMessage> Messages, long? Next, string Evidence, string Coverage);
 internal sealed record AssistantHistory(IReadOnlyList<AssistantMessage> Messages, ReaderAnchor? Older, ReaderAnchor? Newer, string Coverage);
 internal sealed record CitedBriefMessage(AssistantEvidenceMessage Message, string Citation);
-internal sealed record AssistantBriefEvidence(IReadOnlyList<CitedBriefMessage> Messages, long? Next, string Coverage);
+internal sealed record AssistantBriefEvidence(IReadOnlyList<CitedBriefMessage> Messages, long Through, long? Next, string Coverage);
 internal sealed record AssistantRevision(long Observation, string? Text, long? SentAt, long? EditedAt, long? ObservedAt,
-    ReaderProvenance Origin, ReaderResolution Resolution, bool Deleted);
+    ReaderProvenance Origin, ReaderResolution Resolution, bool Deleted, IReadOnlyList<AssistantAttachmentReference> Attachments);
+internal sealed record AssistantAttachmentReference(long MediaRevision, string? Filename, string? Mime, bool HasRetainedOriginal);
 internal sealed record AssistantRevisions(IReadOnlyList<AssistantRevision> Revisions, long? CurrentObservation, bool FirstSeenEdited,
     long? Next, string Citation, string Coverage);

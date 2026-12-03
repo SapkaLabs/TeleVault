@@ -8,9 +8,10 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
 {
     private readonly Lock _admission = new();
     private readonly Dictionary<Guid, HashSet<ActiveDelivery>> _deliveries = [];
+    private readonly Dictionary<Guid, HashSet<CancellationTokenSource>> _sessions = [];
 
     internal IReadOnlyList<ArchiveConnection> List(Principal owner) =>
-        AccessAdmission.InWorkspace(owner, owner.Workspace, () => archive.ReadArchiveConnections(owner.Workspace, owner.ApplicationUser),
+        AccessAdmission.InWorkspace(owner, owner.Workspace, () => archive.ReadArchiveConnections(owner),
             WorkspaceRole.Owner);
 
     internal CreatedArchiveConnection Create(Principal owner, string name, IReadOnlyList<GrantedChat> chats) =>
@@ -19,7 +20,7 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
             string secret = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
             lock (_admission)
             {
-                var connection = archive.CreateArchiveConnection(owner.Workspace, owner.ApplicationUser, Guid.NewGuid(),
+                var connection = archive.CreateArchiveConnection(owner, Guid.NewGuid(),
                     ValidateName(name), Digest(secret), ValidateChats(chats));
                 return new CreatedArchiveConnection(connection, secret);
             }
@@ -31,11 +32,14 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
             ArgumentOutOfRangeException.ThrowIfNegative(revision);
             lock (_admission)
             {
-                var saved = archive.UpdateArchiveConnection(owner.Workspace, owner.ApplicationUser, id, revision,
+                var saved = archive.UpdateArchiveConnection(owner, id, revision,
                     ValidateName(name), active, active ? ValidateChats(chats) : []);
                 if (_deliveries.Remove(id, out var deliveries))
                     foreach (var delivery in deliveries)
                         delivery.Revocation.Cancel();
+                if (!active && _sessions.Remove(id, out var sessions))
+                    foreach (var session in sessions)
+                        session.Cancel();
                 return saved;
             }
         }, WorkspaceRole.Owner);
@@ -43,9 +47,7 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
     internal ArchiveReadDelivery<T> ReadForDelivery<T>(string credential, Func<ArchiveConnectionIdentity, Principal, long, T> read,
         Action? validateRelease = null, ArchiveTopicId? topic = null)
     {
-        if (credential.Length != 64 || !credential.All(char.IsAsciiHexDigitLower))
-            throw new ArchiveConnectionUnavailableException();
-        string digest = Digest(credential);
+        string digest = CredentialDigest(credential);
         lock (_admission)
         {
             var (identity, access) = Resolve(digest);
@@ -85,6 +87,31 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
         }
     }
 
+    internal PrincipalStreamLease OpenClientSession(string credential)
+    {
+        lock (_admission)
+        {
+            var (identity, _) = Resolve(CredentialDigest(credential));
+            if (!_sessions.TryGetValue(identity.Id, out var sessions))
+                _sessions[identity.Id] = sessions = [];
+            var revoked = new CancellationTokenSource();
+            sessions.Add(revoked);
+            return new PrincipalStreamLease(revoked.Token, () =>
+            {
+                lock (_admission)
+                {
+                    if (_sessions.TryGetValue(identity.Id, out var active))
+                    {
+                        active.Remove(revoked);
+                        if (active.Count == 0)
+                            _sessions.Remove(identity.Id);
+                    }
+                    revoked.Dispose();
+                }
+            });
+        }
+    }
+
     internal void RevokeTopicAfter(Principal owner, ArchiveTopicId topic, Action forget) =>
         RevokeAfter(forget, delivery => delivery.Workspace == owner.Workspace && delivery.Owner == owner.ApplicationUser &&
             delivery.Topic == topic);
@@ -113,6 +140,9 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
     }
 
     private static string Digest(string secret) => Convert.ToHexStringLower(SHA256.HashData(Convert.FromHexString(secret)));
+
+    private static string CredentialDigest(string credential) => credential.Length == 64 && credential.All(char.IsAsciiHexDigitLower)
+        ? Digest(credential) : throw new ArchiveConnectionUnavailableException();
 
     private static string ValidateName(string name)
     {

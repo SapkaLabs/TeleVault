@@ -7,10 +7,12 @@ internal sealed partial class ArchiveOperations
 {
     private const int MaximumConnectionsPerOwner = 64;
 
-    public IReadOnlyList<ArchiveConnection> ReadArchiveConnections(long workspace, long owner) => _database.ReadSnapshot(db =>
+    public IReadOnlyList<ArchiveConnection> ReadArchiveConnections(Principal owner) => _database.ReadSnapshot(db =>
     {
-        var key = WorkspaceKey(workspace);
-        var grants = db.InWorkspace<ArchiveClientGrant>(key).Where(row => row.OwnerId == new ApplicationUserId(owner));
+        var key = WorkspaceKey(owner.Workspace);
+        var ownerId = new ApplicationUserId(owner.ApplicationUser);
+        RequireWorkspaceOwner(db, key, ownerId, owner.MembershipRevision);
+        var grants = db.InWorkspace<ArchiveClientGrant>(key).Where(row => row.OwnerId == ownerId);
         var readers = db.InWorkspace<WorkspaceMembership>(key);
         var connections = (from grant in grants
                            join reader in readers on grant.ReaderId equals reader.UserId
@@ -24,11 +26,12 @@ internal sealed partial class ArchiveOperations
             .ToArray();
     });
 
-    public ArchiveConnection CreateArchiveConnection(long workspace, long owner, Guid id, string name, string digest,
+    public ArchiveConnection CreateArchiveConnection(Principal owner, Guid id, string name, string digest,
         IReadOnlyList<GrantedChat> chats) => _database.Write(db =>
     {
-        var key = WorkspaceKey(workspace);
-        var ownerId = new ApplicationUserId(owner);
+        var key = WorkspaceKey(owner.Workspace);
+        var ownerId = new ApplicationUserId(owner.ApplicationUser);
+        RequireWorkspaceOwner(db, key, ownerId, owner.MembershipRevision);
         var targets = ChatTargets(chats);
         RequireLocalReaderGrantTargets(db, key, ownerId, targets);
         RequireConnectionName(db, key, id, name);
@@ -48,11 +51,12 @@ internal sealed partial class ArchiveOperations
         return new ArchiveConnection(id, name, 0, true, chats);
     });
 
-    public ArchiveConnection UpdateArchiveConnection(long workspace, long owner, Guid id, long revision, string name, bool active,
+    public ArchiveConnection UpdateArchiveConnection(Principal owner, Guid id, long revision, string name, bool active,
         IReadOnlyList<GrantedChat> chats) => _database.Write(db =>
     {
-        var key = WorkspaceKey(workspace);
-        var ownerId = new ApplicationUserId(owner);
+        var key = WorkspaceKey(owner.Workspace);
+        var ownerId = new ApplicationUserId(owner.ApplicationUser);
+        RequireWorkspaceOwner(db, key, ownerId, owner.MembershipRevision);
         var grant = db.InWorkspace<ArchiveClientGrant>(key).SingleOrDefault(row => row.Id == id && row.OwnerId == ownerId)
             ?? throw MissingTarget();
         var reader = db.InWorkspace<WorkspaceMembership>(key).Single(row => row.UserId == grant.ReaderId);
@@ -93,5 +97,15 @@ internal sealed partial class ArchiveOperations
         string normalized = name.ToUpperInvariant();
         if (db.InWorkspace<ArchiveClientGrant>(workspace).Any(row => row.Id != id && row.NormalizedName == normalized))
             throw new ArchiveConnectionConflictException();
+    }
+
+    private static void RequireWorkspaceOwner(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId owner, long? revision)
+    {
+        var memberships = db.InWorkspace<WorkspaceMembership>(workspace)
+            .Where(row => row.UserId == owner && row.Active && row.Role == WorkspaceRole.Owner);
+        if (revision is { } expected)
+            memberships = memberships.Where(row => row.Revision == expected);
+        if (!memberships.Any())
+            throw MissingTarget();
     }
 }

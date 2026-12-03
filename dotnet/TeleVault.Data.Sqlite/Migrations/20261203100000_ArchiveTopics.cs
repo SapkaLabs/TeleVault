@@ -20,7 +20,7 @@ public sealed partial class ArchiveTopics : Migration
             table.PrimaryKey("PK_ArchiveTopic", row => new { row.WorkspaceId, row.OwnerId, row.Id });
             table.ForeignKey("FK_ArchiveTopic_WorkspaceMembership_WorkspaceId_OwnerId",
                 row => new { row.WorkspaceId, row.OwnerId }, "WorkspaceMembership", ["WorkspaceId", "UserId"],
-                onDelete: ReferentialAction.Cascade);
+                onDelete: ReferentialAction.Restrict);
         });
         migrationBuilder.CreateIndex("IX_MessageObservationRow_WorkspaceId_Id", "MessageObservationRow", ["WorkspaceId", "Id"]);
         migrationBuilder.Sql("PRAGMA user_version = 37;");

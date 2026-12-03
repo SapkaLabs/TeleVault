@@ -31,7 +31,12 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
                     setup.CancelAfter(TimeSpan.FromSeconds(5));
                     var lines = new ArchiveMcpLines(input);
                     if (await lines.ReadAsync(setup.Token).ConfigureAwait(false) is { Length: 64 } credential)
-                        await session().ServeAsync(lines, output, credential, stoppingToken).ConfigureAwait(false);
+                    {
+                        var server = session();
+                        using var connection = server.OpenConnection(credential);
+                        using var closed = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, connection.Revoked);
+                        await server.ServeAsync(lines, output, credential, closed.Token).ConfigureAwait(false);
+                    }
                 }
                 finally
                 {
@@ -104,7 +109,8 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
                 closed.Cancel();
             return 0;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or TimeoutException or DecoderFallbackException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or TimeoutException or DecoderFallbackException
+                                      or OperationCanceledException)
         {
             return 1;
         }
@@ -146,23 +152,33 @@ internal sealed class ArchiveMcpLines(TextReader input, int maximumLineLength = 
     internal async ValueTask<string?> ReadAsync(CancellationToken cancellation)
     {
         var line = new StringBuilder();
-        while (true)
+        CancellationTokenSource? deadline = null;
+        try
         {
-            if (_position == _count)
+            while (true)
             {
-                _position = 0;
-                _count = await input.ReadAsync(_buffer.AsMemory(), cancellation).ConfigureAwait(false);
-                if (_count == 0)
-                    return line.Length == 0 ? null : throw new IOException("An MCP message was missing its newline.");
+                if (_position == _count)
+                {
+                    if (line.Length > 0 && deadline is null)
+                    {
+                        deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                    }
+                    _position = 0;
+                    _count = await input.ReadAsync(_buffer.AsMemory(), deadline?.Token ?? cancellation).ConfigureAwait(false);
+                    if (_count == 0)
+                        return line.Length == 0 ? null : throw new IOException("An MCP message was missing its newline.");
+                }
+                int newline = Array.IndexOf(_buffer, '\n', _position, _count - _position);
+                int end = newline < 0 ? _count : newline;
+                if (line.Length + end - _position > maximumLineLength)
+                    throw new IOException("The MCP message exceeded the input limit.");
+                line.Append(_buffer, _position, end - _position);
+                _position = newline < 0 ? _count : newline + 1;
+                if (newline >= 0)
+                    return line.ToString().TrimEnd('\r');
             }
-            int newline = Array.IndexOf(_buffer, '\n', _position, _count - _position);
-            int end = newline < 0 ? _count : newline;
-            if (line.Length + end - _position > maximumLineLength)
-                throw new IOException("The MCP message exceeded the input limit.");
-            line.Append(_buffer, _position, end - _position);
-            _position = newline < 0 ? _count : newline + 1;
-            if (newline >= 0)
-                return line.ToString().TrimEnd('\r');
         }
+        finally { deadline?.Dispose(); }
     }
 }

@@ -95,7 +95,6 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("TeleVault.Data.ArchiveClientGrant", b =>
             {
                 b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
                     .HasColumnType("TEXT");
 
                 b.Property<string>("CredentialDigest")
@@ -2111,13 +2110,13 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.WorkspaceMembership", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "OwnerId")
-                    .OnDelete(DeleteBehavior.Cascade)
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
                 b.HasOne("TeleVault.Data.WorkspaceMembership", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "ReaderId")
-                    .OnDelete(DeleteBehavior.Cascade)
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
@@ -2161,7 +2160,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("TeleVault.Data.WorkspaceMembership", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "OwnerId")
-                    .OnDelete(DeleteBehavior.Cascade)
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 

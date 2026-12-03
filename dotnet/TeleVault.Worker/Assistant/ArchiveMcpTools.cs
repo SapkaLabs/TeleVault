@@ -68,7 +68,7 @@ internal static class ArchiveMcpTools
         {
             List => reader.Chats(principal),
             Search => ReadSearch(reader, principal, origin, connection.Id, revision, args, cancellation),
-            History => ReadHistory(reader, principal, origin, connection.Id, revision, args),
+            History => ReadHistory(reader, principal, origin, connection.Id, revision, args, cancellation),
             Resolve => new { citation = reader.ResolveCitation(principal, origin,
                 Guid.TryParseExact(GetString(args, "handle"), "N", out var value) ? value : throw new ArgumentException()) },
             Brief => ReadBrief(reader, principal, origin, connection.Id, revision, args, cancellation),
@@ -81,9 +81,10 @@ internal static class ArchiveMcpTools
         JsonElement args, CancellationToken cancellation)
     {
         var scope = new ArchiveMcpPageCursor(connection, revision, 0, 0, Brief);
-        long? before = OptionalString(args, "cursor") is { } cursor ? scope.DecodePosition(cursor) : null;
-        var page = reader.BriefEvidence(principal, origin, before, cancellation);
-        return new { page.Messages, Next = page.Next is { } position ? scope.Encode(position) : null, page.Coverage };
+        var window = OptionalString(args, "cursor") is { } cursor ? scope.DecodeWindow(cursor) : null;
+        var page = reader.BriefEvidence(principal, origin, window, cancellation);
+        return new { page.Messages, Next = page.Next is { } position ? scope.Encode(new AssistantEvidenceWindow(page.Through, position)) : null,
+            page.Coverage };
     }
 
     private static object ReadRevisions(AssistantArchiveReader reader, Principal principal, Uri origin, Guid connection, long revision,
@@ -117,7 +118,7 @@ internal static class ArchiveMcpTools
     }
 
     private static object ReadHistory(AssistantArchiveReader reader, Principal principal, Uri origin, Guid connection, long revision,
-        JsonElement args)
+        JsonElement args, CancellationToken cancellation)
     {
         var page = OptionalString(args, "direction") switch
         {
@@ -141,7 +142,7 @@ internal static class ArchiveMcpTools
             ReaderTimelinePage.After when cursor is not null && message is null => after.DecodeAnchor(cursor),
             _ => throw new ArgumentException(),
         };
-        var result = reader.History(principal, origin, account, chat, page, anchor);
+        var result = reader.History(principal, origin, account, chat, page, anchor, cancellation);
         return new { result.Messages, Older = result.Older is { } older ? before.Encode(older) : null,
             Newer = result.Newer is { } newer ? after.Encode(newer) : null, result.Coverage };
     }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using TeleVault.Application;
+using TeleVault.Contracts;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Assistant;
@@ -35,6 +36,8 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
     private bool _legacyReady;
     private long _windowStartsAt = Environment.TickCount64;
     private int _calls;
+
+    internal PrincipalStreamLease OpenConnection(string credential) => connections.OpenClientSession(credential);
 
     internal async Task ServeAsync(TextReader input, TextWriter output, string credential, CancellationToken cancellation)
         => await ServeAsync(new ArchiveMcpLines(input), output, credential, cancellation).ConfigureAwait(false);

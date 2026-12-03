@@ -21,10 +21,10 @@ public sealed partial class ArchiveClientGrants : Migration
             table.PrimaryKey("PK_ArchiveClientGrant", row => row.Id);
             table.ForeignKey("FK_ArchiveClientGrant_WorkspaceMembership_WorkspaceId_OwnerId",
                 row => new { row.WorkspaceId, row.OwnerId }, "WorkspaceMembership", ["WorkspaceId", "UserId"],
-                onDelete: ReferentialAction.Cascade);
+                onDelete: ReferentialAction.Restrict);
             table.ForeignKey("FK_ArchiveClientGrant_WorkspaceMembership_WorkspaceId_ReaderId",
                 row => new { row.WorkspaceId, row.ReaderId }, "WorkspaceMembership", ["WorkspaceId", "UserId"],
-                onDelete: ReferentialAction.Cascade);
+                onDelete: ReferentialAction.Restrict);
         });
         migrationBuilder.CreateIndex("IX_ArchiveClientGrant_CredentialDigest", "ArchiveClientGrant", "CredentialDigest", unique: true);
         migrationBuilder.CreateIndex("IX_ArchiveClientGrant_WorkspaceId_NormalizedName", "ArchiveClientGrant",

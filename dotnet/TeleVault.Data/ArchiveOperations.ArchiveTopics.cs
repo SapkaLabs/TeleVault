@@ -142,12 +142,7 @@ internal sealed partial class ArchiveOperations
 
     private static IQueryable<ArchiveTopic> OwnedTopics(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId owner, long? revision)
     {
-        var memberships = db.InWorkspace<WorkspaceMembership>(workspace)
-            .Where(row => row.UserId == owner && row.Active && row.Role == WorkspaceRole.Owner);
-        if (revision is { } expected)
-            memberships = memberships.Where(row => row.Revision == expected);
-        if (!memberships.Any())
-            throw MissingTarget();
+        RequireWorkspaceOwner(db, workspace, owner, revision);
         return db.InWorkspace<ArchiveTopic>(workspace).Where(row => row.OwnerId == owner);
     }
 

@@ -10,9 +10,9 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     AdministratorCredentials? ReadAdministrator();
     bool TrySetAdministrator(AdministratorCredentials? expected, AdministratorCredentials updated);
     WorkspaceAccess? ReadWorkspaceAccess(long workspace, long applicationUser);
-    IReadOnlyList<ArchiveConnection> ReadArchiveConnections(long workspace, long owner);
-    ArchiveConnection CreateArchiveConnection(long workspace, long owner, Guid id, string name, string digest, IReadOnlyList<GrantedChat> chats);
-    ArchiveConnection UpdateArchiveConnection(long workspace, long owner, Guid id, long revision, string name, bool active,
+    IReadOnlyList<ArchiveConnection> ReadArchiveConnections(Principal owner);
+    ArchiveConnection CreateArchiveConnection(Principal owner, Guid id, string name, string digest, IReadOnlyList<GrantedChat> chats);
+    ArchiveConnection UpdateArchiveConnection(Principal owner, Guid id, long revision, string name, bool active,
         IReadOnlyList<GrantedChat> chats);
     ArchiveConnectionIdentity? ReadArchiveConnectionIdentity(string digest);
     IReadOnlyList<ArchiveTopicSummary> ReadArchiveTopics(Principal owner);
@@ -26,7 +26,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     void AdmitArchiveTopicRead(Principal principal, ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
         TopicResumeSnapshot page);
     bool ReadKnownCaptureGap(AccountArchive scope);
-    AssistantEvidencePage ReadAssistantBriefEvidence(Principal principal, long? before, CancellationToken cancellation);
+    AssistantEvidencePage ReadAssistantBriefEvidence(Principal principal, AssistantEvidenceWindow? window, CancellationToken cancellation);
     IReadOnlyDictionary<ArchiveMessageReference, Guid> GetOrCreateReaderMessageLinks(Principal principal,
         IReadOnlyList<ArchiveMessageReference> targets, CancellationToken cancellation);
     IReadOnlyList<LocalReaderAccount> ReadLocalReaders(long workspace, long? reader = null);

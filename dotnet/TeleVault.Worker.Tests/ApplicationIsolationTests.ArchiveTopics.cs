@@ -266,16 +266,27 @@ public sealed partial class ApplicationIsolationTests
         var sample = fixture.CaptureOfflineExportFixture();
         var scope = fixture.First.Scope;
         var anchor = new ReaderAnchor(fixture.FirstChat, 19);
-        var observation = fixture.Reader.History(owner, scope, anchor, null).Revisions.Single(row =>
-            row.Media.Any(media => media.Id == sample.Recording.Value)).Id;
         var connections = new ArchiveConnections(fixture.Metadata);
         var topics = new ArchiveTopics(fixture.Metadata, connections);
         var grant = connections.Create(owner, "Projects", [new(scope.AccountId, anchor.Chat)]);
         var topic = topics.Create(owner, "Recording", [grant.Connection.Id]);
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin, topics);
+        var read = await CallArchiveMcpAsync(server, grant.Credential, "archive_message_revisions", new
+        {
+            connection = "Projects", account = scope.AccountId, chat = anchor.Chat, message = anchor.Message,
+        });
+        var revisions = read.GetProperty("evidence").GetProperty("revisions").EnumerateArray();
+        string exactRevision = sample.Recording.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var known = revisions.Single(row => row.GetProperty("attachments").EnumerateArray().Any(attachment =>
+            attachment.GetProperty("mediaRevision").GetString() == exactRevision));
+        var reference = known.GetProperty("attachments").EnumerateArray().Single(attachment =>
+            attachment.GetProperty("mediaRevision").GetString() == exactRevision);
+        Assert.IsTrue(reference.GetProperty("hasRetainedOriginal").GetBoolean());
+        long observation = long.Parse(known.GetProperty("observation").GetString()!);
+        long mediaRevision = long.Parse(reference.GetProperty("mediaRevision").GetString()!);
         var baseline = await Resume(server, grant, topic.Id);
         topics.RecordDelivered(owner, topic.Id, Guid.NewGuid(), [new(Checkpoint(baseline),
-            [new("The synthetic recording is available.", [new(scope.AccountId, anchor.Chat, anchor.Message, observation, sample.Recording.Value)])])]);
+            [new("The synthetic recording is available.", [new(scope.AccountId, anchor.Chat, anchor.Message, observation, mediaRevision)])])]);
         var recalled = await Resume(server, grant, topic.Id);
         Assert.AreEqual(sample.Recording.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
             recalled.GetProperty("priorClaims")[0].GetProperty("evidence")[0].GetProperty("mediaRevision").GetString());
@@ -285,6 +296,9 @@ public sealed partial class ApplicationIsolationTests
         Assert.IsTrue(hidden.GetProperty("priorEvidenceIncomplete").GetBoolean());
         Assert.HasCount(0, hidden.GetProperty("priorClaims").EnumerateArray().ToArray());
         Assert.DoesNotContain("\"mediaRevision\"", hidden.GetRawText());
+        var oldReference = await CallArchiveMcpAsync(server, grant.Credential, "archive_message_revisions",
+            new { connection = "Projects", account = scope.AccountId, chat = anchor.Chat, message = anchor.Message, observation });
+        Assert.AreEqual("target_unavailable", oldReference.GetProperty("error").GetString());
     }
 
     private static TeleVault.Contracts.Principal AddTopicTestOwner(ArchiveFixture fixture)

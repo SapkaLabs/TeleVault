@@ -11,6 +11,7 @@ internal sealed record ArchiveMcpPageCursor(Guid Connection, long Revision, long
 
     internal string Encode(long position) => Encode(new Page(this, position, null));
     internal string Encode(ReaderAnchor anchor) => Encode(new Page(this, anchor.Message, anchor.Chat));
+    internal string Encode(AssistantEvidenceWindow window) => Encode(new Page(this, window.Before, null, window.Through));
 
     private static string Encode(Page page)
     {
@@ -18,11 +19,14 @@ internal sealed record ArchiveMcpPageCursor(Guid Connection, long Revision, long
         return Convert.ToBase64String(bytes) + "." + Convert.ToHexStringLower(HMACSHA256.HashData(SigningKey, bytes));
     }
 
-    internal long DecodePosition(string cursor) => Decode(cursor) is { AnchorChat: null } page
+    internal long DecodePosition(string cursor) => Decode(cursor) is { AnchorChat: null, Through: null } page
         ? page.Key : throw new ArgumentException("Invalid archive page cursor.");
 
-    internal ReaderAnchor DecodeAnchor(string cursor) => Decode(cursor) is { AnchorChat: { } chat } page
+    internal ReaderAnchor DecodeAnchor(string cursor) => Decode(cursor) is { AnchorChat: { } chat, Through: null } page
         ? new ReaderAnchor(chat, page.Key) : throw new ArgumentException("Invalid archive page cursor.");
+
+    internal AssistantEvidenceWindow DecodeWindow(string cursor) => Decode(cursor) is { AnchorChat: null, Through: { } through } page
+        ? new AssistantEvidenceWindow(through, page.Key) : throw new ArgumentException("Invalid archive page cursor.");
 
     private Page Decode(string cursor)
     {
@@ -44,5 +48,5 @@ internal sealed record ArchiveMcpPageCursor(Guid Connection, long Revision, long
         throw new ArgumentException("Invalid archive page cursor.");
     }
 
-    private sealed record Page(ArchiveMcpPageCursor Scope, long Key, long? AnchorChat);
+    private sealed record Page(ArchiveMcpPageCursor Scope, long Key, long? AnchorChat, long? Through = null);
 }

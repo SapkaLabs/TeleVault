@@ -100,6 +100,9 @@ public sealed partial class ApplicationIsolationTests
 
         var first = await CallArchiveMcpAsync(server, projects.Credential, "archive_brief_evidence", new { connection = "Projects" });
         string cursor = first.GetProperty("evidence").GetProperty("next").GetString()!;
+        fixture.CommitFixtures([
+            new MessageObservation(peer, 18, new(0, 34), [201], new PresentMessage("New observation after page one", [])),
+        ], authority, previousReceipt: 2);
         var second = await CallArchiveMcpAsync(server, projects.Credential, "archive_brief_evidence", new { connection = "Projects", cursor });
         var ids = first.GetProperty("evidence").GetProperty("messages").EnumerateArray()
             .Concat(second.GetProperty("evidence").GetProperty("messages").EnumerateArray())
@@ -121,6 +124,10 @@ public sealed partial class ApplicationIsolationTests
         Assert.IsFalse(second.GetRawText().Contains("Excluded workspace A evidence", StringComparison.Ordinal));
         Assert.IsFalse(first.GetRawText().Contains("pebble from B", StringComparison.Ordinal));
         Assert.IsFalse(second.GetRawText().Contains("pebble from B", StringComparison.Ordinal));
+        StringAssert.Contains(second.GetRawText(), "Visible workspace A evidence 18");
+        Assert.IsFalse(second.GetRawText().Contains("New observation after page one", StringComparison.Ordinal));
+        var fresh = await CallArchiveMcpAsync(server, projects.Credential, "archive_brief_evidence", new { connection = "Projects" });
+        StringAssert.Contains(fresh.GetRawText(), "New observation after page one");
         var otherPage = await CallArchiveMcpAsync(server, foreign.Credential, "archive_brief_evidence", new { connection = "Projects" });
         StringAssert.Contains(otherPage.GetRawText(), "pebble from B");
         var cross = await CallArchiveMcpAsync(server, foreign.Credential, "archive_brief_evidence", new { connection = "Projects", cursor });

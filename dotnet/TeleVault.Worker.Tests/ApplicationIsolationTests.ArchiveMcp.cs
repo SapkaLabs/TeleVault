@@ -79,8 +79,10 @@ public sealed partial class ApplicationIsolationTests
 
         var hidden = await CallArchiveMcpAsync(server, projects.Credential, "archive_history", new { account, chat = excludedChat });
         Assert.AreEqual("target_unavailable", hidden.GetProperty("error").GetString());
+        using var session = connections.OpenClientSession(projects.Credential);
         using var prepared = connections.ReadForDelivery(projects.Credential, (_, _, _) => "Prepared synthetic result");
         var revised = connections.Update(owner, projects.Connection.Id, 0, "Projects", true, [new(account, excludedChat)]);
+        Assert.IsFalse(session.Revoked.IsCancellationRequested);
         Assert.IsTrue(prepared.Revoked.IsCancellationRequested);
         Assert.ThrowsExactly<OperationCanceledException>(prepared.Admit);
         var stalePage = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat, query, cursor = next });
@@ -90,6 +92,8 @@ public sealed partial class ApplicationIsolationTests
         var added = await CallArchiveMcpAsync(server, projects.Credential, "archive_history", new { account, chat = excludedChat });
         StringAssert.Contains(added.GetRawText(), "pebble from Excluded");
         connections.Update(owner, revised.Id, revised.Revision, revised.Name, false, []);
+        Assert.IsTrue(session.Revoked.IsCancellationRequested);
+        Assert.ThrowsExactly<ArchiveConnectionUnavailableException>(() => connections.OpenClientSession(projects.Credential));
         var revoked = await CallArchiveMcpAsync(server, projects.Credential, "archive_chats", new { });
         Assert.AreEqual("connection_unavailable", revoked.GetProperty("error").GetString());
     }
