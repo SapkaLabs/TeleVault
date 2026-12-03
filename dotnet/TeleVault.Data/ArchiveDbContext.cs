@@ -104,6 +104,9 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             .HasForeignKey(row => new { row.WorkspaceId, UserId = row.ReaderId });
         model.Entity<ArchiveClientGrant>().HasOne<WorkspaceMembership>().WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, UserId = row.OwnerId });
+        model.Entity<ArchiveTopic>().HasKey(row => new { row.WorkspaceId, row.OwnerId, row.Id });
+        model.Entity<ArchiveTopic>().HasOne<WorkspaceMembership>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, UserId = row.OwnerId });
         model.Entity<TelegramAccount>(b =>
         {
             b.HasKey(row => new { row.WorkspaceId, row.AccountId });
@@ -190,6 +193,7 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<CaptureInputRow>().HasOne<MessageObservationRow>().WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.RepeatedObservationId });
         Scoped<MessageObservationRow>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        model.Entity<MessageObservationRow>().HasIndex(row => new { row.WorkspaceId, row.Id });
         model.Entity<MessageObservationRow>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PollId });
         model.Entity<MessageObservationRow>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.BatchId, row.Id })
             .HasFilter("Deleted = 1 OR EditedAt IS NOT NULL");

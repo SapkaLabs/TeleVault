@@ -40,7 +40,8 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
             }
         }, WorkspaceRole.Owner);
 
-    internal ArchiveReadDelivery<T> ReadForDelivery<T>(string credential, Func<ArchiveConnectionIdentity, Principal, long, T> read)
+    internal ArchiveReadDelivery<T> ReadForDelivery<T>(string credential, Func<ArchiveConnectionIdentity, Principal, long, T> read,
+        Action? validateRelease = null)
     {
         if (credential.Length != 64 || !credential.All(char.IsAsciiHexDigitLower))
             throw new ArchiveConnectionUnavailableException();
@@ -63,6 +64,7 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
                     var (_, current) = Resolve(digest);
                     if (current.Revision != access.Revision || !current.Chats.SetEquals(access.Chats))
                         throw new ArchiveConnectionUnavailableException();
+                    validateRelease?.Invoke();
                 }
             }
 
