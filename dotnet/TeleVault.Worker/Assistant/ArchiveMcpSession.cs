@@ -127,18 +127,20 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         try
         {
             Action? admitTopic = null;
+            ArchiveTopicId? topicId = GetString(parameters, "name") == ArchiveMcpTopicTool.Name
+                ? ArchiveMcpTopicTool.ParseTopic(parameters) : null;
             delivery = connections.ReadForDelivery(credential, (connection, principal, revision) =>
             {
                 var origin = viewer() ?? throw new ArchiveConnectionUnavailableException();
                 object value;
-                if (GetString(parameters, "name") == ArchiveMcpTopicTool.Name)
+                if (topicId is { } tracked)
                     (value, admitTopic) = ArchiveMcpTopicTool.Read(topics ?? throw new KeyNotFoundException(), reader,
-                        connection, principal, revision, origin, parameters, cancellation);
+                        connection, principal, revision, origin, tracked, parameters, cancellation);
                 else
                     value = ArchiveMcpTools.Read(reader, connection, principal, revision, origin, parameters, cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 return ToolResult(id, version, new { connection = connection.Name, evidence = value }, false);
-            }, () => admitTopic?.Invoke());
+            }, () => admitTopic?.Invoke(), topicId);
             return delivery.Content;
         }
         catch (Exception error) when (error is ArchiveConnectionUnavailableException or KeyNotFoundException or ArgumentException or

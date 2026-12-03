@@ -5,7 +5,8 @@ namespace TeleVault.Application;
 
 internal enum ArchiveErasureResult { Complete, CleanupPending }
 
-internal sealed class ArchiveErasure(IArchiveMetadata archive, IBinaryStore media, PreparedChatExports exports)
+internal sealed class ArchiveErasure(IArchiveMetadata archive, IBinaryStore media, PreparedChatExports exports,
+    ArchiveConnections? connections = null)
 {
     private const int FileBatchSize = 256;
 
@@ -18,7 +19,11 @@ internal sealed class ArchiveErasure(IArchiveMetadata archive, IBinaryStore medi
             cancellation.ThrowIfCancellationRequested();
             AccessAdmission.InAccount(principal, scope, () =>
             {
-                archive.BeginArchiveErasure(scope, principal.ApplicationUser, revision, confirmation);
+                void Erase() => archive.BeginArchiveErasure(scope, principal.ApplicationUser, revision, confirmation);
+                if (connections is null)
+                    Erase();
+                else
+                    connections.RevokeAccountAfter(scope, Erase);
                 return true;
             }, WorkspaceRole.Owner);
             exports.DiscardForErasedArchive(scope);

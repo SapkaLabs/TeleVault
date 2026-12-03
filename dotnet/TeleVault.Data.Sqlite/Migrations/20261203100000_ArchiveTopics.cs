@@ -14,6 +14,7 @@ public sealed partial class ArchiveTopics : Migration
             Name = table.Column<string>("TEXT", nullable: false),
             Connections = table.Column<string>("TEXT", nullable: false),
             Delivered = table.Column<string>("TEXT", nullable: false),
+            Confirmations = table.Column<string>("TEXT", nullable: false),
         }, constraints: table =>
         {
             table.PrimaryKey("PK_ArchiveTopic", row => new { row.WorkspaceId, row.OwnerId, row.Id });

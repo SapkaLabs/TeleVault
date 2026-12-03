@@ -20,22 +20,34 @@ public sealed partial class ApplicationIsolationTests
         long account = fixture.First.Scope.AccountId;
         long chat = fixture.FirstChat;
         var named = connections.Create(owner, "Projects", [new(account, chat)]);
-        var topics = new ArchiveTopics(fixture.Metadata);
+        var topics = new ArchiveTopics(fixture.Metadata, connections);
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin, topics);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        fixture.CommitFixtures([
+            new MessageObservation(peer, (int)Message, new(0, 3), [2], new PresentMessage("The workshop is at North Hall.", [], SentAt: 10)),
+            new MessageObservation(peer, 18, new(0, 4), [3], new PresentMessage("Bring a rake for the garden.", [], SentAt: 12)),
+        ]);
 
         var history = await CallArchiveMcpAsync(server, named.Credential, "archive_history", new { account, chat });
-        long observation = long.Parse(history.GetProperty("evidence").GetProperty("messages")[0].GetProperty("observation").GetString()!);
+        var messages = history.GetProperty("evidence").GetProperty("messages");
+        long observation = long.Parse(messages[0].GetProperty("observation").GetString()!);
+        long gardenObservation = long.Parse(messages[1].GetProperty("observation").GetString()!);
         Assert.IsEmpty(topics.List(owner));
         var topic = topics.Create(owner, "Workshop", [named.Connection.Id]);
         var otherTopic = topics.Create(owner, "Garden", [named.Connection.Id]);
         var initial = await Resume(server, named, topic.Id);
+        Assert.HasCount(3, initial.GetProperty("observations").EnumerateArray().ToArray());
         var initialDelivery = new TopicDeliveryInput(Checkpoint(initial),
             [new("The workshop is at North Hall.", [new(account, chat, Message, observation)])]);
-        topics.RecordDelivered(owner, topic.Id, Guid.NewGuid(), [initialDelivery]);
+        var initialReceipt = Guid.NewGuid();
+        topics.RecordDelivered(owner, topic.Id, initialReceipt, [initialDelivery]);
+        var garden = await Resume(server, named, otherTopic.Id);
+        topics.RecordDelivered(owner, otherTopic.Id, Guid.NewGuid(), [
+            new(Checkpoint(garden), [new("Bring a rake for the garden.", [new(account, chat, 18, gardenObservation)])]),
+        ]);
 
-        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
-        fixture.CommitFixtures([new MessageObservation(peer, (int)Message, new(0, 3), [2],
-            new PresentMessage("Correction: South Hall", [], SentAt: 10, EditedAt: 20))]);
+        fixture.CommitFixtures([new MessageObservation(peer, (int)Message, new(0, 5), [4],
+            new PresentMessage("Correction: South Hall", [], SentAt: 10, EditedAt: 20))], previousReceipt: 2);
         var claim = fixture.Metadata.TryClaimTelegramHistory(fixture.First)!;
         Assert.IsTrue(claim.Backfill);
         var older = new MessageObservation(peer, 16, null, [1], new PresentMessage("Earlier directions", [], SentAt: 5));
@@ -43,8 +55,12 @@ public sealed partial class ApplicationIsolationTests
         fixture.Metadata.MarkTelegramCaptureInterrupted(fixture.First);
 
         var reopened = fixture.ReopenArchive();
-        topics = new ArchiveTopics(reopened);
-        server = new ArchiveMcpSession(new(reopened), new(new(reopened, null!, "1.0.0", fixture.Root), reopened),
+        connections = new ArchiveConnections(reopened);
+        topics = new ArchiveTopics(reopened, connections);
+        topics.RecordDelivered(owner, topic.Id, initialReceipt, [initialDelivery]);
+        Assert.ThrowsExactly<ArchiveTopicConflictException>(() => topics.RecordDelivered(owner, topic.Id, initialReceipt,
+            [initialDelivery with { Claims = [] }]));
+        server = new ArchiveMcpSession(connections, new(new(reopened, null!, "1.0.0", fixture.Root), reopened),
             () => McpFixtureOrigin, topics);
         var compared = await Resume(server, named, topic.Id);
         Assert.AreEqual("The workshop is at North Hall.", compared.GetProperty("priorClaims")[0].GetProperty("text").GetString());
@@ -55,7 +71,8 @@ public sealed partial class ApplicationIsolationTests
         Assert.IsTrue(changes[0].GetProperty("previouslyObserved").GetBoolean());
         Assert.AreEqual("16", changes[1].GetProperty("message").GetString());
         Assert.AreEqual("backfill", changes[1].GetProperty("provenance").GetString());
-        Assert.AreEqual("no_delivered_answer", (await Resume(server, named, otherTopic.Id)).GetProperty("comparison").GetString());
+        var recalledGarden = await Resume(server, named, otherTopic.Id);
+        Assert.AreEqual("Bring a rake for the garden.", recalledGarden.GetProperty("priorClaims")[0].GetProperty("text").GetString());
 
         // Reading and abandoning a prepared answer preserves the previous comparison point.
         var retried = await Resume(server, named, topic.Id);
@@ -71,7 +88,10 @@ public sealed partial class ApplicationIsolationTests
         Assert.HasCount(0, updated.GetProperty("observations").EnumerateArray().ToArray());
         Assert.AreEqual("The workshop moved to South Hall.", updated.GetProperty("priorClaims")[0].GetProperty("text").GetString());
 
+        using var inFlight = connections.ReadForDelivery(named.Credential, (_, _, _) => "Prepared topic evidence", topic: new(topic.Id));
+        inFlight.Admit();
         topics.Forget(owner, topic.Id);
+        Assert.IsTrue(inFlight.Revoked.IsCancellationRequested);
         Assert.AreEqual("target_unavailable", (await CallArchiveMcpAsync(server, named.Credential, "archive_topic_resume", new { topic = topic.Id }))
             .GetProperty("error").GetString());
         Assert.AreEqual(otherTopic.Id, topics.List(owner).Single().Id);
@@ -95,7 +115,7 @@ public sealed partial class ApplicationIsolationTests
             new PresentMessage("Synthetic community notes", []))], selected);
 
         var connections = new ArchiveConnections(archive);
-        var topics = new ArchiveTopics(archive);
+        var topics = new ArchiveTopics(archive, connections);
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, archive), () => McpFixtureOrigin, topics);
         var projects = connections.Create(owner, "Projects", [new(account, chat), new(account, otherChat)]);
         var community = connections.Create(owner, "Community", [new(account, otherChat)]);
@@ -111,8 +131,11 @@ public sealed partial class ApplicationIsolationTests
         Assert.ThrowsExactly<KeyNotFoundException>(() => topics.RecordDelivered(owner, topic.Id, Guid.NewGuid(), [firstAnswer, foreignEvidence]));
         Assert.ThrowsExactly<KeyNotFoundException>(() => topics.RecordDelivered(owner, topic.Id, Guid.NewGuid(), [firstAnswer, wrongRevision]));
         Assert.AreEqual("no_delivered_answer", (await Resume(server, projects, topic.Id)).GetProperty("comparison").GetString());
-        topics.RecordDelivered(owner, topic.Id, Guid.NewGuid(), [firstAnswer,
-            new(Checkpoint(communityRead), [new("Community provided different directions.", [second])])]);
+        var confirmation = Guid.NewGuid();
+        var secondAnswer = new TopicDeliveryInput(Checkpoint(communityRead), [new("Community provided different directions.", [second])]);
+        topics.RecordDelivered(owner, topic.Id, confirmation, [firstAnswer]);
+        Assert.ThrowsExactly<ArchiveTopicConflictException>(() => topics.RecordDelivered(owner, topic.Id, confirmation, [secondAnswer]));
+        topics.RecordDelivered(owner, topic.Id, Guid.NewGuid(), [secondAnswer]);
 
         var projectsResume = await Resume(server, projects, topic.Id);
         var communityResume = await Resume(server, community, topic.Id);
@@ -158,8 +181,8 @@ public sealed partial class ApplicationIsolationTests
     {
         using var fixture = new ArchiveFixture();
         var owner = PrincipalFixture.Local(WorkspaceA);
-        var topics = new ArchiveTopics(fixture.Metadata);
         var connections = new ArchiveConnections(fixture.Metadata);
+        var topics = new ArchiveTopics(fixture.Metadata, connections);
         var source = connections.Create(owner, "Workshop", [new(fixture.First.Scope.AccountId, fixture.FirstChat)]);
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin, topics);
         var topic = topics.Create(owner, "Workshop", [source.Connection.Id]);
@@ -182,6 +205,76 @@ public sealed partial class ApplicationIsolationTests
         var after = await Resume(server, source, topic.Id);
         Assert.HasCount(1, after.GetProperty("observations").EnumerateArray().ToArray());
         Assert.AreEqual("35", after.GetProperty("observations")[0].GetProperty("message").GetString());
+    }
+
+    [TestMethod]
+    public async Task ConfirmedAccountErasureCancelsTopicReadsAndRemovesSavedClaims()
+    {
+        using var fixture = new ArchiveFixture();
+        var archive = fixture.Metadata;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var connections = new ArchiveConnections(archive);
+        var topics = new ArchiveTopics(archive, connections);
+        var scope = fixture.First.Scope;
+        var source = connections.Create(owner, "Projects", [new(scope.AccountId, fixture.FirstChat)]);
+        var topic = topics.Create(owner, "Topic", [source.Connection.Id]);
+        var server = new ArchiveMcpSession(connections, new(fixture.Reader, archive), () => McpFixtureOrigin, topics);
+        var baseline = await Resume(server, source, topic.Id);
+        var observation = long.Parse(baseline.GetProperty("observations")[0].GetProperty("observation").GetString()!);
+        const string claim = "pebble from A";
+        topics.RecordDelivered(owner, topic.Id, Guid.NewGuid(), [
+            new(Checkpoint(baseline), [new(claim, [new(scope.AccountId, fixture.FirstChat, Message, observation)])]),
+        ]);
+        var account = archive.ReadTelegramAccount(scope)!;
+        var disconnected = archive.TrySaveTelegramAuthorization(account, account.Authorization with
+        {
+            Registration = null, Phase = new TelegramAccountPhase.Disconnected(),
+        })!;
+        using var active = connections.ReadForDelivery(source.Credential, (_, _, _) => "Prepared topic evidence", topic: new(topic.Id));
+        active.Admit();
+        using var exports = new PreparedChatExports(fixture.ExportWriter(), fixture.Root);
+        var erasure = new ArchiveErasure(archive, null!, exports, connections);
+        Assert.AreEqual(ArchiveErasureResult.Complete,
+            erasure.Delete(owner, scope, disconnected.Authorization.Revision, disconnected.Name, CancellationToken.None));
+        Assert.IsTrue(active.Revoked.IsCancellationRequested);
+
+        var recalled = await Resume(server, source, topic.Id);
+        Assert.IsTrue(recalled.GetProperty("priorEvidenceIncomplete").GetBoolean());
+        Assert.HasCount(0, recalled.GetProperty("priorClaims").EnumerateArray().ToArray());
+        using var database = new SqliteConnection($"Data Source={Path.Combine(fixture.Root, "archive.sqlite3")};Pooling=False");
+        database.Open();
+        using var read = database.CreateCommand();
+        read.CommandText = "SELECT Delivered FROM ArchiveTopic";
+        Assert.DoesNotContain(claim, (string)read.ExecuteScalar()!);
+    }
+
+    [TestMethod]
+    public async Task TopicRecallRequiresTheExactStillGrantedAttachmentRevision()
+    {
+        using var fixture = new ArchiveFixture();
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var sample = fixture.CaptureOfflineExportFixture();
+        var scope = fixture.First.Scope;
+        var anchor = new ReaderAnchor(fixture.FirstChat, 19);
+        var observation = fixture.Reader.History(owner, scope, anchor, null).Revisions.Single(row =>
+            row.Media.Any(media => media.Id == sample.Recording.Value)).Id;
+        var connections = new ArchiveConnections(fixture.Metadata);
+        var topics = new ArchiveTopics(fixture.Metadata, connections);
+        var grant = connections.Create(owner, "Projects", [new(scope.AccountId, anchor.Chat)]);
+        var topic = topics.Create(owner, "Recording", [grant.Connection.Id]);
+        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin, topics);
+        var baseline = await Resume(server, grant, topic.Id);
+        topics.RecordDelivered(owner, topic.Id, Guid.NewGuid(), [new(Checkpoint(baseline),
+            [new("The synthetic recording is available.", [new(scope.AccountId, anchor.Chat, anchor.Message, observation, sample.Recording.Value)])])]);
+        var recalled = await Resume(server, grant, topic.Id);
+        Assert.AreEqual(sample.Recording.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            recalled.GetProperty("priorClaims")[0].GetProperty("evidence")[0].GetProperty("mediaRevision").GetString());
+
+        connections.Update(owner, grant.Connection.Id, 0, grant.Connection.Name, true, []);
+        var hidden = await Resume(server, grant, topic.Id);
+        Assert.IsTrue(hidden.GetProperty("priorEvidenceIncomplete").GetBoolean());
+        Assert.HasCount(0, hidden.GetProperty("priorClaims").EnumerateArray().ToArray());
+        Assert.DoesNotContain("\"mediaRevision\"", hidden.GetRawText());
     }
 
     private static TeleVault.Contracts.Principal AddTopicTestOwner(ArchiveFixture fixture)

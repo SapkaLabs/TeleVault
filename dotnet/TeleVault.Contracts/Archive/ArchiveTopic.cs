@@ -20,11 +20,13 @@ internal sealed record TopicClaim(string Text, TopicEvidenceReference[] Evidence
 /// <summary>The completed read checkpoint and the claims delivered for its named connection.</summary>
 internal sealed record TopicDeliveryInput(string Checkpoint, TopicClaim[] Claims);
 
-// A continuation has an observation to resume after. Only a completed scan can be confirmed.
-internal sealed record TopicCheckpoint(Guid Topic, Guid Connection, Guid? PreviousDelivery, long GrantRevision,
-    string ScopeDigest, long Through, long? After);
+internal sealed record TopicPosition(Guid Topic, Guid Connection, Guid? PreviousDelivery, long GrantRevision,
+    string ScopeDigest, long Through);
 
-internal sealed record TopicDelivery(TopicCheckpoint Checkpoint, TopicClaim[] Claims);
+// After is present only on the encrypted continuation sent between scan pages.
+internal sealed record TopicCheckpoint(TopicPosition Position, long? After);
+
+internal sealed record TopicDelivery(TopicPosition Checkpoint, TopicClaim[] Claims);
 internal sealed record TopicObservation(long Account, long Chat, long Message, long Observation, string? Text, bool Deleted,
     bool PreviouslyObserved, ReaderProvenance Provenance, ReaderResolution Resolution, long? SentAt, long? EditedAt, long ObservedAt);
 internal sealed record TopicResumeSnapshot(Guid? PreviousDelivery, DateTimeOffset? ConfirmedAt, IReadOnlyList<TopicClaim> PriorClaims,

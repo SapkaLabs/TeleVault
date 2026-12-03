@@ -15,14 +15,15 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ArchiveConnection UpdateArchiveConnection(long workspace, long owner, Guid id, long revision, string name, bool active,
         IReadOnlyList<GrantedChat> chats);
     ArchiveConnectionIdentity? ReadArchiveConnectionIdentity(string digest);
-    IReadOnlyList<ArchiveTopicSummary> ReadArchiveTopics(long workspace, long owner);
-    ArchiveTopicSummary CreateArchiveTopic(long workspace, long owner, ArchiveTopicId id, string name, Guid[] connections);
-    void ForgetArchiveTopic(long workspace, long owner, ArchiveTopicId id);
-    void RecordDeliveredTopicAnswer(long workspace, long owner, ArchiveTopicId id, Guid confirmation,
+    IReadOnlyList<ArchiveTopicSummary> ReadArchiveTopics(Principal owner);
+    ArchiveTopicSummary CreateArchiveTopic(Principal owner, ArchiveTopicId id, string name, Guid[] connections);
+    void ForgetArchiveTopic(Principal owner, ArchiveTopicId id);
+    bool HasArchiveTopicConfirmation(Principal owner, ArchiveTopicId id, Guid confirmation, string requestDigest);
+    void RecordDeliveredTopicAnswer(Principal owner, ArchiveTopicId id, Guid confirmation, string requestDigest,
         TopicDelivery[] sources, CancellationToken cancellation);
-    TopicResumeSnapshot ReadArchiveTopic(ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
+    TopicResumeSnapshot ReadArchiveTopic(Principal principal, ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
         TopicCheckpoint? continuation, CancellationToken cancellation);
-    void AdmitArchiveTopicRead(ArchiveConnectionIdentity connection, ArchiveTopicId id, Guid? delivered);
+    void AdmitArchiveTopicRead(Principal principal, ArchiveConnectionIdentity connection, ArchiveTopicId id, TopicResumeSnapshot page);
     bool ReadKnownCaptureGap(AccountArchive scope);
     IReadOnlyList<LocalReaderAccount> ReadLocalReaders(long workspace, long? reader = null);
     LocalReaderCredentials? ReadLocalReaderCredentials(long workspace, string name);

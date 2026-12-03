@@ -10,13 +10,16 @@ internal static class ArchiveMcpTopicTool
 {
     internal const string Name = "archive_topic_resume";
 
+    internal static ArchiveTopicId ParseTopic(JsonElement parameters) =>
+        Guid.TryParseExact(GetString(Get(parameters, "arguments"), "topic"), "D", out var id) && id != Guid.Empty
+            ? new(id) : throw new ArgumentException("Provide the tracked topic ID from the Viewer.");
+
     internal static (object Evidence, Action Admit) Read(ArchiveTopics topics, AssistantArchiveReader reader,
-        ArchiveConnectionIdentity connection, Principal principal, long revision, Uri origin, JsonElement parameters,
+        ArchiveConnectionIdentity connection, Principal principal, long revision, Uri origin, ArchiveTopicId topic, JsonElement parameters,
         CancellationToken cancellation)
     {
         var args = Get(parameters, "arguments");
-        if (!Guid.TryParse(GetString(args, "topic"), out var id) || id == Guid.Empty ||
-            args.EnumerateObject().Any(field => field.Name is not ("topic" or "cursor")))
+        if (args.EnumerateObject().Any(field => field.Name is not ("topic" or "cursor")))
             throw new ArgumentException("Provide the tracked topic ID from the Viewer.");
         var cursor = Get(args, "cursor") switch
         {
@@ -24,7 +27,7 @@ internal static class ArchiveMcpTopicTool
             { ValueKind: JsonValueKind.String } value => value.GetString(),
             _ => throw new ArgumentException("Invalid topic cursor."),
         };
-        var (page, position) = topics.Resume(connection, revision, id, cursor, cancellation);
+        var (page, position) = topics.Resume(principal, connection, revision, topic.Value, cursor, cancellation);
         var links = new Dictionary<(long Account, long Chat, long Message), string>();
         string Citation(long account, long chat, long message)
         {
@@ -64,6 +67,6 @@ internal static class ArchiveMcpTopicTool
             Observations = changes,
             Next = page.NextAfter.HasValue ? position : null,
             Checkpoint = page.NextAfter.HasValue ? null : position,
-        }, () => topics.AdmitResume(connection, id, page.PreviousDelivery));
+        }, () => topics.AdmitResume(principal, connection, topic.Value, page));
     }
 }

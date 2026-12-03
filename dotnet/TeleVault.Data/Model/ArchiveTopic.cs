@@ -8,4 +8,5 @@ internal sealed class ArchiveTopic : IWorkspaceRow
     public string Name { get; init; } = "";
     public string Connections { get; init; } = "";
     public string Delivered { get; set; } = "[]";
+    public string Confirmations { get; set; } = "[]";
 }

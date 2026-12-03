@@ -5,7 +5,7 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Application;
 
-internal sealed class ArchiveTopics(IArchiveMetadata archive)
+internal sealed class ArchiveTopics(IArchiveMetadata archive, ArchiveConnections connections)
 {
     private const int MaximumSources = 8;
     private const int MaximumClaims = 6;
@@ -15,7 +15,7 @@ internal sealed class ArchiveTopics(IArchiveMetadata archive)
     private readonly byte[] _checkpointKey = RandomNumberGenerator.GetBytes(32);
 
     internal IReadOnlyList<ArchiveTopicSummary> List(Principal owner) =>
-        AccessAdmission.InWorkspace(owner, owner.Workspace, () => archive.ReadArchiveTopics(owner.Workspace, owner.ApplicationUser),
+        AccessAdmission.InWorkspace(owner, owner.Workspace, () => archive.ReadArchiveTopics(owner),
             WorkspaceRole.Owner);
 
     internal ArchiveTopicSummary Create(Principal owner, string name, Guid[] connections) =>
@@ -25,13 +25,13 @@ internal sealed class ArchiveTopics(IArchiveMetadata archive)
             if (name.Length is < 1 or > 100 || name.Any(char.IsControl) || connections.Length is < 1 or > MaximumSources ||
                 connections.Contains(Guid.Empty) || connections.Distinct().Count() != connections.Length)
                 throw new ArgumentException("Choose a topic name and up to eight distinct named connections.");
-            return archive.CreateArchiveTopic(owner.Workspace, owner.ApplicationUser, new(Guid.NewGuid()), name, connections);
+            return archive.CreateArchiveTopic(owner, new(Guid.NewGuid()), name, connections);
         }, WorkspaceRole.Owner);
 
     internal void Forget(Principal owner, Guid topic) =>
         AccessAdmission.InWorkspace(owner, owner.Workspace, () =>
         {
-            archive.ForgetArchiveTopic(owner.Workspace, owner.ApplicationUser, new(topic));
+            connections.RevokeTopicAfter(owner, new(topic), () => archive.ForgetArchiveTopic(owner, new(topic)));
             return true;
         }, WorkspaceRole.Owner);
 
@@ -40,34 +40,42 @@ internal sealed class ArchiveTopics(IArchiveMetadata archive)
     {
         if (confirmation == Guid.Empty || sources.Length is < 1 or > MaximumSources)
             throw new ArgumentException("Provide an explicit confirmation and at least one completed source.");
+        if (sources.Any(source => source is null || source.Claims.Length > MaximumClaims || source.Claims.Any(InvalidClaim) ||
+            source.Checkpoint.Length is < 1 or > 768))
+            throw new ArgumentException("Provide short claims with their exact archive evidence.");
+        string requestDigest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(sources)));
+        if (archive.HasArchiveTopicConfirmation(owner, new(topic), confirmation, requestDigest))
+            return true;
         var delivered = sources.Select(source =>
         {
-            if (source is null || source.Claims.Length > MaximumClaims || source.Claims.Any(InvalidClaim))
-                throw new ArgumentException("Provide short claims with their exact archive evidence.");
             var checkpoint = Unprotect(source.Checkpoint);
-            if (checkpoint.Topic != topic || checkpoint.After is not null)
+            if (checkpoint.Position.Topic != topic || checkpoint.After is not null)
                 throw new ArgumentException("Use a completed checkpoint for this topic.");
-            return new TopicDelivery(checkpoint, source.Claims);
+            return new TopicDelivery(checkpoint.Position, source.Claims);
         }).ToArray();
         if (delivered.Select(source => source.Checkpoint.Connection).Distinct().Count() != delivered.Length)
             throw new ArgumentException("Confirm each connection once.");
-        archive.RecordDeliveredTopicAnswer(owner.Workspace, owner.ApplicationUser, new(topic), confirmation, delivered, cancellation);
+        archive.RecordDeliveredTopicAnswer(owner, new(topic), confirmation, requestDigest, delivered, cancellation);
         return true;
     }, WorkspaceRole.Owner);
 
-    internal (TopicResumeSnapshot Page, string Position) Resume(ArchiveConnectionIdentity connection, long revision, Guid topic,
+    internal (TopicResumeSnapshot Page, string Position) Resume(Principal principal, ArchiveConnectionIdentity connection, long revision, Guid topic,
         string? cursor, CancellationToken cancellation)
     {
         var continuation = cursor is null ? null : Unprotect(cursor);
-        if (continuation is not null && (continuation.Topic != topic || continuation.Connection != connection.Id ||
+        if (continuation is not null && (continuation.Position.Topic != topic || continuation.Position.Connection != connection.Id ||
             continuation.After is null))
             throw new ArgumentException("Use a continuation for this topic and connection.");
-        var page = archive.ReadArchiveTopic(connection, revision, new(topic), continuation, cancellation);
-        return (page, Protect(new(topic, connection.Id, page.PreviousDelivery, revision, page.ScopeDigest, page.Through, page.NextAfter)));
+        var page = AccessAdmission.InWorkspace(principal, principal.Workspace, () =>
+            archive.ReadArchiveTopic(principal, connection, revision, new(topic), continuation, cancellation));
+        return (page, Protect(new(new(topic, connection.Id, page.PreviousDelivery, revision, page.ScopeDigest, page.Through), page.NextAfter)));
     }
 
-    internal void AdmitResume(ArchiveConnectionIdentity connection, Guid topic, Guid? delivered) =>
-        archive.AdmitArchiveTopicRead(connection, new(topic), delivered);
+    internal void AdmitResume(Principal principal, ArchiveConnectionIdentity connection, Guid topic, TopicResumeSnapshot page)
+    {
+        try { archive.AdmitArchiveTopicRead(principal, connection, new(topic), page); }
+        catch (KeyNotFoundException) { throw new ArchiveConnectionUnavailableException(); }
+    }
 
     private static bool InvalidClaim(TopicClaim claim) =>
         claim is null || string.IsNullOrWhiteSpace(claim.Text) || claim.Text.Length > 320 || claim.Text.Any(char.IsControl) ||

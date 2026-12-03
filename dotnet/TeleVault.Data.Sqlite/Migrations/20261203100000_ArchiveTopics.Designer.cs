@@ -248,6 +248,10 @@ partial class ArchiveTopics
                 b.Property<Guid>("Id")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("Confirmations")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Connections")
                     .IsRequired()
                     .HasColumnType("TEXT");

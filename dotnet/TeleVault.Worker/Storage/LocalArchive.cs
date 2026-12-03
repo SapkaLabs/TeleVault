@@ -99,7 +99,8 @@ public sealed class LocalArchive
         services.AddHostedService(provider => new BrowserReplayMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
         services.AddHostedService(provider => new ArchiveRetentionMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
         services.AddSingleton(provider => new ArchiveConnections(provider.GetRequiredService<MountedArchive>().Metadata));
-        services.AddSingleton(provider => new ArchiveTopics(provider.GetRequiredService<MountedArchive>().Metadata));
+        services.AddSingleton(provider => new ArchiveTopics(provider.GetRequiredService<MountedArchive>().Metadata,
+            provider.GetRequiredService<ArchiveConnections>()));
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();
@@ -128,7 +129,7 @@ public sealed class LocalArchive
                 app.MapArchiveConnections(access, provider.GetRequiredService<ArchiveConnections>(), archive.Metadata.Identity.Value);
                 app.MapArchiveTopics(access, provider.GetRequiredService<ArchiveTopics>());
                 app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata),
-                    new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports));
+                    new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports, provider.GetRequiredService<ArchiveConnections>()));
                 app.MapArchiveWork(access, work);
                 app.MapOriginalConsolidation(access, consolidation);
                 app.MapArchiveReader(access, reader, localFiles, repair, recovery);
