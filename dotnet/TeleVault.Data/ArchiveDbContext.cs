@@ -97,6 +97,13 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             b.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.UserId);
             b.HasData(new WorkspaceMembership { WorkspaceId = LocalWorkspace, UserId = LocalUser, Active = true, Role = WorkspaceRole.Owner });
         });
+        WorkspaceRow<ArchiveClientGrant>(model).HasKey(row => row.Id);
+        model.Entity<ArchiveClientGrant>().HasIndex(row => row.CredentialDigest).IsUnique();
+        model.Entity<ArchiveClientGrant>().HasIndex(row => new { row.WorkspaceId, row.NormalizedName }).IsUnique();
+        model.Entity<ArchiveClientGrant>().HasOne<WorkspaceMembership>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, UserId = row.ReaderId });
+        model.Entity<ArchiveClientGrant>().HasOne<WorkspaceMembership>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, UserId = row.OwnerId });
         model.Entity<TelegramAccount>(b =>
         {
             b.HasKey(row => new { row.WorkspaceId, row.AccountId });

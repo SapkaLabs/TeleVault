@@ -21,6 +21,8 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
     internal Uri? MintLaunch() => Volatile.Read(ref _running) is { } active
         ? new Uri(active.Loopback.Origin + active.Administrator.LaunchPath) : null;
 
+    internal Uri? ViewerOrigin => Volatile.Read(ref _running) is { } active ? new Uri(active.Loopback.Origin) : null;
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var stable = openStableOrigin();

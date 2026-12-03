@@ -10,6 +10,12 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     AdministratorCredentials? ReadAdministrator();
     bool TrySetAdministrator(AdministratorCredentials? expected, AdministratorCredentials updated);
     WorkspaceAccess? ReadWorkspaceAccess(long workspace, long applicationUser);
+    IReadOnlyList<ArchiveConnection> ReadArchiveConnections(long workspace, long owner);
+    ArchiveConnection CreateArchiveConnection(long workspace, long owner, Guid id, string name, string digest, IReadOnlyList<GrantedChat> chats);
+    ArchiveConnection UpdateArchiveConnection(long workspace, long owner, Guid id, long revision, string name, bool active,
+        IReadOnlyList<GrantedChat> chats);
+    ArchiveConnectionIdentity? ReadArchiveConnectionIdentity(string digest);
+    bool ReadKnownCaptureGap(AccountArchive scope);
     IReadOnlyList<LocalReaderAccount> ReadLocalReaders(long workspace, long? reader = null);
     LocalReaderCredentials? ReadLocalReaderCredentials(long workspace, string name);
     LocalReaderAccount CreateLocalReader(long workspace, long owner, string name, string passwordHash, IReadOnlyList<LocalReaderGrant> grants);

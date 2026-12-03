@@ -9,7 +9,7 @@ export type ChatFolder = "archived" | number | null;
 
 export type ReaderRoute =
   | { kind: "dashboard"; selected: Account | null }
-  | { kind: "configuration"; section: AccountConfiguration | "storage" | "local-readers"; account?: Account }
+  | { kind: "configuration"; section: AccountConfiguration | "storage" | "local-readers" | "archive-connections"; account?: Account }
   | { kind: "profile" }
   | { kind: "message-link"; handle: MessageLinkHandle }
   | { kind: "viewer"; account: Account; chat: Chat | null; target: Target | null; search: "account" | "chat" | TagSearch | null;
@@ -36,7 +36,8 @@ export function readRoute(path: string, query = ""): ReaderRoute {
     return handle.success ? { kind: "message-link", handle: handle.data } : { kind: "missing" };
   }
   if (first === "configuration" && third === undefined) {
-    if (second === "storage" || second === "local-readers") return { kind: "configuration", section: second };
+    if (second === "storage" || second === "local-readers" || second === "archive-connections")
+      return { kind: "configuration", section: second };
     if (second === "telegram-accounts" || second === "capture-policy") {
       const requested = params.get("account");
       if (requested === null) return { kind: "configuration", section: second };

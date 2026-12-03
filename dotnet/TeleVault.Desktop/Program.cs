@@ -5,6 +5,7 @@ using System.Runtime.Versioning;
 using Avalonia.Threading;
 using TeleVault.Diagnostics;
 using TeleVault.Worker;
+using TeleVault.Worker.Assistant;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Desktop;
@@ -19,6 +20,8 @@ internal static class Program
     {
         if (!OperatingSystem.IsWindows())
             return 1;
+        if (args is ["--archive-mcp"])
+            return ArchiveMcpTransport.RunStdioAsync(Console.OpenStandardInput(), Console.OpenStandardOutput()).GetAwaiter().GetResult();
         try
         {
             return Run(args);

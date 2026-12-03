@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261130120000_StartupOriginalConsolidation";
+    public override string LastMigrationId => "20261203090000_ArchiveClientGrants";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -90,6 +90,48 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     {
                         Id = 1L
                     });
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchiveClientGrant", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CredentialDigest")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("NormalizedName")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("OwnerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("ReaderId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CredentialDigest")
+                    .IsUnique();
+
+                b.HasIndex("WorkspaceId", "NormalizedName")
+                    .IsUnique();
+
+                b.HasIndex("WorkspaceId", "OwnerId");
+
+                b.HasIndex("WorkspaceId", "ReaderId");
+
+                b.ToTable("ArchiveClientGrant");
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchiveErasureFile", b =>
@@ -2024,6 +2066,21 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .WithOne("Control")
                     .HasForeignKey("TeleVault.Data.AccountControl", "WorkspaceId", "AccountId")
                     .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchiveClientGrant", b =>
+            {
+                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OwnerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "ReaderId")
+                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 

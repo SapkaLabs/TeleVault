@@ -1,0 +1,124 @@
+using System.IO.Pipes;
+using System.Text;
+using Microsoft.Extensions.Hosting;
+
+namespace TeleVault.Worker.Assistant;
+
+internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSession> session) : BackgroundService
+{
+    private const string PipePrefix = "TeleVault.ArchiveMcp.";
+    private const int Slots = 8;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private const PipeOptions Options = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(Enumerable.Range(0, Slots).Select(_ => ListenAsync(stoppingToken)));
+
+    private async Task ListenAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            using var pipe = new NamedPipeServerStream(PipePrefix + archiveId, PipeDirection.InOut, Slots, PipeTransmissionMode.Byte, Options);
+            try
+            {
+                await pipe.WaitForConnectionAsync(stoppingToken).ConfigureAwait(false);
+                using var input = new StreamReader(pipe, Utf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+                using var output = new StreamWriter(pipe, Utf8, leaveOpen: true) { NewLine = "\n" };
+                using var setup = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                setup.CancelAfter(TimeSpan.FromSeconds(5));
+                var lines = new ArchiveMcpLines(input);
+                if (await lines.ReadAsync(setup.Token).ConfigureAwait(false) is { Length: 64 } credential)
+                    await session().ServeAsync(lines, output, credential, stoppingToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is IOException or DecoderFallbackException or OperationCanceledException)
+            {
+                // Clients can close at any point. Never send their request data to diagnostics.
+            }
+        }
+    }
+
+    internal static async Task<int> RunStdioAsync(Stream standardInput, Stream standardOutput)
+    {
+        string? archive = Environment.GetEnvironmentVariable("TELEVAULT_ARCHIVE_ID");
+        string? credential = Environment.GetEnvironmentVariable("TELEVAULT_MCP_CREDENTIAL");
+        if (!IsHex(archive, 32) || !IsHex(credential, 64))
+            return 2;
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", PipePrefix + archive, PipeDirection.InOut, Options);
+            await pipe.ConnectAsync(3_000).ConfigureAwait(false);
+            using var input = new StreamReader(standardInput, Utf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            using var output = new StreamWriter(pipe, Utf8, leaveOpen: true) { NewLine = "\n", AutoFlush = true };
+            await output.WriteLineAsync(credential).ConfigureAwait(false);
+
+            using var closed = new CancellationTokenSource();
+            var requests = CopyRequestsAsync(new ArchiveMcpLines(input), output, closed.Token);
+            var responses = CopyResponsesAsync(pipe, standardOutput, closed.Token);
+            var first = await Task.WhenAny(requests, responses).ConfigureAwait(false);
+            await first.ConfigureAwait(false);
+            if (first == requests)
+                await responses.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            else
+                closed.Cancel();
+            return 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or TimeoutException or DecoderFallbackException)
+        {
+            return 1;
+        }
+    }
+
+    private static async Task CopyRequestsAsync(ArchiveMcpLines input, StreamWriter pipe, CancellationToken cancellation)
+    {
+        while (await input.ReadAsync(cancellation).ConfigureAwait(false) is { } request)
+        {
+            if (request.Length > 0)
+                await pipe.WriteLineAsync(request.AsMemory(), cancellation).ConfigureAwait(false);
+        }
+        await pipe.WriteLineAsync(ReadOnlyMemory<char>.Empty, cancellation).ConfigureAwait(false);
+    }
+
+    private static async Task CopyResponsesAsync(Stream pipe, Stream output, CancellationToken cancellation)
+    {
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = await pipe.ReadAsync(buffer.AsMemory(), cancellation).ConfigureAwait(false)) != 0)
+        {
+            await output.WriteAsync(buffer.AsMemory(0, count), cancellation).ConfigureAwait(false);
+            await output.FlushAsync(cancellation).ConfigureAwait(false);
+        }
+    }
+
+    private static bool IsHex(string? value, int length) => value?.Length == length && value.All(char.IsAsciiHexDigitLower);
+}
+
+internal sealed class ArchiveMcpLines(TextReader input)
+{
+    private const int MaximumLineLength = 16 * 1024;
+    private readonly char[] _buffer = new char[4096];
+    private int _position;
+    private int _count;
+
+    internal async ValueTask<string?> ReadAsync(CancellationToken cancellation)
+    {
+        var line = new StringBuilder();
+        while (true)
+        {
+            if (_position == _count)
+            {
+                _position = 0;
+                _count = await input.ReadAsync(_buffer.AsMemory(), cancellation).ConfigureAwait(false);
+                if (_count == 0)
+                    return line.Length == 0 ? null : throw new IOException("An MCP message was missing its newline.");
+            }
+            int newline = Array.IndexOf(_buffer, '\n', _position, _count - _position);
+            int end = newline < 0 ? _count : newline;
+            if (line.Length + end - _position > MaximumLineLength)
+                throw new IOException("The MCP message exceeded the input limit.");
+            line.Append(_buffer, _position, end - _position);
+            _position = newline < 0 ? _count : newline + 1;
+            if (newline >= 0)
+                return line.ToString().TrimEnd('\r');
+        }
+    }
+}

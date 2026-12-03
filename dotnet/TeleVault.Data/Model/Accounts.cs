@@ -43,6 +43,17 @@ internal sealed class WorkspaceMembership : IWorkspaceRow
     public long Revision { get; set; }
 }
 
+internal sealed class ArchiveClientGrant : IWorkspaceRow
+{
+    public Guid Id { get; init; }
+    public WorkspaceId WorkspaceId { get; init; }
+    public ApplicationUserId ReaderId { get; init; }
+    public ApplicationUserId OwnerId { get; init; }
+    public string Name { get; set; } = null!;
+    public string NormalizedName { get; set; } = null!;
+    public string CredentialDigest { get; init; } = null!;
+}
+
 internal sealed class TelegramAccountGrant : IAccountRow
 {
     public WorkspaceId WorkspaceId { get; init; }

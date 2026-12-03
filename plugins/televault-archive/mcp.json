@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "televault-archive": {
+      "type": "stdio",
+      "command": "REPLACE_WITH_INSTALLED_TELEVAULT_EXE",
+      "args": ["--archive-mcp"],
+      "env": {
+        "TELEVAULT_ARCHIVE_ID": "REPLACE_WITH_ARCHIVE_ID",
+        "TELEVAULT_MCP_CREDENTIAL": "REPLACE_WITH_CONNECTION_CREDENTIAL"
+      }
+    }
+  }
+}

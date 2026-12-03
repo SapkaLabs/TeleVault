@@ -12,6 +12,7 @@ import { AdministratorProfile } from "./administrator-profile";
 import { ArchiveStorage, ReaderSettingsDialog } from "./reader-settings";
 import { TelegramSettings } from "./telegram-settings";
 import { LocalReaderSettings } from "./local-reader-settings";
+import { ArchiveConnectionSettings } from "./archive-connection-settings";
 import { AccountIdentity, CaptureStatus, Dashboard, SharedArchiveDashboard, Follow, type DashboardReport, type Navigate } from "./dashboard";
 import { changeFeedPath, changedMessagesPath, dashboardPath, messageInTopic, readerNavigation, readRoute, recordingPath,
   sharedMediaPath, tagSearchPath, viewerMessagePath, viewerPath, viewerSearchPath, type ChatFolder } from "./reader-route";
@@ -388,6 +389,7 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
             <Follow to="/configuration/telegram-accounts" navigate={navigate} current={route.section === "telegram-accounts"}>Telegram accounts</Follow>
             <Follow to="/configuration/capture-policy" navigate={navigate} current={route.section === "capture-policy"}>Capture policy</Follow>
             <Follow to="/configuration/local-readers" navigate={navigate} current={route.section === "local-readers"}>Local readers</Follow>
+            <Follow to="/configuration/archive-connections" navigate={navigate} current={route.section === "archive-connections"}>Archive connections</Follow>
             <Follow to="/configuration/storage" navigate={navigate} current={route.section === "storage"}>Storage</Follow>
           </nav>
           <div className="configuration-panel dashboard-panel">
@@ -396,6 +398,7 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
             {route.section === "capture-policy" && <Discovery key={route.account ?? "all"} grant={grant} sequence={sequence}
               lock={lock} initialAccount={route.account ?? null} navigate={navigate} />}
             {route.section === "local-readers" && <LocalReaderSettings grant={grant} lock={lock} />}
+            {route.section === "archive-connections" && <ArchiveConnectionSettings grant={grant} lock={lock} />}
             {route.section === "storage" && <ArchiveStorage grant={grant} sequence={sequence} lock={lock}
               statistics={statisticsPreference}
               onStatisticsPreference={change => setStatisticsPreference(previous => ({ ...previous, ...change }))} />}

@@ -55,7 +55,8 @@ internal static class BrowserAccessEndpoints
                     Microsoft.AspNetCore.Http.BadHttpRequestException badRequest => badRequest.StatusCode,
                     JsonException or ArgumentException => StatusCodes.Status400BadRequest,
                     KeyNotFoundException => StatusCodes.Status404NotFound,
-                    Telegram.TelegramAccountConflictException or Storage.ReaderPreferenceConflictException or Storage.LocalReaderConflictException =>
+                    Telegram.TelegramAccountConflictException or Storage.ReaderPreferenceConflictException or Storage.LocalReaderConflictException
+                        or Storage.ArchiveConnectionConflictException =>
                         StatusCodes.Status409Conflict,
                     TimeoutException => StatusCodes.Status408RequestTimeout,
                     _ => StatusCodes.Status503ServiceUnavailable,
@@ -145,7 +146,7 @@ internal static class BrowserAccessEndpoints
 
         foreach (var path in new[]
         {
-            "/", "/configuration/telegram-accounts", "/configuration/capture-policy", "/configuration/local-readers",
+            "/", "/configuration/telegram-accounts", "/configuration/capture-policy", "/configuration/local-readers", "/configuration/archive-connections",
             "/configuration/storage", "/profile",
             "/message-links/{handle:length(32):guid}",
             "/{account:long:min(1)}", "/{account:long:min(1)}/{chat:long:min(1)}",

@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using TeleVault.Worker.Browser;
+using TeleVault.Worker.Assistant;
 using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Storage;
@@ -97,16 +98,22 @@ public sealed class LocalArchive
     {
         services.AddHostedService(provider => new BrowserReplayMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
         services.AddHostedService(provider => new ArchiveRetentionMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
+        services.AddSingleton(provider => new ArchiveConnections(provider.GetRequiredService<MountedArchive>().Metadata));
+        services.AddSingleton(provider =>
+        {
+            var archive = provider.GetRequiredService<MountedArchive>();
+            string version = typeof(ArchiveWorkerHost).Assembly.GetName().Version!.ToString(3);
+            return new ReaderOperations(archive.Metadata, archive.BinaryStore, version, _data.Root,
+                captureLiveness: provider.GetRequiredService<CaptureLiveness>(),
+                downloadService: provider.GetRequiredService<DownloadService>(),
+                mediaProcessing: provider.GetRequiredService<MediaProcessingService>());
+        });
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();
             var api = new TelegramOperations(archive.Metadata, provider.GetRequiredService<ProtectedTelegramRegistration>(),
                 provider.GetRequiredService<TelegramAccounts>());
-            string version = typeof(ArchiveWorkerHost).Assembly.GetName().Version!.ToString(3);
-            var reader = new ReaderOperations(archive.Metadata, archive.BinaryStore, version, _data.Root,
-                captureLiveness: provider.GetRequiredService<CaptureLiveness>(),
-                downloadService: provider.GetRequiredService<DownloadService>(),
-                mediaProcessing: provider.GetRequiredService<MediaProcessingService>());
+            var reader = provider.GetRequiredService<ReaderOperations>();
             var work = new WorkOperations(archive.Metadata, archive.BinaryStore);
             var originals = new OriginalOperations(archive.Metadata, archive.BinaryStore);
             var localFiles = shell is null ? null : new DesktopOriginals(originals, shell);
@@ -117,6 +124,7 @@ public sealed class LocalArchive
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
                 app.MapLocalReaders(access, new LocalReaders(archive.Metadata, access, TimeProvider.System));
+                app.MapArchiveConnections(access, provider.GetRequiredService<ArchiveConnections>(), archive.Metadata.Identity.Value);
                 app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata),
                     new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports));
                 app.MapArchiveWork(access, work);
@@ -132,6 +140,14 @@ public sealed class LocalArchive
                 () => ViewerOriginFor(archive.Metadata.Identity).Read());
         });
         services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());
+        services.AddHostedService(provider =>
+        {
+            var archive = provider.GetRequiredService<MountedArchive>().Metadata;
+            var connections = provider.GetRequiredService<ArchiveConnections>();
+            var reader = new AssistantArchiveReader(provider.GetRequiredService<ReaderOperations>(), archive);
+            var browser = provider.GetRequiredService<BrowserWorker>();
+            return new ArchiveMcpTransport(archive.Identity.Value, () => new ArchiveMcpSession(connections, reader, () => browser.ViewerOrigin));
+        });
     }
 
     internal void EnableViewerInstallation(Action<X509Certificate2> trust)

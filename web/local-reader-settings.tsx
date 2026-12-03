@@ -171,7 +171,7 @@ function ReaderEditor({ grant, accounts, reader, saved, close, refresh, lock }: 
   </form>;
 }
 
-function ChatPicker({ grant, account, selected, toggle, lock }: {
+export function ChatPicker({ grant, account, selected, toggle, lock }: {
   grant: BrowserGrant; account: Account; selected: Chat[]; toggle: (chat: Chat) => void; lock: () => void;
 }) {
   const [archived, setArchived] = useState(false);
