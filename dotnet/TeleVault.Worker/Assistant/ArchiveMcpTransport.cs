@@ -92,21 +92,23 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
 
     private static async Task CopyResponsesAsync(Stream pipe, Stream output, CancellationToken cancellation)
     {
-        byte[] buffer = new byte[8192];
-        int count;
-        while ((count = await pipe.ReadAsync(buffer.AsMemory(), cancellation).ConfigureAwait(false)) != 0)
+        using var reader = new StreamReader(pipe, Utf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+        using var writer = new StreamWriter(output, Utf8, leaveOpen: true) { NewLine = "\n" };
+        // A revoked or disconnected worker can stop halfway through a pipe write.
+        // Only complete frames cross into the MCP client's stdout.
+        var frames = new ArchiveMcpLines(reader, maximumLineLength: 2 * 1024 * 1024);
+        while (await frames.ReadAsync(cancellation).ConfigureAwait(false) is { } frame)
         {
-            await output.WriteAsync(buffer.AsMemory(0, count), cancellation).ConfigureAwait(false);
-            await output.FlushAsync(cancellation).ConfigureAwait(false);
+            await writer.WriteLineAsync(frame.AsMemory(), cancellation).ConfigureAwait(false);
+            await writer.FlushAsync(cancellation).ConfigureAwait(false);
         }
     }
 
     private static bool IsHex(string? value, int length) => value?.Length == length && value.All(char.IsAsciiHexDigitLower);
 }
 
-internal sealed class ArchiveMcpLines(TextReader input)
+internal sealed class ArchiveMcpLines(TextReader input, int maximumLineLength = 16 * 1024)
 {
-    private const int MaximumLineLength = 16 * 1024;
     private readonly char[] _buffer = new char[4096];
     private int _position;
     private int _count;
@@ -125,7 +127,7 @@ internal sealed class ArchiveMcpLines(TextReader input)
             }
             int newline = Array.IndexOf(_buffer, '\n', _position, _count - _position);
             int end = newline < 0 ? _count : newline;
-            if (line.Length + end - _position > MaximumLineLength)
+            if (line.Length + end - _position > maximumLineLength)
                 throw new IOException("The MCP message exceeded the input limit.");
             line.Append(_buffer, _position, end - _position);
             _position = newline < 0 ? _count : newline + 1;

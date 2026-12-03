@@ -52,6 +52,10 @@ public sealed partial class ApplicationIsolationTests
         var next = search.GetProperty("evidence").GetProperty("next").GetString();
         Assert.IsNotNull(next);
         var older = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat, query, cursor = next });
+        Assert.IsFalse(search.GetRawText().Contains("pebble from Excluded", StringComparison.Ordinal));
+        Assert.IsFalse(older.GetRawText().Contains("pebble from Excluded", StringComparison.Ordinal));
+        var excludedSearch = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat = excludedChat, query });
+        Assert.AreEqual("target_unavailable", excludedSearch.GetProperty("error").GetString());
         var hit = older.GetProperty("evidence").GetProperty("messages").EnumerateArray().Single(row =>
             row.GetProperty("message").GetString() == "17");
         StringAssert.Contains(hit.GetProperty("text").GetString(), "pebble from A");

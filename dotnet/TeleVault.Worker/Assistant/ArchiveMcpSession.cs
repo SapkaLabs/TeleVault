@@ -47,15 +47,27 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
             using var delivery = prepared;
             if (response is null)
                 continue;
-            using var release = CancellationTokenSource.CreateLinkedTokenSource(cancellation, delivery?.Revoked ?? CancellationToken.None);
+            CancellationToken revoked = CancellationToken.None;
+            if (delivery is not null)
+            {
+                try
+                {
+                    delivery.Admit();
+                    revoked = delivery.Revoked;
+                }
+                catch (Exception error) when (error is ArchiveConnectionUnavailableException or OperationCanceledException)
+                {
+                    response = delivery.Content.Unavailable;
+                }
+            }
+            using var release = CancellationTokenSource.CreateLinkedTokenSource(cancellation, revoked);
             release.CancelAfter(TimeSpan.FromSeconds(10));
-            delivery?.Admit();
             await output.WriteLineAsync(response.AsMemory(), release.Token).ConfigureAwait(false);
             await output.FlushAsync(release.Token).ConfigureAwait(false);
         }
     }
 
-    private string? Handle(string line, string credential, CancellationToken cancellation, out ArchiveReadDelivery<string>? delivery)
+    private string? Handle(string line, string credential, CancellationToken cancellation, out ArchiveReadDelivery<McpToolDelivery>? delivery)
     {
         delivery = null;
         JsonElement? id = null;
@@ -115,7 +127,7 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
     }
 
     private string Call(JsonElement? id, JsonElement parameters, string credential, string version, CancellationToken cancellation,
-        out ArchiveReadDelivery<string>? delivery)
+        out ArchiveReadDelivery<McpToolDelivery>? delivery)
     {
         delivery = null;
         if (!ArchiveMcpTools.Contains(GetString(parameters, "name")) ||
@@ -130,9 +142,10 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
                 var origin = viewer() ?? throw new ArchiveConnectionUnavailableException();
                 var value = ArchiveMcpTools.Read(reader, connection, principal, revision, origin, parameters, cancellation);
                 cancellation.ThrowIfCancellationRequested();
-                return ToolResult(id, version, new { connection = connection.Name, evidence = value }, false);
+                return new McpToolDelivery(ToolResult(id, version, new { connection = connection.Name, evidence = value }, false),
+                    ToolResult(id, version, new { error = "connection_unavailable" }, true));
             });
-            return delivery.Content;
+            return delivery.Content.Response;
         }
         catch (Exception error) when (error is ArchiveConnectionUnavailableException or KeyNotFoundException or ArgumentException or
                                       ArchiveQueryBusyException or OperationCanceledException)
@@ -182,6 +195,8 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
     {
         public string Jsonrpc => "2.0";
     }
+
+    private sealed record McpToolDelivery(string Response, string Unavailable);
 
     internal static JsonElement Get(JsonElement source, string property) =>
         source.ValueKind == JsonValueKind.Object && source.TryGetProperty(property, out var value) ? value : default;
