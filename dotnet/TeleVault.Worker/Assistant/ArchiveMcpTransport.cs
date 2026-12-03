@@ -66,9 +66,13 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
 
     private static async Task<string?> ReadCredentialAsync(string path)
     {
-        if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+        if (!Path.IsPathFullyQualified(path))
             return null;
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 128, useAsync: true);
+        string local = Path.GetFullPath(path);
+        if (local.Length < 3 || !char.IsAsciiLetter(local[0]) || local[1] != ':' || local[2] != Path.DirectorySeparatorChar ||
+            new DriveInfo(local[..3]).DriveType == DriveType.Network)
+            return null;
+        using var file = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 128, useAsync: true);
         if (file.Length > 128)
             return null;
         using var reader = new StreamReader(file, Utf8);
