@@ -16,17 +16,21 @@ internal sealed partial class ArchiveOperations
         {
             var key = WorkspaceKey(principal.Workspace);
             var permitted = VisiblePeers(db, key, new(principal.ApplicationUser), db.InWorkspace<Peer>(key));
-            foreach (var chat in targets.Select(target => new GrantedChat(target.Account, target.Anchor.Chat)).Distinct())
-            {
-                cancellation.ThrowIfCancellationRequested();
-                if (!permitted.Any(peer => peer.AccountId == new TelegramAccountId(chat.Account) && peer.Id == new PeerId(chat.Chat)))
-                    throw MissingTarget();
-            }
             var links = new Dictionary<ArchiveMessageReference, Guid>();
-            foreach (var target in targets.Distinct())
+            foreach (var group in targets.Distinct().GroupBy(target => new GrantedChat(target.Account, target.Anchor.Chat)))
             {
                 cancellation.ThrowIfCancellationRequested();
-                links.Add(target, GetOrCreateReaderMessageLink(db, new(principal.Workspace, target.Account), target.Anchor));
+                var chat = group.Key;
+                var peer = new PeerId(chat.Chat);
+                var ids = group.Select(target => new SourceMessageId(target.Anchor.Message)).ToArray();
+                var messages = db.InAccount<Message>(new(principal.Workspace, chat.Account))
+                    .Where(row => row.PeerId == peer && ids.Contains(row.SourceId) && row.Current != null &&
+                        permitted.Any(visible => visible.AccountId == row.AccountId && visible.Id == row.PeerId))
+                    .ToArray();
+                if (messages.Length != ids.Length)
+                    throw MissingTarget();
+                foreach (var message in messages)
+                    links.Add(new(chat.Account, new(chat.Chat, message.SourceId.Value)), message.ReaderLink ??= Guid.NewGuid());
             }
             return links;
         });
