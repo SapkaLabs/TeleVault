@@ -39,13 +39,12 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
 
     internal PrincipalStreamLease OpenConnection(string credential) => connections.OpenClientSession(credential);
 
-    internal async Task ServeAsync(TextReader input, TextWriter output, string credential, CancellationToken cancellation)
-        => await ServeAsync(new ArchiveMcpLines(input), output, credential, cancellation).ConfigureAwait(false);
-
     internal async Task ServeAsync(ArchiveMcpLines lines, TextWriter output, string credential, CancellationToken cancellation)
     {
-        while (await lines.ReadAsync(cancellation).ConfigureAwait(false) is { Length: > 0 } request)
+        var idleLimit = TimeSpan.FromSeconds(10);
+        while (await lines.ReadAsync(cancellation, idleLimit).ConfigureAwait(false) is { Length: > 0 } request)
         {
+            idleLimit = TimeSpan.FromMinutes(15);
             using var readDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             readDeadline.CancelAfter(TimeSpan.FromSeconds(10));
             var response = Handle(request, credential, readDeadline.Token, out var prepared);

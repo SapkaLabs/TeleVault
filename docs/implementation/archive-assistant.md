@@ -10,6 +10,8 @@ Use the Viewer’s installed origin for citations that must survive a worker res
 
 The adapter connects to the owning worker through a current-user named pipe. The worker stores credential digests and checks the current grant again before handing a page to the adapter. Editing a grant invalidates its paging cursors and cancels an active worker response. After bytes enter the adapter's transport, the client may already have received them. Request payloads stay out of diagnostics. Only select chats whose content the owner can share with the selected client and model.
 
+The worker closes a connection that waits more than ten seconds for its first MCP request or remains idle for fifteen minutes after a request. A compatible client can send an MCP ping to keep an active session open or launch the adapter again after it closes.
+
 ## Comparing connections
 
 For a one-time brief, name each connection in the request, for example “Brief me on what changed in Projects and Community.” The [plugin skill](../../plugins/televault-archive/skills/archive-brief/SKILL.md) asks for a name when the request leaves a source ambiguous. A compatible assistant can call archive_brief_evidence on each selected server, passing the requested connection name. Each server rejects a name that differs from the one on its grant. If a source is missing or unavailable, identify it in the brief.

@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text;
@@ -128,9 +129,9 @@ public sealed partial class ApplicationIsolationTests
             {"jsonrpc":"2.0","method":"notifications/initialized"}
             {"jsonrpc":"2.0","id":3,"method":"tools/list"}
             """;
-        using var input = new StringReader(requests + "\n");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(requests + "\n"));
         using var output = new StringWriter();
-        await server.ServeAsync(input, output, string.Empty, CancellationToken.None);
+        await server.ServeAsync(new ArchiveMcpLines(input), output, string.Empty, CancellationToken.None);
         var lines = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.HasCount(3, lines);
         using var discovery = JsonDocument.Parse(lines[0]);
@@ -172,6 +173,33 @@ public sealed partial class ApplicationIsolationTests
         }
     }
 
+    [TestMethod]
+    public async Task McpFrameDeadlineStartsWithAnIncompleteUtf8Character()
+    {
+        var pipe = new Pipe();
+        await using var input = pipe.Reader.AsStream();
+        await using var sender = pipe.Writer.AsStream();
+        // This is the first byte of a UTF-8 character. The sender remains connected.
+        await sender.WriteAsync(new byte[] { 0xe2 });
+        await sender.FlushAsync();
+
+        var frame = new ArchiveMcpLines(input);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            frame.ReadAsync(CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(12)));
+    }
+
+    [TestMethod]
+    public async Task McpCanReleaseAnIdlePipeBeforeTheFirstByte()
+    {
+        var pipe = new Pipe();
+        await using var input = pipe.Reader.AsStream();
+        await using var sender = pipe.Writer.AsStream();
+
+        var frame = new ArchiveMcpLines(input);
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            frame.ReadAsync(CancellationToken.None, TimeSpan.FromMilliseconds(50)).AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
     private static async Task<JsonElement> CallArchiveMcpAsync(ArchiveMcpSession server, string credential, string name, object arguments)
     {
         string request = JsonSerializer.Serialize(new
@@ -189,9 +217,9 @@ public sealed partial class ApplicationIsolationTests
                     new JsonSerializerOptions { NumberHandling = JsonNumberHandling.WriteAsString }),
             },
         });
-        using var input = new StringReader(request + "\n");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(request + "\n"));
         using var output = new StringWriter();
-        await server.ServeAsync(input, output, credential, CancellationToken.None);
+        await server.ServeAsync(new ArchiveMcpLines(input), output, credential, CancellationToken.None);
         using var response = JsonDocument.Parse(output.ToString());
         var result = response.RootElement.GetProperty("result");
         Assert.AreEqual(ArchiveMcpSession.ModernVersion, result.GetProperty("_meta").GetProperty("televault/protocolVersion").GetString());

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Pipes;
 using System.Text;
 using Microsoft.Extensions.Hosting;
@@ -23,14 +24,11 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
             try
             {
                 await pipe.WaitForConnectionAsync(stoppingToken).ConfigureAwait(false);
-                using var input = new StreamReader(pipe, Utf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
                 using var output = new StreamWriter(pipe, Utf8, leaveOpen: true) { NewLine = "\n" };
                 try
                 {
-                    using var setup = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                    setup.CancelAfter(TimeSpan.FromSeconds(5));
-                    var lines = new ArchiveMcpLines(input);
-                    if (await lines.ReadAsync(setup.Token).ConfigureAwait(false) is { Length: 64 } credential)
+                    var lines = new ArchiveMcpLines(pipe);
+                    if (await lines.ReadAsync(stoppingToken, TimeSpan.FromSeconds(5)).ConfigureAwait(false) is { Length: 64 } credential)
                     {
                         var server = session();
                         using var connection = server.OpenConnection(credential);
@@ -94,12 +92,11 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
         {
             using var pipe = new NamedPipeClientStream(".", PipePrefix + archive, PipeDirection.InOut, Options);
             await pipe.ConnectAsync(3_000).ConfigureAwait(false);
-            using var input = new StreamReader(standardInput, Utf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
             using var output = new StreamWriter(pipe, Utf8, leaveOpen: true) { NewLine = "\n", AutoFlush = true };
             await output.WriteLineAsync(credential).ConfigureAwait(false);
 
             using var closed = new CancellationTokenSource();
-            var requests = CopyRequestsAsync(new ArchiveMcpLines(input), output, closed.Token);
+            var requests = CopyRequestsAsync(new ArchiveMcpLines(standardInput), output, closed.Token);
             var responses = CopyResponsesAsync(pipe, standardOutput, closed.Token);
             var first = await Task.WhenAny(requests, responses).ConfigureAwait(false);
             await first.ConfigureAwait(false);
@@ -128,11 +125,10 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
 
     private static async Task CopyResponsesAsync(Stream pipe, Stream output, CancellationToken cancellation)
     {
-        using var reader = new StreamReader(pipe, Utf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
         using var writer = new StreamWriter(output, Utf8, leaveOpen: true) { NewLine = "\n" };
         // A revoked or disconnected worker can stop halfway through a pipe write.
         // Only complete frames cross into the MCP client's stdout.
-        var frames = new ArchiveMcpLines(reader, maximumLineLength: 2 * 1024 * 1024);
+        var frames = new ArchiveMcpLines(pipe, maximumLineLength: 2 * 1024 * 1024);
         while (await frames.ReadAsync(cancellation).ConfigureAwait(false) is { } frame)
         {
             await writer.WriteLineAsync(frame.AsMemory(), cancellation).ConfigureAwait(false);
@@ -143,40 +139,45 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
     private static bool IsHex(string? value, int length) => value?.Length == length && value.All(char.IsAsciiHexDigitLower);
 }
 
-internal sealed class ArchiveMcpLines(TextReader input, int maximumLineLength = 16 * 1024)
+internal sealed class ArchiveMcpLines(Stream input, int maximumLineLength = 16 * 1024)
 {
-    private readonly char[] _buffer = new char[4096];
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private readonly byte[] _buffer = new byte[4096];
     private int _position;
     private int _count;
 
-    internal async ValueTask<string?> ReadAsync(CancellationToken cancellation)
+    internal async ValueTask<string?> ReadAsync(CancellationToken cancellation, TimeSpan? idleLimit = null)
     {
-        var line = new StringBuilder();
-        CancellationTokenSource? deadline = null;
+        var line = new ArrayBufferWriter<byte>(256);
+        CancellationTokenSource? deadline = idleLimit is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        if (idleLimit is { } idle)
+            deadline!.CancelAfter(idle);
+        bool frameStarted = false;
         try
         {
             while (true)
             {
                 if (_position == _count)
                 {
-                    if (line.Length > 0 && deadline is null)
-                    {
-                        deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                        deadline.CancelAfter(TimeSpan.FromSeconds(5));
-                    }
                     _position = 0;
                     _count = await input.ReadAsync(_buffer.AsMemory(), deadline?.Token ?? cancellation).ConfigureAwait(false);
                     if (_count == 0)
-                        return line.Length == 0 ? null : throw new IOException("An MCP message was missing its newline.");
+                        return line.WrittenCount == 0 ? null : throw new IOException("An MCP message was missing its newline.");
                 }
-                int newline = Array.IndexOf(_buffer, '\n', _position, _count - _position);
+                int newline = Array.IndexOf(_buffer, (byte)'\n', _position, _count - _position);
                 int end = newline < 0 ? _count : newline;
-                if (line.Length + end - _position > maximumLineLength)
+                if (line.WrittenCount + end - _position > maximumLineLength)
                     throw new IOException("The MCP message exceeded the input limit.");
-                line.Append(_buffer, _position, end - _position);
+                line.Write(_buffer.AsSpan(_position, end - _position));
                 _position = newline < 0 ? _count : newline + 1;
                 if (newline >= 0)
-                    return line.ToString().TrimEnd('\r');
+                    return Utf8.GetString(line.WrittenSpan).TrimEnd('\r');
+                if (!frameStarted)
+                {
+                    frameStarted = true;
+                    deadline ??= CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                    deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                }
             }
         }
         finally { deadline?.Dispose(); }
