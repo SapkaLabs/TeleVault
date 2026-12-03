@@ -515,6 +515,644 @@ public sealed class TelegramAccountsTests
         }
     }
 
+    [TestMethod]
+    public async Task FaultedClientBacksOffThenRemountsTheSavedSessionAndResumesTheDurableCheckpoint()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic recovery account");
+        var principal = PrincipalFixture.Local(account.Scope.WorkspaceId);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 301);
+        var initial = new TelegramCommonPosition(50, 0, 1, DateTime.UnixEpoch.AddDays(1));
+        var clock = new CaptureClock();
+        var contact = new CaptureLiveness(clock);
+        var events = new CaptureDiagnostics();
+        int failures = 0;
+        var faulty = new SyntheticCaptureClient(initial, saved =>
+        {
+            Assert.AreEqual(initial, saved);
+            Interlocked.Increment(ref failures);
+            return Task.FromException<TelegramDifferencePage<TelegramCommonPosition>>(
+                new TelegramCaptureUnavailableException(clock.GetUtcNow(), phase: DiagnosticPhase.SourceConnection,
+                    kind: TelegramCaptureFailureKind.ClientConnection));
+        })
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(peer, "Synthetic recovery group")])),
+        };
+        int recoveredPolls = 0;
+        var advanced = initial with { Pts = 51 };
+        var recovered = new SyntheticCaptureClient(initial, saved =>
+        {
+            if (Interlocked.Increment(ref recoveredPolls) <= 2)
+                Assert.AreEqual(initial, saved);
+            return Task.FromResult(recoveredPolls == 1 ? new(saved, [], false) : new TelegramDifferencePage<TelegramCommonPosition>(advanced,
+                [new MessageObservation(peer, 40, new SourceTransition(0, 51), [1], new PresentMessage("Synthetic recovered delta", []))], false));
+        });
+        int mounts = 0;
+        var owner = new TelegramAccounts(archive, (_, requireExisting) =>
+        {
+            if (Interlocked.Increment(ref mounts) == 1)
+                return faulty;
+            Assert.IsTrue(requireExisting);
+            Assert.IsTrue(faulty.Disposed);
+            return recovered;
+        }, diagnostics: new WorkerDiagnostics(Guid.NewGuid(), events), liveness: contact, captureClock: clock);
+
+        try
+        {
+            var authorized = await owner.BeginAsync(principal, account.Scope, "+15550100001");
+            await owner.DiscoverAsync(principal, account.Scope, restart: true);
+            var chat = archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
+            archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
+            var initialAuthority = archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            await new TelegramLiveCapture(archive).ReceiveAsync(AccessAdmission.ResolveRuntime(initialAuthority), initialAuthority, faulty);
+            await owner.StartAsync(CancellationToken.None);
+
+            for (int expectedFailures = 1; expectedFailures <= 3; expectedFailures++)
+            {
+                await UntilAsync(() => Volatile.Read(ref failures) == expectedFailures &&
+                    contact.ReadRetry(account.Scope, authorized.Authorization.Generation) is { } retry && retry.At > clock.GetUtcNow());
+                Assert.AreEqual(1, Volatile.Read(ref mounts));
+                Assert.AreEqual(1L, archive.ReadLiveResume(account.Scope).Receipt);
+                clock.Advance(TimeSpan.FromSeconds(12));
+            }
+
+            await UntilAsync(() => archive.ReadTelegramLivePlan(account.Scope) is { } plan && contact.Read(plan.Authority) is { Fresh: true } &&
+                events.Entries.Any(entry => entry.Event == DiagnosticEvent.CaptureResumed));
+            Assert.AreEqual(2, Volatile.Read(ref mounts));
+            Assert.AreEqual(3, Volatile.Read(ref failures));
+            Assert.AreEqual(authorized.Authorization.Generation, archive.ReadTelegramAccount(account.Scope)!.Authorization.Generation);
+            var durable = archive.ReadLiveResume(account.Scope);
+            Assert.AreEqual(initial, TelegramReceiveCheckpoint.Read(durable.Position).Common);
+            Assert.IsTrue(durable.Receiving);
+            Assert.IsTrue(archive.ReadTelegramCaptureHealth(account.Scope)!.Value.KnownGap);
+            Assert.IsNull(contact.ReadRetry(account.Scope, authorized.Authorization.Generation));
+            Assert.IsTrue(events.Entries.Any(entry => entry is
+                { Event: DiagnosticEvent.CaptureResumed, Count: 3, Phase: DiagnosticPhase.SourceConnection,
+                  FirstOccurredAt: not null, LastOccurredAt: not null }));
+            Assert.HasCount(1, events.Entries.Where(entry => entry.Event == DiagnosticEvent.TelegramRetry).ToArray());
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await UntilAsync(() => TelegramReceiveCheckpoint.Read(archive.ReadLiveResume(account.Scope).Position).Common == advanced);
+            Assert.AreEqual(1L, fixture.Scalar("SELECT count(*) FROM MessageObservationRow"));
+        }
+        finally { await owner.StopAsync(CancellationToken.None); }
+    }
+
+    [TestMethod]
+    public async Task PeerDenialAllowsOtherLiveReadsAndSharedWaitDelaysThemUntilConfirmedRevocation()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic restricted account");
+        var principal = PrincipalFixture.Local(account.Scope.WorkspaceId);
+        var peer = new TelegramPeer(TelegramPeerKind.Channel, 302);
+        var initial = new TelegramCommonPosition(50, 0, 1, DateTime.UnixEpoch.AddDays(1));
+        var clock = new CaptureClock();
+        var contact = new CaptureLiveness(clock);
+        var floodUntil = clock.GetUtcNow().AddMinutes(5);
+        int common = 0;
+        int channel = 0;
+        var client = new SyntheticCaptureClient(initial, saved => Interlocked.Increment(ref common) switch
+        {
+            1 => Task.FromResult(new TelegramDifferencePage<TelegramCommonPosition>(saved, [], false)),
+            2 => Task.FromException<TelegramDifferencePage<TelegramCommonPosition>>(
+                new TelegramCaptureUnavailableException(floodUntil, floodWait: true)),
+            _ => Task.FromException<TelegramDifferencePage<TelegramCommonPosition>>(new TelegramSourceAuthorizationLostException()),
+        })
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(peer, "Synthetic private channel")])),
+            ReadChannel = (_, _, _) =>
+            {
+                Interlocked.Increment(ref channel);
+                return Task.FromException<TelegramChannelRead?>(new TelegramCaptureUnavailableException(clock.GetUtcNow().AddMinutes(10),
+                    kind: TelegramCaptureFailureKind.PeerAccess));
+            },
+        };
+        var owner = new TelegramAccounts(archive, (_, _) => client, liveness: contact, captureClock: clock);
+        try
+        {
+            var authorized = await owner.BeginAsync(principal, account.Scope, "+15550100001");
+            await owner.DiscoverAsync(principal, account.Scope, restart: true);
+            var chat = archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
+            archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
+            var authority = archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            await new TelegramLiveCapture(archive).ReceiveAsync(AccessAdmission.ResolveRuntime(authority), authority, client);
+            await owner.StartAsync(CancellationToken.None);
+            await UntilAsync(() => archive.ReadTelegramLivePlan(account.Scope) is { } current && contact.Read(current.Authority) is { Fresh: true });
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await UntilAsync(() => Volatile.Read(ref channel) == 1);
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await UntilAsync(() => contact.ReadRetry(account.Scope, authorized.Authorization.Generation)?.At == floodUntil);
+            Assert.AreEqual(2, Volatile.Read(ref common));
+            Assert.AreEqual(2L, archive.ReadLiveResume(account.Scope).Receipt);
+
+            await owner.ControlAsync(principal, account.Scope, TelegramAccountControl.Pause);
+            clock.Advance(TimeSpan.FromMinutes(1));
+            await owner.ControlAsync(principal, account.Scope, TelegramAccountControl.Resume);
+            Assert.AreEqual(floodUntil, contact.ReadRetry(account.Scope, authorized.Authorization.Generation)?.At);
+            Assert.AreEqual(2, Volatile.Read(ref common));
+
+            clock.Advance(TimeSpan.FromMinutes(5));
+            await UntilAsync(() => archive.ReadTelegramAccount(account.Scope)?.Authorization.Phase is
+                TelegramAccountPhase.Interrupted { Problem.Kind: TelegramLoginProblem.FreshLoginRequired });
+            Assert.AreEqual(3, Volatile.Read(ref common));
+            Assert.IsTrue(archive.ReadTelegramCaptureHealth(account.Scope)!.Value.KnownGap);
+        }
+        finally { await owner.StopAsync(CancellationToken.None); }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task FileThrottleUsesTheExplicitProviderRetryScope(bool originalTransferOnly)
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic media wait account");
+        var principal = PrincipalFixture.Local(account.Scope.WorkspaceId);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 304);
+        var initial = new TelegramCommonPosition(50, 0, 1, DateTime.UnixEpoch.AddDays(1));
+        var clock = new CaptureClock();
+        var contact = new CaptureLiveness(clock);
+        int polls = 0;
+        var mediaWait = clock.GetUtcNow().AddMinutes(5);
+        var client = new SyntheticCaptureClient(initial, saved =>
+        {
+            Interlocked.Increment(ref polls);
+            return Task.FromResult(new TelegramDifferencePage<TelegramCommonPosition>(saved, [], false));
+        })
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(peer, "Synthetic media group")])),
+            ReadOriginal = (_, _) => Task.FromException<TelegramOriginalChunk>(
+                new TelegramCaptureUnavailableException(mediaWait, floodWait: true, phase: DiagnosticPhase.FileRequest,
+                    retryScope: originalTransferOnly ? TelegramRetryScope.OriginalTransfer : TelegramRetryScope.Account)),
+        };
+        var owner = new TelegramAccounts(archive, (_, _) => client,
+            media: new ArchiveMediaDownloader(archive, new StoreWithFreeSpace()), liveness: contact, captureClock: clock);
+        try
+        {
+            await owner.BeginAsync(principal, account.Scope, "+15550100001");
+            await owner.DiscoverAsync(principal, account.Scope, restart: true);
+            var chat = archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
+            archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
+            var authority = archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            await new TelegramLiveCapture(archive).ReceiveAsync(AccessAdmission.ResolveRuntime(authority), authority, client);
+            var attachment = new CapturedMedia(CapturedMediaKind.Photo, 98, "image/png", "synthetic.png", 128,
+                ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.Photo);
+            Assert.AreEqual(CaptureCommit.Committed, archive.CommitLive(new(authority, 1, Guid.NewGuid(), null,
+                [new MessageObservation(peer, 99, new(0, 51), [2], new PresentMessage("Synthetic attachment", [attachment]))])));
+
+            await owner.StartAsync(CancellationToken.None);
+            await UntilAsync(() => fixture.Scalar($"SELECT count(*) FROM ArchiveJob WHERE Kind = {(int)ArchiveJobKind.Media} AND Condition = {(int)ArchiveJobCondition.Telegram}") == 1);
+            var retryScope = originalTransferOnly ? DashboardCaptureRetryScope.OriginalTransfer : DashboardCaptureRetryScope.Telegram;
+            await UntilAsync(() => contact.ReadRetry(account.Scope, authority.Generation)?.Scope == retryScope);
+            int previousPolls = Volatile.Read(ref polls);
+            if (originalTransferOnly)
+            {
+                clock.Advance(TimeSpan.FromSeconds(5));
+                await UntilAsync(() => Volatile.Read(ref polls) > previousPolls);
+                Assert.IsTrue(archive.ReadLiveResume(account.Scope).Receiving);
+            }
+            else
+            {
+                var saved = archive.ReadTelegramAccount(account.Scope)!.Authorization.Phase;
+                Assert.AreEqual(new TelegramAccountPhase.Connected(false, mediaWait), saved);
+                Assert.IsFalse(archive.ReadLiveResume(account.Scope).Receiving);
+            }
+        }
+        finally { await owner.StopAsync(CancellationToken.None); }
+    }
+
+    [TestMethod]
+    public async Task StopFencesAnInFlightLivePageBeforeDrainingTheClient()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic stopping account");
+        var principal = PrincipalFixture.Local(account.Scope.WorkspaceId);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 303);
+        var initial = new TelegramCommonPosition(50, 0, 1, DateTime.UnixEpoch.AddDays(1));
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var late = new TaskCompletionSource<TelegramDifferencePage<TelegramCommonPosition>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new SyntheticCaptureClient(initial, _ =>
+        {
+            requested.TrySetResult();
+            return late.Task;
+        })
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(peer, "Synthetic stopping group")])),
+        };
+        var owner = new TelegramAccounts(archive, (_, _) => client);
+        Task? stopped = null;
+        try
+        {
+            await owner.BeginAsync(principal, account.Scope, "+15550100001");
+            await owner.DiscoverAsync(principal, account.Scope, restart: true);
+            var chat = archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
+            archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
+            var authority = archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            await new TelegramLiveCapture(archive).ReceiveAsync(AccessAdmission.ResolveRuntime(authority), authority, client);
+            await owner.StartAsync(CancellationToken.None);
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            stopped = owner.StopAsync(CancellationToken.None);
+            await stopped.WaitAsync(TimeSpan.FromSeconds(10));
+            late.SetResult(new(initial with { Pts = 51 },
+                [new MessageObservation(peer, 40, new SourceTransition(0, 51), [1], new PresentMessage("Late synthetic page", []))], false));
+            Assert.AreEqual(1L, archive.ReadLiveResume(account.Scope).Receipt);
+            Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM MessageObservationRow"));
+            Assert.IsTrue(client.Disposed);
+        }
+        finally
+        {
+            late.TrySetCanceled();
+            await (stopped ?? owner.StopAsync(CancellationToken.None));
+        }
+    }
+
+    [TestMethod]
+    public async Task PersistedSharedWaitDefersSessionVerificationAfterRestart()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic restart wait account");
+        var principal = PrincipalFixture.Local(account.Scope.WorkspaceId);
+        var clock = new CaptureClock();
+        var retryAt = clock.GetUtcNow().AddMinutes(3);
+        var first = new TelegramAccounts(archive, (_, _) => new SyntheticClient(new Authorized(222)));
+        TelegramAccountSnapshot signedIn;
+        try
+        {
+            signedIn = await first.BeginAsync(principal, account.Scope, "+15550100001");
+            Assert.IsNotNull(archive.TrySaveTelegramAuthorization(signedIn,
+                signedIn.Authorization with { Phase = new TelegramAccountPhase.Connected(false, retryAt) }));
+        }
+        finally { await first.StopAsync(CancellationToken.None); }
+
+        var contact = new CaptureLiveness(clock);
+        int mounts = 0;
+        var restored = new TelegramAccounts(archive, (_, requireExisting) =>
+        {
+            Assert.IsTrue(requireExisting);
+            Interlocked.Increment(ref mounts);
+            return new SyntheticClient(new Authorized(222));
+        }, liveness: contact, captureClock: clock);
+        try
+        {
+            await restored.StartAsync(CancellationToken.None);
+            Assert.AreEqual(new TelegramAccountPhase.Connected(false, retryAt), archive.ReadTelegramAccount(account.Scope)!.Authorization.Phase);
+            Assert.AreEqual(new DashboardCaptureRetry(retryAt, DashboardCaptureRetryScope.Telegram),
+                contact.ReadRetry(account.Scope, signedIn.Authorization.Generation));
+            Assert.AreEqual(0, Volatile.Read(ref mounts));
+            clock.Advance(TimeSpan.FromMinutes(4));
+            await UntilAsync(() => archive.ReadTelegramAccount(account.Scope)!.Authorization.Phase == new TelegramAccountPhase.Connected(false));
+            Assert.AreEqual(1, Volatile.Read(ref mounts));
+        }
+        finally { await restored.StopAsync(CancellationToken.None); }
+    }
+
+    [TestMethod]
+    public async Task DisconnectFencesCaptureImmediatelyAndHonorsTheSavedTelegramWaitAcrossRestart()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic disconnect wait account");
+        var principal = PrincipalFixture.Local(account.Scope.WorkspaceId);
+        var clock = new CaptureClock();
+        var retryAt = clock.GetUtcNow().AddMinutes(3);
+        var client = new SyntheticClient(new Authorized(222));
+        var first = new TelegramAccounts(archive, (_, _) => client, captureClock: clock);
+        try
+        {
+            var signedIn = await first.BeginAsync(principal, account.Scope, "+15550100001");
+            Assert.IsNotNull(archive.TrySaveTelegramAuthorization(signedIn,
+                signedIn.Authorization with { Phase = new TelegramAccountPhase.Connected(false, retryAt) }));
+            var pending = await first.ControlAsync(principal, account.Scope, TelegramAccountControl.Disconnect);
+            Assert.AreEqual(new TelegramAccountPhase.Revoking(new(TelegramLoginProblem.Wait, retryAt)), pending.Authorization.Phase);
+            Assert.IsNull(archive.ReadTelegramLivePlan(account.Scope));
+            Assert.IsEmpty(client.RevocationRequests);
+        }
+        finally { await first.StopAsync(CancellationToken.None); }
+
+        var restoredClient = new SyntheticClient(new Authorized(222));
+        int mounts = 0;
+        var restored = new TelegramAccounts(archive, (_, requireExisting) =>
+        {
+            Assert.IsTrue(requireExisting);
+            Interlocked.Increment(ref mounts);
+            return restoredClient;
+        }, captureClock: clock);
+        try
+        {
+            await restored.StartAsync(CancellationToken.None);
+            Assert.ThrowsExactly<TelegramAccountConflictException>(() =>
+                restored.ControlAsync(principal, account.Scope, TelegramAccountControl.RetryRevocation));
+            Assert.AreEqual(0, Volatile.Read(ref mounts));
+            clock.Advance(TimeSpan.FromMinutes(4));
+            await UntilAsync(() => archive.ReadTelegramAccount(account.Scope)!.Authorization.Phase is TelegramAccountPhase.Disconnected);
+            Assert.AreEqual(1, Volatile.Read(ref mounts));
+            Assert.HasCount(1, restoredClient.RevocationRequests);
+        }
+        finally { await restored.StopAsync(CancellationToken.None); }
+    }
+
+    [TestMethod]
+    public async Task ManualVerificationCannotReuseAClientAfterItsVerificationDeadline()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic stalled verification account");
+        var principal = PrincipalFixture.Local(account.Scope.WorkspaceId);
+        var clock = new CaptureClock();
+        var contact = new CaptureLiveness(clock);
+        var late = new TaskCompletionSource<TelegramLoginReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int oldVerifications = 0;
+        var stalled = new SyntheticClient(new Authorized(222))
+        {
+            Verify = () =>
+            {
+                Interlocked.Increment(ref oldVerifications);
+                return late.Task;
+            },
+        };
+        int mounts = 0;
+        var owner = new TelegramAccounts(archive, (_, _) => Interlocked.Increment(ref mounts) == 1
+            ? stalled : new SyntheticClient(new Authorized(222)), liveness: contact, captureClock: clock,
+            requestTimeout: TimeSpan.FromMilliseconds(100));
+        try
+        {
+            var connected = await owner.BeginAsync(principal, account.Scope, "+15550100001");
+            await owner.StartAsync(CancellationToken.None);
+            await UntilAsync(() => contact.ReadRetry(account.Scope, connected.Authorization.Generation)?.Scope == DashboardCaptureRetryScope.Connection);
+            Assert.ThrowsExactly<TelegramAccountConflictException>(() =>
+                owner.ControlAsync(principal, account.Scope, TelegramAccountControl.RetryVerification));
+            Assert.AreEqual(1, Volatile.Read(ref oldVerifications));
+            Assert.AreEqual(1, Volatile.Read(ref mounts));
+
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await UntilAsync(() => archive.ReadTelegramAccount(account.Scope)!.Authorization.Phase is TelegramAccountPhase.Connected);
+            Assert.AreEqual(2, Volatile.Read(ref mounts));
+            Assert.IsTrue(stalled.Disposed);
+            late.SetResult(new Failed(TelegramLoginProblem.FreshLoginRequired));
+            Assert.IsInstanceOfType<TelegramAccountPhase.Connected>(archive.ReadTelegramAccount(account.Scope)!.Authorization.Phase);
+        }
+        finally
+        {
+            late.TrySetCanceled();
+            await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [TestMethod]
+    public async Task DisconnectReplacesTheTimedOutVerificationClientAndKeepsAnUnknownLogoutManual()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic timed logout account");
+        var principal = PrincipalFixture.Local(account.Scope.WorkspaceId);
+        var verifyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var verify = new TaskCompletionSource<TelegramLoginReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logout = new TaskCompletionSource<TelegramLoginReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var old = new SyntheticClient(new Authorized(222))
+        {
+            Verify = () => { verifyStarted.TrySetResult(); return verify.Task; },
+        };
+        var next = new SyntheticClient(new Authorized(222)) { Revoke = _ => logout.Task };
+        int mounts = 0;
+        long generation = 0;
+        var first = new TelegramAccounts(archive, (binding, requireExisting) =>
+        {
+            if (Interlocked.Increment(ref mounts) == 1)
+                return old;
+            Assert.IsTrue(requireExisting);
+            Assert.AreEqual(generation, binding.Generation);
+            Assert.IsTrue(old.Disposed);
+            return next;
+        }, requestTimeout: TimeSpan.FromSeconds(1));
+        try
+        {
+            var signedIn = await first.BeginAsync(principal, account.Scope, "+15550100001");
+            generation = signedIn.Authorization.Generation;
+            await first.StartAsync(CancellationToken.None);
+            await verifyStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var pending = await first.ControlAsync(principal, account.Scope, TelegramAccountControl.Disconnect).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.AreEqual(new TelegramAccountPhase.Revoking(new(TelegramLoginProblem.RevocationUnconfirmed)), pending.Authorization.Phase);
+            Assert.IsNotNull(pending.Authorization.Registration);
+            Assert.IsEmpty(old.RevocationRequests);
+            Assert.HasCount(1, next.RevocationRequests);
+            Assert.IsTrue(next.Disposed);
+            verify.SetResult(new Authorized(222));
+            logout.SetResult(new Revoked());
+        }
+        finally
+        {
+            verify.TrySetCanceled();
+            logout.TrySetCanceled();
+            await first.StopAsync(CancellationToken.None);
+        }
+
+        int restoredMounts = 0;
+        var restored = new TelegramAccounts(archive, (binding, requireExisting) =>
+        {
+            Interlocked.Increment(ref restoredMounts);
+            Assert.AreEqual(generation, binding.Generation);
+            Assert.IsTrue(requireExisting);
+            return new SyntheticClient(new Authorized(222));
+        });
+        try
+        {
+            await restored.StartAsync(CancellationToken.None);
+            Assert.AreEqual(0, Volatile.Read(ref restoredMounts));
+            var disconnected = await restored.ControlAsync(principal, account.Scope, TelegramAccountControl.RetryRevocation);
+            Assert.IsInstanceOfType<TelegramAccountPhase.Disconnected>(disconnected.Authorization.Phase);
+            Assert.AreEqual(1, Volatile.Read(ref restoredMounts));
+        }
+        finally { await restored.StopAsync(CancellationToken.None); }
+    }
+
+    [TestMethod]
+    public async Task RecoveryRestoresDiscoveryAfterTheLastSelectedChatIsDeselected()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic no-selection recovery account");
+        var principal = PrincipalFixture.Local(account.Scope.WorkspaceId);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 306);
+        var initial = new TelegramCommonPosition(50, 0, 1, DateTime.UnixEpoch.AddDays(1));
+        var clock = new CaptureClock();
+        var contact = new CaptureLiveness(clock);
+        var failed = new SyntheticCaptureClient(initial, _ => Task.FromException<TelegramDifferencePage<TelegramCommonPosition>>(
+            new TelegramCaptureRequestTimeoutException()))
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(peer, "Synthetic initially selected group")])),
+        };
+        int replacementPolls = 0;
+        var replacement = new SyntheticCaptureClient(initial, saved =>
+        {
+            Interlocked.Increment(ref replacementPolls);
+            return Task.FromResult(new TelegramDifferencePage<TelegramCommonPosition>(saved, [], false));
+        })
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(new TelegramPeer(TelegramPeerKind.Group, 307),
+                "Synthetic discoverable group")])),
+        };
+        int mounts = 0;
+        var owner = new TelegramAccounts(archive, (_, _) => Interlocked.Increment(ref mounts) == 1 ? failed : replacement,
+            liveness: contact, captureClock: clock);
+        try
+        {
+            var signedIn = await owner.BeginAsync(principal, account.Scope, "+15550100001");
+            await owner.DiscoverAsync(principal, account.Scope, restart: true);
+            var chat = archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
+            var selection = archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)])!;
+            var initialAuthority = archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            await new TelegramLiveCapture(archive).ReceiveAsync(AccessAdmission.ResolveRuntime(initialAuthority), initialAuthority, failed);
+            await owner.StartAsync(CancellationToken.None);
+            await UntilAsync(() => contact.ReadRetry(account.Scope, signedIn.Authorization.Generation)?.Scope == DashboardCaptureRetryScope.Connection);
+            Assert.IsNotNull(archive.TrySetTelegramSelection(account.Scope, selection.Desired, [new TelegramSelectionEdit(chat.Id, false)]));
+
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await UntilAsync(() => Volatile.Read(ref mounts) == 2 && contact.ReadRetry(account.Scope, signedIn.Authorization.Generation) is null);
+            Task<bool>? discover = null;
+            await UntilAsync(() =>
+            {
+                try { discover = owner.DiscoverAsync(principal, account.Scope, restart: true); }
+                catch (TelegramAccountConflictException) { return false; }
+                return true;
+            });
+            await discover!;
+            Assert.IsTrue(archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Any(item => item.Name == "Synthetic discoverable group"));
+            Assert.AreEqual(0, Volatile.Read(ref replacementPolls));
+        }
+        finally { await owner.StopAsync(CancellationToken.None); }
+    }
+
+    [TestMethod]
+    public async Task HungClientDropsOutstandingReadsAndIgnoresItsLateAuthorizationLoss()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.Archive;
+        var account = archive.CreateTelegramAccount(1, "Synthetic hung client account");
+        var principal = PrincipalFixture.Local(account.Scope.WorkspaceId);
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 305);
+        var initial = new TelegramCommonPosition(50, 0, 1, DateTime.UnixEpoch.AddDays(1));
+        var clock = new CaptureClock();
+        var contact = new CaptureLiveness(clock);
+        var liveCalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var bulkCalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var liveBlocked = new TaskCompletionSource<TelegramDifferencePage<TelegramCommonPosition>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var bulkBlocked = new TaskCompletionSource<TelegramHistoryPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var old = new SyntheticHistoryCaptureClient(initial, _ =>
+        {
+            liveCalled.TrySetResult();
+            return liveBlocked.Task;
+        }, () =>
+        {
+            bulkCalled.TrySetResult();
+            return bulkBlocked.Task;
+        })
+        {
+            Discover = publish => Task.FromResult(publish([new DiscoveredTelegramChat(peer, "Synthetic hung client group")])),
+        };
+        var fresh = new SyntheticCaptureClient(initial, saved => Task.FromResult(new TelegramDifferencePage<TelegramCommonPosition>(saved, [], false)));
+        int mounted = 0;
+        var owner = new TelegramAccounts(archive, (_, _) => Interlocked.Increment(ref mounted) == 1 ? old : fresh,
+            liveness: contact, captureClock: clock, requestTimeout: TimeSpan.FromSeconds(2));
+        try
+        {
+            var authorized = await owner.BeginAsync(principal, account.Scope, "+15550100001");
+            await owner.DiscoverAsync(principal, account.Scope, restart: true);
+            var chat = archive.ReadTelegramCatalog(account.Scope, 0, "").Chats.Single();
+            archive.TrySetTelegramSelection(account.Scope, 0, [new TelegramSelectionEdit(chat.Id, true)]);
+            var authority = archive.ReadTelegramLivePlan(account.Scope)!.Authority;
+            await new TelegramLiveCapture(archive).ReceiveAsync(AccessAdmission.ResolveRuntime(authority), authority, old);
+            await owner.StartAsync(CancellationToken.None);
+            await Task.WhenAll(liveCalled.Task, bulkCalled.Task).WaitAsync(TimeSpan.FromSeconds(10));
+            await UntilAsync(() => contact.ReadRetry(account.Scope, authorized.Authorization.Generation)?.Scope == DashboardCaptureRetryScope.Connection);
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await UntilAsync(() => Volatile.Read(ref mounted) == 2 && archive.ReadTelegramLivePlan(account.Scope) is { } current &&
+                contact.Read(current.Authority) is { Fresh: true });
+            Assert.IsTrue(old.Disposed);
+
+            bulkBlocked.SetException(new TelegramSourceAuthorizationLostException());
+            liveBlocked.SetResult(new(initial with { Pts = 51 },
+                [new MessageObservation(peer, 40, new SourceTransition(0, 51), [1], new PresentMessage("Stale synthetic page", []))], false));
+            await owner.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.IsInstanceOfType<TelegramAccountPhase.Connected>(archive.ReadTelegramAccount(account.Scope)!.Authorization.Phase);
+            Assert.AreEqual(0L, fixture.Scalar("SELECT count(*) FROM MessageObservationRow"));
+        }
+        finally
+        {
+            liveBlocked.TrySetCanceled();
+            bulkBlocked.TrySetCanceled();
+            if (!fresh.Disposed)
+                await owner.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (!condition())
+            await Task.Delay(20, timeout.Token);
+    }
+
+    private sealed class CaptureClock : TimeProvider
+    {
+        private long _ticks = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).UtcTicks;
+
+        public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+
+        internal void Advance(TimeSpan elapsed) => Interlocked.Add(ref _ticks, elapsed.Ticks);
+    }
+
+    private sealed class CaptureDiagnostics : IWorkerDiagnostics
+    {
+        internal System.Collections.Concurrent.ConcurrentQueue<DiagnosticEntry> Entries { get; } = new();
+
+        public void Write(Guid run, DiagnosticEntry entry) => Entries.Enqueue(entry);
+    }
+
+    private class SyntheticCaptureClient(TelegramCommonPosition initial,
+        Func<TelegramCommonPosition, Task<TelegramDifferencePage<TelegramCommonPosition>>> read)
+        : SyntheticClient(new Authorized(222)), ITelegramLiveSource, ITelegramOriginalSource
+    {
+        internal Func<TelegramPeer, int?, ImmutableArray<byte>, Task<TelegramChannelRead?>> ReadChannel { get; init; } =
+            (_, _, _) => Task.FromResult<TelegramChannelRead?>(null);
+        internal Func<TelegramOriginalRequest, long, Task<TelegramOriginalChunk>> ReadOriginal { get; init; } =
+            (_, _) => throw new AssertFailedException("The fixture did not configure original acquisition.");
+
+        public Task<TelegramCommonPosition> ReadCommonPositionAsync() => Task.FromResult(initial);
+
+        public Task<TelegramDifferencePage<TelegramCommonPosition>> ReadCommonDifferenceAsync(TelegramCommonPosition saved) => read(saved);
+
+        public Task<TelegramChannelRead?> ReadChannelAsync(TelegramPeer channel, int? saved, ImmutableArray<byte> peers) =>
+            ReadChannel(channel, saved, peers);
+
+        public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset) => ReadOriginal(request, offset);
+    }
+
+    private sealed class SyntheticHistoryCaptureClient(TelegramCommonPosition initial,
+        Func<TelegramCommonPosition, Task<TelegramDifferencePage<TelegramCommonPosition>>> read, Func<Task<TelegramHistoryPage>> history)
+        : SyntheticCaptureClient(initial, read), ITelegramHistorySource
+    {
+        public Task<TelegramHistoryPage> ReadHistoryAsync(TelegramHistoryRequest request, ImmutableArray<byte> peers) => history();
+    }
+
+    private sealed class StoreWithFreeSpace : IBinaryStore
+    {
+        public long AvailableBytes => long.MaxValue;
+        public void Stage(MediaObjectKey key, MediaChunk chunk, ReadOnlySpan<byte> bytes) => throw new AssertFailedException();
+        public void Publish(MediaManifest manifest) => throw new AssertFailedException();
+        public void VerifyPublished(MediaManifest manifest) => throw new AssertFailedException();
+        public void VerifyRecovery(MediaManifest manifest, MediaRecoveryPhase phase) => throw new AssertFailedException();
+        public void MoveVerifiedStage(MediaObjectKey key, long length) => throw new AssertFailedException();
+        public void VerifyTransferChunk(MediaObjectKey key, long length, MediaChunk? chunk, bool published) => throw new AssertFailedException();
+        public IPublishedOriginal OpenPublishedOriginal(MediaObjectKey key, long length) => throw new AssertFailedException();
+        public void DeleteErasedObject(MediaObjectKey key) => throw new AssertFailedException();
+        public Task CopyPublishedRangeAsync(MediaManifest manifest, long start, long length, Stream destination, CancellationToken cancellationToken) =>
+            throw new AssertFailedException();
+    }
+
     private sealed class SyntheticLiveSource(TelegramCommonPosition initial,
         Func<TelegramCommonPosition, Task<TelegramDifferencePage<TelegramCommonPosition>>> read) : ITelegramLiveSource
     {
@@ -528,12 +1166,13 @@ public sealed class TelegramAccountsTests
             Task.FromResult(Channel(channel, saved, peers));
     }
 
-    private sealed class SyntheticClient(TelegramLoginReply initial) : ITelegramAccountClient
+    private class SyntheticClient(TelegramLoginReply initial) : ITelegramAccountClient
     {
         internal Func<Task<TelegramLoginReply>> SubmitCode { get; init; } = () => Task.FromResult(initial);
         internal Func<Task<TelegramLoginReply>> SubmitPassword { get; init; } = () => Task.FromResult(initial);
         internal Func<Task<TelegramLoginReply>> Verify { get; init; } = () => Task.FromResult(initial);
         internal Queue<TelegramLoginReply> Revocations { get; init; } = new([new Revoked()]);
+        internal Func<bool, Task<TelegramLoginReply>>? Revoke { get; init; }
         internal Func<Func<IReadOnlyList<DiscoveredTelegramChat>, bool>, Task<bool>> Discover { get; init; } =
             publish => Task.FromResult(publish([]));
         internal List<bool> RevocationRequests { get; } = [];
@@ -548,7 +1187,7 @@ public sealed class TelegramAccountsTests
         public Task<TelegramLoginReply> RevokeAsync(bool unconfirmedLogin)
         {
             RevocationRequests.Add(unconfirmedLogin);
-            return Task.FromResult(Revocations.Dequeue());
+            return Revoke?.Invoke(unconfirmedLogin) ?? Task.FromResult(Revocations.Dequeue());
         }
 
         public ValueTask DisposeAsync()

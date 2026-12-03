@@ -48,10 +48,11 @@ internal sealed record MediaChunk
 
 internal sealed class MediaManifest
 {
-    internal MediaManifest(MediaObjectKey key, long length, ImmutableArray<MediaChunk> chunks)
+    internal MediaManifest(MediaObjectKey key, long length, ImmutableArray<MediaChunk> chunks, long verificationRevision = 0)
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentOutOfRangeException.ThrowIfNegative(length);
+        ArgumentOutOfRangeException.ThrowIfNegative(verificationRevision);
         if (chunks.IsDefault)
             throw new ArgumentException("Expected a chunk list.", nameof(chunks));
 
@@ -72,12 +73,14 @@ internal sealed class MediaManifest
 
         Key = key;
         Length = length;
+        VerificationRevision = verificationRevision;
         Chunks = chunks;
         Digest = ImmutableArray.Create(chain[..32].ToArray());
     }
 
     internal MediaObjectKey Key { get; }
     internal long Length { get; }
+    internal long VerificationRevision { get; }
     internal ImmutableArray<MediaChunk> Chunks { get; }
     internal ImmutableArray<byte> Digest { get; }
 

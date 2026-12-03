@@ -13,7 +13,7 @@ internal sealed class ArchiveErasure(IArchiveMetadata archive, IBinaryStore medi
         CancellationToken cancellation)
     {
         AccessAdmission.InAccount(principal, scope, () => true, WorkspaceRole.Owner);
-        return exports.DuringArchiveErasure(scope, () =>
+        return exports.DuringArchiveFileMaintenance(scope, () =>
         {
             cancellation.ThrowIfCancellationRequested();
             AccessAdmission.InAccount(principal, scope, () =>

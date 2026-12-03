@@ -7,13 +7,17 @@ internal sealed record ReaderAccount(long Id, string Name);
 
 internal enum DashboardConnection { Disconnected, SigningIn, Connected, Interrupted, Revoking }
 internal enum DashboardCaptureState { Off, Paused, Waiting, Receiving, Backfilling, Interrupted, Stale }
+internal enum DashboardCaptureRetryScope { LiveCapture, Connection, Telegram, Peer, OriginalTransfer }
+internal sealed record DashboardCaptureRetry(DateTimeOffset At, DashboardCaptureRetryScope Scope);
 
 /// <summary>Capture and authorization status for one account the application user can read.</summary>
 internal sealed record DashboardAccount(long Id, string Name, DashboardConnection Connection, DashboardCaptureState Capture,
     int SelectedChats, bool NeedsAttention, long? BackfillBatches, DateTimeOffset? LastCaptureAt,
     ReaderProvenance? LastCaptureKind = null, DashboardMediaWork? Media = null, DateTimeOffset? LastStatisticsAt = null,
     DateTimeOffset? LastCaptureCheckAt = null, CaptureCoverage? LastCaptureCoverage = null,
-    [property: JsonIgnore] LiveCaptureAuthority? CaptureAuthority = null, MediaProcessingStatus? Processing = null);
+    [property: JsonIgnore] LiveCaptureAuthority? CaptureAuthority = null, MediaProcessingStatus? Processing = null,
+    DateTimeOffset? LastSuccessfulContactAt = null, DateTimeOffset? LastCommittedChangeAt = null,
+    DashboardCaptureRetry? CaptureRetry = null, bool HasKnownCaptureGap = false, bool CaptureWorkNeedsReview = false);
 internal sealed record DashboardMediaWork(int Queued, int Running, int Verified, int SourceUnavailable, int Attention,
     long BytesPerSecond = 0, DashboardMediaActivity? Activity = null, DateTimeOffset? SampledAt = null, bool ReportsStale = false, long UncommittedBytes = 0)
 {
@@ -72,7 +76,8 @@ internal sealed record ReaderMedia(long Id, string? Name, string? Preview, Reade
     ReaderTranscriptSummary? Transcript = null, string? Mime = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HasRetainedOriginal = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Position = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HasThumbnail = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HasThumbnail = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? DownloadAssessmentAt = null);
 internal sealed record ReaderReply(ReaderAnchor? Anchor, string? Sender, string? Excerpt, bool Deleted, int? Topic = null);
 internal sealed record ReaderForward(string? SourceName, ReaderAnchor? Anchor, int? Topic = null);
 internal sealed record ReaderForwardSource(TelegramPeerKind? Kind, long? Peer, long? Post);
@@ -159,4 +164,4 @@ internal abstract record ReaderPreferenceChange
 internal sealed class ReaderPreferenceConflictException() : InvalidOperationException("The reader setting revision changed.");
 
 internal sealed record ReaderOriginal(MediaObjectKey Key, long Length, ImmutableArray<byte> Digest,
-    OriginalPreviewType? Preview, string? FileName);
+    OriginalPreviewType? Preview, string? FileName, long VerificationRevision = 0);

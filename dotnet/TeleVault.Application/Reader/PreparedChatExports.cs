@@ -15,7 +15,7 @@ internal sealed class PreparedChatExports : IDisposable
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, OpenChatExport> _ready = [];
     private readonly Dictionary<AccountArchive, int> _inUse = [];
-    private readonly HashSet<AccountArchive> _erasing = [];
+    private readonly HashSet<AccountArchive> _fileMaintenance = [];
     private readonly SemaphoreSlim _slots = new(2, 2);
     private readonly CancellationTokenSource _stopped = new();
     private readonly CancellationToken _stopping;
@@ -134,15 +134,15 @@ internal sealed class PreparedChatExports : IDisposable
         using var export = Take(grant, scope, chat, id);
     }
 
-    internal T DuringArchiveErasure<T>(AccountArchive scope, Func<T> erase)
+    internal T DuringArchiveFileMaintenance<T>(AccountArchive scope, Func<T> maintain)
     {
         lock (_gate)
         {
-            if (_inUse.ContainsKey(scope) || !_erasing.Add(scope))
+            if (_inUse.ContainsKey(scope) || !_fileMaintenance.Add(scope))
                 throw new TelegramAccountConflictException();
         }
-        try { return erase(); }
-        finally { lock (_gate) _erasing.Remove(scope); }
+        try { return maintain(); }
+        finally { lock (_gate) _fileMaintenance.Remove(scope); }
     }
 
     internal void DiscardForErasedArchive(AccountArchive scope)
@@ -160,7 +160,7 @@ internal sealed class PreparedChatExports : IDisposable
 
     private void EnsureAvailable(AccountArchive scope)
     {
-        if (_erasing.Contains(scope))
+        if (_fileMaintenance.Contains(scope))
             throw new TelegramAccountConflictException();
     }
 

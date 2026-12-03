@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { HttpError, accountId, auth, request, type BrowserGrant } from "./protocol";
 import { mediaUrl } from "./media";
 import { useDisplayTime } from "./display-time";
+import { formattedBytes } from "./format-bytes";
 import { coalescedReaderRead } from "./reader-requests";
 
 const kinds = z.enum(["projection", "reconciliation", "media", "backfill", "recover_details"]);
@@ -13,7 +14,8 @@ const states = z.enum([
 ]);
 const waits = z.enum([
   "offline", "telegram", "storage_pressure", "storage_missing", "authorization", "historical_bytes", "integrity_repair", "original_missing",
-  "source_size_limit",
+  "source_size_limit", "waiting_for_chat_access", "source_revision_unavailable", "automatic_retries_stopped",
+  "legacy_media_reason_unknown", "ambiguous_media_failure", "chat_access_unconfirmed", "staged_original_damaged",
 ]);
 const job = z.object({
   id: z.int(),
@@ -58,7 +60,8 @@ export function WorkJobProgress({ job }: { job: Pick<Job, "kind" | "progress" | 
     {job.kind === "media" && <p>{job.total == null ? `${completed} bytes saved · Total unknown`
       : `${completed} of ${job.total.toLocaleString()} bytes saved`}</p>}
     {job.kind === "recover_details" && job.status === "complete" && <p>{completed} messages checked</p>}
-    <p className="note">{job.last_success_at == null ? "Last success not recorded" : `Last successful step ${dateTime(job.last_success_at)}`}</p>
+    {job.last_success_at != null ? <p className="note">Last successful step {dateTime(job.last_success_at)}</p>
+      : job.status !== "complete" && <p className="note">Last success not recorded</p>}
   </>;
 }
 
@@ -92,6 +95,13 @@ const conditionLabels: Record<NonNullable<Job["condition"]>, string> = {
   integrity_repair: "Verified storage requires repair",
   original_missing: "Original missing from the archive volume",
   source_size_limit: "Exceeds the Telegram web-file size limit",
+  waiting_for_chat_access: "Waiting for chat access",
+  source_revision_unavailable: "This attachment revision is unavailable from Telegram",
+  automatic_retries_stopped: "Automatic retries stopped",
+  legacy_media_reason_unknown: "Original unavailable. The reason is unknown.",
+  ambiguous_media_failure: "Telegram could not confirm the attachment",
+  chat_access_unconfirmed: "Checking chat access",
+  staged_original_damaged: "The staged file failed verification",
 };
 
 export function workStatusLabel({ status, condition, failures }: Pick<Job, "status" | "condition" | "failures">) {
@@ -183,36 +193,51 @@ export function WorkPanel({
       jobs.length === 0 ? <p>{after > 0 ? "No work on this page."
         : view === "current" ? "No current work."
           : view === "downloaded" ? "No verified originals yet." : "No work on this page."}</p> :
-        <ul className="work-list">
-          {jobs.map(item => <li key={item.id}>
-            <strong>{view === "downloaded" ? item.original?.name || "Original media" : jobLabels[item.kind]}</strong>
-            <p>{item.account_name}</p>
-            <p role="status">{workStatusLabel(item)}</p>
-            <WorkJobProgress job={item} />
-            {item.failures > 0 && <p>{item.failures} {item.failures === 1 ? "failed attempt" : "failed attempts"} in this retry episode</p>}
-            {item.status === "retry_scheduled" && item.eligible_at > 0 && <p>Eligible to retry {dateTime(item.eligible_at)}</p>}
-            {item.condition && <p>{conditionLabels[item.condition]}</p>}
-            {item.original && mediaReady && <>
-              <a href={mediaUrl(item.account, item.original.id)}>Save original</a>
-              {item.original.mime && <button className="quiet" onClick={() =>
-                setPreview(current => current === item.id ? null : item.id)}>
-                {preview === item.id ? "Hide preview" : "Preview original"}
-              </button>}
-              {preview === item.id && item.original.mime && <OriginalPreview
-                source={mediaUrl(item.account, item.original.id, true)} mime={item.original.mime} />}
-            </>}
-            {item.kind === "media" && item.status === "waiting" &&
-              (item.condition === "storage_pressure" || item.condition === "storage_missing") &&
-              <button className="quiet" disabled={retrying !== null} onClick={() => void retry(item, true)}>
-                {retrying === item.id ? "Checking storage…" : "Recheck storage"}
-              </button>}
-            {(item.status === "needs_attention" || item.status === "source_unavailable") &&
-              item.condition !== "integrity_repair" && item.condition !== "original_missing" &&
-              <button className="quiet" disabled={retrying !== null} onClick={() => void retry(item)}>
-                {retrying === item.id ? "Retrying…" : "Retry"}
-              </button>}
-          </li>)}
-        </ul>
+        <div className="work-table" role="region" aria-label={view === "downloaded" ? "Downloaded media files" : "Archive jobs"} tabIndex={0}>
+          <table>
+            <thead><tr><th scope="col">{view === "downloaded" ? "File" : "Work"}</th><th scope="col">State</th>
+              <th scope="col">{view === "downloaded" ? "Size" : "Progress"}</th><th scope="col">Actions</th></tr></thead>
+            <tbody>{jobs.map(item => <tr key={item.id}>
+              <th scope="row">
+                {view === "downloaded" ? item.original?.name || "Original media" : jobLabels[item.kind]}
+                {view !== "downloaded" && item.original?.name && <small>{item.original.name}</small>}
+                {account === null && <small>{item.account_name}</small>}
+              </th>
+              <td>
+                <span className="job-state" role="status" data-state={item.status}>{workStatusLabel(item)}</span>
+                {item.failures > 0 && <p>{item.failures} {item.failures === 1 ? "failed attempt" : "failed attempts"} in this retry episode</p>}
+                {item.status === "retry_scheduled" && item.eligible_at > 0 && <p>Eligible to retry {dateTime(item.eligible_at, "second")}</p>}
+                {item.condition && <p>{conditionLabels[item.condition]}</p>}
+              </td>
+              <td>{view === "downloaded" ? formattedBytes(item.progress) : <WorkJobProgress job={item} />}</td>
+              <td>
+                <div className="work-actions">
+                  {item.original && mediaReady && <>
+                    <a className="quiet" href={mediaUrl(item.account, item.original.id)}>Save original</a>
+                    {item.original.mime && <button className="quiet" aria-expanded={preview === item.id} onClick={() =>
+                      setPreview(current => current === item.id ? null : item.id)}>
+                      {preview === item.id ? "Hide preview" : "Preview original"}
+                    </button>}
+                  </>}
+                  {item.kind === "media" && item.status === "waiting" &&
+                    (item.condition === "storage_pressure" || item.condition === "storage_missing") &&
+                    <button className="quiet" disabled={retrying !== null} onClick={() => void retry(item, true)}>
+                      {retrying === item.id ? "Checking storage…" : "Recheck storage"}
+                    </button>}
+                  {(item.status === "needs_attention" || item.status === "source_unavailable") &&
+                    item.condition !== "integrity_repair" && item.condition !== "original_missing" &&
+                    item.condition !== "source_revision_unavailable" &&
+                    <button className="quiet" disabled={retrying !== null} onClick={() => void retry(item)}>
+                      {retrying === item.id ? "Retrying…" : item.condition === "legacy_media_reason_unknown" ? "Check again"
+                        : item.condition === "staged_original_damaged" ? "Restart download" : "Retry"}
+                    </button>}
+                </div>
+                {preview === item.id && item.original?.mime && mediaReady && <OriginalPreview
+                  source={mediaUrl(item.account, item.original.id, true)} mime={item.original.mime} />}
+              </td>
+            </tr>)}</tbody>
+          </table>
+        </div>
     }
     {after > 0 && <button className="quiet" onClick={() => openPage(0)}>First page</button>}
     {jobs?.length === 100 && last &&

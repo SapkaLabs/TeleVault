@@ -12,6 +12,11 @@ const dashboardAccount = z.object({
   selected_chats: z.int(), needs_attention: z.boolean(), backfill_batches: z.nullable(z.int()),
   last_capture_at: z.nullable(z.string()),
   last_capture_check_at: z.optional(z.nullable(z.string())),
+  last_successful_contact_at: z.optional(z.nullable(z.string())),
+  last_committed_change_at: z.optional(z.nullable(z.string())),
+  capture_retry: z.optional(z.nullable(z.object({ at: z.string(), scope: z.enum(["live_capture", "connection", "telegram", "peer", "original_transfer"]) }))),
+  has_known_capture_gap: z.optional(z.boolean()),
+  capture_work_needs_review: z.optional(z.boolean()),
   last_capture_kind: z.optional(z.nullable(z.enum(["legacy", "live", "backfill", "reconciliation"]))),
   last_capture_coverage: z.optional(z.nullable(z.enum(["unverified", "interrupted", "ambiguous"]))),
   last_statistics_at: z.optional(z.nullable(z.string())),
@@ -103,11 +108,14 @@ const media = z.object({
   length: z.optional(timestamp), width: z.optional(timestamp), height: z.optional(timestamp),
   duration_seconds: z.optional(z.nullable(z.number())),
   condition: z.optional(z.nullable(z.enum(["offline", "telegram", "storage_pressure", "storage_missing",
-    "authorization", "historical_bytes", "integrity_repair", "original_missing", "source_size_limit"]))),
+    "authorization", "historical_bytes", "integrity_repair", "original_missing", "source_size_limit", "waiting_for_chat_access",
+    "source_revision_unavailable", "automatic_retries_stopped", "legacy_media_reason_unknown", "ambiguous_media_failure",
+    "chat_access_unconfirmed", "staged_original_damaged"]))),
   transcript: z.optional(z.nullable(transcriptSummary)),
   mime: z.optional(text),
   has_retained_original: z.optional(z.boolean()),
   has_thumbnail: z.optional(z.boolean()),
+  download_assessment_at: z.optional(z.int()),
 });
 const transcriptRevision = z.object({ summary: transcriptSummary, text });
 const transcriptPage = z.object({ recording: media, revisions: z.array(transcriptRevision), next: z.nullable(z.int()) });

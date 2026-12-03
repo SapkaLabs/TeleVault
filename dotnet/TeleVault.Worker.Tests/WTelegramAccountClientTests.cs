@@ -56,6 +56,32 @@ public sealed class WTelegramAccountClientTests
     }
 
     [TestMethod]
+    public void RepeatedSdkWarningsKeepTheirCountsAcrossAlternatingCategories()
+    {
+        RuntimeHelpers.RunClassConstructor(typeof(WTelegramAccountClient).TypeHandle);
+        var sink = new LibraryLogSink();
+        using (new WTelegramLibraryLog(new WorkerDiagnostics(Guid.NewGuid(), sink)))
+        {
+            for (int index = 0; index < 25; index++)
+            {
+                Helpers.Log(4, "SocketException ConnectionReset (10054): synthetic details");
+                Helpers.Log(4, "→ RpcError -503 Timedout synthetic detail");
+            }
+            Assert.HasCount(2, sink.Events);
+        }
+        Assert.HasCount(4, sink.Events);
+        foreach (var episode in sink.Events.GroupBy(item => item.Entry.Operation))
+        {
+            var samples = episode.Select(item => item.Entry).ToArray();
+            Assert.HasCount(2, samples);
+            Assert.AreEqual(1L, samples[0].Count);
+            Assert.AreEqual(25L, samples[1].Count);
+            Assert.AreEqual(samples[0].FirstOccurredAt, samples[1].FirstOccurredAt);
+            Assert.IsTrue(samples[1].LastOccurredAt >= samples[0].LastOccurredAt);
+        }
+    }
+
+    [TestMethod]
     public async Task FileMigrationRetriesTheReadOnTheReportedDataCenter()
     {
         List<int> calls = [];
@@ -86,13 +112,26 @@ public sealed class WTelegramAccountClientTests
     [TestMethod]
     [DataRow(400, "MESSAGE_ID_INVALID")]
     [DataRow(400, "MSG_ID_INVALID")]
-    [DataRow(406, "CHANNEL_PRIVATE")]
-    public async Task PermanentSourceErrorsDuringOriginalRefreshReportUnavailable(int code, string reason)
+    public async Task InvalidMessageIdsDoNotProveDeletionDuringOriginalRefresh(int code, string reason)
     {
-        await Assert.ThrowsExactlyAsync<TelegramOriginalUnavailableException>(() =>
+        await Assert.ThrowsExactlyAsync<TelegramOriginalAmbiguousException>(() =>
             WTelegramAccountClient.ReadOriginalSourceReplyAsync(() => Task.FromException<int>(new RpcException(code, reason))));
         await Assert.ThrowsExactlyAsync<RpcException>(() =>
             WTelegramAccountClient.ReadOriginalSourceReplyAsync(() => Task.FromException<int>(new RpcException(500, "INTERNAL"))));
+    }
+
+    [TestMethod]
+    public async Task ScopedChannelDenialAndReadablePublicNonmembershipAreDistinct()
+    {
+        await Assert.ThrowsExactlyAsync<TelegramOriginalChatAccessDeniedException>(() =>
+            WTelegramAccountClient.ReadOriginalSourceReplyAsync(() => Task.FromException<int>(new RpcException(406, "CHANNEL_PRIVATE"))));
+        var peer = new TelegramPeer(TelegramPeerKind.Channel, 921);
+        var allowed = new Channel { id = peer.Id, flags = Channel.Flags.left, username = "synthetic_channel" };
+        var forbidden = new ChannelForbidden { id = peer.Id };
+        Assert.AreEqual(TelegramChatReadAccess.Readable, WTelegramAccountClient.ReadChatAccessReply(peer,
+            new Messages_ChannelMessages { messages = [], users = [], chats = new() { [peer.Id] = allowed } }));
+        Assert.AreEqual(TelegramChatReadAccess.Denied, WTelegramAccountClient.ReadChatAccessReply(peer,
+            new Messages_ChannelMessages { messages = [], users = [], chats = new() { [peer.Id] = forbidden } }));
     }
 
     [TestMethod]
@@ -100,11 +139,72 @@ public sealed class WTelegramAccountClientTests
     {
         var target = new TelegramPeer(TelegramPeerKind.Channel, 921);
         var row = new Message { id = 42, peer_id = new PeerChannel { channel_id = target.Id } };
+        bool readable = false;
         Assert.AreSame(row, WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_Messages { messages = [row] }, target, 42));
-        Assert.ThrowsExactly<TelegramOriginalUnavailableException>(() =>
+        Assert.ThrowsExactly<TelegramOriginalAmbiguousException>(() =>
             WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_MessagesNotModified(), target, 42));
-        Assert.ThrowsExactly<TelegramOriginalUnavailableException>(() =>
+        Assert.ThrowsExactly<TelegramOriginalAmbiguousException>(() =>
             WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_Messages { messages = [row, row] }, target, 42));
+        Assert.ThrowsExactly<TelegramOriginalUnavailableException>(() =>
+            WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_ChannelMessages
+            {
+                messages = [new MessageEmpty { id = 42, peer_id = row.peer_id }],
+            }, target, 42, () => readable = true));
+        Assert.IsTrue(readable);
+        Assert.ThrowsExactly<TelegramOriginalChatAccessDeniedException>(() =>
+            WTelegramAccountClient.ReadOriginalRefreshMessage(new Messages_ChannelMessages
+            {
+                messages = [new MessageEmpty { id = 42, peer_id = row.peer_id }],
+                chats = new() { [target.Id] = new ChannelForbidden { id = target.Id } },
+            }, target, 42));
+    }
+
+    [TestMethod]
+    public void FileChannelPrivateRequiresScopedAccessEvidence()
+    {
+        Assert.IsTrue(WTelegramAccountClient.IsOriginalChatAccessFailure(new RpcException(400, "CHANNEL_PRIVATE")));
+        Assert.IsFalse(WTelegramAccountClient.IsOriginalChatAccessFailure(new RpcException(400, "FILE_ID_INVALID")));
+        Assert.IsInstanceOfType<TelegramOriginalChatAccessDeniedException>(
+            WTelegramAccountClient.FileAccessFailure(TelegramChatReadAccess.Denied));
+        Assert.IsInstanceOfType<TelegramOriginalChatAccessUnconfirmedException>(
+            WTelegramAccountClient.FileAccessFailure(TelegramChatReadAccess.Unknown));
+        Assert.IsInstanceOfType<TelegramOriginalAmbiguousException>(
+            WTelegramAccountClient.FileAccessFailure(TelegramChatReadAccess.Readable));
+    }
+
+    [TestMethod]
+    public void AccessRepliesCannotOverrideNewerEvidenceOrAnInvalidation()
+    {
+        var probe = new WTelegramAccountClient.ChatReadProbe();
+        long older = probe.BeginRequest();
+        long newer = probe.BeginRequest();
+        Assert.AreEqual(TelegramChatReadAccess.Readable, probe.Observe(older, TelegramChatReadAccess.Readable));
+        Assert.AreEqual(TelegramChatReadAccess.Denied, probe.Observe(newer, TelegramChatReadAccess.Denied));
+        Assert.AreEqual(TelegramChatReadAccess.Denied, probe.Observe(older, TelegramChatReadAccess.Readable));
+        probe.Invalidate();
+        Assert.AreEqual(TelegramChatReadAccess.Unknown, probe.Observe(newer, TelegramChatReadAccess.Readable));
+        Assert.AreEqual(TelegramChatReadAccess.Readable, probe.Observe(probe.BeginRequest(), TelegramChatReadAccess.Readable));
+    }
+
+    [TestMethod]
+    public void ProbeExpiryDoesNotEraseAuthoritativeDenialForInFlightWork()
+    {
+        var clock = new ProbeClock();
+        var probe = new WTelegramAccountClient.ChatReadProbe(clock);
+        probe.Observe(probe.BeginRequest(), TelegramChatReadAccess.Denied);
+        clock.Now += TimeSpan.FromSeconds(21);
+        Assert.AreEqual(TelegramChatReadAccess.Unknown, probe.Read().Access);
+        Assert.AreEqual(TelegramChatReadAccess.Denied, probe.UseLatest(access => access));
+        probe.InvalidateEvidenceThrough(probe.BeginRequest());
+        Assert.AreEqual(TelegramChatReadAccess.Denied, probe.UseLatest(access => access));
+        probe.Invalidate();
+        Assert.AreEqual(TelegramChatReadAccess.Unknown, probe.UseLatest(access => access));
+    }
+
+    private sealed class ProbeClock : TimeProvider
+    {
+        internal DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     [TestMethod]

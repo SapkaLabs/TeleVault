@@ -22,11 +22,17 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     (string Connection, bool KnownGap)? ReadTelegramCaptureHealth(AccountArchive scope);
     bool TryApplyTelegramPolicy(LiveCaptureAuthority authority);
     void MarkTelegramCaptureInterrupted(LiveCaptureAuthority authority);
+    void FenceTelegramCapture(AccountArchive scope);
     void ScheduleTelegramReconciliation(LiveCaptureAuthority authority);
     bool IsMediaStoreInitialized();
     void MarkMediaStoreInitialized();
     SqliteRuntime ReadRuntime();
     ArchiveMediaTransfer? TryClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes);
+    MediaChatTarget? ReadMediaClaimChat(LiveCaptureAuthority authority);
+    MediaClaimResult ClaimMediaTransfer(LiveCaptureAuthority authority, long freeBytes, MediaChatTarget? checkedChat,
+        TelegramChatReadAccess? readAccess);
+    IReadOnlyList<MediaChatTarget> ReadWaitingMediaChats(LiveCaptureAuthority authority, long after);
+    bool WakeMediaChat(LiveCaptureAuthority authority, MediaChatTarget target, TelegramChatReadAccess readAccess);
     RetryArchiveJob RecheckMediaStorage(long workspace, long job, long freeBytes);
     bool TryCommitMediaChunk(ArchiveMediaTransfer transfer, MediaChunk? chunk, bool complete, ImmutableArray<byte> reference,
         OriginalPreviewType? preview = null, string? displayAlt = null);
@@ -96,11 +102,30 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderStatisticsPreference ReadStatisticsPreference(long workspace, long user);
     void WriteStatisticsPreference(long workspace, long user, ReaderStatisticsPreferenceChange value);
     long ReadVerifiedMediaBytes(long workspace);
+    IOriginalDigestTally OpenOriginalDigestTally();
+    OriginalConsolidationExclusions CountOriginalConsolidationExclusions(AccountArchive scope, CancellationToken cancellation = default);
+    IReadOnlyList<OriginalDuplicateGroup> ReadOriginalDuplicateGroups(AccountArchive scope, OriginalDuplicateGroup? after, int limit,
+        CancellationToken cancellation = default);
+    IReadOnlyList<long> ReadOriginalDuplicatePaths(AccountArchive scope, OriginalDuplicateGroup group, long after, int limit,
+        CancellationToken cancellation = default);
+    OriginalConsolidationCandidate? ReadConsolidationCandidate(AccountArchive scope, long blob, OriginalDuplicateGroup group,
+        CancellationToken cancellation = default);
+    IReadOnlyList<OriginalConsolidationUpgrade> ReadOriginalConsolidationUpgrades(AccountArchive? after, int limit, CancellationToken cancellation);
+    bool HasPendingOriginalConsolidationUpgrades(CancellationToken cancellation);
+    IReadOnlyList<long> ReadUpgradeOriginals(OriginalConsolidationUpgrade upgrade, int limit, CancellationToken cancellation);
+    UpgradeOriginalCandidate ReadUpgradeOriginal(AccountArchive scope, long blob, CancellationToken cancellation);
+    bool AdvanceOriginalConsolidationUpgrade(OriginalConsolidationUpgrade upgrade, long through, IReadOnlyList<long> deferred);
+    IReadOnlyList<long> ReadDeferredUpgradeOriginals(AccountArchive scope, long after, int limit, CancellationToken cancellation);
+    void ClearDeferredUpgradeOriginals(AccountArchive scope, IReadOnlyList<long> completed);
+    bool FinishOriginalConsolidationUpgrade(AccountArchive scope);
+    OriginalConsolidationCommit ConsolidateVerifiedOriginal(AccountArchive scope, long blob, VerifiedOriginalPublication proof, int limit);
+    OriginalConsolidationAudit BeginOriginalConsolidation(AccountArchive scope, long actor);
+    void FinishOriginalConsolidation(OriginalConsolidationAudit audit, OriginalConsolidationOutcome outcome);
     ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null);
     byte[]? ReadReaderThumbnail(AccountArchive scope, MediaRevisionId revision, long applicationUser);
     MediaManifest? FindOriginalForRepair(AccountArchive scope, ReaderAnchor attachment, MediaRevisionId revision);
     bool RecordOriginalCheck(AccountArchive scope, MediaRevisionId revision, MediaManifest manifest,
-        VerifiedDisplayMetadata? verified, bool originalMissing);
+        VerifiedDisplayMetadata? verified, bool originalMissing, OriginalContentIdentity? content = null);
     MediaChunk ReadReaderOriginalChunk(AccountArchive scope, MediaRevisionId revision, ReaderOriginal original, long offset);
     ReaderSearchResult SearchReader(AccountArchive scope, ReaderSearchQuery query, long? applicationUser = null, CancellationToken cancellation = default);
     void RebuildProjections(AccountArchive scope);
@@ -121,7 +146,7 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     TelegramAccountSnapshot CreateTelegramAccount(long workspace, string name);
     bool IsTelegramSessionCurrent(TelegramSessionOwner owner);
     TelegramAccountSnapshot? TrySaveTelegramAuthorization(
-        TelegramAccountSnapshot expected, TelegramAccountAuthorization proposed);
+        TelegramAccountSnapshot expected, TelegramAccountAuthorization proposed, LiveCaptureAuthority? captureAuthority = null);
     TelegramHistoryClaim? TryClaimTelegramHistory(LiveCaptureAuthority authority);
     bool TryCommitTelegramHistory(TelegramHistoryClaim claim, TelegramHistoryPage page);
     void RetryTelegramHistory(TelegramHistoryClaim claim, DateTimeOffset retryAt, ArchiveJobCondition? condition = null);

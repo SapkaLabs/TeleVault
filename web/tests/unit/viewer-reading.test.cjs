@@ -803,17 +803,21 @@ test("Search distinguishes index outages, timeouts and unsupported or unavailabl
   });
 });
 
-test("The shared Viewer palette uses a single dark color scheme", () => {
+test("Sign-in, the Viewer and the installed shell use the same Afterhours palette", () => {
   const css = readFileSync(path.join(__dirname, "../../app.css"), "utf8");
   const root = css.match(/:root\s*\{([^}]*)\}/)[1];
-  const archive = css.match(/\.archive\s*\{([^}]*--canvas:[^}]*)\}/)[1];
   assert.match(root, /color-scheme: dark/);
-  assert.match(archive, /color-scheme: dark/);
-  for (const role of ["canvas", "chat-canvas", "ink", "paper", "pine", "selection"]) {
-    assert.match(archive, new RegExp("--" + role + ": #[0-9a-f]+"));
+  for (const [role, color] of Object.entries({ canvas: "#17191b", paper: "#1c1f21", ink: "#f1f0eb",
+    accent: "#f2be7d", good: "#9bd4c1", danger: "#f3a8a4", outgoing: "#30343b" })) {
+    assert.match(root, new RegExp("--" + role + ": " + color, "i"));
   }
+  assert.equal(css.match(/--canvas\s*:/g).length, 1);
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "../../manifest.webmanifest"), "utf8"));
+  assert.equal(manifest.theme_color, "#1c1f21");
+  assert.equal(manifest.background_color, "#17191b");
+  assert.match(readFileSync(path.join(__dirname, "../../index.html"), "utf8"), /name="theme-color" content="#1c1f21"/);
   assert.doesNotMatch(css, /data-theme|prefers-color-scheme/);
-  assert.match(css, /\.archive :is\(button, a, select, input, \[tabindex\]\):focus-visible\s*\{\s*outline: 2px solid var\(--pine\)/);
+  assert.match(css, /:focus-visible\s*\{\s*outline: 2px solid var\(--accent\)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.archive [^}]*scroll-behavior: auto/);
 });
 
@@ -834,7 +838,8 @@ test("A local wallpaper uses raster bytes, theme contrast, preview actions and a
   const css = readFileSync(path.join(__dirname, "../../app.css"), "utf8");
   assert.match(css, /\.wallpaper-surface\s*\{[^}]*background-color: var\(--chat-canvas\)/);
   assert.match(css, /\.wallpaper-sample > p\s*\{[^}]*background: var\(--bubble\)/);
-  assert.match(css, /\.wallpaper-sample > p:last-child\s*\{[^}]*background: var\(--selection\)/);
+  assert.match(css, /\.wallpaper-sample > p:last-child\s*\{[^}]*background: var\(--outgoing\)/);
+  assert.match(css, /\.messages > li\[data-outgoing="true"\]\s*\{[^}]*background: var\(--outgoing\)/);
 });
 
 test("Personal settings can load and retry independently and a stale read cannot undo a saved wallpaper", async () => {
@@ -2159,8 +2164,19 @@ test("Viewer touch layout uses one pane and bounded bottom sheets on narrow and 
   assert.match(phone, /\.context-back[^}]+min-width: 44px; min-height: 44px/);
   assert.match(phone, /:is\(\.chat-calendar, \.chat-export-dialog, \.media-lightbox\) \{[^}]+max-height:[^}]+100dvh[^}]+margin: auto 0 0/);
   assert.match(phone, /\.action-menu-backdrop \{[^}]+position: fixed; inset: 0/);
-  assert.match(phone, /\.action-menu-panel \{[^}]+inset: auto 0 0;[^}]+max-height:[^}]+100dvh[^}]+overflow: auto/);
+  assert.match(phone, /\.archive \.action-menu-panel \{[^}]+inset: auto 0 0;[^}]+max-height:[^}]+100dvh[^}]+overflow: auto/);
   assert.match(phone, /env\(safe-area-inset-bottom\)/);
+});
+
+test("The empty chat list exposes scoped discovery to administrators", async () => {
+  const { EmptyChatList, ViewerAccess } = await logic;
+  const empty = (role, folder) => renderToStaticMarkup(createElement(ViewerAccess.Provider, { value: role },
+    createElement(EmptyChatList, { account: 7, folder, navigate() {} })));
+  assert.match(empty("administrator", null), /href="\/configuration\/capture-policy\?account=7"[^>]*>Discover chats/);
+  assert.doesNotMatch(empty("reader", null), /Discover chats|configuration/);
+  assert.match(empty("reader", null), /No chats are available/);
+  assert.doesNotMatch(empty("administrator", "archived"), /Discover chats/);
+  assert.doesNotMatch(empty("administrator", 4), /Discover chats/);
 });
 
 test("Roster navigation labels captured folder counts and keeps Archived chats separate", async () => {

@@ -113,6 +113,15 @@ internal sealed partial class ArchiveOperations
         Notify(db, scope, ArchiveResource.Archive);
     });
 
+    public void FenceTelegramCapture(AccountArchive scope) => Write(db =>
+    {
+        var control = db.InAccount<AccountControl>(scope).SingleOrDefault(row => row.SourceEnabled);
+        if (control is null)
+            return;
+        control.Revision = new(checked(control.Revision.Value + 1));
+        Requeue(db, scope);
+    });
+
     public void ScheduleTelegramReconciliation(LiveCaptureAuthority authority) => Write(db =>
     {
         if (HasAuthority(db, authority) && EnqueueReconciliation(db, authority.Scope, Now))
@@ -365,9 +374,12 @@ internal sealed partial class ArchiveOperations
             {
                 if (present.PollId is { } poll && present.Detail is ArchivedMessageDetail.Poll details)
                     polls?.Record(poll, details, ordinal);
+                MediaRevision[] priorMedia = present.Media.IsEmpty || current is null || disposition != ObservationDisposition.Current
+                    ? [] : ReadPriorMedia(db, scope, current.Id);
                 for (int position = 0; position < present.Media.Length; position++)
                 {
                     var media = present.Media[position];
+                    var priorMediaRevision = priorMedia.SingleOrDefault(prior => prior.Position == position && SameAttachment(prior, media));
                     var revision = new MediaRevision
                     {
                         WorkspaceId = batch.WorkspaceId, AccountId = batch.AccountId, Id = new(db.AllocateId()),
@@ -377,6 +389,8 @@ internal sealed partial class ArchiveOperations
                         DisplayKind = media.DisplayKind, Width = media.Width, Height = media.Height, DurationSeconds = media.DurationSeconds,
                         Thumbnail = media.Thumbnail?.Jpeg.ToArray(),
                         ProtectedLocator = Bytes(media.ProtectedLocator), ProtectedMetadata = Bytes(media.ProtectedMetadata),
+                        SourceVariant = media.SourceVariant,
+                        PriorIdenticalRevisionId = priorMediaRevision?.Id,
                     };
                     db.Add(revision);
                     if (revision.ProtectedLocator is not null)
@@ -387,6 +401,21 @@ internal sealed partial class ArchiveOperations
             return (disposition == ObservationDisposition.Unresolved ? InputOutcome.Unresolved : InputOutcome.Captured, null);
         }
     }
+
+    private static MediaRevision[] ReadPriorMedia(ArchiveDbContext db, AccountArchive scope, ObservationId observation)
+    {
+        var pending = db.Set<MediaRevision>().Local.Where(row => row.WorkspaceId.Value == scope.WorkspaceId &&
+            row.AccountId.Value == scope.AccountId && row.ObservationId == observation && db.Entry(row).State == EntityState.Added);
+        var saved = db.InAccount<MediaRevision>(scope).Where(row => row.ObservationId == observation);
+        return [.. pending, .. saved];
+    }
+
+    private static bool SameAttachment(MediaRevision prior, CapturedMedia incoming) =>
+        prior.Kind == incoming.Kind && prior.SourceId is { } source && source.Value == incoming.SourceId &&
+        prior.Length is { } length && length == incoming.Length &&
+        prior.ProtectedLocator is not null && !incoming.ProtectedLocator.IsDefaultOrEmpty &&
+        (incoming.Kind == CapturedMediaKind.Document ||
+         incoming.Kind == CapturedMediaKind.Photo && incoming.SourceVariant is not null && prior.SourceVariant == incoming.SourceVariant);
 
     private static TelegramPeer? InputPeer(CaptureInput input) => input switch
     {

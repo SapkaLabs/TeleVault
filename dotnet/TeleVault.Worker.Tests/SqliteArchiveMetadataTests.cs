@@ -11,7 +11,7 @@ using TeleVault.Worker.Storage;
 namespace TeleVault.Worker.Tests;
 
 [TestClass]
-public sealed class SqliteArchiveMetadataTests
+public sealed partial class SqliteArchiveMetadataTests
 {
     [TestMethod]
     public async Task ViewerSnapshotsAreBoundedCancelableAndIndependentOfTheArchiveWriter()

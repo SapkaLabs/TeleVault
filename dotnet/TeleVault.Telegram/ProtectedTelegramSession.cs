@@ -26,6 +26,7 @@ internal sealed class ProtectedTelegramSession
     private readonly ProtectedTelegramFile _challenge;
     private readonly object _gate = new();
     private Exception? _saveFailure;
+    private bool _retired;
 
     internal ProtectedTelegramSession(string profile, TelegramSessionOwner owner,
         Func<TelegramSessionOwner, bool> isCurrent, ISecretProtector protector, IArchiveFiles files)
@@ -71,6 +72,12 @@ internal sealed class ProtectedTelegramSession
             throw new IOException("The protected Telegram session could not be saved.", error);
     }
 
+    internal void Retire()
+    {
+        lock (_gate)
+            _retired = true;
+    }
+
     internal TelegramChallenge? LoadChallenge()
     {
         RequireCurrentOwner();
@@ -96,19 +103,23 @@ internal sealed class ProtectedTelegramSession
 
     internal void SaveChallenge(TelegramChallenge challenge)
     {
-        RequireCurrentOwner();
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(challenge);
-        try
+        lock (_gate)
         {
-            _challenge.Write(bytes, replace: true, RequireCurrentOwner);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(bytes);
+            RequireCurrentOwner();
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(challenge);
+            try { _challenge.Write(bytes, replace: true, RequireCurrentOwner); }
+            finally { CryptographicOperations.ZeroMemory(bytes); }
         }
     }
 
-    internal void DeleteChallenge() => _challenge.Delete();
+    internal void DeleteChallenge()
+    {
+        lock (_gate)
+        {
+            RequireCurrentOwner();
+            _challenge.Delete();
+        }
+    }
 
     internal ImmutableArray<byte> ProtectCaptureRecord(TelegramCaptureSecret purpose, byte[] value)
     {
@@ -153,7 +164,7 @@ internal sealed class ProtectedTelegramSession
 
     private void RequireCurrentOwner()
     {
-        if (!_isCurrent(_owner))
+        if (_retired || !_isCurrent(_owner))
             throw new IOException("The Telegram authorization generation is stale.");
     }
 

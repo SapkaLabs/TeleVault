@@ -22,6 +22,11 @@ internal sealed partial class TelegramAccounts
             var previous = runtime.Pending;
             if (runtime.OwnMessagePreview is { IsCompleted: false })
                 throw new TelegramAccountConflictException();
+            if (runtime.TelegramRetryAt > CaptureNow)
+                return Task.FromResult<OwnMessageSourcePreview>(new OwnMessageSourcePreview.Unavailable(
+                    OwnMessagePreviewProblem.TryAgainLater, runtime.TelegramRetryAt));
+            if (runtime.Recovery is not null)
+                return Task.FromResult<OwnMessageSourcePreview>(new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.SessionUnavailable));
             if (runtime.OwnMessagePreviewRetryAt is { } retryAt && retryAt > DateTimeOffset.UtcNow)
                 return Task.FromResult<OwnMessageSourcePreview>(new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.TryAgainLater, retryAt));
             var pending = Schedule(runtime, () => ReadPreviewAsync(runtime, account, previous, target, user, window, cancellation, report));
@@ -41,7 +46,7 @@ internal sealed partial class TelegramAccounts
             IOwnMessagePreviewSource? source;
             lock (_state)
             {
-                if (!IsCurrent(Read(account.Scope), account))
+                if (_stopping || runtime.Recovery is not null || runtime.TelegramRetryAt > CaptureNow || !IsCurrent(Read(account.Scope), account))
                     return new OwnMessageSourcePreview.Unavailable(OwnMessagePreviewProblem.SessionUnavailable);
                 source = MountClient(runtime, account) as IOwnMessagePreviewSource;
             }

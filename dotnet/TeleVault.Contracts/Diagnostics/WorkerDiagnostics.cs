@@ -38,7 +38,8 @@ internal enum TelegramRpcReason
 internal enum DiagnosticPhase
 {
     SourceConnection, MediaDataCenter, FileRequest, FileReferenceRefresh, MediaConfiguration,
-    SuspendBulkWork, DrainAccountWork, DisposeTelegramClient, StopHost, DisposeHost
+    SuspendBulkWork, DrainAccountWork, DisposeTelegramClient, StopHost, DisposeHost,
+    LiveCommon, LiveChannel, History, BulkCapture
 }
 
 internal enum DiagnosticExceptionKind
@@ -50,7 +51,8 @@ internal readonly record struct DiagnosticEntry(DiagnosticLevel Level, Diagnosti
     Guid Operation = default, Guid Request = default, DiagnosticOutcome? Outcome = null, long? Count = null,
     int? Attempt = null, long? ElapsedMs = null, TelegramDiscoveryProblem? DiscoveryProblem = null,
     int? RpcCode = null, int? RetryAfterSeconds = null, TelegramReplyShape? ReplyShape = null,
-    TelegramRpcReason? RpcReason = null, DiagnosticPhase? Phase = null, DiagnosticExceptionKind? ExceptionKind = null)
+    TelegramRpcReason? RpcReason = null, DiagnosticPhase? Phase = null, DiagnosticExceptionKind? ExceptionKind = null,
+    DateTimeOffset? FirstOccurredAt = null, DateTimeOffset? LastOccurredAt = null)
 {
     internal static DiagnosticExceptionKind ExceptionKindOf(Exception error) => error switch
     {

@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Collections.Immutable;
+using System.Security.Cryptography;
 using TeleVault.Contracts;
 using TeleVault.Worker.Browser;
 using TeleVault.Worker.Storage;
@@ -52,8 +54,10 @@ internal sealed class OriginalRepairOperations(IArchiveMetadata archive, IBinary
             return new(OriginalCheckState.VolumeUnavailable);
 
         VerifiedDisplayMetadata? metadata = null;
+        OriginalContentIdentity? content = null;
         var state = OriginalCheckState.Verified;
-        try { metadata = Inspect(manifest, token); }
+        using var objectUse = store.HoldOriginalObject(manifest.Key);
+        try { (metadata, content) = Inspect(manifest, token); }
         catch (FileNotFoundException) { state = OriginalCheckState.MissingObject; }
         catch (Exception error) when (error is DirectoryNotFoundException or DriveNotFoundException)
         { return new(OriginalCheckState.VolumeUnavailable); }
@@ -67,16 +71,18 @@ internal sealed class OriginalRepairOperations(IArchiveMetadata archive, IBinary
             return new(state);
 
         token.ThrowIfCancellationRequested();
-        if (!InAccount(() => archive.RecordOriginalCheck(scope, revision, manifest, metadata, state == OriginalCheckState.MissingObject)))
+        if (!InAccount(() => archive.RecordOriginalCheck(scope, revision, manifest, metadata,
+                state == OriginalCheckState.MissingObject, content)))
             return new(OriginalCheckState.Changed);
         return new(state, metadata is null ? null : manifest.Length, metadata?.Width, metadata?.Height, metadata?.Preview?.Mime());
 
         T InAccount<T>(Func<T> operation) => AccessAdmission.InAccount(principal, scope, operation, WorkspaceRole.Operator);
     }
 
-    private VerifiedDisplayMetadata Inspect(MediaManifest manifest, CancellationToken token)
+    private (VerifiedDisplayMetadata Metadata, OriginalContentIdentity Content) Inspect(MediaManifest manifest, CancellationToken token)
     {
         using var file = store.OpenPublishedOriginal(manifest.Key, manifest.Length);
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaChunk.MaximumLength);
         byte[] prefix = ArrayPool<byte>.Shared.Rent(MediaChunk.MaximumLength);
         try
@@ -87,12 +93,14 @@ internal sealed class OriginalRepairOperations(IArchiveMetadata archive, IBinary
             {
                 token.ThrowIfCancellationRequested();
                 file.ReadVerified(chunk, buffer.AsSpan(0, chunk.Length));
+                digest.AppendData(buffer.AsSpan(0, chunk.Length));
                 buffered = chunk;
                 int count = Math.Min(chunk.Length, MediaChunk.MaximumLength - prefixLength);
                 buffer.AsSpan(0, count).CopyTo(prefix.AsSpan(prefixLength));
                 prefixLength += count;
             }
-            return OriginalDisplayMetadata.Read(prefix.AsSpan(0, prefixLength), manifest.Length, ReadVerifiedBytes);
+            var metadata = OriginalDisplayMetadata.Read(prefix.AsSpan(0, prefixLength), manifest.Length, ReadVerifiedBytes);
+            return (metadata, new(manifest.Length, ImmutableArray.Create(digest.GetHashAndReset())));
 
             void ReadVerifiedBytes(long offset, Span<byte> destination)
             {

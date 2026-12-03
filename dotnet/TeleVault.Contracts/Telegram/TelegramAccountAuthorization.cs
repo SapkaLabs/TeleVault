@@ -35,9 +35,11 @@ internal abstract record TelegramAccountPhase
     internal sealed record Code(TelegramCodePrompt Prompt, TelegramAccountProblem? Problem = null) : TelegramAccountPhase;
     internal sealed record Password(TelegramAccountProblem? Problem = null) : TelegramAccountPhase;
     internal sealed record Checking : TelegramAccountPhase;
-    internal sealed record Connected(bool Paused) : TelegramAccountPhase;
+    internal sealed record Connected(bool Paused,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CaptureRetryAt = null) : TelegramAccountPhase;
     internal sealed record Interrupted(TelegramAccountProblem Problem) : TelegramAccountPhase;
-    internal sealed record Revoking(TelegramAccountProblem? Problem = null) : TelegramAccountPhase;
+    internal sealed record Revoking(TelegramAccountProblem? Problem = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IdentityMismatch = false) : TelegramAccountPhase;
 }
 
 /// <summary>Encodes the structured login phase for storage and browser delivery.</summary>

@@ -260,12 +260,25 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
         Scoped<Blob>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
         model.Entity<Blob>().HasIndex(row => row.StorageKey).IsUnique();
+        model.Entity<Blob>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.ContentLength, row.ContentSha256, row.Canonical }).IsUnique();
+        model.Entity<Blob>().HasIndex(row => new { row.Retired, row.Id });
+        model.Entity<Blob>().Property(row => row.Retired).HasDefaultValue(false);
+        // The retry pass only visits the small set of files the startup scan could not finish.
+        model.Entity<Blob>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Id }, "IX_Blob_OriginalConsolidationDeferred")
+            .HasFilter("OriginalConsolidationDeferred");
+        model.Entity<Blob>().Property(row => row.OriginalConsolidationDeferred).HasDefaultValue(false);
+        model.Entity<Blob>().Property(row => row.VerificationRevision).HasDefaultValue(0L);
         Scoped<MediaAcquisition>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
         model.Entity<MediaAcquisition>().HasOne<MediaRevision>().WithOne(row => row.Acquisition)
             .HasForeignKey<MediaAcquisition>(row => new { row.WorkspaceId, row.AccountId, row.MediaId });
         model.Entity<MediaAcquisition>().HasOne(row => row.Blob).WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BlobId });
         // Original identity stays stable after the transient job is removed.
         model.Entity<MediaAcquisition>().HasIndex(row => new { row.WorkspaceId, row.JobId }).IsUnique();
+        model.Entity<MediaAcquisition>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Outcome, row.WaitingPeerId, row.MediaId })
+            .HasDatabaseName("IX_MediaAcquisition_AccessWait");
+        model.Entity<MediaAcquisition>().Property(row => row.SourceFailures).HasDefaultValue(0);
+        model.Entity<MediaAcquisition>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.Received, row.BlobId })
+            .HasDatabaseName("IX_MediaAcquisition_DuplicateCandidates").HasFilter("Phase = 5 AND Damaged = 0");
         Scoped<VerifiedChunk>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.BlobId, row.Offset });
         model.Entity<VerifiedChunk>().HasOne<Blob>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.BlobId });
 

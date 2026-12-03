@@ -113,7 +113,7 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
         await _client.ConnectAsync();
         var users = await _client.Users_GetUsers([new InputUserSelf()]);
         if (users is not [User { id: > 0 } user] || user.flags.HasFlag(User.Flags.bot))
-            return new Failed(TelegramLoginProblem.FreshLoginRequired);
+            return new Failed(TelegramLoginProblem.ServiceUnavailable);
         if (_client.UserId != user.id)
             _client.LoginAlreadyDone(new Auth_Authorization { user = user });
         return new Authorized(user.id);
@@ -263,6 +263,8 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
     private static bool IsFloodWait(RpcException error) =>
         error.X >= 0 && error.Message is "FLOOD_WAIT_X" or "FLOOD_PREMIUM_WAIT_X";
 
+    public void FenceSession() => _session.Retire();
+
     public async ValueTask DisposeAsync()
     {
         _challenge = null;
@@ -271,6 +273,10 @@ internal sealed partial class WTelegramAccountClient : ITelegramAccountClient, I
             await _client.DisposeAsync();
             _diagnostics?.Write(new(DiagnosticLevel.Debug, DiagnosticComponent.WTelegram, DiagnosticEvent.LibraryDisposed));
         }
-        finally { _peerLookupTurn.Dispose(); }
+        finally
+        {
+            FenceSession();
+            _peerLookupTurn.Dispose();
+        }
     }
 }

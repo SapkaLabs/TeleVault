@@ -44,6 +44,13 @@ const conditionLabels: Record<NonNullable<Media["condition"]>, string> = {
   historical_bytes: "Earlier bytes unavailable from Telegram", integrity_repair: "Storage integrity needs attention",
   original_missing: "Original missing from the archive volume",
   source_size_limit: "Exceeds the Telegram web-file size limit",
+  waiting_for_chat_access: "Waiting for chat access",
+  source_revision_unavailable: "This attachment revision is unavailable from Telegram",
+  automatic_retries_stopped: "Automatic retries stopped",
+  legacy_media_reason_unknown: "Original unavailable. The reason is unknown.",
+  ambiguous_media_failure: "Telegram could not confirm the attachment",
+  chat_access_unconfirmed: "Checking chat access",
+  staged_original_damaged: "The staged file failed verification",
 };
 
 export function MediaList({ items, account, ready, empty, inline, gallery, zoom, transcripts, playbackQueue, openRoundVideo, verify, desktop }: {
@@ -54,6 +61,7 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
   const [preview, setPreview] = useState<Set<number>>(() => new Set());
   const player = useArchiveAudio();
   const administrator = useViewerAdministrator();
+  const { dateTime } = useDisplayTime();
   if (!items.length) return empty ? <p className="note">{empty}</p> : null;
   return <div className="media-list">{items.map(item => {
     const available = item.state === "available" && ready && administrator;
@@ -86,6 +94,7 @@ export function MediaList({ items, account, ready, empty, inline, gallery, zoom,
       {retainedThumbnail && <RetainedThumbnail account={account} media={item.id} label={label} />}
       {!playable && <span className="media-name">{label}</span>}
       <span className="note">{item.name && `${kind} · `}{item.condition ? conditionLabels[item.condition] : mediaLabels[item.state]}
+        {item.condition && item.download_assessment_at != null && ` · Assessed ${dateTime(item.download_assessment_at)}`}
         {item.state === "available" && (!administrator ? " · Original downloads disabled" : !ready && " · Preview and download unavailable in this tab")}
         {item.length != null && ` · ${item.length.toLocaleString()} bytes`}
         {gallery && item.width != null && item.height != null && ` · ${item.width} × ${item.height}`}

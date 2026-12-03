@@ -32,8 +32,48 @@ test("Viewer reopens archived group profiles after the worker restarts", { timeo
       const url = await launchUrl();
       await page.goto(url);
       await signInFixture(page, url);
-      await page.getByRole("link", { name: "Open viewer", exact: true }).first().click();
-      await page.getByRole("link", { name: /Sketchbook/ }).click();
+      const openViewer = page.getByRole("link", { name: "Open viewer", exact: true }).first();
+      const chats = page.getByRole("navigation", { name: "Chats" });
+      if (run === 0) {
+        await page.setViewportSize({ width: 360, height: 720 });
+        const accountPath = new URL(await openViewer.getAttribute("href"), url).pathname;
+        const roster = target => target.pathname === "/api/v1/reader/accounts" + accountPath + "/chats";
+        await page.route(roster, route => route.fulfill({ json: { chats: [], next: null } }));
+        await openViewer.click();
+        await chats.getByRole("link", { name: "Discover chats", exact: true }).waitFor();
+        assert.equal(await page.locator(".account-landing").isVisible(), false);
+        await page.goBack();
+        await page.unroute(roster);
+      }
+      await openViewer.click();
+      if (run === 0) {
+        await chats.getByRole("link", { name: /Sketchbook/ }).waitFor();
+        assert.equal(await page.locator("main").getAttribute("data-chat-open"), "false");
+        assert.equal(await page.locator(".account-landing").isVisible(), false);
+        await chats.getByRole("link", { name: "Search archive" }).click();
+        await page.getByRole("region", { name: "Search results" }).waitFor();
+        assert.equal(await chats.isVisible(), false);
+        await page.goBack();
+        for (const [item, heading] of [["What changed", "What changed"], ["Statistics", "Account statistics"]]) {
+          await page.getByRole("button", { name: "Viewer menu" }).click();
+          await page.getByRole("menuitem", { name: item, exact: true }).click();
+          await page.getByRole("heading", { name: heading, exact: true }).waitFor();
+          assert.equal(await chats.isVisible(), false);
+          await page.goBack();
+          await chats.waitFor();
+        }
+      }
+      const group = chats.getByRole("link", { name: /Sketchbook/ });
+      const swatch = await group.locator(".avatar").getAttribute("data-chat-color");
+      const groupId = Number(new URL(await group.getAttribute("href"), url).pathname.split("/").at(-1));
+      assert.equal(swatch, String(groupId % 3));
+      await group.click();
+      if (run === 0) {
+        await page.getByRole("button", { name: "Details", exact: true }).waitFor();
+        assert.equal(await page.locator("main").getAttribute("data-chat-open"), "true");
+        assert.equal(await chats.isVisible(), false);
+        await page.setViewportSize({ width: 1120, height: 760 });
+      }
       await page.getByRole("button", { name: "Details", exact: true }).click();
       const trigger = page.getByRole("button", { name: "Group profiles", exact: true });
       await trigger.click();

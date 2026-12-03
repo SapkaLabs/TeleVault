@@ -6,6 +6,7 @@ import { RecoveryCodes } from "./administrator-profile";
 import { Reader } from "./reader";
 import { registerViewerWorker } from "./media";
 import { useViewerVersion } from "./viewer-version";
+import { WorkspaceBrand } from "./workspace-navigation";
 
 type Entry = "loading" | "setup" | "login" | "reader-login" | "recover" | "unavailable" | "desktop";
 
@@ -60,15 +61,14 @@ function ArchiveEntry({ open }: { open: (session: ViewerSession) => void }) {
     } finally { setBusy(false); }
   }
 
-  return <main className="entry">
-    <div className="wordmark">TeleVault</div>
-    {codes.length > 0 ? <RecoveryCodes codes={codes} dismiss={() => { setCodes([]); setEntry("login"); }} /> :
+  const content = codes.length > 0 ? <RecoveryCodes codes={codes} dismiss={() => { setCodes([]); setEntry("login"); }} /> :
       entry === "loading" ? <p role="status">Opening your archive…</p> :
       entry === "desktop" ? <p>Choose Open browser in TeleVault to set up the administrator.</p> :
       entry === "unavailable" ? <p role="alert">The local service is unavailable. Reopen the reader from TeleVault.</p> :
       <form className="settings-form" key={entry} onSubmit={submit}>
         <h1>{entry === "setup" ? "Set administrator password" : entry === "recover" ? "Reset administrator password"
           : entry === "reader-login" ? "Reader sign-in" : "Administrator sign-in"}</h1>
+        {entry === "login" && <p>Enter your TeleVault password to open this local workspace.</p>}
         {entry === "recover" && <label>Recovery code<input name="code" autoComplete="off" required /></label>}
         {entry === "reader-login" && <label>Reader name<input name="reader" autoComplete="username" required maxLength={40} /></label>}
         <label>{signingIn ? "Password" : "New password"}<input name="password" type="password" required
@@ -77,15 +77,22 @@ function ArchiveEntry({ open }: { open: (session: ViewerSession) => void }) {
           <p>Use 12 to 256 characters.</p>
           <label>Confirm password<input name="confirm" type="password" autoComplete="new-password" required /></label>
         </>}
-        {error && <p role="alert">{error}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{entry === "setup" ? "Create administrator" : entry === "recover" ? "Reset password" : "Sign in"}</button>
-        {entry === "login" && <button className="quiet" type="button" disabled={busy} onClick={() => {
+        {entry === "login" && <button className="text-action" type="button" disabled={busy} onClick={() => {
           setError(""); setEntry("reader-login");
         }}>Sign in as a reader</button>}
-        {entry !== "setup" && <button className="quiet" type="button" disabled={busy} onClick={() => {
+        {entry !== "setup" && <button className="text-action" type="button" disabled={busy} onClick={() => {
           setError(""); setEntry(entry === "login" ? "recover" : "login");
         }}>{entry === "login" ? "Use a recovery code" : "Administrator sign-in"}</button>}
-      </form>}
+      </form>;
+
+  return <main className="entry">
+    <header className="masthead"><WorkspaceBrand /><span className="note">Local workspace</span></header>
+    <div className="entry-layout">
+      <div className="signin-art" aria-hidden="true" />
+      <div className="entry-content"><div className="entry-panel">{content}</div></div>
+    </div>
   </main>;
 }
 

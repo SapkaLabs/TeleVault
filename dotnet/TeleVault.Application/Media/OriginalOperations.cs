@@ -9,16 +9,21 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
 
     internal OriginalReference? Locate(Principal principal, AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderOriginal(scope, revision, attachment) is { } original
-            ? new OriginalReference(scope, revision, original)
+            ? new OriginalReference(scope, revision, original, attachment)
             : null, OriginalAccess);
 
     internal OpenOriginal Open(Principal principal, OriginalReference reference) =>
-        Open(principal, reference, offset => archive.ReadReaderOriginalChunk(reference.Scope, reference.Revision, reference.Original, offset));
+        OpenCurrent(principal, reference, refresh: true);
+
+    private OpenOriginal OpenCurrent(Principal principal, OriginalReference reference, bool refresh) => Open(principal, reference,
+        offset => archive.ReadReaderOriginalChunk(reference.Scope, reference.Revision, reference.Original, offset),
+        refresh ? () => Locate(principal, reference.Scope, reference.Revision, reference.Attachment) : null);
 
     internal OpenOriginal OpenForExport(Principal principal, AccountArchive scope, MediaRevisionId recording, ChatExportOriginal snapshot) =>
         Open(principal, new(scope, recording, snapshot.Metadata), snapshot.ReadChunk);
 
-    private OpenOriginal Open(Principal principal, OriginalReference reference, Func<long, MediaChunk> readChunk)
+    private OpenOriginal Open(Principal principal, OriginalReference reference, Func<long, MediaChunk> readChunk,
+        Func<OriginalReference?>? refresh = null)
     {
         AccessAdmission.InAccount(principal, reference.Scope, () => true, OriginalAccess);
         try
@@ -34,6 +39,9 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
             if (!VolumeAvailable(store))
                 throw new OriginalIntegrityException(ArchiveJobCondition.StorageMissing);
             bool missing = error is FileNotFoundException;
+            if (missing && refresh?.Invoke() is { } moved && moved.Original.Key != reference.Original.Key &&
+                moved.Original.Length == reference.Original.Length)
+                return OpenCurrent(principal, moved, refresh: false);
             AccessAdmission.InAccount(principal, reference.Scope, () =>
             {
                 archive.MarkOriginalDamaged(reference.Scope, reference.Revision, missing, reference.Original);
@@ -52,7 +60,7 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
         }
     }
 
-    internal sealed record OriginalReference(AccountArchive Scope, MediaRevisionId Revision, ReaderOriginal Original);
+    internal sealed record OriginalReference(AccountArchive Scope, MediaRevisionId Revision, ReaderOriginal Original, ReaderAnchor? Attachment = null);
 
     internal sealed class OpenOriginal(IPublishedOriginal file, OriginalReference reference, IArchiveMetadata archive,
         Func<long, MediaChunk> readChunk) : IDisposable

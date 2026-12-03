@@ -158,6 +158,7 @@ internal static class BrowserAccessEndpoints
         }
         app.MapGet("/app.js", (CancellationToken _) => Asset(assets, "app.js", "text/javascript; charset=utf-8"));
         app.MapGet("/app.css", (CancellationToken _) => Asset(assets, "app.css", "text/css; charset=utf-8"));
+        app.MapGet("/signin-archive-cutout.png", (CancellationToken _) => Asset(assets, "signin-archive-cutout.png", "image/png"));
         app.MapGet("/media-worker.js", (CancellationToken _) => Asset(assets, "media-worker.js", "text/javascript; charset=utf-8"));
         if (installable)
             app.MapGet("/manifest.webmanifest", (CancellationToken _) => Asset(assets, "manifest.webmanifest", "application/manifest+json"));

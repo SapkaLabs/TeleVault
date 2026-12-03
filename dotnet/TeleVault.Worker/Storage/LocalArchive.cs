@@ -41,6 +41,11 @@ public sealed class LocalArchive
                 metadata.TrySaveTelegramRegistration, _protector, _files);
         });
         services.AddHostedService<MountGuard>();
+        services.AddHostedService(provider =>
+        {
+            var mounted = provider.GetRequiredService<MountedArchive>();
+            return new RetiredOriginalMaintenance(new(mounted.Metadata, mounted.BinaryStore));
+        });
         services.AddSingleton(_ => new CaptureLiveness(TimeProvider.System));
         services.AddSingleton(provider => new DownloadService(provider.GetRequiredService<MountedArchive>().Metadata,
             TimeProvider.System, new RecentMediaDownloads(TimeProvider.System)));
@@ -50,6 +55,20 @@ public sealed class LocalArchive
             var mounted = provider.GetRequiredService<MountedArchive>();
             return new MediaProcessingService(mounted.Metadata, mounted.BinaryStore, TimeProvider.System);
         });
+        services.AddSingleton(provider =>
+        {
+            var archive = provider.GetRequiredService<MountedArchive>();
+            return new PreparedChatExports(new ChatExportWriter(archive.Metadata,
+                originals: new OriginalOperations(archive.Metadata, archive.BinaryStore)), _data.Root);
+        });
+        services.AddSingleton(provider =>
+        {
+            var archive = provider.GetRequiredService<MountedArchive>();
+            return new OriginalConsolidation(archive.Metadata, archive.BinaryStore,
+                provider.GetRequiredService<MediaProcessingService>(), provider.GetRequiredService<PreparedChatExports>());
+        });
+        services.AddHostedService(provider => new StartupOriginalConsolidation(
+            provider.GetRequiredService<MountedArchive>().Metadata, provider.GetRequiredService<OriginalConsolidation>()));
         services.AddSingleton(provider =>
         {
             var mounted = provider.GetRequiredService<MountedArchive>();
@@ -81,12 +100,6 @@ public sealed class LocalArchive
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();
-            return new PreparedChatExports(new ChatExportWriter(archive.Metadata,
-                originals: new OriginalOperations(archive.Metadata, archive.BinaryStore)), _data.Root);
-        });
-        services.AddSingleton(provider =>
-        {
-            var archive = provider.GetRequiredService<MountedArchive>();
             var api = new TelegramOperations(archive.Metadata, provider.GetRequiredService<ProtectedTelegramRegistration>(),
                 provider.GetRequiredService<TelegramAccounts>());
             string version = typeof(ArchiveWorkerHost).Assembly.GetName().Version!.ToString(3);
@@ -100,12 +113,14 @@ public sealed class LocalArchive
             var repair = new OriginalRepairOperations(archive.Metadata, archive.BinaryStore);
             var recovery = new DetailRecoveryOperations(archive.Metadata);
             var exports = provider.GetRequiredService<PreparedChatExports>();
+            var consolidation = provider.GetRequiredService<OriginalConsolidation>();
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
                 app.MapLocalReaders(access, new LocalReaders(archive.Metadata, access, TimeProvider.System));
                 app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata),
                     new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports));
                 app.MapArchiveWork(access, work);
+                app.MapOriginalConsolidation(access, consolidation);
                 app.MapArchiveReader(access, reader, localFiles, repair, recovery);
                 app.MapArchiveChatExports(access, exports);
                 app.MapOwnMessagePreview(access, new OwnMessagePreviewOperations(archive.Metadata, archive.BinaryStore,

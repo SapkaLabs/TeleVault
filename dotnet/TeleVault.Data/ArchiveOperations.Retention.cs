@@ -43,14 +43,17 @@ internal sealed partial class ArchiveOperations
         var jobs = db.Set<ArchiveJob>();
         var originals = db.Set<MediaAcquisition>();
         var attempts = db.Set<JobAttempt>();
-        var finished = jobs.Where(job => job.Status == ArchiveJobStatus.Complete && job.AttemptId == null &&
+        var finished = jobs.Where(job => (job.Status == ArchiveJobStatus.Complete ||
+            job.Status == ArchiveJobStatus.SourceUnavailable && job.Kind == ArchiveJobKind.Media &&
+                job.Condition == ArchiveJobCondition.SourceRevisionUnavailable) && job.AttemptId == null &&
             !attempts.Any(attempt => attempt.WorkspaceId == job.WorkspaceId && attempt.AccountId == job.AccountId &&
                 attempt.JobId == job.Id && attempt.Result == null) &&
             (job.Kind == ArchiveJobKind.Reconciliation ||
              job.Kind == ArchiveJobKind.Backfill && job.Peer.InitialBackfillComplete ||
              job.Kind == ArchiveJobKind.Media && originals.Any(original => original.WorkspaceId == job.WorkspaceId &&
                  original.AccountId == job.AccountId && original.JobId == job.Id && original.MediaId == job.MediaId &&
-                 original.Phase == MediaRecoveryPhase.Available && !original.Damaged)));
+                 (original.Phase == MediaRecoveryPhase.Available && !original.Damaged ||
+                  original.Outcome == ArchiveJobCondition.SourceRevisionUnavailable))));
 
         // Stable job IDs let each statement use the same bounded set after dependent rows are deleted.
         var candidates = finished.OrderBy(job => job.Id).ThenBy(job => job.WorkspaceId).Take(FinishedWorkCleanupBatch)

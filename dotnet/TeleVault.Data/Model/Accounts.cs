@@ -130,6 +130,8 @@ internal sealed class AccountControl : IAccountRow
     public bool HasKnownCaptureGap { get; set; }
     public CaptureBatchId? CoverageBatchId { get; set; }
     public CaptureCoverage? BatchCoverage { get; set; }
+    // Null means complete or unnecessary. Zero means the initial pass reached the end.
+    public long? OriginalConsolidationThrough { get; set; }
 }
 
 internal sealed class OwnMessageCleanupRow : IAccountRow

@@ -308,7 +308,8 @@ internal sealed partial class ArchiveOperations
         {
             ArchiveJobCondition.HistoricalBytes or ArchiveJobCondition.SourceSizeLimit =>
                 (AttemptOutcome.Unavailable, ArchiveJobStatus.SourceUnavailable, 0L),
-            ArchiveJobCondition.IntegrityRepair => (AttemptOutcome.Damaged, ArchiveJobStatus.NeedsAttention, 0L),
+            ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.StagedOriginalDamaged =>
+                (AttemptOutcome.Damaged, ArchiveJobStatus.NeedsAttention, 0L),
             { } => (AttemptOutcome.Waiting, ArchiveJobStatus.Waiting, retryAt?.ToUnixTimeSeconds() ?? now + ClaimSeconds),
             _ when attention => (AttemptOutcome.Failed, ArchiveJobStatus.NeedsAttention, 0L),
             _ => (AttemptOutcome.Failed, ArchiveJobStatus.RetryScheduled,
@@ -418,15 +419,25 @@ internal sealed partial class ArchiveOperations
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(job);
         var id = new ArchiveJobId(job);
         var row = VisibleJobs(db, WorkspaceKey(workspace)).Include(jobRow => jobRow.Account).ThenInclude(account => account.Control)
-            .Include(jobRow => jobRow.Peer).SingleOrDefault(jobRow => jobRow.Id == id);
+            .Include(jobRow => jobRow.Peer).Include(jobRow => jobRow.Media).ThenInclude(media => media!.Acquisition)
+            .SingleOrDefault(jobRow => jobRow.Id == id);
         if (row is null)
             return RetryArchiveJob.Missing;
         if (row.Status is not (ArchiveJobStatus.NeedsAttention or ArchiveJobStatus.SourceUnavailable) ||
-            row.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing ||
+            row.Condition is ArchiveJobCondition.IntegrityRepair or ArchiveJobCondition.OriginalMissing or
+                ArchiveJobCondition.SourceRevisionUnavailable ||
             row.Kind != ArchiveJobKind.Projection && !CanRun(row))
+            return RetryArchiveJob.Blocked;
+        if (row.Condition == ArchiveJobCondition.StagedOriginalDamaged && !RestartDamagedStagedOriginal(db, row))
             return RetryArchiveJob.Blocked;
         (row.Status, row.Failures, row.Condition, row.EligibleAt, row.AttemptId) = (ArchiveJobStatus.Ready, 0, null, 0, null);
         row.Episode++;
+        if (row.Media?.Acquisition is { } original)
+        {
+            original.SourceFailures = 0;
+            RecordMediaOutcome(original, null);
+            Notify(db, Scope(row), ArchiveResource.Archive, [row.PeerId]);
+        }
         Notify(db, Scope(row), ArchiveResource.Work);
         return RetryArchiveJob.Accepted;
     });

@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261127121858_ArchiveMetadataRetention";
+    public override string LastMigrationId => "20261130120000_StartupOriginalConsolidation";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -43,6 +43,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER")
                     .HasDefaultValue(false);
+
+                b.Property<long?>("OriginalConsolidationThrough")
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("Paused")
                     .HasColumnType("INTEGER");
@@ -510,14 +513,46 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("Id")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool?>("Canonical")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("ContentLength")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("ContentSha256")
+                    .HasColumnType("BLOB");
+
+                b.Property<bool>("OriginalConsolidationDeferred")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
+                b.Property<bool>("Retired")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(false);
+
                 b.Property<string>("StorageKey")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<long>("VerificationRevision")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(0L);
 
                 b.HasKey("WorkspaceId", "AccountId", "Id");
 
                 b.HasIndex("StorageKey")
                     .IsUnique();
+
+                b.HasIndex("Retired", "Id");
+
+                b.HasIndex("WorkspaceId", "AccountId", "ContentLength", "ContentSha256", "Canonical")
+                    .IsUnique();
+
+                b.HasIndex(new[] { "WorkspaceId", "AccountId", "Id" }, "IX_Blob_OriginalConsolidationDeferred")
+                    .HasFilter("OriginalConsolidationDeferred");
 
                 b.ToTable("Blob");
             });
@@ -1102,6 +1137,12 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("JobId")
                     .HasColumnType("INTEGER");
 
+                b.Property<int?>("Outcome")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("OutcomeAt")
+                    .HasColumnType("INTEGER");
+
                 b.Property<int>("Phase")
                     .HasColumnType("INTEGER");
 
@@ -1114,6 +1155,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long?>("PublishedControlRevision")
                     .HasColumnType("INTEGER");
 
+                b.Property<byte[]>("PublishedDigest")
+                    .HasColumnType("BLOB");
+
                 b.Property<long?>("PublishedGeneration")
                     .HasColumnType("INTEGER");
 
@@ -1122,6 +1166,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long?>("PublishedPolicyRevision")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("PublishedStorageKey")
+                    .HasColumnType("TEXT");
 
                 b.Property<long>("Received")
                     .HasColumnType("INTEGER");
@@ -1132,10 +1179,18 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("Reserved")
                     .HasColumnType("INTEGER");
 
+                b.Property<int>("SourceFailures")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(0);
+
                 b.Property<int?>("VerifiedHeight")
                     .HasColumnType("INTEGER");
 
                 b.Property<int?>("VerifiedWidth")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("WaitingPeerId")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("WorkspaceId", "AccountId", "MediaId");
@@ -1144,6 +1199,13 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.HasIndex("WorkspaceId", "AccountId", "BlobId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "Outcome", "WaitingPeerId", "MediaId")
+                    .HasDatabaseName("IX_MediaAcquisition_AccessWait");
+
+                b.HasIndex("WorkspaceId", "AccountId", "Received", "BlobId")
+                    .HasDatabaseName("IX_MediaAcquisition_DuplicateCandidates")
+                    .HasFilter("Phase = 5 AND Damaged = 0");
 
                 b.ToTable("MediaAcquisition");
             });
@@ -1186,6 +1248,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Position")
                     .HasColumnType("INTEGER");
 
+                b.Property<long?>("PriorIdenticalRevisionId")
+                    .HasColumnType("INTEGER");
+
                 b.Property<byte[]>("ProtectedLocator")
                     .HasColumnType("BLOB");
 
@@ -1194,6 +1259,9 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long?>("SourceId")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("SourceVariant")
+                    .HasColumnType("TEXT");
 
                 b.Property<byte[]>("Thumbnail")
                     .HasColumnType("BLOB");

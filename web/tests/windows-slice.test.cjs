@@ -759,7 +759,7 @@ test("retained replay crosses a process restart and resnapshots an expired strea
     await first.page.getByRole("button", { name: "Capture status" }).click();
     await first.page.getByText("Source unavailable", { exact: true }).waitFor();
     await first.page.getByRole("button", { name: "Retry", exact: true }).click();
-    await first.page.getByRole("listitem").filter({ hasText: "Save original media" }).getByText("Ready", { exact: true }).waitFor();
+    await first.page.getByRole("row").filter({ hasText: "Save original media" }).getByText("Ready", { exact: true }).waitFor();
     backend.send({ op: "seed_work", crashed: true });
     await backend.next("work");
     await first.page.getByText("Running", { exact: true }).waitFor();
@@ -979,7 +979,7 @@ test("selected accounts receive live observations and history through the Window
       await page.getByRole("button", { name: "Capture status", exact: true }).click();
       const jobs = await (await finished).json();
       const scoped = jobs.filter(job => job.kind === "backfill" && job.status === "complete");
-      const row = page.getByRole("region", { name: "Capture status" }).getByRole("listitem")
+      const row = page.getByRole("region", { name: "Capture status" }).getByRole("row")
         .filter({ hasText: "Capture earlier messages" });
       await row.getByText("Complete", { exact: true }).waitFor();
       assert.ok(scoped.every(job => job.account === id && job.progress > 0));
@@ -1191,9 +1191,9 @@ test("retained originals authorize native Edge media, ranges, downloads and revo
     await saveLinks.nth(1).waitFor();
 
     phase = "checking native preview and original attachment behavior";
-    const audioRow = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Preview original" }) });
+    const audioRow = page.getByRole("row").filter({ has: page.getByRole("button", { name: "Preview original" }) });
     const audioPath = await audioRow.getByRole("link", { name: "Save original" }).getAttribute("href");
-    const attachmentLink = page.getByRole("listitem").filter({ has: saveLinks }).filter({ hasNot: page.getByRole("button", { name: /^(Preview original|Hide preview)$/ }) }).getByRole("link", { name: "Save original" });
+    const attachmentLink = page.getByRole("row").filter({ has: saveLinks }).filter({ hasNot: page.getByRole("button", { name: /^(Preview original|Hide preview)$/ }) }).getByRole("link", { name: "Save original" });
     const activePath = await attachmentLink.getAttribute("href");
     assert.ok(audioPath && activePath && audioPath !== activePath);
 

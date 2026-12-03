@@ -71,7 +71,8 @@ internal sealed partial class TelegramAccounts
                 var runtime = Runtime(scope);
                 var account = Read(scope);
                 var target = archive.ReadOwnMessagePreviewTarget(scope, chat);
-                if (MountClient(runtime, account) is not IOwnMessageCleanupSource source)
+                if (runtime.Recovery is not null || runtime.TelegramRetryAt > CaptureNow ||
+                    MountClient(runtime, account) is not IOwnMessageCleanupSource source)
                     throw new TelegramAccountConflictException();
                 var previous = runtime.Pending;
                 var bulk = runtime.Bulk;
@@ -256,7 +257,8 @@ internal sealed partial class TelegramAccounts
             (run.Expires <= DateTimeOffset.UtcNow || !CleanupSessionMatches(scope, run)))
             StopCleanup(scope, run, OwnMessageCleanupIssue.Interrupted);
         if (runtime.CleanupRecovery is not { } interrupted || interrupted.RetryAfter > DateTimeOffset.UtcNow ||
-            runtime.Pending is { IsCompleted: false } || runtime.Client is not IOwnMessageCleanupSource source)
+            runtime.Pending is { IsCompleted: false } || runtime.Recovery is not null || runtime.TelegramRetryAt > CaptureNow ||
+            runtime.Client is not IOwnMessageCleanupSource source)
             return;
         runtime.CleanupRecovery = null;
         if (CleanupSessionMatches(scope, interrupted) &&

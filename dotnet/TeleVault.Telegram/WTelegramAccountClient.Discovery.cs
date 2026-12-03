@@ -93,7 +93,13 @@ internal sealed partial class WTelegramAccountClient
 
     private void SignalFolderUpdates(IEnumerable<Update>? updates)
     {
-        if (updates?.Any(update => update is UpdateDialogFilter or UpdateDialogFilterOrder or UpdateDialogFilters or UpdateFolderPeers) == true)
+        bool changedFolders = false;
+        foreach (var update in updates ?? [])
+        {
+            InvalidateChatReadAccess(update);
+            changedFolders |= update is UpdateDialogFilter or UpdateDialogFilterOrder or UpdateDialogFilters or UpdateFolderPeers;
+        }
+        if (changedFolders)
             Interlocked.Increment(ref _folderSignal);
     }
 

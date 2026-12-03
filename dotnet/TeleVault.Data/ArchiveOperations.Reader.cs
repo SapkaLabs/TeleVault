@@ -15,7 +15,8 @@ internal sealed partial class ArchiveOperations
     private const int HistorySize = 32;
 
     public long ReadVerifiedMediaBytes(long workspace) => _database.Read(db => db.InWorkspace<MediaAcquisition>(new(workspace))
-        .Where(row => row.Phase == MediaRecoveryPhase.Available && !row.Damaged).Sum(row => row.Received));
+        .Where(row => row.Phase == MediaRecoveryPhase.Available && !row.Damaged)
+        .Select(row => new { row.AccountId, row.BlobId, row.Received }).Distinct().Sum(row => row.Received));
 
     public IReadOnlyList<ReaderAccount> ReadReaderAccounts(long workspace, long applicationUser) => _database.Read(db =>
         VisibleAccounts(db, WorkspaceKey(workspace), new(applicationUser)).OrderBy(row => row.SortName).ThenBy(row => row.AccountId)
@@ -31,6 +32,7 @@ internal sealed partial class ArchiveOperations
         var jobs = db.InWorkspace<ArchiveJob>(key);
         var checkpoints = db.InWorkspace<SourceCheckpoint>(key);
         var captures = db.InWorkspace<CaptureBatch>(key);
+        var observations = db.InWorkspace<MessageObservationRow>(key);
 
         return db.InWorkspace<TelegramAccount>(key).Where(account => grants.Any(grant => grant.AccountId == account.AccountId))
             .OrderBy(account => account.SortName).ThenBy(account => account.AccountId)
@@ -38,6 +40,7 @@ internal sealed partial class ArchiveOperations
             {
                 account.AccountId, account.Name, account.Session.Phase, account.Control.Generation,
                 ControlRevision = account.Control.Revision, account.Control.PolicyRevision,
+                account.Control.HasKnownCaptureGap,
                 Selected = peers.Count(peer => peer.AccountId == account.AccountId),
                 Connection = checkpoints.Where(checkpoint => checkpoint.AccountId == account.AccountId &&
                     checkpoint.Generation == account.Control.Generation)
@@ -52,6 +55,8 @@ internal sealed partial class ArchiveOperations
                     .Select(batch => (long?)batch.ObservedAt).FirstOrDefault(),
                 LastCaptureOrigin = captures.Where(batch => batch.AccountId == account.AccountId).OrderByDescending(batch => batch.Id)
                     .Select(batch => (ReaderProvenance?)batch.Origin).FirstOrDefault(),
+                LastCommittedChangeAt = observations.Where(observation => observation.AccountId == account.AccountId)
+                    .OrderByDescending(observation => observation.Id).Select(observation => (long?)observation.Batch.ObservedAt).FirstOrDefault(),
                 LastCaptureCoverage = account.Control.CoverageBatchId.HasValue &&
                     account.Control.CoverageBatchId == captures.Where(batch => batch.AccountId == account.AccountId)
                         .OrderByDescending(batch => batch.Id).Select(batch => (CaptureBatchId?)batch.Id).FirstOrDefault()
@@ -68,7 +73,9 @@ internal sealed partial class ArchiveOperations
                     account.LastCaptureOrigin,
                     LastCaptureCoverage: account.LastCaptureCoverage,
                     CaptureAuthority: new(new AccountArchive(workspace, account.AccountId.Value), account.Generation.Value,
-                        account.PolicyRevision.Value, account.ControlRevision.Value));
+                        account.PolicyRevision.Value, account.ControlRevision.Value),
+                    LastCommittedChangeAt: account.LastCommittedChangeAt is { } changed ? DateTimeOffset.FromUnixTimeSeconds(changed) : null,
+                    HasKnownCaptureGap: account.HasKnownCaptureGap, CaptureWorkNeedsReview: account.Attention);
             }).ToArray();
     });
 
@@ -1050,7 +1057,9 @@ internal sealed partial class ArchiveOperations
                        Phase = media.Acquisition == null ? null : (MediaRecoveryPhase?)media.Acquisition!.Phase,
                        Preview = media.Acquisition == null ? null : media.Acquisition!.Preview,
                        Status = job == null ? null : (ArchiveJobStatus?)job.Status,
-                       Condition = job == null ? null : job.Condition,
+                       Condition = (job == null ? null : job.Condition) ?? (media.Acquisition == null ? null : media.Acquisition!.Outcome),
+                       OutcomeAt = media.Acquisition == null || job != null && job.Condition != null &&
+                           job.Condition != media.Acquisition!.Outcome ? null : media.Acquisition!.OutcomeAt,
                        peer.Selected, control.Paused, control.SourceEnabled,
                    };
         var found = rows.ToArray();
@@ -1065,7 +1074,7 @@ internal sealed partial class ArchiveOperations
                     ? JsonSerializer.Serialize(new { row.Position, row.Kind, row.Source, row.Mime, Length = row.CapturedLength,
                         Width = row.CapturedWidth, Height = row.CapturedHeight, row.DurationSeconds, row.FileName })
                     : null, transcripts.GetValueOrDefault(row.Id), row.Mime, row.Phase == MediaRecoveryPhase.Available, row.Position,
-                row.HasThumbnail)).ToArray());
+                row.HasThumbnail, row.OutcomeAt)).ToArray());
     }
 
     private static string MediaSignature(AccountArchive scope, IReadOnlyList<ReaderMedia> media) => Convert.ToHexString(
@@ -1081,9 +1090,10 @@ internal sealed partial class ArchiveOperations
             return ReaderMediaAvailability.Repair;
         if (phase == MediaRecoveryPhase.Available)
             return ReaderMediaAvailability.Available;
-        if (status == ArchiveJobStatus.NeedsAttention)
+        if (status == ArchiveJobStatus.NeedsAttention || condition == ArchiveJobCondition.AutomaticRetriesStopped)
             return ReaderMediaAvailability.Failed;
-        if (!locator || status == ArchiveJobStatus.SourceUnavailable)
+        if (!locator || status == ArchiveJobStatus.SourceUnavailable ||
+            condition is ArchiveJobCondition.SourceRevisionUnavailable or ArchiveJobCondition.LegacyMediaReasonUnknown)
             return ReaderMediaAvailability.Unavailable;
         if (!selected)
             return ReaderMediaAvailability.Filtered;
@@ -1091,7 +1101,7 @@ internal sealed partial class ArchiveOperations
             return ReaderMediaAvailability.Unavailable;
         if (paused || status == ArchiveJobStatus.Paused)
             return ReaderMediaAvailability.Paused;
-        if (!enabled || status == ArchiveJobStatus.Waiting)
+        if (!enabled || status == ArchiveJobStatus.Waiting || condition == ArchiveJobCondition.WaitingForChatAccess)
             return ReaderMediaAvailability.Waiting;
         return status switch
         {

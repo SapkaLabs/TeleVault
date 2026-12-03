@@ -14,8 +14,12 @@ const render = build({
       import { loadDashboard } from "./reader-api";
       import { loadArchiveWork, WorkJobProgress, workStatusLabel } from "./work";
       import { AccountCard } from "./telegram-settings";
+      import { WorkspaceNavigation } from "./workspace-navigation";
       export { loadCatalog } from "./discovery";
       export { loadArchiveWork, workStatusLabel };
+      export function navigation(props) {
+        return renderToStaticMarkup(createElement(WorkspaceNavigation, { navigate() {}, ...props }));
+      }
       export function readDashboard(grant) { return loadDashboard(grant); }
       export function settingsAccount(account) {
         return renderToStaticMarkup(createElement(AccountCard, {
@@ -23,9 +27,9 @@ const render = build({
         }));
       }
       export function progress(job) { return renderToStaticMarkup(createElement(WorkJobProgress, { job })); }
-      export function dashboardElement(props) {
+      export function dashboardElement({ sample, receivedAt = performance.now(), ...props } = {}) {
         return createElement(Dashboard, {
-          grant: {}, selected: null, sample: null, stale: false, error: "", navigate() {},
+          grant: {}, selected: null, report: sample ? { sample, receivedAt } : null, stale: false, error: "", navigate() {},
           lock() {}, retry() {}, mediaReady: false, ...props,
         });
       }
@@ -87,6 +91,137 @@ test("A stale Telegram capture check is separate from Paused and Off", async () 
   assert.match(summary, />Off</);
   assert.match(summary, /<dt>Capturing<\/dt><dd>0<\/dd>/);
   assert.match(dashboard({ sample, selected: 1 }), /Last successful Telegram check/);
+});
+
+test("Live sync keeps its own color when media, retries and other capture work need attention", async () => {
+  const { dashboard } = await render;
+  const sampled_at = "2030-03-04T05:06:07Z";
+  const retryAt = "2030-03-04T05:10:07Z";
+  const base = { id: 1, name: "Studio", connection: "connected", capture: "receiving", selected_chats: 1,
+    needs_attention: false, backfill_batches: null, last_capture_at: sampled_at,
+    media: { verified: 20, running: 0, queued: 0, source_unavailable: 2, attention: 0 } };
+  const sample = { sampled_at, accounts: [{ ...base, needs_attention: true, capture_work_needs_review: true,
+    media: { ...base.media, attention: 1 }, capture_retry: { scope: "original_transfer", at: retryAt } },
+    { ...base, id: 2, name: "Gallery" }] };
+  const { document } = new JSDOM(dashboard({ sample })).window;
+  const [studio, gallery] = document.querySelectorAll(".accounts-panel tbody tr");
+  const state = studio.querySelector('[data-label="Capture state"]');
+  assert.equal(state.textContent, "Live sync");
+  assert.equal(state.querySelector(".capture-status").dataset.tone, "receiving");
+  const work = studio.querySelector('[data-label="Current work"]');
+  assert.match(work.textContent, /1 media file needs review/);
+  assert.match(work.textContent, /Capture work needs review/);
+  assert.match(work.textContent, /Next original download retry/);
+  assert.equal(work.querySelector("time").dateTime, retryAt);
+  assert.equal(studio.querySelector('[data-route-focus="activity-1"]').textContent, "Activity");
+  assert.match(gallery.textContent, /Watching for new messages/);
+  assert.doesNotMatch(gallery.textContent, /needs review|retry/i);
+  const stale = dashboard({ sample, stale: true });
+  assert.match(stale, /data-tone="unknown"[^>]*>Last reported · Live sync/);
+  assert.doesNotMatch(stale, /data-tone="receiving"/);
+});
+
+test("Backfill, capture recovery and a persisted media retry remain visible together", async () => {
+  const { dashboard } = await render;
+  const sampled_at = "2030-03-04T05:06:07Z";
+  const retry_at = "2030-03-04T05:10:07Z";
+  const account = { id: 1, name: "Studio", connection: "connected", capture: "backfilling", selected_chats: 1,
+    needs_attention: true, backfill_batches: 12, last_capture_at: sampled_at, capture_work_needs_review: true,
+    media: { verified: 1, running: 0, queued: 1, attention: 2, source_unavailable: 3,
+      activity: { phase: "retry_wait", received: 0, retry_at }, sampled_at } };
+  function row(changes = {}, props = {}) {
+    const { document } = new JSDOM(dashboard({ sample: { sampled_at, accounts: [{ ...account, ...changes }] }, ...props })).window;
+    return document.querySelector(".accounts-panel tbody tr");
+  }
+  const work = item => item.querySelector('[data-label="Current work"]');
+  const deadlines = item => [...work(item).querySelectorAll("time")].map(time => time.dateTime);
+  const mediaOnly = row();
+  assert.deepEqual(deadlines(mediaOnly), [retry_at]);
+  for (const text of ["Importing message history", "12 backfill batches captured in this job", "2 media files need review", "Capture work needs review"]) {
+    assert.ok(work(mediaOnly).textContent.includes(text), text);
+  }
+  assert.match(mediaOnly.querySelector('[data-label="Media downloaded"]').textContent, /3 unavailable/);
+  const captureAt = "2030-03-04T05:12:07Z";
+  assert.deepEqual(deadlines(row({ capture_retry: { scope: "connection", at: captureAt } })), [captureAt, retry_at]);
+  assert.deepEqual(deadlines(row({ capture_retry: { scope: "original_transfer", at: captureAt } })), [captureAt, retry_at]);
+  const sameMinute = work(row({ capture_retry: { scope: "original_transfer", at: "2030-03-04T05:10:20Z" } }));
+  assert.match(sameMinute.textContent, /Next Telegram transfer retry/);
+  assert.match(sameMinute.textContent, /Next queued download retry/);
+  const displayed = [...sameMinute.querySelectorAll("time")].map(time => time.textContent);
+  assert.match(displayed[0], /5:10:20/);
+  assert.match(displayed[1], /5:10:07/);
+  const sameInstant = "2030-03-04T05:10:07.000Z";
+  assert.deepEqual(deadlines(row({ capture_retry: { scope: "original_transfer", at: sameInstant } })), [retry_at]);
+  for (const reported of ["2030-03-04T05:10:06.425Z", "2030-03-04T05:10:06.0000001Z"]) {
+    assert.deepEqual(deadlines(row({ capture_retry: { scope: "original_transfer", at: reported } })), [retry_at]);
+    assert.deepEqual(deadlines(row({ capture_retry: { scope: "connection", at: reported } })), [reported, retry_at]);
+  }
+  const elapsed = work(row({ media: null, capture_retry: { scope: "connection", at: "2030-03-04T05:06:06Z" } }));
+  assert.match(elapsed.textContent, /Awaiting connection retry · eligible since/);
+  assert.doesNotMatch(elapsed.textContent, /Next connection retry/);
+  const staleCapture = work(row({ capture: "stale", backfill_batches: 1 })).textContent;
+  assert.match(staleCapture, /No recent successful Telegram check/);
+  assert.match(staleCapture, /1 backfill batch captured in this job/);
+  for (const props of [{ stale: true }, { error: "Last refresh failed." }]) {
+    const lastReport = work(row({}, props)).textContent;
+    assert.match(lastReport, /Last report · Importing message history/);
+    assert.match(lastReport, /12 backfill batches captured in this job/);
+    assert.match(lastReport, /Previously scheduled original download retry/);
+    assert.doesNotMatch(lastReport, /Next original download retry/);
+  }
+  const staleMedia = row({ media: { ...account.media, reports_stale: true } });
+  assert.match(work(staleMedia).textContent, /Previously scheduled original download retry/);
+  const mediaCount = staleMedia.querySelector('[data-label="Media downloaded"]');
+  assert.match(mediaCount.textContent, /Download reports are stale\. Queue sampled/);
+  assert.equal(mediaCount.querySelector("time").dateTime, sampled_at);
+});
+
+test("Workspace navigation opens an authorized account or offers a choice", async () => {
+  const { navigation } = await render;
+  const accounts = [{ id: 2, name: "Studio" }, { id: 3, name: "Gallery" }];
+  const route = { kind: "dashboard", selected: null };
+  const reader = navigation({ route, accounts, administrator: false });
+  assert.match(reader, /aria-haspopup="menu"[^>]*>Viewer</);
+  assert.doesNotMatch(reader, /Configuration|href="\/(2|3)"/);
+  assert.match(navigation({ route, accounts: [accounts[1]], administrator: false }), /href="\/3"[^>]*>Viewer</);
+  assert.match(navigation({ route: { ...route, selected: 2 }, accounts, administrator: true }), /href="\/2"[^>]*>Viewer</);
+  assert.doesNotMatch(navigation({ route: { ...route, selected: 99 }, accounts: [], administrator: false }), /Viewer|99|Configuration/);
+  const { document } = new JSDOM(navigation({ route, accounts: [accounts[0]], administrator: true })).window;
+  assert.equal(document.querySelector('[data-route-focus="workspace-viewer"]').getAttribute("href"), "/2");
+  assert.equal(document.querySelector('[data-route-focus="workspace-configuration"]').getAttribute("href"), "/configuration/telegram-accounts");
+  const unavailable = navigation({ route: { kind: "viewer", account: 99 }, accounts: [accounts[0]], administrator: true });
+  assert.match(unavailable, /aria-haspopup="menu"[^>]*>Viewer</);
+  assert.doesNotMatch(unavailable, /href="\/2"|\?account=|99/);
+});
+
+test("Returning to the dashboard retains the age of a cached retry deadline", async t => {
+  const { dashboard } = await render;
+  let clock = 100;
+  t.mock.method(performance, "now", () => clock);
+  const sample = { sampled_at: "2030-03-04T05:00:00Z", accounts: [{
+    id: 1, name: "Studio", connection: "connected", capture: "interrupted", selected_chats: 1, needs_attention: true,
+    backfill_batches: null, last_capture_at: null, capture_retry: { scope: "connection", at: "2030-03-04T05:00:02Z" },
+  }] };
+  const cached = { sample, receivedAt: clock };
+  assert.match(dashboard(cached), /Next connection retry/);
+  clock += 5000;
+  const reopened = dashboard(cached);
+  assert.match(reopened, /Awaiting connection retry · eligible since/);
+  assert.doesNotMatch(reopened, /Next connection retry/);
+});
+
+test("Account capture shows separate contact, change and retry times and retains the coverage warning", async () => {
+  const { dashboard } = await render;
+  const sampled_at = "2030-03-04T05:06:07Z";
+  const account = { id: 1, name: "Studio", connection: "connected", capture: "interrupted", selected_chats: 2,
+    needs_attention: true, backfill_batches: null, last_capture_at: sampled_at,
+    last_successful_contact_at: "2030-03-03T05:06:07Z", last_committed_change_at: "2030-03-02T05:06:07Z",
+    capture_retry: { at: "2030-03-04T05:08:07Z", scope: "connection" }, has_known_capture_gap: true };
+  const html = dashboard({ sample: { sampled_at, accounts: [account] }, selected: 1 });
+  assert.match(html, /Last successful Telegram check.*datetime="2030-03-03T05:06:07Z"/i);
+  assert.match(html, /Last committed message change.*datetime="2030-03-02T05:06:07Z"/i);
+  assert.match(html, /Next connection retry.*datetime="2030-03-04T05:08:07Z"/i);
+  assert.match(html, /Earlier capture coverage has gaps/);
 });
 
 test("Account media ratios and worker totals report progress across every queue", async t => {
@@ -167,12 +302,14 @@ test("Queue rows stay mounted as retries count down and progress or freshness ch
   const queue = document.querySelector(".worker-queue");
   const status = queue.querySelector(".worker-queue-status");
   assert.match(document.body.textContent, /Retry in 2 sec/);
+  assert.match(accountRow.textContent, /Next original download retry/);
   elapsed = 1000;
   await act(async () => tick());
   assert.match(document.body.textContent, /Retry in 1 sec/);
   elapsed = 2000;
   await act(async () => tick());
   assert.match(document.body.textContent, /Waiting to retry/);
+  assert.match(accountRow.textContent, /Awaiting original download retry · eligible since/);
   assert.strictEqual(document.querySelector(".worker-queue-status"), status);
   const [account] = sample.accounts;
   const updated = { ...sample, accounts: [{ ...account, media: { ...account.media, queued: 0, verified: 1,
@@ -198,7 +335,7 @@ test("The dashboard distinguishes a coverage result from the live indicator and 
     { ...base, id: 2, last_capture_coverage: "ambiguous" },
   ] };
   const all = dashboard({ sample });
-  assert.match(all, />Live capture</);
+  assert.match(all, />Live sync</);
   assert.match(all, /Coverage could not be verified/);
   assert.match(all, /Ambiguous source changes/);
   const selected = dashboard({ sample, selected: 1 });
@@ -242,6 +379,7 @@ test("Account work requests current jobs and renders known media totals and unkn
   assert.match(progress({ ...media, total: null }), /64 bytes saved · Total unknown/);
   assert.match(progress(history), /3 batches captured · Total unknown/);
   assert.match(progress(history), /Last success not recorded/);
+  assert.doesNotMatch(progress({ ...history, status: "complete" }), /Last success not recorded/);
   assert.equal(workStatusLabel({ status: "needs_attention", failures: 4, condition: null }), "Automatic retries exhausted");
   assert.equal(workStatusLabel({ status: "needs_attention", failures: 1, condition: "original_missing" }), "Needs attention");
   assert.equal(workStatusLabel({ status: "retry_scheduled", failures: 2, condition: null }), "Retry scheduled");

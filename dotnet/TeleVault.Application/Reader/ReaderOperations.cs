@@ -49,8 +49,15 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
             _ => account.Capture,
         };
         var media = account.CaptureAuthority is { } active ? downloadService?.Read(active, account.Capture) : null;
-        return account with { Capture = status, LastCaptureCheckAt = check?.CheckedAt, Media = media,
-            NeedsAttention = account.NeedsAttention || media is { Attention: > 0 } || status == DashboardCaptureState.Stale };
+        var retry = account.CaptureAuthority is { } retryAuthority && status is not (DashboardCaptureState.Paused or DashboardCaptureState.Off)
+            ? captureLiveness?.ReadRetry(retryAuthority.Scope, retryAuthority.Generation) : null;
+        return account with
+        {
+            Capture = status, LastCaptureCheckAt = check?.CheckedAt, Media = media, CaptureRetry = retry,
+            LastSuccessfulContactAt = account.CaptureAuthority is { } contactAuthority
+                ? captureLiveness?.ReadLastContact(contactAuthority.Scope, contactAuthority.Generation) : null,
+            NeedsAttention = account.NeedsAttention || media is { Attention: > 0 } || status == DashboardCaptureState.Stale || retry is not null,
+        };
     }
 
     internal ReaderSnapshot Snapshot(Principal principal, long workspace) =>

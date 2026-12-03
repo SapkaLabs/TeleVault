@@ -14,6 +14,9 @@ internal sealed partial class WTelegramAccountClient
     private OriginalQueueLimits? _originalQueueLimits;
     private readonly Lock _originalWait = new();
     private DateTimeOffset _originalRetryAt;
+    private DiagnosticPhase _originalRetryPhase;
+    private DateTimeOffset _originalAccountRetryAt;
+    private DiagnosticPhase _originalAccountRetryPhase;
 
     public async Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
     {
@@ -21,29 +24,34 @@ internal sealed partial class WTelegramAccountClient
             throw new InvalidDataException("Invalid Telegram original transfer position.");
 
         var encrypted = request.ProtectedReference;
-        TelegramOriginalLocation original;
-        try { original = ReadOriginalLocation(encrypted); }
-        catch (CryptographicException) { throw new TelegramOriginalUnavailableException(); }
+        var original = ReadOriginalLocation(encrypted);
         if (request.Kind == CapturedMediaKind.CustomEmoji)
         {
             if (offset != 0 || original.Location is not InputDocument emoji || emoji.id != request.SourceId)
-                throw new TelegramOriginalUnavailableException();
+                throw new TelegramOriginalReferenceInvalidException();
             return await DownloadEmojiAsync(emoji.id, encrypted);
         }
         if (original.Location is InputDocument)
-            throw new TelegramOriginalUnavailableException();
-        var downloaded = await DownloadChunkAsync(original, offset, request.Length);
+            throw new TelegramOriginalReferenceInvalidException();
+        var downloaded = await DownloadScopedChunkAsync(request, original, offset);
         if (downloaded.Bytes is null)
         {
-            encrypted = await RefreshOriginalAsync(request, original);
+            var probe = _chatReadProbes.GetOrAdd(request.Peer, _ => new());
+            long refresh = probe.BeginRequest();
+            try { encrypted = await RefreshOriginalAsync(request, original, probe, refresh); }
+            catch (TelegramOriginalChatAccessDeniedException)
+            {
+                probe.Observe(refresh, TelegramChatReadAccess.Denied);
+                throw;
+            }
             original = ReadOriginalLocation(encrypted);
-            downloaded = await DownloadChunkAsync(original, offset, request.Length);
+            downloaded = await DownloadScopedChunkAsync(request, original, offset);
         }
 
-        byte[] bytes = downloaded.Bytes ?? throw new TelegramOriginalUnavailableException();
+        byte[] bytes = downloaded.Bytes ?? throw new TelegramOriginalAmbiguousException();
         if (bytes.Length > MediaChunk.MaximumLength || request.Length is { } expected &&
             bytes.Length != Math.Min(MediaChunk.MaximumLength, expected - offset))
-            throw new TelegramOriginalUnavailableException();
+            throw new TelegramOriginalAmbiguousException();
         if (original.Location is InputFileLocationBase && downloaded.DataCenter != original.DataCenter)
         {
             encrypted = _session.ProtectCaptureRecord(TelegramCaptureSecret.OriginalReference,
@@ -56,16 +64,40 @@ internal sealed partial class WTelegramAccountClient
         return new TelegramOriginalChunk(bytes, complete, encrypted);
     }
 
+    private async Task<(byte[]? Bytes, int DataCenter)> DownloadScopedChunkAsync(
+        TelegramOriginalRequest request, TelegramOriginalLocation original, long offset)
+    {
+        var probe = _chatReadProbes.GetOrAdd(request.Peer, _ => new());
+        long started = probe.BeginRequest();
+        try { return await DownloadChunkAsync(original, offset, request.Length); }
+        catch (OriginalChatAccessProbeRequiredException)
+        {
+            // Upload denial can refer to membership even when a public chat remains readable.
+            probe.InvalidateEvidenceThrough(started);
+            var access = await RefreshChatReadAccessAsync(request.Peer, request.ProtectedPeers);
+            throw FileAccessFailure(access);
+        }
+    }
+
+    internal static Exception FileAccessFailure(TelegramChatReadAccess observed) => observed switch
+    {
+        TelegramChatReadAccess.Denied => new TelegramOriginalChatAccessDeniedException(),
+        TelegramChatReadAccess.Unknown => new TelegramOriginalChatAccessUnconfirmedException(),
+        _ => new TelegramOriginalAmbiguousException(),
+    };
+
     private async Task<TelegramOriginalChunk> DownloadEmojiAsync(long id, ImmutableArray<byte> reference)
     {
         var documents = await RefreshOriginalSourceAsync(() => _client.Messages_GetCustomEmojiDocuments([id]));
         var matching = documents.OfType<Document>().Where(document => document.id == id).Take(2).ToArray();
         if (matching is not [{ dc_id: > 0, size: > 0 and <= CapturedEmojiOriginal.MaximumBytes } document] ||
             document.attributes?.OfType<DocumentAttributeCustomEmoji>().FirstOrDefault() is not { } classification)
-            throw new TelegramOriginalUnavailableException();
-        var (bytes, _) = await DownloadChunkAsync(TelegramOriginalLocation.ForDocument(document), 0, document.size);
+            throw new TelegramOriginalAmbiguousException();
+        byte[]? bytes;
+        try { (bytes, _) = await DownloadChunkAsync(TelegramOriginalLocation.ForDocument(document), 0, document.size); }
+        catch (OriginalChatAccessProbeRequiredException) { throw new TelegramOriginalAmbiguousException(); }
         if (bytes is null || bytes.Length != document.size)
-            throw new TelegramOriginalUnavailableException();
+            throw new TelegramOriginalAmbiguousException();
         bool recognized = (document.mime_type, OriginalPreviewTypes.FromPrefix(bytes)) switch
         {
             ("image/webp", OriginalPreviewType.Webp) or ("image/png", OriginalPreviewType.Png) or
@@ -74,7 +106,7 @@ internal sealed partial class WTelegramAccountClient
             _ => false,
         };
         if (!recognized)
-            throw new TelegramOriginalUnavailableException();
+            throw new TelegramOriginalAmbiguousException();
         string? alt = classification.alt is { Length: > 0 and <= 32 } value && !value.Any(char.IsControl) ? value : null;
         return new(bytes, true, reference, alt);
     }
@@ -102,7 +134,7 @@ internal sealed partial class WTelegramAccountClient
     private async Task<byte[]?> DownloadChunkAtCenterAsync(TelegramOriginalLocation original, int dc, long offset, long? length)
     {
         if (dc <= 0)
-            throw new TelegramOriginalUnavailableException();
+            throw new TelegramOriginalReferenceInvalidException();
         bool large = length is null or >= LargeOriginalBytes;
         var limits = await ReadOriginalLimitsAsync();
         var queue = _originalQueues.GetOrAdd((dc, large),
@@ -110,44 +142,49 @@ internal sealed partial class WTelegramAccountClient
         await queue.WaitAsync();
         try
         {
-            CheckOriginalWait(DiagnosticPhase.FileRequest);
+            CheckOriginalWait();
             if (original.Location is InputFileLocationBase location)
             {
                 var transport = await ReadOriginalRpcAsync(() => _client.GetClientForDC(-dc), DiagnosticPhase.MediaDataCenter);
                 transport.FloodRetryThreshold = 0;
-                CheckOriginalWait(DiagnosticPhase.FileRequest);
+                CheckOriginalWait();
                 var response = await transport.Upload_GetFile(location, offset, MediaChunk.MaximumLength, cdn_supported: false);
-                return response is Upload_File { bytes: { } bytes } ? bytes : throw new TelegramOriginalUnavailableException();
+                return response is Upload_File { bytes: { } bytes } ? bytes : throw new TelegramOriginalAmbiguousException();
             }
 
             var web = (InputWebFileLocationBase)original.Location;
             int webOffset = TelegramOriginalLocation.WebFileOffset(offset, length);
             var proxy = await ReadOriginalRpcAsync(() => _client.GetClientForDC(dc), DiagnosticPhase.MediaDataCenter);
             proxy.FloodRetryThreshold = 0;
-            CheckOriginalWait(DiagnosticPhase.FileRequest);
+            CheckOriginalWait();
             var returned = await proxy.Upload_GetWebFile(web, webOffset, MediaChunk.MaximumLength);
             if (returned is null || length is { } expected && returned.size != expected)
-                throw new TelegramOriginalUnavailableException();
+                throw new TelegramOriginalAmbiguousException();
             if (web is InputWebFileGeoPointLocation &&
                 (offset != 0 || returned.bytes is not { Length: > 0 and < MediaChunk.MaximumLength } map ||
                  returned.size != map.Length || OriginalPreviewTypes.FromPrefix(map) is not
                      (OriginalPreviewType.Jpeg or OriginalPreviewType.Png or OriginalPreviewType.Webp)))
-                throw new TelegramOriginalUnavailableException();
-            return returned.bytes ?? throw new TelegramOriginalUnavailableException();
+                throw new TelegramOriginalAmbiguousException();
+            return returned.bytes ?? throw new TelegramOriginalAmbiguousException();
         }
         catch (RpcException error) when (error.Message is
             "FILE_REFERENCE_EXPIRED" or "FILEREF_UPGRADE_NEEDED" or "FILE_REFERENCE_INVALID" or "FILE_REFERENCE_EMPTY")
         {
             return null;
         }
-        catch (RpcException error) when (IsOriginalSourceUnavailable(error))
+        catch (RpcException error) when (IsOriginalItemFailure(error))
         {
-            throw new TelegramOriginalUnavailableException();
+            throw new TelegramOriginalAmbiguousException();
+        }
+        catch (RpcException error) when (IsOriginalChatAccessFailure(error))
+        {
+            throw new OriginalChatAccessProbeRequiredException();
         }
         catch (RpcException error) when (error.Code == 420 && error.X > 0)
         {
             // Publish the cooldown before a queued transfer can take this slot.
-            throw RecordOriginalWait(DateTimeOffset.UtcNow.AddSeconds(error.X), DiagnosticPhase.FileRequest, error.Code);
+            var scope = error.Message == "FLOOD_PREMIUM_WAIT_X" ? TelegramRetryScope.OriginalTransfer : TelegramRetryScope.Account;
+            throw RecordOriginalWait(DateTimeOffset.UtcNow.AddSeconds(error.X), DiagnosticPhase.FileRequest, error.Code, scope);
         }
         finally { queue.Release(); }
     }
@@ -174,43 +211,59 @@ internal sealed partial class WTelegramAccountClient
 
     private async Task<T> ReadOriginalRpcAsync<T>(Func<Task<T>> request, DiagnosticPhase phase)
     {
-        CheckOriginalWait(phase);
+        CheckOriginalWait();
         try
         {
             return await ReadCaptureAsync(() =>
             {
-                CheckOriginalWait(phase);
+                CheckOriginalWait();
                 return request();
             }, phase);
         }
         catch (TelegramCaptureUnavailableException wait) when (wait.FloodWait)
         {
-            throw RecordOriginalWait(wait.RetryAt, wait.Phase ?? phase, wait.RpcCode);
+            throw RecordOriginalWait(wait.RetryAt, wait.Phase ?? phase, wait.RpcCode, wait.RetryScope);
         }
     }
 
-    private void CheckOriginalWait(DiagnosticPhase phase)
-    {
-        lock (_originalWait)
-            if (_originalRetryAt > DateTimeOffset.UtcNow)
-                throw new TelegramCaptureUnavailableException(_originalRetryAt, floodWait: true, phase: phase,
-                    rpcReason: TelegramRpcReason.FloodWait);
-    }
-
-    private TelegramCaptureUnavailableException RecordOriginalWait(DateTimeOffset retryAt, DiagnosticPhase phase, int? rpcCode)
+    private void CheckOriginalWait()
     {
         lock (_originalWait)
         {
-            if (retryAt > _originalRetryAt)
+            bool account = _originalAccountRetryAt > DateTimeOffset.UtcNow;
+            var retryAt = account ? _originalAccountRetryAt : _originalRetryAt;
+            if (retryAt > DateTimeOffset.UtcNow)
+                throw new TelegramCaptureUnavailableException(retryAt, floodWait: true,
+                    phase: account ? _originalAccountRetryPhase : _originalRetryPhase, rpcReason: TelegramRpcReason.FloodWait,
+                    retryScope: account ? TelegramRetryScope.Account : TelegramRetryScope.OriginalTransfer);
+        }
+    }
+
+    private TelegramCaptureUnavailableException RecordOriginalWait(DateTimeOffset retryAt, DiagnosticPhase phase, int? rpcCode, TelegramRetryScope scope)
+    {
+        lock (_originalWait)
+        {
+            if (scope == TelegramRetryScope.Account && retryAt > _originalAccountRetryAt)
+            {
+                _originalAccountRetryAt = retryAt;
+                _originalAccountRetryPhase = phase;
+            }
+            else if (scope == TelegramRetryScope.OriginalTransfer && retryAt > _originalRetryAt)
+            {
                 _originalRetryAt = retryAt;
-            return new TelegramCaptureUnavailableException(_originalRetryAt, floodWait: true, phase: phase,
-                rpcCode: rpcCode, rpcReason: TelegramRpcReason.FloodWait);
+                _originalRetryPhase = phase;
+            }
+            bool account = scope == TelegramRetryScope.Account;
+            return new TelegramCaptureUnavailableException(account ? _originalAccountRetryAt : _originalRetryAt, floodWait: true,
+                phase: account ? _originalAccountRetryPhase : _originalRetryPhase, rpcCode: rpcCode,
+                rpcReason: TelegramRpcReason.FloodWait, retryScope: scope);
         }
     }
 
     private sealed record OriginalQueueLimits(int Small, int Large);
 
-    private async Task<ImmutableArray<byte>> RefreshOriginalAsync(TelegramOriginalRequest request, TelegramOriginalLocation original)
+    private async Task<ImmutableArray<byte>> RefreshOriginalAsync(TelegramOriginalRequest request,
+        TelegramOriginalLocation original, ChatReadProbe probe, long refresh)
     {
         var message = new InputMessageID { id = request.Message };
         Messages_MessagesBase response;
@@ -223,7 +276,7 @@ internal sealed partial class WTelegramAccountClient
                 peer = HistoryInput(request.Peer, request.ProtectedPeers);
             }
             if (peer is not InputPeerChannel channel)
-                throw new TelegramOriginalUnavailableException();
+                throw new TelegramOriginalAmbiguousException();
             response = await RefreshOriginalSourceAsync(() => _client.Channels_GetMessages(
                 new InputChannel(channel.channel_id, channel.access_hash), [message]));
         }
@@ -232,15 +285,26 @@ internal sealed partial class WTelegramAccountClient
             response = await RefreshOriginalSourceAsync(() => _client.Messages_GetMessages([message]));
         }
 
-        var latest = ReadOriginalRefreshMessage(response, request.Peer, request.Message);
+        var latest = ReadOriginalRefreshMessage(response, request.Peer, request.Message,
+            () => probe.Observe(refresh, TelegramChatReadAccess.Readable));
         var mapper = new TelegramObservationMapper(_session.ProtectCaptureRecord);
         if (mapper.MapMessage(latest, position: null, _ => null, request.Peer) is not MessageObservation { State: PresentMessage present })
-            throw new TelegramOriginalUnavailableException();
+            throw new TelegramOriginalAmbiguousException();
 
-        var matching = present.Media.Where(item => item.Kind == request.Kind && item.SourceId == request.SourceId &&
-            item.Length == request.Length && !item.ProtectedLocator.IsDefaultOrEmpty &&
+        var candidates = present.Media.Where(item => item.Kind == request.Kind && item.SourceId == request.SourceId).ToArray();
+        var matching = candidates.Where(item => item.Length == request.Length && !item.ProtectedLocator.IsDefaultOrEmpty &&
             original.IsSameVariant(ReadOriginalLocation(item.ProtectedLocator))).ToArray();
-        return matching.Length == 1 ? matching[0].ProtectedLocator : throw new TelegramOriginalUnavailableException();
+        if (matching.Length == 1)
+            return matching[0].ProtectedLocator;
+        // An intact message with an explicitly removed or replaced Telegram file establishes that the captured
+        // attachment is absent from that message. A malformed or unrecognized attachment does not.
+        if (request.Kind is CapturedMediaKind.Photo or CapturedMediaKind.Document && matching.Length == 0 &&
+            (candidates.Any(item => !item.ProtectedLocator.IsDefaultOrEmpty) ||
+             latest.media is null ||
+             present.Media.Any(item => item.Kind is CapturedMediaKind.Photo or CapturedMediaKind.Document &&
+                 !item.ProtectedLocator.IsDefaultOrEmpty)))
+            throw new TelegramOriginalUnavailableException();
+        throw new TelegramOriginalAmbiguousException();
     }
 
     private Task<T> RefreshOriginalSourceAsync<T>(Func<Task<T>> request) =>
@@ -249,31 +313,59 @@ internal sealed partial class WTelegramAccountClient
     internal static async Task<T> ReadOriginalSourceReplyAsync<T>(Func<Task<T>> request)
     {
         try { return await request(); }
-        catch (RpcException error) when (IsOriginalSourceUnavailable(error))
+        catch (RpcException error) when (IsOriginalChatAccessFailure(error))
         {
-            throw new TelegramOriginalUnavailableException();
+            throw new TelegramOriginalChatAccessDeniedException();
+        }
+        catch (RpcException error) when (IsOriginalItemFailure(error))
+        {
+            throw new TelegramOriginalAmbiguousException();
         }
     }
 
-    private static bool IsOriginalSourceUnavailable(RpcException error) => error.Code is 400 or 403 or 406 &&
-        error.Message is "FILE_ID_INVALID" or "LOCATION_INVALID" or "CHANNEL_PRIVATE" or "CHANNEL_INVALID" or
+    internal static bool IsOriginalChatAccessFailure(RpcException error) => error.Code is 400 or 403 or 406 &&
+        error.Message is "CHANNEL_PRIVATE" or "CHANNEL_PUBLIC_GROUP_NA" or "CHAT_FORBIDDEN";
+
+    private sealed class OriginalChatAccessProbeRequiredException : InvalidOperationException;
+
+    private static bool IsOriginalItemFailure(RpcException error) => error.Code is 400 or 403 or 406 &&
+        error.Message is "FILE_ID_INVALID" or "LOCATION_INVALID" or "CHANNEL_INVALID" or
             "MESSAGE_ID_INVALID" or "MSG_ID_INVALID" or "PEER_ID_INVALID";
 
-    internal static Message ReadOriginalRefreshMessage(Messages_MessagesBase response, TelegramPeer peer, int message)
+    internal static Message ReadOriginalRefreshMessage(Messages_MessagesBase response, TelegramPeer peer, int message,
+        Action? noteReadable = null)
     {
         if (response is not (Messages_Messages or Messages_MessagesSlice or Messages_ChannelMessages) ||
             response.Messages is not { } messages)
-            throw new TelegramOriginalUnavailableException();
+            throw new TelegramOriginalAmbiguousException();
+        if (ReadChatAccessReply(peer, response) == TelegramChatReadAccess.Denied)
+            throw new TelegramOriginalChatAccessDeniedException();
 
-        var candidates = messages.Where(item => item.ID == message && TelegramObservationMapper.ReadPeer(item.Peer) == peer)
+        var candidates = messages.Where(item => item is not null && item.ID == message &&
+            (TelegramObservationMapper.ReadPeer(item.Peer) == peer ||
+             peer.Kind == TelegramPeerKind.Channel && item is MessageEmpty && item.Peer is null))
             .Take(2).ToArray();
-        return candidates is [Message match] ? match : throw new TelegramOriginalUnavailableException();
+        if (candidates is [Message or MessageEmpty])
+            noteReadable?.Invoke();
+        return candidates switch
+        {
+            [Message match] => match,
+            [MessageEmpty] => throw new TelegramOriginalUnavailableException(),
+            _ => throw new TelegramOriginalAmbiguousException(),
+        };
     }
 
     private TelegramOriginalLocation ReadOriginalLocation(ImmutableArray<byte> reference)
     {
-        byte[] plaintext = _session.ReadCaptureRecord(TelegramCaptureSecret.OriginalReference, reference);
-        try { return TelegramOriginalLocation.Read(plaintext); }
-        finally { CryptographicOperations.ZeroMemory(plaintext); }
+        try
+        {
+            byte[] plaintext = _session.ReadCaptureRecord(TelegramCaptureSecret.OriginalReference, reference);
+            try { return TelegramOriginalLocation.Read(plaintext); }
+            finally { CryptographicOperations.ZeroMemory(plaintext); }
+        }
+        catch (Exception error) when (error is CryptographicException or InvalidDataException or EndOfStreamException)
+        {
+            throw new TelegramOriginalReferenceInvalidException();
+        }
     }
 }

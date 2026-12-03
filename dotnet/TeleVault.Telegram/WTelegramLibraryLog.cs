@@ -7,6 +7,10 @@ internal sealed class WTelegramLibraryLog : IDisposable
 {
     private static WTelegramLibraryLog? _active;
     private readonly WorkerDiagnostics? _diagnostics;
+    private readonly Lock _warningsGate = new();
+    private readonly Dictionary<(DiagnosticEvent Event, int? Code, TelegramRpcReason? Reason), WarningSeries> _warnings = [];
+    private bool _disposed;
+    private static readonly TimeSpan ReportInterval = TimeSpan.FromMinutes(1);
 
     internal WTelegramLibraryLog(WorkerDiagnostics? diagnostics)
     {
@@ -15,14 +19,57 @@ internal sealed class WTelegramLibraryLog : IDisposable
             Interlocked.CompareExchange(ref _active, this, null);
     }
 
-    public void Dispose() => Interlocked.CompareExchange(ref _active, null, this);
+    public void Dispose()
+    {
+        Interlocked.CompareExchange(ref _active, null, this);
+        lock (_warningsGate)
+        {
+            _disposed = true;
+            foreach (var series in _warnings.Values)
+                if (series.Entry.Count != series.ReportedCount)
+                    _diagnostics?.Write(series.Entry);
+            _warnings.Clear();
+        }
+    }
 
     internal static void Forward(int _, string message)
     {
         var active = Volatile.Read(ref _active);
         if (active is not null && ReadEvent(message.AsSpan()) is { } entry)
-            active._diagnostics?.Write(entry);
+            active.Record(entry);
     }
+
+    private void Record(DiagnosticEntry entry)
+    {
+        if (entry.Level is not (DiagnosticLevel.Warn or DiagnosticLevel.Error))
+        {
+            _diagnostics?.Write(entry);
+            return;
+        }
+
+        // The SDK callback is process-wide. Aggregate its allowlisted categories without adding account identifiers.
+        var key = (entry.Event, entry.RpcCode is -503 or 303 or 400 or 401 or 403 or 404 or 406 or 420 or 500 ? entry.RpcCode : null,
+            entry.RpcReason);
+        var now = DateTimeOffset.UtcNow;
+        lock (_warningsGate)
+        {
+            if (_disposed)
+                return;
+            if (!_warnings.TryGetValue(key, out var series))
+                series = new(entry with { Operation = Guid.NewGuid(), Count = 0, FirstOccurredAt = now }, now, 0);
+            var sample = entry with { Operation = series.Entry.Operation, Count = series.Entry.Count + 1,
+                FirstOccurredAt = series.Entry.FirstOccurredAt, LastOccurredAt = now };
+            series = series with { Entry = sample };
+            if (series.ReportedCount == 0 || now - series.ReportedAt >= ReportInterval)
+            {
+                _diagnostics?.Write(sample);
+                series = series with { ReportedCount = sample.Count ?? 0, ReportedAt = now };
+            }
+            _warnings[key] = series;
+        }
+    }
+
+    private sealed record WarningSeries(DiagnosticEntry Entry, DateTimeOffset ReportedAt, long ReportedCount);
 
     // The callback supplies formatted text. Emit only fixed events and individually parsed numbers.
     private static DiagnosticEntry? ReadEvent(ReadOnlySpan<char> message)

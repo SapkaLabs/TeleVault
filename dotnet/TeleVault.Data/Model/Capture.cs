@@ -170,6 +170,8 @@ internal sealed class MediaRevision : IAccountRow
     public int Position { get; init; }
     public CapturedMediaKind Kind { get; init; }
     public SourceMediaId? SourceId { get; init; }
+    public string? SourceVariant { get; init; }
+    public MediaRevisionId? PriorIdenticalRevisionId { get; init; }
     public string? Mime { get; init; }
     public string? FileName { get; init; }
     public long? Length { get; init; }
@@ -190,33 +192,45 @@ internal sealed class MediaAcquisition : IAccountRow
     public TelegramAccountId AccountId { get; init; }
     public MediaRevisionId MediaId { get; init; }
     public ArchiveJobId JobId { get; init; }
-    public BlobId BlobId { get; init; }
+    public BlobId BlobId { get; set; }
     public MediaRecoveryPhase Phase { get; set; } = MediaRecoveryPhase.Receiving;
     public long Received { get; set; }
     public long Checked { get; set; }
     public byte[] Digest { get; set; } = new byte[32];
     public long Reserved { get; set; }
     public bool Damaged { get; set; }
+    public ArchiveJobCondition? Outcome { get; set; }
+    public long? OutcomeAt { get; set; }
+    public PeerId? WaitingPeerId { get; set; }
+    public int SourceFailures { get; set; }
     public long? AvailableAt { get; set; }
     public JobAttemptId? PublishedAttemptId { get; set; }
     public JobOwnerId? PublishedOwner { get; set; }
     public OwnershipGeneration? PublishedGeneration { get; set; }
     public PolicyRevision? PublishedPolicyRevision { get; set; }
     public ControlRevision? PublishedControlRevision { get; set; }
+    public MediaObjectKey? PublishedStorageKey { get; set; }
+    public byte[]? PublishedDigest { get; set; }
     public byte[]? RefreshedLocator { get; set; }
     public OriginalPreviewType? Preview { get; set; }
     public int? VerifiedWidth { get; set; }
     public int? VerifiedHeight { get; set; }
     public string? DisplayAlt { get; set; }
-    public Blob Blob { get; init; } = null!;
+    public Blob Blob { get; set; } = null!;
 }
 
 internal sealed class Blob : IAccountRow
 {
+    public bool OriginalConsolidationDeferred { get; set; }
     public WorkspaceId WorkspaceId { get; init; }
     public TelegramAccountId AccountId { get; init; }
     public BlobId Id { get; init; }
     public MediaObjectKey StorageKey { get; init; } = null!;
+    public long? ContentLength { get; set; }
+    public byte[]? ContentSha256 { get; set; }
+    public bool? Canonical { get; set; }
+    public bool Retired { get; set; }
+    public long VerificationRevision { get; set; }
 }
 
 internal sealed class VerifiedChunk : IAccountRow
