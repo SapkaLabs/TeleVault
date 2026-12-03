@@ -67,11 +67,14 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
         return ViewerLink(viewer, handle);
     }
 
-    internal AssistantRevisions Revisions(Principal principal, Uri viewer, long account, ReaderAnchor anchor, long? after, long? around)
+    internal AssistantRevisions Revisions(Principal principal, Uri viewer, long account, ReaderAnchor anchor, long? after, long? around,
+        CancellationToken cancellation)
     {
         var scope = new AccountArchive(principal.Workspace, account);
         var page = reader.History(principal, scope, anchor, after, around);
-        string citation = Citation(principal, scope, anchor, viewer);
+        var reference = new ArchiveMessageReference(account, anchor);
+        var links = archive.GetOrCreateReaderMessageLinks(principal, [reference], cancellation);
+        string citation = ViewerLink(viewer, links[reference]);
         return new AssistantRevisions(page.Revisions.Select(revision => new AssistantRevision(revision.Id, Clip(revision.Text),
             revision.SentAt, revision.EditedAt, revision.SeenAt, revision.Provenance, revision.Resolution, revision.Deleted)).ToArray(),
             page.CurrentObservation, page.FirstSeenEdited, page.Next, citation, Coverage(principal, scope, anchor.Chat));

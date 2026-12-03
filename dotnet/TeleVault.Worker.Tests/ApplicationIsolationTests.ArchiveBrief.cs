@@ -95,6 +95,7 @@ public sealed partial class ApplicationIsolationTests
             new MessageObservation(hidden, 17, new(0, 3), [2], new PresentMessage("Excluded workspace A evidence", [])),
             .. Enumerable.Range(18, 30).Select(id => new MessageObservation(peer, id, new(0, id - 14), [(byte)id],
                 new PresentMessage($"Visible workspace A evidence {id}", []))),
+            new MessageObservation(peer, 17, null, [200], new PresentMessage("Disputed timing for the older message", [])),
         ], authority);
 
         var first = await CallArchiveMcpAsync(server, projects.Credential, "archive_brief_evidence", new { connection = "Projects" });
@@ -103,7 +104,18 @@ public sealed partial class ApplicationIsolationTests
         var ids = first.GetProperty("evidence").GetProperty("messages").EnumerateArray()
             .Concat(second.GetProperty("evidence").GetProperty("messages").EnumerateArray())
             .Select(item => item.GetProperty("message").GetProperty("message").GetString()).ToArray();
-        CollectionAssert.AreEqual(Enumerable.Range(17, 31).Reverse().Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray(), ids);
+        CollectionAssert.AreEqual(new[] { "17" }.Concat(Enumerable.Range(18, 30).Reverse()
+            .Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToArray(), ids);
+        var dispute = first.GetProperty("evidence").GetProperty("messages")[0].GetProperty("message");
+        Assert.IsTrue(dispute.GetProperty("hasUnresolvedRevision").GetBoolean());
+        Assert.AreEqual("pebble from A", dispute.GetProperty("text").GetString());
+        var changed = await CallArchiveMcpAsync(server, projects.Credential, "archive_message_revisions", new
+        {
+            connection = "Projects", account, chat, message = 17, observation = dispute.GetProperty("activityObservation").GetString(),
+        });
+        var disputedRevision = changed.GetProperty("evidence").GetProperty("revisions").EnumerateArray()
+            .Single(revision => revision.GetProperty("resolution").GetString() == "unresolved");
+        Assert.AreEqual("Disputed timing for the older message", disputedRevision.GetProperty("text").GetString());
         Assert.IsFalse(second.GetProperty("evidence").TryGetProperty("next", out _));
         Assert.IsFalse(first.GetRawText().Contains("Excluded workspace A evidence", StringComparison.Ordinal));
         Assert.IsFalse(second.GetRawText().Contains("Excluded workspace A evidence", StringComparison.Ordinal));

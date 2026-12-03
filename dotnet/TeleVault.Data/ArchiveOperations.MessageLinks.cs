@@ -16,12 +16,16 @@ internal sealed partial class ArchiveOperations
         {
             var key = WorkspaceKey(principal.Workspace);
             var permitted = VisiblePeers(db, key, new(principal.ApplicationUser), db.InWorkspace<Peer>(key));
+            foreach (var chat in targets.Select(target => new GrantedChat(target.Account, target.Anchor.Chat)).Distinct())
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (!permitted.Any(peer => peer.AccountId == new TelegramAccountId(chat.Account) && peer.Id == new PeerId(chat.Chat)))
+                    throw MissingTarget();
+            }
             var links = new Dictionary<ArchiveMessageReference, Guid>();
             foreach (var target in targets.Distinct())
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (!permitted.Any(peer => peer.AccountId == new TelegramAccountId(target.Account) && peer.Id == new PeerId(target.Anchor.Chat)))
-                    throw MissingTarget();
                 links.Add(target, GetOrCreateReaderMessageLink(db, new(principal.Workspace, target.Account), target.Anchor));
             }
             return links;

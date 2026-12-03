@@ -65,7 +65,7 @@ internal static class ArchiveMcpTools
             Resolve => new { citation = reader.ResolveCitation(principal, origin,
                 Guid.TryParseExact(GetString(args, "handle"), "N", out var value) ? value : throw new ArgumentException()) },
             Brief => ReadBrief(reader, principal, origin, connection.Id, revision, args, cancellation),
-            Revisions => ReadRevisions(reader, principal, origin, connection.Id, revision, args),
+            Revisions => ReadRevisions(reader, principal, origin, connection.Id, revision, args, cancellation),
             _ => throw new ArgumentException(),
         };
     }
@@ -80,7 +80,7 @@ internal static class ArchiveMcpTools
     }
 
     private static object ReadRevisions(AssistantArchiveReader reader, Principal principal, Uri origin, Guid connection, long revision,
-        JsonElement args)
+        JsonElement args, CancellationToken cancellation)
     {
         long account = RequiredId(args, "account");
         long chat = RequiredId(args, "chat");
@@ -88,7 +88,7 @@ internal static class ArchiveMcpTools
         var scope = new ArchiveMcpPageCursor(connection, revision, account, chat, Revisions, Message: message);
         long? after = OptionalString(args, "cursor") is { } cursor ? scope.DecodePosition(cursor) : null;
         long? around = OptionalId(args, "observation");
-        var page = reader.Revisions(principal, origin, account, new(chat, message), after, around);
+        var page = reader.Revisions(principal, origin, account, new(chat, message), after, around, cancellation);
         return new { page.Revisions, page.CurrentObservation, page.FirstSeenEdited,
             Next = page.Next is { } position ? scope.Encode(position) : null, page.Citation, page.Coverage };
     }

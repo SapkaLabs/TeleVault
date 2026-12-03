@@ -217,7 +217,7 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         CancellationToken cancellation) => _queries.CompressedCopy(principal, scope, anchor, revision, cancellation);
 
     internal ReaderHistory History(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null) =>
-        AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadReaderHistory(scope, anchor, after, around));
+        AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadReaderHistory(principal, scope, anchor, after, around));
 
     internal ReaderHistory Retained(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? observation) =>
         AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadRetainedObservation(scope, anchor, observation));

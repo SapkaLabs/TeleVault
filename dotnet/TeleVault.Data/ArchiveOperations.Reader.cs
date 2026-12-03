@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using TeleVault.Contracts;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
 
@@ -801,6 +802,9 @@ internal sealed partial class ArchiveOperations
     public ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null) =>
         History(scope, anchor, after, false, null, around);
 
+    public ReaderHistory ReadReaderHistory(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after, long? around) =>
+        History(scope, anchor, after, false, null, around, principal);
+
     public ReaderPollHistory ReadReaderPollHistory(AccountArchive scope, ReaderAnchor anchor, ReaderPollCursor? after)
     {
         const int pageSize = 20;
@@ -939,7 +943,8 @@ internal sealed partial class ArchiveOperations
     public ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation) =>
         History(scope, anchor, null, true, observation);
 
-    private ReaderHistory History(AccountArchive scope, ReaderAnchor anchor, long? after, bool retained, long? observation, long? around = null)
+    private ReaderHistory History(AccountArchive scope, ReaderAnchor anchor, long? after, bool retained, long? observation, long? around = null,
+        Principal? principal = null)
     {
         if (anchor.Message <= 0 || after is <= 0 || observation is <= 0 || around is <= 0 || (after is not null && around is not null))
             throw new ArgumentException("Invalid message history position.");
@@ -947,6 +952,10 @@ internal sealed partial class ArchiveOperations
         {
             RequireChat(db, scope, anchor.Chat);
             var chat = new PeerId(anchor.Chat);
+            if (principal is not null && (principal.Workspace != scope.WorkspaceId ||
+                !VisiblePeers(db, WorkspaceKey(scope.WorkspaceId), new(principal.ApplicationUser), db.InAccount<Peer>(scope))
+                    .Any(peer => peer.Id == chat)))
+                throw MissingTarget();
             var source = new SourceMessageId(anchor.Message);
             if (retained && observation is null)
             {
