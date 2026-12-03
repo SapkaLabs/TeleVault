@@ -200,6 +200,33 @@ public sealed partial class ApplicationIsolationTests
             frame.ReadAsync(CancellationToken.None, TimeSpan.FromMilliseconds(50)).AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
+    [TestMethod]
+    public async Task McpRejectsMalformedEscapesAndServesTheNextRequest()
+    {
+        using var fixture = new ArchiveFixture();
+        var server = new ArchiveMcpSession(new(fixture.Metadata), new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
+        const string requests = """
+            {"jsonrpc":"2.0","id":1,"method":"\uD800"}
+            {"jsonrpc":"2.0","id":2,"method":"ping","params":{"\uD800":true}}
+            {"jsonrpc":"2.0","id":3,"method":"ping"}
+            """;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(requests + "\n"));
+        using var output = new StringWriter();
+
+        await server.ServeAsync(new ArchiveMcpLines(input), output, string.Empty, CancellationToken.None);
+
+        var lines = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.HasCount(3, lines);
+        for (int index = 0; index < 2; index++)
+        {
+            using var error = JsonDocument.Parse(lines[index]);
+            Assert.AreEqual(-32700, error.RootElement.GetProperty("error").GetProperty("code").GetInt32());
+        }
+        using var response = JsonDocument.Parse(lines[2]);
+        Assert.AreEqual(3, response.RootElement.GetProperty("id").GetInt32());
+        Assert.IsTrue(response.RootElement.TryGetProperty("result", out _));
+    }
+
     private static async Task<JsonElement> CallArchiveMcpAsync(ArchiveMcpSession server, string credential, string name, object arguments)
     {
         string request = JsonSerializer.Serialize(new

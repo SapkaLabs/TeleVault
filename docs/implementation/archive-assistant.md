@@ -10,7 +10,7 @@ Use the Viewer’s installed origin for citations that must survive a worker res
 
 The adapter connects to the owning worker through a current-user named pipe. The worker stores credential digests and checks the current grant again before handing a page to the adapter. Editing a grant invalidates its paging cursors and cancels an active worker response. After bytes enter the adapter's transport, the client may already have received them. Request payloads stay out of diagnostics. Only select chats whose content the owner can share with the selected client and model.
 
-The worker closes a connection that waits more than ten seconds for its first MCP request or remains idle for fifteen minutes after a request. A compatible client can send an MCP ping to keep an active session open or launch the adapter again after it closes.
+The worker waits ten seconds for the first byte of the first MCP request and fifteen minutes between requests. Once any bytes arrive, the client has five seconds to finish the frame. A compatible client can send an MCP ping to keep an active session open or launch the adapter again after it closes.
 
 ## Comparing connections
 

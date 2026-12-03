@@ -79,6 +79,7 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         {
             using var document = JsonDocument.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 32 });
             var request = document.RootElement;
+            ValidateStrings(request);
             if (request.ValueKind != JsonValueKind.Object || GetString(request, "jsonrpc") != "2.0" ||
                 GetString(request, "method") is not { Length: > 0 } method)
                 return Error(null, -32600, "Invalid request");
@@ -124,9 +125,31 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
                 _ => Error(id, -32601, "Method not found"),
             };
         }
-        catch (JsonException)
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
             return Error(id, -32700, "Invalid JSON");
+        }
+    }
+
+    private static void ValidateStrings(JsonElement value)
+    {
+        // JsonDocument defers Unicode unescaping until a name or value is accessed.
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in value.EnumerateObject())
+                {
+                    _ = property.Name;
+                    ValidateStrings(property.Value);
+                }
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in value.EnumerateArray())
+                    ValidateStrings(item);
+                break;
+            case JsonValueKind.String:
+                _ = value.GetString();
+                break;
         }
     }
 
