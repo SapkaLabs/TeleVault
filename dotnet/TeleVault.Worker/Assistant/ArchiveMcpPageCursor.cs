@@ -4,7 +4,7 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Assistant;
 
-internal sealed record ArchiveMcpPageCursor(Guid Connection, long Revision, long Account, long Chat, string Operation, string? Query = null)
+internal sealed record ArchiveMcpPageCursor(Guid Connection, long Revision, long Account, long Chat, string Operation, string? QueryDigest = null)
 {
     private static readonly byte[] SigningKey = RandomNumberGenerator.GetBytes(32);
 

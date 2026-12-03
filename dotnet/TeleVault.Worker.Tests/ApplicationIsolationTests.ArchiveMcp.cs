@@ -47,10 +47,11 @@ public sealed partial class ApplicationIsolationTests
         var chats = await CallArchiveMcpAsync(server, projects.Credential, "archive_chats", new { });
         Assert.HasCount(1, chats.GetProperty("evidence").EnumerateArray().ToArray());
         Assert.AreEqual("Synthetic chat A", chats.GetProperty("evidence")[0].GetProperty("name").GetString());
-        var search = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat, query = "pebble" });
+        string query = "pebble".PadRight(256, '\u2003');
+        var search = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat, query });
         var next = search.GetProperty("evidence").GetProperty("next").GetString();
         Assert.IsNotNull(next);
-        var older = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat, query = "pebble", cursor = next });
+        var older = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat, query, cursor = next });
         var hit = older.GetProperty("evidence").GetProperty("messages").EnumerateArray().Single(row =>
             row.GetProperty("message").GetString() == "17");
         StringAssert.Contains(hit.GetProperty("text").GetString(), "pebble from A");
@@ -75,7 +76,7 @@ public sealed partial class ApplicationIsolationTests
         var revised = connections.Update(owner, projects.Connection.Id, 0, "Projects", true, [new(account, excludedChat)]);
         Assert.IsTrue(prepared.Revoked.IsCancellationRequested);
         Assert.ThrowsExactly<OperationCanceledException>(prepared.Admit);
-        var stalePage = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat, query = "pebble", cursor = next });
+        var stalePage = await CallArchiveMcpAsync(server, projects.Credential, "archive_search", new { account, chat, query, cursor = next });
         Assert.AreEqual("invalid_tool_arguments", stalePage.GetProperty("error").GetString());
         var staleLink = await CallArchiveMcpAsync(server, projects.Credential, "archive_citation", new { handle = handle.ToString("N") });
         Assert.AreEqual("target_unavailable", staleLink.GetProperty("error").GetString());

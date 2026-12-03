@@ -31,6 +31,8 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
 
     private string? _legacyVersion;
     private bool _legacyReady;
+    private long _windowStartsAt = Environment.TickCount64;
+    private int _calls;
 
     internal async Task ServeAsync(TextReader input, TextWriter output, string credential, CancellationToken cancellation)
         => await ServeAsync(new ArchiveMcpLines(input), output, credential, cancellation).ConfigureAwait(false);
@@ -39,17 +41,17 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
     {
         while (await lines.ReadAsync(cancellation).ConfigureAwait(false) is { Length: > 0 } request)
         {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            deadline.CancelAfter(TimeSpan.FromSeconds(10));
-            var response = Handle(request, credential, deadline.Token, out var prepared);
+            using var readDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            readDeadline.CancelAfter(TimeSpan.FromSeconds(10));
+            var response = Handle(request, credential, readDeadline.Token, out var prepared);
             using var delivery = prepared;
             if (response is null)
                 continue;
-            using var release = delivery is null ? null : CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, delivery.Revoked);
+            using var release = CancellationTokenSource.CreateLinkedTokenSource(cancellation, delivery?.Revoked ?? CancellationToken.None);
+            release.CancelAfter(TimeSpan.FromSeconds(10));
             delivery?.Admit();
-            var write = release?.Token ?? deadline.Token;
-            await output.WriteLineAsync(response.AsMemory(), write).ConfigureAwait(false);
-            await output.FlushAsync(write).ConfigureAwait(false);
+            await output.WriteLineAsync(response.AsMemory(), release.Token).ConfigureAwait(false);
+            await output.FlushAsync(release.Token).ConfigureAwait(false);
         }
     }
 
@@ -119,6 +121,8 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         if (!ArchiveMcpTools.Contains(GetString(parameters, "name")) ||
             Get(parameters, "arguments").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Object))
             return Error(id, -32602, "Unknown tool or invalid call structure");
+        if (!AdmitCall())
+            return ToolResult(id, version, new { error = "archive_busy" }, true);
         try
         {
             delivery = connections.ReadForDelivery(credential, (connection, principal, revision) =>
@@ -146,6 +150,20 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         {
             return Error(id, -32603, "Archive read failed");
         }
+    }
+
+    private bool AdmitCall()
+    {
+        long now = Environment.TickCount64;
+        if (now - _windowStartsAt >= 10_000)
+        {
+            _windowStartsAt = now;
+            _calls = 0;
+        }
+        if (_calls >= 120)
+            return false;
+        _calls++;
+        return true;
     }
 
     private static string ToolResult(JsonElement? id, string version, object value, bool failed) => Result(id, new

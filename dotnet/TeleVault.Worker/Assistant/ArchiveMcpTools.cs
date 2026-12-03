@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using TeleVault.Application;
 using TeleVault.Contracts;
 using TeleVault.Worker.Storage;
@@ -16,7 +18,7 @@ internal static class ArchiveMcpTools
     private static readonly object Identifier = new { type = "string", pattern = "^[1-9][0-9]{0,18}$" };
     private static readonly object String = new { type = "string" };
 
-    internal static IReadOnlyList<object> Descriptions { get; } =
+    internal static IReadOnlyList<McpTool> Descriptions { get; } =
     [
         Describe(List, "List only the chats granted to this archive connection.", [], new { }),
         Describe(Search, "Search a permitted chat for captured messages. Use next as cursor to page with the same query.",
@@ -27,15 +29,19 @@ internal static class ArchiveMcpTools
         Describe(Resolve, "Resolve an older Viewer citation under the current grant.", ["handle"], new { handle = String }),
     ];
 
-    internal static bool Contains(string? name) => name is List or Search or History or Resolve;
+    private static readonly IReadOnlyDictionary<string, McpTool> Tools = Descriptions.ToDictionary(tool => tool.Name, StringComparer.Ordinal);
+
+    internal static bool Contains(string? name) => name is not null && Tools.ContainsKey(name);
 
     internal static object Read(AssistantArchiveReader reader, ArchiveConnectionIdentity connection, Principal principal, long revision,
         Uri origin, JsonElement parameters, CancellationToken cancellation)
     {
         var args = Get(parameters, "arguments");
-        if (args.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Object))
+        string name = GetString(parameters, "name") ?? throw new ArgumentException();
+        var schema = Tools[name].InputSchema;
+        if (args.ValueKind == JsonValueKind.Object && args.EnumerateObject().Any(field => !schema.Properties.TryGetProperty(field.Name, out _)))
             throw new ArgumentException();
-        return GetString(parameters, "name") switch
+        return name switch
         {
             List => reader.Chats(principal),
             Search => ReadSearch(reader, principal, origin, connection.Id, revision, args, cancellation),
@@ -54,7 +60,8 @@ internal static class ArchiveMcpTools
         string query = GetString(args, "query") ?? throw new ArgumentException();
         if (query.Length is 0 or > 256)
             throw new ArgumentException();
-        var scope = new ArchiveMcpPageCursor(connection, revision, account, chat, Search, query);
+        string queryDigest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(query)));
+        var scope = new ArchiveMcpPageCursor(connection, revision, account, chat, Search, queryDigest);
         long? after = OptionalString(args, "cursor") is { } cursor ? scope.Decode(cursor).Message : null;
         var result = reader.Search(principal, origin, account, chat, query, after, cancellation);
         return new { result.Messages, Next = result.Next is { } position ? scope.Encode(new(chat, position)) : null,
@@ -64,7 +71,7 @@ internal static class ArchiveMcpTools
     private static object ReadHistory(AssistantArchiveReader reader, Principal principal, Uri origin, Guid connection, long revision,
         JsonElement args)
     {
-        var page = GetString(args, "direction") switch
+        var page = OptionalString(args, "direction") switch
         {
             null or "latest" => ReaderTimelinePage.Latest,
             "before" => ReaderTimelinePage.Before,
@@ -108,7 +115,15 @@ internal static class ArchiveMcpTools
         _ => throw new ArgumentException(),
     };
 
-    private static object Describe(string name, string description, string[] required, object properties) =>
-        new { name, description, inputSchema = new { type = "object", properties, required, additionalProperties = false },
-            annotations = new { readOnlyHint = true, openWorldHint = false } };
+    private static McpTool Describe(string name, string description, string[] required, object properties) =>
+        new(name, description, new McpInputSchema(JsonSerializer.SerializeToElement(properties), required),
+            new { readOnlyHint = true, openWorldHint = false });
+
+    internal sealed record McpTool(string Name, string Description, McpInputSchema InputSchema, object Annotations);
+
+    internal sealed record McpInputSchema(JsonElement Properties, string[] Required)
+    {
+        public string Type => "object";
+        public bool AdditionalProperties => false;
+    }
 }
