@@ -11,6 +11,15 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
         reader.Snapshot(principal, principal.Workspace).Chats
             .Select(chat => new AssistantChat(chat.Account, chat.Chat, chat.Name, chat.AccountName)).ToArray();
 
+    internal AssistantBriefEvidence BriefEvidence(Principal principal, Uri viewer, long? before, CancellationToken cancellation) =>
+        AccessAdmission.InWorkspace(principal, principal.Workspace, () =>
+        {
+            var page = archive.ReadAssistantBriefEvidence(principal.Workspace, principal.ApplicationUser, before, cancellation);
+            return new AssistantBriefEvidence(page.Messages.Select(row => new CitedBriefMessage(row with { Text = Clip(row.Text) },
+                Citation(principal, new(principal.Workspace, row.Account), new(row.Chat, row.Message), viewer))).ToArray(), page.Next,
+                page.KnownAccountCaptureGap ? "known_account_capture_gap" : "completeness_unverified");
+        });
+
     internal AssistantSearch Search(Principal principal, Uri viewer, long account, long chat, string text, long? after,
         CancellationToken cancellation)
     {
@@ -71,3 +80,5 @@ internal sealed record AssistantMessage(long Chat, long Message, long Observatio
 internal sealed record AssistantReply(long Chat, long Message, string Citation);
 internal sealed record AssistantSearch(IReadOnlyList<AssistantMessage> Messages, long? Next, string Evidence, string Coverage);
 internal sealed record AssistantHistory(IReadOnlyList<AssistantMessage> Messages, ReaderAnchor? Older, ReaderAnchor? Newer, string Coverage);
+internal sealed record CitedBriefMessage(AssistantEvidenceMessage Message, string Citation);
+internal sealed record AssistantBriefEvidence(IReadOnlyList<CitedBriefMessage> Messages, long? Next, string Coverage);

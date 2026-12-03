@@ -15,18 +15,24 @@ internal static class ArchiveMcpTools
     private const string Search = "archive_search";
     private const string History = "archive_history";
     private const string Resolve = "archive_citation";
+    private const string Brief = "archive_brief_evidence";
     private static readonly object Identifier = new { type = "string", pattern = "^[1-9][0-9]{0,18}$" };
     private static readonly object String = new { type = "string" };
 
     internal static IReadOnlyList<McpTool> Descriptions { get; } =
     [
-        Describe(List, "List only the chats granted to this archive connection.", [], new { }),
+        Describe(List, "List only the chats granted to this archive connection.", [], new { connection = String }),
         Describe(Search, "Search a permitted chat for captured messages. Use next as cursor to page with the same query.",
-            ["account", "chat", "query"], new { account = Identifier, chat = Identifier, query = String, cursor = String }),
+            ["account", "chat", "query"], new { account = Identifier, chat = Identifier, query = String, cursor = String, connection = String }),
         Describe(History, "Read a chronological page or surrounding context. For before and after, use the older or newer cursor respectively.",
             ["account", "chat"], new { account = Identifier, chat = Identifier, message = Identifier, cursor = String,
+                connection = String,
                 direction = new { type = "string", @enum = new[] { "latest", "before", "after", "around" } } }),
-        Describe(Resolve, "Resolve an older Viewer citation under the current grant.", ["handle"], new { handle = String }),
+        Describe(Resolve, "Resolve an older Viewer citation under the current grant.", ["handle"], new { handle = String, connection = String }),
+        Describe(Brief, "Read recent observations across one explicitly named connection, without search terms. "
+            + "Follow citations and conversation context to verify corrections and discover worthwhile new topics. "
+            + "Use next as cursor to see earlier observations. This tool only reads evidence.",
+            ["connection"], new { connection = String, cursor = String }),
     ];
 
     private static readonly IReadOnlyDictionary<string, McpTool> Tools = Descriptions.ToDictionary(tool => tool.Name, StringComparer.Ordinal);
@@ -41,6 +47,11 @@ internal static class ArchiveMcpTools
         var schema = Tools[name].InputSchema;
         if (args.ValueKind == JsonValueKind.Object && args.EnumerateObject().Any(field => !schema.Properties.TryGetProperty(field.Name, out _)))
             throw new ArgumentException();
+        string? requested = OptionalString(args, "connection");
+        if (name == Brief && string.IsNullOrWhiteSpace(requested))
+            throw new ArgumentException();
+        if (requested is not null && !connection.Name.Equals(requested, StringComparison.OrdinalIgnoreCase))
+            throw new ArchiveConnectionMismatchException();
         return name switch
         {
             List => reader.Chats(principal),
@@ -48,8 +59,18 @@ internal static class ArchiveMcpTools
             History => ReadHistory(reader, principal, origin, connection.Id, revision, args),
             Resolve => new { citation = reader.ResolveCitation(principal, origin,
                 Guid.TryParseExact(GetString(args, "handle"), "N", out var value) ? value : throw new ArgumentException()) },
+            Brief => ReadBrief(reader, principal, origin, connection.Id, revision, args, cancellation),
             _ => throw new ArgumentException(),
         };
+    }
+
+    private static object ReadBrief(AssistantArchiveReader reader, Principal principal, Uri origin, Guid connection, long revision,
+        JsonElement args, CancellationToken cancellation)
+    {
+        var scope = new ArchiveMcpPageCursor(connection, revision, 0, 0, Brief);
+        long? before = OptionalString(args, "cursor") is { } cursor ? scope.Decode(cursor).Message : null;
+        var page = reader.BriefEvidence(principal, origin, before, cancellation);
+        return new { page.Messages, Next = page.Next is { } position ? scope.Encode(new(0, position)) : null, page.Coverage };
     }
 
     private static object ReadSearch(AssistantArchiveReader reader, Principal principal, Uri origin, Guid connection, long revision,
@@ -104,7 +125,7 @@ internal static class ArchiveMcpTools
     {
         { ValueKind: JsonValueKind.Undefined } => null,
         { ValueKind: JsonValueKind.String } value when value.GetString() is { Length: > 0 and <= 19 } digits &&
-            digits[0] is >= '1' and <= '9' && long.TryParse(digits, NumberStyles.None,
+            digits[0] is >= '1' and <= '9' && digits.All(char.IsAsciiDigit) && long.TryParse(digits, NumberStyles.None,
             CultureInfo.InvariantCulture, out long id) && id > 0 => id,
         _ => throw new ArgumentException(),
     };
@@ -129,3 +150,5 @@ internal static class ArchiveMcpTools
         public bool AdditionalProperties => false;
     }
 }
+
+internal sealed class ArchiveConnectionMismatchException : InvalidOperationException;
