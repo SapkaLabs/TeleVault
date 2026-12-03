@@ -51,7 +51,10 @@ internal sealed class OwnerBrowserAccess(long workspace, TimeProvider clock,
     {
         string digest = Digest(bearer) ?? throw new BrowserAccessExpiredException();
         lock (_gate)
-            return new Principal(RequireActive(digest).ApplicationUser, workspace, new GrantAdmission(this, digest));
+        {
+            var grant = RequireActive(digest);
+            return new Principal(grant.ApplicationUser, workspace, new GrantAdmission(this, digest), membershipRevision: grant.MembershipRevision);
+        }
     }
 
     internal void Revoke(string bearer)

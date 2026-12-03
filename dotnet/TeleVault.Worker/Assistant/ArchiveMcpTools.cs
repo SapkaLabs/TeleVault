@@ -38,6 +38,13 @@ internal static class ArchiveMcpTools
             + "Pass a relevant observation for context around that revision, or use next as cursor to continue forward.",
             ["account", "chat", "message", "connection"],
             new { account = Identifier, chat = Identifier, message = Identifier, connection = String, observation = Identifier, cursor = String }),
+        Describe(ArchiveMcpTopicTool.Name,
+            "Resume an owner-tracked topic for this connection only. Follow next until a checkpoint is returned. " +
+            "Do a fresh lookup when needsFreshLookup is true. To help the owner record a delivered answer in the Viewer, " +
+            "provide JSON with a sources array. Each entry has the completed checkpoint and claims with text and evidence " +
+            "(account, chat, message, observation and optional mediaRevision as quoted IDs). " +
+            "Keep each claim independently supported by that entry's connection.",
+            ["topic"], new { topic = new { type = "string", format = "uuid" }, connection = String, cursor = String }),
     ];
 
     private static readonly IReadOnlyDictionary<string, McpTool> Tools = Descriptions.ToDictionary(tool => tool.Name, StringComparer.Ordinal);

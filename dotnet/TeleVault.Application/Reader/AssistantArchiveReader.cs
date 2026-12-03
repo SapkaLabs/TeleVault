@@ -19,12 +19,20 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
             if (page.Messages.Count == 0)
                 return new AssistantBriefEvidence([], null, coverage);
             var references = page.Messages.Select(row => new ArchiveMessageReference(row.Account, new(row.Chat, row.Message))).ToArray();
-            foreach (var target in references.Select(item => new GrantedChat(item.Account, item.Anchor.Chat)).Distinct())
-                AccessAdmission.InChat(principal, new(principal.Workspace, target.Account), target.Chat, () => true);
-            var links = archive.GetOrCreateReaderMessageLinks(principal, references, cancellation);
+            var links = Citations(principal, viewer, references, cancellation);
             return new AssistantBriefEvidence(page.Messages.Select((row, index) => new CitedBriefMessage(row with { Text = Clip(row.Text) },
-                ViewerLink(viewer, links[references[index]]))).ToArray(), page.Next, coverage);
+                links[references[index]])).ToArray(), page.Next, coverage);
         });
+
+    internal IReadOnlyDictionary<ArchiveMessageReference, string> Citations(Principal principal, Uri viewer,
+        IReadOnlyList<ArchiveMessageReference> references, CancellationToken cancellation)
+    {
+        foreach (var target in references.Select(item => new GrantedChat(item.Account, item.Anchor.Chat)).Distinct())
+            AccessAdmission.InChat(principal, new(principal.Workspace, target.Account), target.Chat, () => true);
+        return references.Count == 0 ? new Dictionary<ArchiveMessageReference, string>() :
+            archive.GetOrCreateReaderMessageLinks(principal, references, cancellation)
+                .ToDictionary(pair => pair.Key, pair => ViewerLink(viewer, pair.Value));
+    }
 
     internal AssistantSearch Search(Principal principal, Uri viewer, long account, long chat, string text, long? after,
         CancellationToken cancellation)
@@ -73,8 +81,7 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
         var scope = new AccountArchive(principal.Workspace, account);
         var page = reader.History(principal, scope, anchor, after, around);
         var reference = new ArchiveMessageReference(account, anchor);
-        var links = archive.GetOrCreateReaderMessageLinks(principal, [reference], cancellation);
-        string citation = ViewerLink(viewer, links[reference]);
+        string citation = Citations(principal, viewer, [reference], cancellation)[reference];
         return new AssistantRevisions(page.Revisions.Select(revision => new AssistantRevision(revision.Id, Clip(revision.Text),
             revision.SentAt, revision.EditedAt, revision.SeenAt, revision.Provenance, revision.Resolution, revision.Deleted)).ToArray(),
             page.CurrentObservation, page.FirstSeenEdited, page.Next, citation, Coverage(principal, scope, anchor.Chat));

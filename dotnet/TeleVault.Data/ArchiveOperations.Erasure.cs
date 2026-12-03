@@ -38,6 +38,7 @@ internal sealed partial class ArchiveOperations
 
         // The append-only SaveChanges guard still applies to all ordinary writes. This explicit lifecycle
         // operation uses scoped statements in dependency order so the database checks every reference.
+        EraseTopicEvidence(db, scope);
         EraseRows<TelegramChatGrant>(db, scope);
         EraseRows<ReaderChangeSettings>(db, scope);
         EraseRows<OwnMessageCleanupRow>(db, scope);

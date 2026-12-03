@@ -17,3 +17,5 @@ For a one-time brief, name each connection in the request, for example “Brief 
 The evidence tool pages across the selected connection in archive observation order. This can surface an older Telegram message that was recently captured or corrected. Follow relevant message context, cite the sources, and give repeated announcements once. The assistant chooses worthwhile developments and provides the brief in the current conversation.
 
 The synthetic Windows check uses Projects, Community and Personal. Projects contains a deadline corrected in a later observation. Community repeats the announcement and shares an unrelated useful guide. Personal has a distinct fixture marker. Ask for a Projects and Community brief and record its citations and actual tool calls. Ask an ambiguous comparison and verify the client asks for the missing connection name. Repeat with Community revoked. Verify that invocation stays within the named sources and the result identifies the revoked source.
+
+To retain a comparison point across conversations, use [tracked archive topics](archive-topics.md).

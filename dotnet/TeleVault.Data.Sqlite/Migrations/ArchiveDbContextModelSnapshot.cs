@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203090000_ArchiveClientGrants";
+    public override string LastMigrationId => "20261203100000_ArchiveTopics";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -238,6 +238,38 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("ArchiveStore");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchiveTopic", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("OwnerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Confirmations")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Connections")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Delivered")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "OwnerId", "Id");
+
+                b.ToTable("ArchiveTopic");
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchivedCompressedCopy", b =>
@@ -1455,6 +1487,8 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("WorkspaceId", "AccountId", "Id");
 
+                b.HasIndex("WorkspaceId", "Id");
+
                 b.HasIndex("WorkspaceId", "AccountId", "PollId");
 
                 b.HasIndex("WorkspaceId", "AccountId", "BatchId", "Id")
@@ -2120,6 +2154,15 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Media");
 
                 b.Navigation("Peer");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchiveTopic", b =>
+            {
+                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OwnerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchivedCompressedCopy", b =>

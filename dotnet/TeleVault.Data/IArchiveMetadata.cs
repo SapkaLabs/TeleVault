@@ -15,6 +15,16 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ArchiveConnection UpdateArchiveConnection(long workspace, long owner, Guid id, long revision, string name, bool active,
         IReadOnlyList<GrantedChat> chats);
     ArchiveConnectionIdentity? ReadArchiveConnectionIdentity(string digest);
+    IReadOnlyList<ArchiveTopicSummary> ReadArchiveTopics(Principal owner);
+    ArchiveTopicSummary CreateArchiveTopic(Principal owner, ArchiveTopicId id, string name, Guid[] connections);
+    void ForgetArchiveTopic(Principal owner, ArchiveTopicId id);
+    bool HasArchiveTopicConfirmation(Principal owner, ArchiveTopicId id, Guid confirmation, string requestDigest);
+    void RecordDeliveredTopicAnswer(Principal owner, ArchiveTopicId id, Guid confirmation, string requestDigest,
+        TopicDelivery[] sources, CancellationToken cancellation);
+    TopicResumeSnapshot ReadArchiveTopic(Principal principal, ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
+        TopicCheckpoint? continuation, CancellationToken cancellation);
+    void AdmitArchiveTopicRead(Principal principal, ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
+        TopicResumeSnapshot page);
     bool ReadKnownCaptureGap(AccountArchive scope);
     AssistantEvidencePage ReadAssistantBriefEvidence(Principal principal, long? before, CancellationToken cancellation);
     IReadOnlyDictionary<ArchiveMessageReference, Guid> GetOrCreateReaderMessageLinks(Principal principal,

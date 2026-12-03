@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createArchiveConnection, loadArchiveConnections, updateArchiveConnection,
   type ArchiveConnection, type ArchiveConnectionChat, type ArchiveConnectionSetup } from "./archive-connections-api";
 import { ChatPicker } from "./local-reader-settings";
+import { ArchiveTopicSettings } from "./archive-topic-settings";
 import { HttpError, type BrowserGrant } from "./protocol";
 import { loadAccounts, type ReaderAccount } from "./reader-api";
 
@@ -40,7 +41,7 @@ export function ArchiveConnectionSettings({ grant, lock }: { grant: BrowserGrant
     setNotice(connection.active ? "Connection saved." : "Connection revoked.");
   }
 
-  return <section className="account-settings local-reader-settings">
+  return <><section className="account-settings local-reader-settings">
     <header className="local-reader-heading">
       <div><h2>Archive connections</h2><p>Choose which archived chats an assistant may read through each connection.</p></div>
       <button type="button" disabled={!settings} onClick={() => { setSetup(null); setSelection({ kind: "new" }); }}>
@@ -74,7 +75,9 @@ export function ArchiveConnectionSettings({ grant, lock }: { grant: BrowserGrant
       <label>Connection credential <input readOnly value={setup.credential} autoComplete="off" /></label>
       <button type="button" className="quiet" onClick={() => setSetup(null)}>Done</button>
     </fieldset>}
-  </section>;
+  </section>
+  {settings && <ArchiveTopicSettings grant={grant} lock={lock} connections={settings.connections} />}
+  </>;
 }
 
 function ConnectionEditor({ grant, lock, accounts, connection, saved, reload }: {

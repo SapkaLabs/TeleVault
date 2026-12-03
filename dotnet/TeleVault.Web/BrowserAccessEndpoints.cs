@@ -56,7 +56,7 @@ internal static class BrowserAccessEndpoints
                     JsonException or ArgumentException => StatusCodes.Status400BadRequest,
                     KeyNotFoundException => StatusCodes.Status404NotFound,
                     Telegram.TelegramAccountConflictException or Storage.ReaderPreferenceConflictException or Storage.LocalReaderConflictException
-                        or Storage.ArchiveConnectionConflictException =>
+                        or Storage.ArchiveConnectionConflictException or Storage.ArchiveTopicConflictException =>
                         StatusCodes.Status409Conflict,
                     TimeoutException => StatusCodes.Status408RequestTimeout,
                     _ => StatusCodes.Status503ServiceUnavailable,

@@ -4051,7 +4051,7 @@ public sealed partial class ApplicationIsolationTests
     private sealed class ArchiveFixture : IDisposable
     {
         private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("TeleVault-operation-isolation-");
-        private readonly IArchiveMetadata _archive;
+        private IArchiveMetadata _archive;
         private readonly WorkOperations _work;
         private readonly OriginalOperations _originals;
         private readonly TelegramOperations _telegram;
@@ -4098,6 +4098,12 @@ public sealed partial class ApplicationIsolationTests
         internal ReaderOperations Reader { get; }
         internal WorkOperations Work => _work;
         internal IArchiveMetadata Metadata => _archive;
+        internal IArchiveMetadata ReopenArchive()
+        {
+            var identity = _archive.Identity;
+            _archive.Dispose();
+            return _archive = SqliteArchiveDatabase.Open(_root.FullName, identity, create: false, captureClock: _captureClock);
+        }
         internal string Root => _root.FullName;
         internal ArchiveWorkSnapshot ReadWork(Principal principal, long? account, bool includeFinished) =>
             _work.Snapshot(principal, WorkspaceA, account, 0, includeFinished);

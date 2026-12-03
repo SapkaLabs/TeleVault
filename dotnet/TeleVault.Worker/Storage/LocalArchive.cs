@@ -99,6 +99,8 @@ public sealed class LocalArchive
         services.AddHostedService(provider => new BrowserReplayMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
         services.AddHostedService(provider => new ArchiveRetentionMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
         services.AddSingleton(provider => new ArchiveConnections(provider.GetRequiredService<MountedArchive>().Metadata));
+        services.AddSingleton(provider => new ArchiveTopics(provider.GetRequiredService<MountedArchive>().Metadata,
+            provider.GetRequiredService<ArchiveConnections>()));
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();
@@ -125,8 +127,9 @@ public sealed class LocalArchive
             {
                 app.MapLocalReaders(access, new LocalReaders(archive.Metadata, access, TimeProvider.System));
                 app.MapArchiveConnections(access, provider.GetRequiredService<ArchiveConnections>(), archive.Metadata.Identity.Value);
+                app.MapArchiveTopics(access, provider.GetRequiredService<ArchiveTopics>());
                 app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata),
-                    new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports));
+                    new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports, provider.GetRequiredService<ArchiveConnections>()));
                 app.MapArchiveWork(access, work);
                 app.MapOriginalConsolidation(access, consolidation);
                 app.MapArchiveReader(access, reader, localFiles, repair, recovery);
@@ -146,7 +149,9 @@ public sealed class LocalArchive
             var connections = provider.GetRequiredService<ArchiveConnections>();
             var reader = new AssistantArchiveReader(provider.GetRequiredService<ReaderOperations>(), archive);
             var browser = provider.GetRequiredService<BrowserWorker>();
-            return new ArchiveMcpTransport(archive.Identity.Value, () => new ArchiveMcpSession(connections, reader, () => browser.ViewerOrigin));
+            var topics = provider.GetRequiredService<ArchiveTopics>();
+            return new ArchiveMcpTransport(archive.Identity.Value,
+                () => new ArchiveMcpSession(connections, reader, () => browser.ViewerOrigin, topics: topics));
         });
     }
 
