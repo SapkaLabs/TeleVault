@@ -6,12 +6,15 @@ type Chat = ChatScope["chat"];
 type Target = { kind: "messages" | "topics"; id: number };
 type AccountConfiguration = "telegram-accounts" | "capture-policy";
 export type ChatFolder = "archived" | number | null;
+export type MessageLinkSelection =
+  | { kind: "observation"; observation: number }
+  | { kind: "original"; observation: number; media: number };
 
 export type ReaderRoute =
   | { kind: "dashboard"; selected: Account | null }
   | { kind: "configuration"; section: AccountConfiguration | "storage" | "local-readers" | "archive-connections"; account?: Account }
   | { kind: "profile" }
-  | { kind: "message-link"; handle: MessageLinkHandle }
+  | { kind: "message-link"; handle: MessageLinkHandle; selection?: MessageLinkSelection }
   | { kind: "viewer"; account: Account; chat: Chat | null; target: Target | null; search: "account" | "chat" | TagSearch | null;
       folder: ChatFolder; filter: "edited" | "deleted" | null; statistics: boolean; recording?: number;
       changes?: true; gallery?: true; observation?: number; topic?: number }
@@ -33,7 +36,14 @@ export function readRoute(path: string, query = ""): ReaderRoute {
   if (first === "profile" && !second) return { kind: "profile" };
   if (first === "message-links" && third === undefined) {
     const handle = messageLinkHandle.safeParse(second);
-    return handle.success ? { kind: "message-link", handle: handle.data } : { kind: "missing" };
+    const observation = positiveInteger(params.get("history") ?? undefined);
+    const media = positiveInteger(params.get("original") ?? undefined);
+    if (!handle.success || (params.has("history") && observation === null) ||
+        (params.has("original") && (observation === null || media === null))) return { kind: "missing" };
+    if (observation === null) return { kind: "message-link", handle: handle.data };
+    const selection: MessageLinkSelection = media === null ? { kind: "observation", observation }
+      : { kind: "original", observation, media };
+    return { kind: "message-link", handle: handle.data, selection };
   }
   if (first === "configuration" && third === undefined) {
     if (second === "storage" || second === "local-readers" || second === "archive-connections")

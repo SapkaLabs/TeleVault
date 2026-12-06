@@ -7,6 +7,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Fixtures/ArchiveOriginals/retained-notice.pdf;Fixtures/ArchiveOriginals/retained-scan.png" />
     <ProjectReference Include="../TeleVault.Worker/TeleVault.Worker.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageReference Include="MSTest.TestAdapter" Version="4.5.3" />

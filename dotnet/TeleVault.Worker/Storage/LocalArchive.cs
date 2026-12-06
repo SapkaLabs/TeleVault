@@ -145,13 +145,15 @@ public sealed class LocalArchive
         services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());
         services.AddHostedService(provider =>
         {
-            var archive = provider.GetRequiredService<MountedArchive>().Metadata;
+            var mounted = provider.GetRequiredService<MountedArchive>();
+            var archive = mounted.Metadata;
             var connections = provider.GetRequiredService<ArchiveConnections>();
             var reader = new AssistantArchiveReader(provider.GetRequiredService<ReaderOperations>(), archive);
             var browser = provider.GetRequiredService<BrowserWorker>();
             var topics = provider.GetRequiredService<ArchiveTopics>();
+            var originals = new OriginalOperations(archive, mounted.BinaryStore);
             return new ArchiveMcpTransport(archive.Identity.Value,
-                () => new ArchiveMcpSession(connections, reader, () => browser.ViewerOrigin, topics: topics));
+                () => new ArchiveMcpSession(connections, reader, () => browser.ViewerOrigin, topics, originals));
         });
     }
 

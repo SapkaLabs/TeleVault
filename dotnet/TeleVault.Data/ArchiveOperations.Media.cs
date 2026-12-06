@@ -484,14 +484,19 @@ internal sealed partial class ArchiveOperations
         UpdateSharedRepairState(db, scope, original.Blob, originalMissing, verified: false);
     });
 
-    public ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) =>
-        _database.Read(db => ReadReaderOriginal(db, scope, revision, attachment));
+    public ReaderOriginal? ReadReaderOriginal(AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null,
+        long? observation = null) =>
+        _database.Read(db => ReadReaderOriginal(db, scope, revision, attachment, observation is { } id ? new ObservationId(id) : null));
 
-    private static ReaderOriginal? ReadReaderOriginal(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null)
+    private static ReaderOriginal? ReadReaderOriginal(ArchiveDbContext db, AccountArchive scope, MediaRevisionId revision,
+        ReaderAnchor? attachment = null, ObservationId? observation = null)
     {
         var originals = Available(db, scope, revision);
+        var revisions = InAttachment(db, scope, attachment);
+        if (observation is { } exact)
+            revisions = revisions.Where(media => media.ObservationId == exact);
         var row = (from original in originals
-                   join media in InAttachment(db, scope, attachment) on original.MediaId equals media.Id
+                   join media in revisions on original.MediaId equals media.Id
                    select new
                    {
                        original.Blob.StorageKey, original.Received, original.Digest, original.Preview, media.FileName,

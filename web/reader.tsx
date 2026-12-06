@@ -408,7 +408,8 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
       {administrator && route.kind === "profile" && <div className="configuration">
         <AdministratorProfile grant={grant} lock={lock} />
       </div>}
-      {route.kind === "message-link" && <OpenMessageLink key={route.handle} grant={grant} handle={route.handle} lock={lock} open={openMessageLink} />}
+      {route.kind === "message-link" && <OpenMessageLink key={route.handle + location.search} grant={grant} handle={route.handle} lock={lock}
+        open={openMessageLink} selection={route.selection} mediaReady={mediaReady} />}
       {(route.kind === "missing" || !administrator && (route.kind === "configuration" || route.kind === "profile")) && <MissingArchive navigate={navigate} />}
     </div>}
     {viewer && (account

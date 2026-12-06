@@ -38,6 +38,19 @@ internal static class ArchiveMcpTools
             + "Pass a relevant observation for context around that revision, or use next as cursor to continue forward.",
             ["account", "chat", "message", "connection"],
             new { account = Identifier, chat = Identifier, message = Identifier, connection = String, observation = Identifier, cursor = String }),
+        Describe(ArchiveMcpOriginalTool.Name,
+            "Read the retained original for an exact message, observation and media revision from archive_message_revisions. " +
+            "Use inspect to inspect a supported file, link to get a PDF reference, or download to offer a clickable Viewer link. " +
+            "Attribute facts read from a scan to the original filename, source message and page when known. " +
+            "For person_download, surface the provided link and leave opening it to the person.",
+            ["connection", "account", "chat", "message", "observation", "mediaRevision"],
+            new { connection = String, account = Identifier, chat = Identifier, message = Identifier, observation = Identifier,
+                mediaRevision = Identifier,
+                delivery = new { type = "string", @enum = new[] { "inspect", "link", "download" } } }),
+        Describe(ArchiveMcpOriginalTool.ReadPdfName,
+            "Read a linked PDF from this same connection. Pass the returned resourceUri value as the uri argument. " +
+            "Name the original file, link the source message, and identify the page when known. Report only what you actually inspected.",
+            ["connection", "uri"], new { connection = String, uri = String }),
         Describe(ArchiveMcpTopicTool.Name,
             "Resume an owner-tracked topic for this connection only. Follow next until a checkpoint is returned. " +
             "Do a fresh lookup when needsFreshLookup is true. To help the owner record a delivered answer in the Viewer, " +
@@ -63,7 +76,7 @@ internal static class ArchiveMcpTools
     }
 
     internal static object Read(AssistantArchiveReader reader, ArchiveConnectionIdentity connection, Principal principal, long revision,
-        Uri origin, JsonElement parameters, CancellationToken cancellation)
+        Uri origin, JsonElement parameters, CancellationToken cancellation, OriginalOperations? originals)
     {
         var args = Get(parameters, "arguments");
         string name = GetString(parameters, "name") ?? throw new ArgumentException();
@@ -71,7 +84,8 @@ internal static class ArchiveMcpTools
         if (args.ValueKind == JsonValueKind.Object && args.EnumerateObject().Any(field => !schema.Properties.TryGetProperty(field.Name, out _)))
             throw new ArgumentException();
         string? requested = OptionalString(args, "connection");
-        if ((name is Brief or Revisions) && string.IsNullOrWhiteSpace(requested))
+        if ((name is Brief or Revisions or ArchiveMcpOriginalTool.Name or ArchiveMcpOriginalTool.ReadPdfName) &&
+            string.IsNullOrWhiteSpace(requested))
             throw new ArgumentException();
         if (requested is not null && !connection.Name.Equals(requested, StringComparison.OrdinalIgnoreCase))
             throw new ArchiveConnectionMismatchException();
@@ -84,6 +98,8 @@ internal static class ArchiveMcpTools
                 Guid.TryParseExact(GetString(args, "handle"), "N", out var value) ? value : throw new ArgumentException()) },
             Brief => ReadBrief(reader, principal, origin, connection.Id, revision, args, cancellation),
             Revisions => ReadRevisions(reader, principal, origin, connection.Id, revision, args, cancellation),
+            ArchiveMcpOriginalTool.Name or ArchiveMcpOriginalTool.ReadPdfName => ArchiveMcpOriginalTool.Read(
+                originals ?? throw new KeyNotFoundException(), reader, connection, principal, origin, name, args, cancellation),
             _ => throw new ArgumentException(),
         };
     }
@@ -158,7 +174,7 @@ internal static class ArchiveMcpTools
             Newer = result.Newer is { } newer ? after.Encode(newer) : null, result.Coverage };
     }
 
-    private static long RequiredId(JsonElement args, string name) => OptionalId(args, name) ?? throw new ArgumentException();
+    internal static long RequiredId(JsonElement args, string name) => OptionalId(args, name) ?? throw new ArgumentException();
 
     private static long? OptionalId(JsonElement args, string name) => Get(args, name) switch
     {
@@ -169,7 +185,7 @@ internal static class ArchiveMcpTools
         _ => throw new ArgumentException(),
     };
 
-    private static string? OptionalString(JsonElement args, string name) => Get(args, name) switch
+    internal static string? OptionalString(JsonElement args, string name) => Get(args, name) switch
     {
         { ValueKind: JsonValueKind.Undefined } => null,
         { ValueKind: JsonValueKind.String } value => value.GetString(),
