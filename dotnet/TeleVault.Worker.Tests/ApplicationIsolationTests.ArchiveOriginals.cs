@@ -114,7 +114,31 @@ public sealed partial class ApplicationIsolationTests
         Assert.IsTrue((await ResourceAsync(community, uri)).TryGetProperty("error", out _));
         Assert.AreEqual("other-notice.pdf", Evidence(await ReadAsync(community, excluded)).GetProperty("filename").GetString());
 
-        var edit = connections.Update(owner, projects.Connection.Id, projects.Connection.Revision, "Projects", true, []);
+        var reading = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = Task.Run(() => connections.ReadForDelivery(projects.Credential, (_, _, _, revoked) =>
+        {
+            reading.SetResult(revoked);
+            finishRead.Task.GetAwaiter().GetResult();
+            return "Prepared original";
+        }));
+        Task<ArchiveConnection>? editing = null;
+        ArchiveConnection edit;
+        try
+        {
+            var revoked = await reading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            editing = Task.Run(() => connections.Update(owner, projects.Connection.Id, projects.Connection.Revision, "Projects", true, []));
+            edit = await editing.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.IsTrue(revoked.IsCancellationRequested);
+        }
+        finally
+        {
+            finishRead.SetResult();
+            using var suppressed = await pending;
+            if (editing is not null)
+                await editing;
+            Assert.ThrowsExactly<OperationCanceledException>(suppressed.Admit);
+        }
         Assert.AreEqual("target_unavailable",
             Error(await ToolAsync(projects, "archive_read_pdf", new { connection = "Projects", uri })));
         Assert.IsTrue((await ResourceAsync(projects, uri)).TryGetProperty("error", out _));

@@ -17,38 +17,41 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
         OpenCurrent(principal, reference, refresh: true);
 
     internal AssistantOriginal? ReadForAssistant(Principal principal, AccountArchive scope, ReaderAnchor attachment,
-        long observation, MediaRevisionId revision, bool includeBytes, CancellationToken cancellation) =>
-        AccessAdmission.InChat(principal, scope, attachment.Chat, () =>
+        long observation, MediaRevisionId revision, bool includeBytes, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var original = AccessAdmission.InChat(principal, scope, attachment.Chat, () =>
+            archive.ReadReaderOriginal(scope, revision, attachment, observation));
+        if (original is null)
+            return null;
+        try
         {
             cancellation.ThrowIfCancellationRequested();
-            var original = archive.ReadReaderOriginal(scope, revision, attachment, observation);
-            if (original is null)
-                return null;
-            try
-            {
-                using var file = store.OpenPublishedOriginal(original.Key, original.Length);
-                if (!includeBytes || original.Length is <= 0 or > AssistantByteLimit)
-                    return new AssistantOriginal(original.FileName, original.Length, null);
+            using var file = store.OpenPublishedOriginal(original.Key, original.Length);
+            cancellation.ThrowIfCancellationRequested();
+            if (!includeBytes || original.Length is <= 0 or > AssistantByteLimit)
+                return new AssistantOriginal(original.FileName, original.Length, null);
 
-                // Reuse the archive's verified chunk manifests without invoking the Operator repair path.
-                var bytes = new byte[(int)original.Length];
-                for (int offset = 0; offset < bytes.Length;)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    var chunk = archive.ReadReaderOriginalChunk(scope, revision, original, offset);
-                    if (chunk.Offset != offset)
-                        throw new InvalidDataException("The original's chunks changed during the read.");
-                    file.ReadVerified(chunk, bytes.AsSpan(offset, chunk.Length));
-                    offset += chunk.Length;
-                }
-                return new AssistantOriginal(original.FileName, original.Length, bytes);
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            // Reuse the archive's verified chunk manifests without invoking the Operator repair path.
+            var bytes = new byte[(int)original.Length];
+            for (int offset = 0; offset < bytes.Length;)
             {
-                // An MCP read cannot change the archive's media or repair state.
-                return null;
+                var chunk = archive.ReadReaderOriginalChunk(scope, revision, original, offset);
+                if (chunk.Offset != offset)
+                    throw new InvalidDataException("The original's chunks changed during the read.");
+                cancellation.ThrowIfCancellationRequested();
+                file.ReadVerified(chunk, bytes.AsSpan(offset, chunk.Length));
+                cancellation.ThrowIfCancellationRequested();
+                offset += chunk.Length;
             }
-        });
+            return new AssistantOriginal(original.FileName, original.Length, bytes);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // An MCP read cannot change the archive's media or repair state.
+            return null;
+        }
+    }
 
     private OpenOriginal OpenCurrent(Principal principal, OriginalReference reference, bool refresh) => Open(principal, reference,
         offset => archive.ReadReaderOriginalChunk(reference.Scope, reference.Revision, reference.Original, offset),

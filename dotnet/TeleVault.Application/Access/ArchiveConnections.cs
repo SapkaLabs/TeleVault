@@ -44,45 +44,61 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
             }
         }, WorkspaceRole.Owner);
 
-    internal ArchiveReadDelivery<T> ReadForDelivery<T>(string credential, Func<ArchiveConnectionIdentity, Principal, long, T> read,
+    internal ArchiveReadDelivery<T> ReadForDelivery<T>(string credential,
+        Func<ArchiveConnectionIdentity, Principal, long, CancellationToken, T> read,
         Action? validateRelease = null, ArchiveTopicId? topic = null)
     {
         string digest = CredentialDigest(credential);
+        ArchiveConnectionIdentity identity;
+        WorkspaceAccess access;
+        ActiveDelivery activeDelivery;
         lock (_admission)
         {
-            var (identity, access) = Resolve(digest);
-            var value = read(identity, new Principal(identity.Reader, identity.Workspace, new ReadAdmission(access)), access.Revision);
-            var revocation = new CancellationTokenSource();
-            var activeDelivery = new ActiveDelivery(identity.Workspace, identity.Owner, access.Chats, topic, revocation);
+            (identity, access) = Resolve(digest);
+            activeDelivery = new ActiveDelivery(identity.Workspace, identity.Owner, access.Chats, topic, new CancellationTokenSource());
             if (!_deliveries.TryGetValue(identity.Id, out var deliveries))
                 _deliveries[identity.Id] = deliveries = [];
             deliveries.Add(activeDelivery);
-            return new ArchiveReadDelivery<T>(value, revocation.Token, AdmitRelease, Release);
+        }
 
-            void AdmitRelease()
+        var revoked = activeDelivery.Revocation.Token;
+        try
+        {
+            var principal = new Principal(identity.Reader, identity.Workspace, new ReadAdmission(access, revoked));
+            var value = read(identity, principal, access.Revision, revoked);
+            return new ArchiveReadDelivery<T>(value, revoked, AdmitRelease, Release);
+        }
+        catch
+        {
+            Release();
+            if (revoked.IsCancellationRequested)
+                throw new ArchiveConnectionUnavailableException();
+            throw;
+        }
+
+        void AdmitRelease()
+        {
+            lock (_admission)
             {
-                lock (_admission)
-                {
-                    revocation.Token.ThrowIfCancellationRequested();
-                    var (_, current) = Resolve(digest);
-                    if (current.Revision != access.Revision || !current.Chats.SetEquals(access.Chats))
-                        throw new ArchiveConnectionUnavailableException();
-                    validateRelease?.Invoke();
-                }
+                revoked.ThrowIfCancellationRequested();
+                var (_, current) = Resolve(digest);
+                if (current.Revision != access.Revision || !current.Chats.SetEquals(access.Chats))
+                    throw new ArchiveConnectionUnavailableException();
+                validateRelease?.Invoke();
             }
+        }
 
-            void Release()
+        void Release()
+        {
+            lock (_admission)
             {
-                lock (_admission)
+                if (_deliveries.TryGetValue(identity.Id, out var active))
                 {
-                    if (_deliveries.TryGetValue(identity.Id, out var active))
-                    {
-                        active.Remove(activeDelivery);
-                        if (active.Count == 0)
-                            _deliveries.Remove(identity.Id);
-                    }
-                    revocation.Dispose();
+                    active.Remove(activeDelivery);
+                    if (active.Count == 0)
+                        _deliveries.Remove(identity.Id);
                 }
+                activeDelivery.Revocation.Dispose();
             }
         }
     }
@@ -161,12 +177,16 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
         return chats.Distinct().OrderBy(chat => chat.Account).ThenBy(chat => chat.Chat).ToArray();
     }
 
-    private sealed class ReadAdmission(WorkspaceAccess access) : IPrincipalAdmission
+    private sealed class ReadAdmission(WorkspaceAccess access, CancellationToken revoked) : IPrincipalAdmission
     {
-        public T Admit<T>(Func<T> operation) => operation();
+        public T Admit<T>(Func<T> operation)
+        {
+            revoked.ThrowIfCancellationRequested();
+            return operation();
+        }
 
         public T Admit<T>(Func<T> operation, ArchiveAccessTarget target, WorkspaceRole role) =>
-            role == WorkspaceRole.Reader && target.IsAllowed(access) ? operation() : throw new KeyNotFoundException();
+            Admit(() => role == WorkspaceRole.Reader && target.IsAllowed(access) ? operation() : throw new KeyNotFoundException());
 
         public PrincipalStreamLease OpenStream() => throw new InvalidOperationException("Archive connections cannot open browser delivery.");
     }

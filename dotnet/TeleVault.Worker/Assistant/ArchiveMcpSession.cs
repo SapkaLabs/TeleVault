@@ -163,11 +163,12 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
             return Error(id, -32603, "Archive busy");
         try
         {
-            delivery = connections.ReadForDelivery(credential, (connection, principal, _) =>
+            delivery = connections.ReadForDelivery(credential, (connection, principal, _, revoked) =>
             {
+                using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellation, revoked);
                 var resource = ArchiveMcpOriginalTool.ReadResource(
-                    originals ?? throw new ArchiveOriginalUnavailableException(), connection, principal, uri, cancellation);
-                cancellation.ThrowIfCancellationRequested();
+                    originals ?? throw new ArchiveOriginalUnavailableException(), connection, principal, uri, stopped.Token);
+                stopped.Token.ThrowIfCancellationRequested();
                 return new McpToolDelivery(Result(id, new
                 {
                     resultType = modern ? "complete" : null,
@@ -200,7 +201,7 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         string unavailable = Error(id, -32603, "Archive connection unavailable");
         try
         {
-            delivery = connections.ReadForDelivery(credential, (connection, _, _) =>
+            delivery = connections.ReadForDelivery(credential, (connection, _, _, _) =>
                 new McpToolDelivery(Result(id, new
                 {
                     resultType = modern ? "complete" : null,
@@ -256,16 +257,17 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
             Action? admitTopic = null;
             ArchiveTopicId? topicId = GetString(parameters, "name") == ArchiveMcpTopicTool.Name
                 ? ArchiveMcpTopicTool.ParseTopic(parameters) : null;
-            delivery = connections.ReadForDelivery(credential, (connection, principal, revision) =>
+            delivery = connections.ReadForDelivery(credential, (connection, principal, revision, revoked) =>
             {
+                using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellation, revoked);
                 var origin = viewer() ?? throw new ArchiveConnectionUnavailableException();
                 object value;
                 if (topicId is { } tracked)
                     (value, admitTopic) = ArchiveMcpTopicTool.Read(topics ?? throw new KeyNotFoundException(), reader,
-                        connection, principal, revision, origin, tracked, parameters, cancellation);
+                        connection, principal, revision, origin, tracked, parameters, stopped.Token);
                 else
-                    value = ArchiveMcpTools.Read(reader, connection, principal, revision, origin, parameters, cancellation, originals);
-                cancellation.ThrowIfCancellationRequested();
+                    value = ArchiveMcpTools.Read(reader, connection, principal, revision, origin, parameters, stopped.Token, originals);
+                stopped.Token.ThrowIfCancellationRequested();
                 var original = value as ArchiveOriginalToolResult;
                 return new McpToolDelivery(ToolResult(id, version, new
                 {

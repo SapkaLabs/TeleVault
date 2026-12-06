@@ -81,7 +81,7 @@ public sealed partial class ApplicationIsolationTests
         var hidden = await CallArchiveMcpAsync(server, projects.Credential, "archive_history", new { account, chat = excludedChat });
         Assert.AreEqual("target_unavailable", hidden.GetProperty("error").GetString());
         using var session = connections.OpenClientSession(projects.Credential);
-        using var prepared = connections.ReadForDelivery(projects.Credential, (_, _, _) => "Prepared synthetic result");
+        using var prepared = connections.ReadForDelivery(projects.Credential, (_, _, _, _) => "Prepared synthetic result");
         var revised = connections.Update(owner, projects.Connection.Id, 0, "Projects", true, [new(account, excludedChat)]);
         Assert.IsFalse(session.Revoked.IsCancellationRequested);
         Assert.IsTrue(prepared.Revoked.IsCancellationRequested);

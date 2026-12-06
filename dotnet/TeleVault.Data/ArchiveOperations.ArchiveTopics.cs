@@ -204,7 +204,8 @@ internal sealed partial class ArchiveOperations
                 PreviouslyObserved = rows.Any(earlier => earlier.AccountId == row.AccountId && earlier.MessageId == row.MessageId && earlier.Id < row.Id),
                 row.Batch.Origin, row.Disposition, row.SentAt, row.EditedAt, row.Batch.ObservedAt,
             }).AsEnumerable().Select(row => new TopicObservation(row.AccountId.Value, row.PeerId.Value, row.SourceId.Value, row.Id.Value,
-                row.Body is { Length: > 2_000 } body ? body[..(char.IsHighSurrogate(body[1_999]) ? 1_999 : 2_000)] : row.Body,
+                row.Body is { Length: > 2_000 } body
+                    ? string.Concat(body.AsSpan(0, char.IsHighSurrogate(body[1_999]) ? 1_999 : 2_000), "…") : row.Body,
                 row.Deleted, row.PreviouslyObserved, row.Origin, TopicResolution(row.Disposition), row.SentAt, row.EditedAt, row.ObservedAt)).ToArray();
 
     private static ReaderResolution TopicResolution(ObservationDisposition disposition) => disposition switch

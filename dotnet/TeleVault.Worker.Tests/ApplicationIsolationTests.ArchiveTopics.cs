@@ -89,7 +89,7 @@ public sealed partial class ApplicationIsolationTests
         Assert.HasCount(0, updated.GetProperty("observations").EnumerateArray().ToArray());
         Assert.AreEqual("The workshop moved to South Hall.", updated.GetProperty("priorClaims")[0].GetProperty("text").GetString());
 
-        using var inFlight = connections.ReadForDelivery(named.Credential, (_, _, _) => "Prepared topic evidence", topic: new(topic.Id));
+        using var inFlight = connections.ReadForDelivery(named.Credential, (_, _, _, _) => "Prepared topic evidence", topic: new(topic.Id));
         inFlight.Admit();
         topics.Forget(owner, topic.Id);
         Assert.IsTrue(inFlight.Revoked.IsCancellationRequested);
@@ -240,7 +240,7 @@ public sealed partial class ApplicationIsolationTests
         {
             Registration = null, Phase = new TelegramAccountPhase.Disconnected(),
         })!;
-        using var active = connections.ReadForDelivery(source.Credential, (_, _, _) => "Prepared topic evidence", topic: new(topic.Id));
+        using var active = connections.ReadForDelivery(source.Credential, (_, _, _, _) => "Prepared topic evidence", topic: new(topic.Id));
         active.Admit();
         using var exports = new PreparedChatExports(fixture.ExportWriter(), fixture.Root);
         var erasure = new ArchiveErasure(archive, null!, exports, connections);
