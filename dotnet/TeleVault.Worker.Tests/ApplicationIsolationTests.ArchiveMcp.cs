@@ -122,24 +122,65 @@ public sealed partial class ApplicationIsolationTests
     public async Task McpCanDiscoverModernToolsAndListThemAfterTheLegacyHandshake()
     {
         using var fixture = new ArchiveFixture();
-        var server = new ArchiveMcpSession(new(fixture.Metadata), new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
+        var connections = new ArchiveConnections(fixture.Metadata);
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var grant = connections.Create(owner, "Projects", []);
+        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
         const string requests = """
             {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
             {"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
             {"jsonrpc":"2.0","method":"notifications/initialized"}
             {"jsonrpc":"2.0","id":3,"method":"tools/list"}
+            {"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
             """;
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(requests + "\n"));
-        using var output = new StringWriter();
-        await server.ServeAsync(new ArchiveMcpLines(input), output, string.Empty, CancellationToken.None);
-        var lines = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.HasCount(3, lines);
+        var lines = await ListResponsesAsync(requests);
+        Assert.HasCount(4, lines);
         using var discovery = JsonDocument.Parse(lines[0]);
         using var initialized = JsonDocument.Parse(lines[1]);
         using var listed = JsonDocument.Parse(lines[2]);
-        Assert.AreEqual(ArchiveMcpSession.ModernVersion, discovery.RootElement.GetProperty("result").GetProperty("supportedVersions")[0].GetString());
+        using var listedModern = JsonDocument.Parse(lines[3]);
+        var discoveryResult = discovery.RootElement.GetProperty("result");
+        Assert.AreEqual(ArchiveMcpSession.ModernVersion, discoveryResult.GetProperty("supportedVersions")[0].GetString());
+        AssertCacheHints(discoveryResult);
         Assert.AreEqual(ArchiveMcpSession.LegacyVersion, initialized.RootElement.GetProperty("result").GetProperty("protocolVersion").GetString());
-        Assert.AreEqual("archive_chats", listed.RootElement.GetProperty("result").GetProperty("tools")[0].GetProperty("name").GetString());
+        var legacyResult = listed.RootElement.GetProperty("result");
+        Assert.IsFalse(legacyResult.TryGetProperty("ttlMs", out _));
+        Assert.IsFalse(legacyResult.TryGetProperty("cacheScope", out _));
+        Assert.AreEqual("archive_chats", legacyResult.GetProperty("tools")[0].GetProperty("name").GetString());
+        AssertConnectionSchema(legacyResult, "Projects");
+        var modernResult = listedModern.RootElement.GetProperty("result");
+        AssertCacheHints(modernResult);
+        AssertConnectionSchema(modernResult, "Projects");
+
+        connections.Update(owner, grant.Connection.Id, grant.Connection.Revision, "Project Notes", true, []);
+        var renamed = await ListResponsesAsync(requests.Split('\n')[^1]);
+        using var renamedTools = JsonDocument.Parse(renamed.Single());
+        AssertConnectionSchema(renamedTools.RootElement.GetProperty("result"), "Project Notes");
+
+        async Task<string[]> ListResponsesAsync(string inputText)
+        {
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(inputText + "\n"));
+            using var output = new StringWriter();
+            await server.ServeAsync(new ArchiveMcpLines(input), output, grant.Credential, CancellationToken.None);
+            return output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        static void AssertCacheHints(JsonElement result)
+        {
+            Assert.AreEqual("complete", result.GetProperty("resultType").GetString());
+            Assert.AreEqual(0, result.GetProperty("ttlMs").GetInt32());
+            Assert.AreEqual("private", result.GetProperty("cacheScope").GetString());
+        }
+
+        static void AssertConnectionSchema(JsonElement result, string name)
+        {
+            foreach (var tool in result.GetProperty("tools").EnumerateArray())
+            {
+                var allowed = tool.GetProperty("inputSchema").GetProperty("properties").GetProperty("connection").GetProperty("enum");
+                Assert.AreEqual(1, allowed.GetArrayLength());
+                Assert.AreEqual(name, allowed[0].GetString());
+            }
+        }
     }
 
     [TestMethod]

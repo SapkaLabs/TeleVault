@@ -20,7 +20,7 @@ internal static class ArchiveMcpTools
     private static readonly object Identifier = new { type = "string", pattern = "^[1-9][0-9]{0,18}$" };
     private static readonly object String = new { type = "string" };
 
-    internal static IReadOnlyList<McpTool> Descriptions { get; } =
+    private static IReadOnlyList<McpTool> Descriptions { get; } =
     [
         Describe(List, "List only the chats granted to this archive connection.", [], new { connection = String }),
         Describe(Search, "Search a permitted chat for captured messages. Use next as cursor to page with the same query.",
@@ -50,6 +50,17 @@ internal static class ArchiveMcpTools
     private static readonly IReadOnlyDictionary<string, McpTool> Tools = Descriptions.ToDictionary(tool => tool.Name, StringComparer.Ordinal);
 
     internal static bool Contains(string? name) => name is not null && Tools.ContainsKey(name);
+
+    internal static McpTool[] DescribeFor(string connection)
+    {
+        var exactName = JsonSerializer.SerializeToElement(new { type = "string", @enum = new[] { connection } });
+        return Descriptions.Select(tool =>
+        {
+            var properties = tool.InputSchema.Properties.EnumerateObject().ToDictionary(
+                property => property.Name, property => property.Name == "connection" ? exactName : property.Value);
+            return tool with { InputSchema = tool.InputSchema with { Properties = JsonSerializer.SerializeToElement(properties) } };
+        }).ToArray();
+    }
 
     internal static object Read(AssistantArchiveReader reader, ArchiveConnectionIdentity connection, Principal principal, long revision,
         Uri origin, JsonElement parameters, CancellationToken cancellation)

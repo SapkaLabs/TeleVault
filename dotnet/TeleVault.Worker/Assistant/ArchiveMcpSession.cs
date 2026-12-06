@@ -117,10 +117,11 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
             return method switch
             {
                 "server/discover" when modern => Result(id, new { resultType = "complete", supportedVersions = Versions,
+                    ttlMs = 0, cacheScope = "private",
                     capabilities = Capabilities, _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/serverInfo"] = ServerInfo },
                     instructions = Instructions }),
                 "ping" => Result(id, modern ? new { resultType = "complete" } : new { }),
-                "tools/list" => Result(id, new { resultType = modern ? "complete" : null, tools = ArchiveMcpTools.Descriptions }),
+                "tools/list" => ListTools(id, credential, modern, out delivery),
                 "tools/call" => Call(id, parameters, credential, modern ? ModernVersion : _legacyVersion!, cancellation, out delivery),
                 _ => Error(id, -32601, "Method not found"),
             };
@@ -128,6 +129,33 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
             return Error(id, -32700, "Invalid JSON");
+        }
+    }
+
+    private string ListTools(JsonElement? id, string credential, bool modern,
+        out ArchiveReadDelivery<McpToolDelivery>? delivery)
+    {
+        delivery = null;
+        string unavailable = Error(id, -32000, "Archive connection unavailable");
+        try
+        {
+            delivery = connections.ReadForDelivery(credential, (connection, _, _) =>
+                new McpToolDelivery(Result(id, new
+                {
+                    resultType = modern ? "complete" : null,
+                    ttlMs = modern ? 0 : (int?)null,
+                    cacheScope = modern ? "private" : null,
+                    tools = ArchiveMcpTools.DescribeFor(connection.Name),
+                }), unavailable));
+            return delivery.Content.Response;
+        }
+        catch (ArchiveConnectionUnavailableException)
+        {
+            return unavailable;
+        }
+        catch (ArchiveQueryBusyException)
+        {
+            return Error(id, -32000, "Archive busy");
         }
     }
 
