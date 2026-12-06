@@ -257,7 +257,7 @@ public sealed partial class ApplicationIsolationTests
         string token = connections.IssueToken(PrincipalFixture.Local(WorkspaceA));
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
         var browser = new BrowserWorker(fixture.Root, (app, _) => app.MapArchiveMcp(server),
-            fixture.Metadata.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null);
+            fixture.Metadata.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null, McpFixtureOrigin.Host, 0);
         await browser.StartAsync(CancellationToken.None);
         const string requests = """
             {"jsonrpc":"2.0","id":1,"method":"\uD800"}

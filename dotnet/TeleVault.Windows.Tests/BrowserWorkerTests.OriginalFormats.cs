@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Application;
-using TeleVault.Platform.Windows;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Tests;
@@ -14,8 +13,7 @@ public sealed partial class BrowserWorkerTests
     public async Task VerifiedOriginalsUseOnlyTheApprovedInlineFormats()
     {
         using var scratch = new ReaderTestDirectory();
-        var profile = new LocalArchive(Path.Combine(scratch.Path, "profile"), new DpapiSecretProtector(),
-            new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+        var profile = CreateBrowserProfile(scratch.Path);
         LocalArchive.MountedArchive? mounted = null;
         await using var host = new ArchiveWorkerHost(services =>
         {

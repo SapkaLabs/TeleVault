@@ -69,7 +69,7 @@ internal static class Program
         var service = new DesktopService(archive, diagnostics, new WindowsBrowserLauncher(),
             WindowsViewerCertificateTrust.TrustCurrentUser, new WindowsArchiveDesktopShell());
         var lifecycle = new DesktopLifecycle(service);
-        var app = new DesktopApplication(service, lifecycle, diagnostics, data.Root,
+        var app = new DesktopApplication(service, lifecycle, diagnostics, data,
             window => instance.Listen(command => HandleRequest(command, window, diagnostics)));
         try
         {

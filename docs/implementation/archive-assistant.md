@@ -6,7 +6,7 @@
 2. Under **API tokens**, choose **Issue API token** and copy the token while it is displayed.
 3. Configure a local MCP 2026-07-28 client to use Streamable HTTP with the endpoint URL and the header `Authorization: Bearer <your API token>`. [Example client configuration](../../plugins/televault-archive/mcp.json)
 
-The endpoint uses the current loopback Viewer address. If the address changes when TeleVault restarts, copy the new URL into the client configuration. The [stable local Viewer address](dotnet11-development-build.md#install-the-viewer-in-a-browser) also provides a stable MCP endpoint.
+The default endpoint is `http://televault.localhost:50905/mcp`. The Viewer and MCP use the same address across service restarts. If you change the address or enable HTTPS, copy the endpoint shown in **Configuration → MCP** into the client configuration. [Local address settings](dotnet11-development-build.md#configure-the-local-address)
 
 **Replace API token** takes effect immediately and displays a new token. Update the client's Authorization header. **Revoke API token** blocks requests made with that token.
 

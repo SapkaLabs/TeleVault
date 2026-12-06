@@ -8,12 +8,13 @@ using Avalonia.Threading;
 using TeleVault.Diagnostics;
 using TeleVault.Platform.Windows;
 using TeleVault.Worker;
+using TeleVault.Worker.Storage;
 
 namespace TeleVault.Desktop;
 
 [SupportedOSPlatform("windows")]
 internal sealed class DesktopApplication(DesktopService service, DesktopLifecycle lifecycle, DiagnosticLog diagnostics,
-    string dataFolder, Action<MainWindow> listen) : Avalonia.Application
+    DataDirectory data, Action<MainWindow> listen) : Avalonia.Application
 {
     private static readonly TimeSpan EndSessionBudget = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan DiagnosticDrainBudget = TimeSpan.FromSeconds(1);
@@ -40,7 +41,7 @@ internal sealed class DesktopApplication(DesktopService service, DesktopLifecycl
     {
         using var iconBytes = AssetLoader.Open(new Uri("avares://TeleVault/televault.ico"));
         var icon = new WindowIcon(iconBytes);
-        var window = new MainWindow(service, lifecycle, diagnostics, dataFolder, icon,
+        var window = new MainWindow(service, lifecycle, diagnostics, data, icon,
             (open, exit) => new AvaloniaTrayIcon(true, this, icon, open, exit), WatchEndSession);
         _mainWindow = window;
         _messages.Ending += () => EndSession(window);

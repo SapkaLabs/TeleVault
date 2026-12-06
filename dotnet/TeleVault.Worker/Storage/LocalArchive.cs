@@ -125,6 +125,8 @@ public sealed class LocalArchive
             var consolidation = provider.GetRequiredService<OriginalConsolidation>();
             var connections = provider.GetRequiredService<ArchiveConnections>();
             var topics = provider.GetRequiredService<ArchiveTopics>();
+            var address = _data.ReadViewerAddress();
+            var certificate = ViewerCertificateFor(archive.Metadata.Identity, address.Host);
             var mcp = new ArchiveMcpSession(connections, new(reader, archive.Metadata),
                 () => provider.GetRequiredService<BrowserWorker>().ViewerOrigin, topics, originals);
             return new BrowserWorker(assetDirectory, (app, access) =>
@@ -145,19 +147,21 @@ public sealed class LocalArchive
                 new ArchiveMediaEndpoint(originals, access).Map(app);
                 new BrowserEventStream(reader, access).Map(app);
             }, archive.Metadata.ReadWorkspaceAccess, access => new LocalAdministrator(archive.Metadata, access, TimeProvider.System),
-                () => ViewerOriginFor(archive.Metadata.Identity).Read());
+                certificate.Read, address.Host, address.Port);
         });
         services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());
     }
 
     internal void EnableViewerInstallation(Action<X509Certificate2> trust)
     {
-        if (_data.Read() is not { ArchiveReady: true, ArchiveId: { } id })
+        var config = _data.Read();
+        if (config is not { ArchiveReady: true, ArchiveId: { } id })
             throw new InvalidOperationException("Start TeleVault once before setting up browser installation.");
-        ViewerOriginFor(new ArchiveIdentity(id)).Enroll(trust);
+        ViewerCertificateFor(new ArchiveIdentity(id), config.ReadViewerAddress().Host).Enroll(trust);
     }
 
-    private ViewerOriginStore ViewerOriginFor(ArchiveIdentity identity) => new(_data.Secrets, identity, _protector, _files, TimeProvider.System);
+    private ViewerCertificateStore ViewerCertificateFor(ArchiveIdentity identity, string hostName) =>
+        new(_data.Secrets, identity, hostName, _protector, _files, TimeProvider.System);
 
     internal MountedArchive Open()
     {

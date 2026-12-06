@@ -34,7 +34,7 @@ public sealed partial class ApplicationIsolationTests
                 app.MapArchiveConnections(access, connections);
                 app.MapArchiveMcp(server);
             },
-            archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null);
+            archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null, McpFixtureOrigin.Host, 0);
         await browser.StartAsync(CancellationToken.None);
         try
         {

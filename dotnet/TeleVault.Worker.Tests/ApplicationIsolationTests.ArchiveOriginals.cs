@@ -81,7 +81,7 @@ public sealed partial class ApplicationIsolationTests
             originals: storedOriginals);
 
         var browser = new BrowserWorker(fixture.Root, (app, _) => app.MapArchiveMcp(server),
-            archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null);
+            archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null, McpFixtureOrigin.Host, 0);
         await browser.StartAsync(CancellationToken.None);
         using var client = new HttpClient { BaseAddress = browser.ViewerOrigin };
         try
@@ -308,7 +308,7 @@ public sealed partial class ApplicationIsolationTests
         string uri = attachment.GetProperty("evidence").GetProperty("workerOutputs")[0].GetProperty("uri").GetString()!;
 
         var browser = new BrowserWorker(fixture.Root, (app, _) => app.MapArchiveMcp(server),
-            archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null);
+            archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null, McpFixtureOrigin.Host, 0);
         await browser.StartAsync(CancellationToken.None);
         using var client = new HttpClient { BaseAddress = browser.ViewerOrigin };
         using var release = new ManualResetEventSlim();

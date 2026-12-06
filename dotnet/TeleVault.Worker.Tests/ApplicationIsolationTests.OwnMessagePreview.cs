@@ -37,7 +37,7 @@ public sealed partial class ApplicationIsolationTests
         });
         var operations = new OwnMessagePreviewOperations(archive, null!, accounts, clock);
         var browser = new BrowserWorker(fixture.Root, (app, access) => app.MapOwnMessagePreview(access, operations),
-            archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null);
+            archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null, McpFixtureOrigin.Host, 0);
         await browser.StartAsync(CancellationToken.None);
         try
         {

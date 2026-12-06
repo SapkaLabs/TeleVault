@@ -55,7 +55,7 @@ public sealed class DataDirectory
                     $"The data folder must be empty or already hold TeleVault data: {data.Root}");
 
             Directory.CreateDirectory(data.Root);
-            data.Write(new Config(1, Sqlite), overwrite: false);
+            data.Write(new Config(1, Sqlite, ViewerHost: ViewerAddress.DefaultHost, ViewerPort: ViewerAddress.DefaultPort), overwrite: false);
         }
 
         Config current = data.Read();
@@ -66,6 +66,7 @@ public sealed class DataDirectory
             throw new InvalidDataException("The TeleVault configuration is missing its archive identity.");
         if (current.ArchiveId is not null)
             _ = new ArchiveIdentity(current.ArchiveId);
+        _ = current.ReadViewerAddress();
 
         if (allowCreate)
         {
@@ -79,6 +80,15 @@ public sealed class DataDirectory
     public string? LogLevel => Read().LogLevel;
 
     public void SaveLogLevel(string level) => Update(config => config with { LogLevel = level });
+
+    internal ViewerAddress ReadViewerAddress() => Read().ReadViewerAddress();
+
+    internal ViewerAddress SaveViewerAddress(string host, int port)
+    {
+        var address = ViewerAddress.Parse(host, port);
+        Update(config => config with { ViewerHost = address.Host, ViewerPort = address.Port });
+        return address;
+    }
 
     internal Config Read()
     {
@@ -126,5 +136,9 @@ public sealed class DataDirectory
     /// <param name="ArchiveId">Ties the database, media and secrets in this folder together.</param>
     /// <param name="ArchiveReady">False until the database has been created once. Prevents silently recreating a lost database.</param>
     internal sealed record Config(int Version, string Database, string? ArchiveId = null, bool ArchiveReady = false,
-        string? LogLevel = null);
+        string? LogLevel = null, string? ViewerHost = null, int? ViewerPort = null)
+    {
+        internal ViewerAddress ReadViewerAddress() =>
+            ViewerAddress.Parse(ViewerHost ?? ViewerAddress.DefaultHost, ViewerPort ?? ViewerAddress.DefaultPort);
+    }
 }
