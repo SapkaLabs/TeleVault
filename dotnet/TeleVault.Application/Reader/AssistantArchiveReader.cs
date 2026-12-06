@@ -7,6 +7,7 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
 {
     private const int TextLimit = 2_000;
     private const int AttachmentPreviewLimit = 16;
+    private const int AttachmentPreviewTextLimit = 128;
 
     internal IReadOnlyList<ArchiveSourceChatSummary> Chats(Principal principal, ArchiveSourceIdentity source, GrantedChat? after, int count) =>
         AccessAdmission.InWorkspace(principal, source.Workspace, () => archive.ReadArchiveSourceChats(source, after, count));
@@ -114,9 +115,11 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
     private static AssistantRevision Revision(ReaderRevision revision, bool preview)
     {
         var media = preview ? revision.Media.Take(AttachmentPreviewLimit) : revision.Media;
+        int filenameLimit = preview ? AttachmentPreviewTextLimit : 512;
         return new(revision.Id, preview ? Clip(revision.Text) : revision.Text, revision.SentAt, revision.EditedAt, revision.SeenAt,
             revision.Provenance, revision.Resolution, revision.Deleted, revision.Media.Count,
-            media.Select(item => new AssistantAttachmentReference(item.Id, Clip(item.Name, 512), Clip(item.Mime, 128), item.State,
+            media.Select(item => new AssistantAttachmentReference(item.Id, Clip(item.Name, filenameLimit),
+                Clip(item.Mime, AttachmentPreviewTextLimit), item.State,
                 item.HasRetainedOriginal, preview ? null : item.Transcript)).ToArray(),
             preview ? null : PostLinks(revision.Text, revision.Entities));
     }
@@ -142,9 +145,12 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
             };
             if (target is not { Length: > 0 and <= 2048 } || target.Any(character => character <= ' ' || character == '\u007f'))
                 continue;
-            if (entity.Kind == ArchivedTextKind.Url && !target.Contains(':') &&
-                Uri.TryCreate("https://" + target, UriKind.Absolute, out var host) && host.Host.Contains('.'))
-                target = "https://" + target;
+            if (entity.Kind == ArchivedTextKind.Url)
+            {
+                string httpsTarget = "https://" + target;
+                if (Uri.TryCreate(httpsTarget, UriKind.Absolute, out var host) && host.UserInfo.Length == 0 && host.Host.Contains('.'))
+                    target = httpsTarget;
+            }
             if (Uri.TryCreate(target, UriKind.Absolute, out var uri) &&
                 (uri.Scheme == "mailto" || uri.Scheme is "https" or "http" or "tg" && uri.UserInfo.Length == 0))
                 links.Add(new(entity.Offset, entity.Length, target));

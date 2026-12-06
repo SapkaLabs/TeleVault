@@ -114,7 +114,7 @@ public sealed partial class ApplicationIsolationTests
         var sourceId = connections.Create(owner, "Projects", [new(account, chat)]).Id;
 
         const string email = "team@example.test";
-        const string visible = "guide.example.test/path";
+        const string visible = "guide.example.test/watch?t=12:30";
         const string labelWithoutTarget = "wrong.example.test";
         const string text = "A " + email + " " + visible + " " + labelWithoutTarget;
         var entities = Enumerable.Range(0, 35)
@@ -128,6 +128,11 @@ public sealed partial class ApplicationIsolationTests
         var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
         fixture.CommitFixtures(Enumerable.Range(18, 52).Select(id => (CaptureInput)new MessageObservation(peer, id,
             new(0, id - 15), [(byte)id], new PresentMessage(text, id == 69 ? media : [], Entities: [.. entities]))).ToArray());
+        var longNames = media.Take(16).Select(file => file with { FileName = new string('漢', 512) + file.FileName }).ToImmutableArray();
+        string longBody = new('文', 2_000);
+        fixture.CommitFixtures(Enumerable.Range(55, 34).Select(position => (CaptureInput)new MessageObservation(peer, 68,
+            new(0, position), [255, (byte)position], new PresentMessage(longBody, longNames, SentAt: 1, EditedAt: position))).ToArray(),
+            previousReceipt: 2);
 
         string pipeId = Guid.NewGuid().ToString("N");
         using var transport = new ArchiveMcpTransport(pipeId, () =>
@@ -161,6 +166,13 @@ public sealed partial class ApplicationIsolationTests
             Assert.IsFalse(rest.TryGetProperty("next", out _));
             var wrongPost = await Call("archive_post", new { sourceId, account, chat, message = 68, observation, cursor });
             Assert.AreEqual("invalid_tool_arguments", wrongPost.GetProperty("error").GetString());
+
+            var revisions = (await Call("archive_message_revisions", new { sourceId, account, chat, message = 68 })).GetProperty("evidence");
+            string revisionCursor = revisions.GetProperty("next").GetString()!;
+            var remainingRevisions = (await Call("archive_message_revisions", new { sourceId, account, chat, message = 68,
+                cursor = revisionCursor })).GetProperty("evidence");
+            Assert.AreEqual(35, revisions.GetProperty("revisions").GetArrayLength() + remainingRevisions.GetProperty("revisions").GetArrayLength());
+            Assert.IsFalse(remainingRevisions.TryGetProperty("next", out _));
         }
         finally { await transport.StopAsync(deadline.Token); }
 
