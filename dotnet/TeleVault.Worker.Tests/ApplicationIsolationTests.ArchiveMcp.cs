@@ -124,7 +124,9 @@ public sealed partial class ApplicationIsolationTests
         using var fixture = new ArchiveFixture();
         var connections = new ArchiveConnections(fixture.Metadata);
         var owner = PrincipalFixture.Local(WorkspaceA);
-        var grant = connections.Create(owner, "Projects", []);
+        var grant = connections.Create(owner, "Projects", [new(fixture.First.Scope.AccountId, fixture.FirstChat)]);
+        var community = connections.Create(PrincipalFixture.Local(WorkspaceB), "Community",
+            [new(fixture.Second.Scope.AccountId, fixture.SecondChat)]);
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
         const string requests = """
             {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
@@ -151,17 +153,31 @@ public sealed partial class ApplicationIsolationTests
         var modernResult = listedModern.RootElement.GetProperty("result");
         AssertCacheHints(modernResult);
         AssertConnectionSchema(modernResult, "Projects");
+        string modernList = requests.Split('\n')[^1];
+        var communityLines = await ListResponsesAsync(modernList, community.Credential);
+        using var communityTools = JsonDocument.Parse(communityLines.Single());
+        AssertConnectionSchema(communityTools.RootElement.GetProperty("result"), "Community");
 
-        connections.Update(owner, grant.Connection.Id, grant.Connection.Revision, "Project Notes", true, []);
-        var renamed = await ListResponsesAsync(requests.Split('\n')[^1]);
+        const string invalidCursor =
+            """{"jsonrpc":"2.0","id":5,"method":"tools/list","params":{"cursor":"unexpected","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}""";
+        using var invalid = JsonDocument.Parse((await ListResponsesAsync(invalidCursor)).Single());
+        Assert.AreEqual(-32602, invalid.RootElement.GetProperty("error").GetProperty("code").GetInt32());
+
+        var revision = connections.Update(owner, grant.Connection.Id, grant.Connection.Revision, "Project Notes", true, []);
+        var renamed = await ListResponsesAsync(modernList);
         using var renamedTools = JsonDocument.Parse(renamed.Single());
         AssertConnectionSchema(renamedTools.RootElement.GetProperty("result"), "Project Notes");
 
-        async Task<string[]> ListResponsesAsync(string inputText)
+        connections.Update(owner, revision.Id, revision.Revision, revision.Name, false, []);
+        using var revoked = JsonDocument.Parse((await ListResponsesAsync(modernList)).Single());
+        Assert.IsFalse(revoked.RootElement.TryGetProperty("result", out _));
+        Assert.AreEqual(-32603, revoked.RootElement.GetProperty("error").GetProperty("code").GetInt32());
+
+        async Task<string[]> ListResponsesAsync(string inputText, string? credential = null)
         {
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(inputText + "\n"));
             using var output = new StringWriter();
-            await server.ServeAsync(new ArchiveMcpLines(input), output, grant.Credential, CancellationToken.None);
+            await server.ServeAsync(new ArchiveMcpLines(input), output, credential ?? grant.Credential, CancellationToken.None);
             return output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
         }
 

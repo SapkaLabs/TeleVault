@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Data.Common;
 using System.IO.Pipes;
 using System.Text;
 using Microsoft.Extensions.Hosting;
@@ -43,7 +44,7 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
                 }
             }
             catch (Exception error) when (error is IOException or DecoderFallbackException or OperationCanceledException
-                                          or ObjectDisposedException or ArchiveConnectionUnavailableException)
+                                          or ObjectDisposedException or ArchiveConnectionUnavailableException or DbException)
             {
                 // Clients can close at any point. Never send their request data to diagnostics.
             }

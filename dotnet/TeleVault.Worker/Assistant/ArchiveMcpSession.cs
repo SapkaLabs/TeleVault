@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using TeleVault.Application;
@@ -59,7 +60,7 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
                     delivery.Admit();
                     revoked = delivery.Revoked;
                 }
-                catch (Exception error) when (error is ArchiveConnectionUnavailableException or OperationCanceledException)
+                catch (Exception error) when (error is ArchiveConnectionUnavailableException or OperationCanceledException or DbException)
                 {
                     response = delivery.Content.Unavailable;
                 }
@@ -121,6 +122,8 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
                     capabilities = Capabilities, _meta = new Dictionary<string, object> { ["io.modelcontextprotocol/serverInfo"] = ServerInfo },
                     instructions = Instructions }),
                 "ping" => Result(id, modern ? new { resultType = "complete" } : new { }),
+                "tools/list" when Get(parameters, "cursor").ValueKind != JsonValueKind.Undefined =>
+                    Error(id, -32602, "Invalid cursor"),
                 "tools/list" => ListTools(id, credential, modern, out delivery),
                 "tools/call" => Call(id, parameters, credential, modern ? ModernVersion : _legacyVersion!, cancellation, out delivery),
                 _ => Error(id, -32601, "Method not found"),
@@ -136,7 +139,7 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         out ArchiveReadDelivery<McpToolDelivery>? delivery)
     {
         delivery = null;
-        string unavailable = Error(id, -32000, "Archive connection unavailable");
+        string unavailable = Error(id, -32603, "Archive connection unavailable");
         try
         {
             delivery = connections.ReadForDelivery(credential, (connection, _, _) =>
@@ -153,9 +156,9 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         {
             return unavailable;
         }
-        catch (ArchiveQueryBusyException)
+        catch (DbException)
         {
-            return Error(id, -32000, "Archive busy");
+            return Error(id, -32603, "Archive read failed");
         }
     }
 
