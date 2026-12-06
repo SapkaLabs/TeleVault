@@ -7,3 +7,5 @@ An **Owner** manages memberships, grants and sensitive workspace administration 
 A verified Telegram identity has at most one active workspace binding across an installation. Multiple connected identities can operate independently in each workspace. Sharing is disabled. Delivery of any later transfer requires an explicit design and operation. Changing a binding cannot silently move, merge or expose an existing account archive.
 
 A later MCP client needs its own revocable grant for workspace, Telegram accounts and operations. Default to read-only scopes. Start with stdio and review remote HTTP separately. Browser login does not grant MCP access. Sign-in provisioning/recovery, consent and audit access/retention, detailed MCP tools and optional future transfer remain in [#19](https://github.com/SapkaLabs/TeleVault/issues/19). Remote sign-in and MCP code are deferred. The [Access module](../specs/module-interfaces.md#access) implements the foundation.
+
+The subsequent [local endpoint decision](https://github.com/SapkaLabs/TeleVault/issues/265) selects loopback Streamable HTTP with an MCP bearer token.

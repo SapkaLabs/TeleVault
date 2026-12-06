@@ -389,7 +389,7 @@ function ReaderSession({ grant, readerName, lock, zoneControl }: {
             <Follow to="/configuration/telegram-accounts" navigate={navigate} current={route.section === "telegram-accounts"}>Telegram accounts</Follow>
             <Follow to="/configuration/capture-policy" navigate={navigate} current={route.section === "capture-policy"}>Capture policy</Follow>
             <Follow to="/configuration/local-readers" navigate={navigate} current={route.section === "local-readers"}>Local readers</Follow>
-            <Follow to="/configuration/archive-connections" navigate={navigate} current={route.section === "archive-connections"}>Archive assistant</Follow>
+            <Follow to="/configuration/archive-connections" navigate={navigate} current={route.section === "archive-connections"}>MCP</Follow>
             <Follow to="/configuration/storage" navigate={navigate} current={route.section === "storage"}>Storage</Follow>
           </nav>
           <div className="configuration-panel dashboard-panel">

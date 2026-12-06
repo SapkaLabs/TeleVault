@@ -1,13 +1,12 @@
 using System.Security.Cryptography;
 using System.IO.Compression;
-using System.IO.Pipelines;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TeleVault.Application;
 using TeleVault.Contracts;
 using TeleVault.Worker.Assistant;
+using TeleVault.Worker.Browser;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
 
@@ -284,16 +283,13 @@ public sealed partial class ApplicationIsolationTests
             new { sourceId, account, chat, message = 19, observation = row.Id, mediaRevision = sample.Recording.Value, delivery = "link" });
         string uri = attachment.GetProperty("evidence").GetProperty("workerOutputs")[0].GetProperty("uri").GetString()!;
 
+        var browser = new BrowserWorker(fixture.Root, (app, _) => app.MapArchiveMcp(server),
+            archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null);
+        await browser.StartAsync(CancellationToken.None);
+        using var client = new HttpClient { BaseAddress = browser.ViewerOrigin };
         using var release = new ManualResetEventSlim();
         using var entered = new CountdownEvent(4);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var requests = new Pipe();
-        var responses = new Pipe();
-        await using var input = requests.Reader.AsStream();
-        await using var output = new StreamWriter(responses.Writer.AsStream(), Encoding.UTF8) { NewLine = "\n" };
-        using var replies = new StreamReader(responses.Reader.AsStream(), Encoding.UTF8);
-        var serving = server.ServeAsync(new ArchiveMcpLines(input), output, token, deadline.Token);
-        byte[] request = Encoding.UTF8.GetBytes(McpOriginalRequest("resources/read", new { uri }) + "\n");
         var reads = Enumerable.Range(0, 4).Select(_ => Task.Factory.StartNew(() => database.ReadViewer(_ =>
         {
             entered.Signal();
@@ -322,17 +318,16 @@ public sealed partial class ApplicationIsolationTests
             await decoder.CopyToAsync(restored);
             CollectionAssert.AreEqual(bytes, restored.ToArray());
         }
-        finally
-        {
-            await requests.Writer.CompleteAsync();
-            await serving;
-        }
+        finally { await browser.StopAsync(CancellationToken.None); }
 
         async Task<JsonElement> ReadResponse()
         {
-            await requests.Writer.WriteAsync(request, deadline.Token);
-            using var response = JsonDocument.Parse((await replies.ReadLineAsync(deadline.Token))!);
-            return response.RootElement.Clone();
+            string request = McpOriginalRequest("resources/read", new { uri });
+            using var reply = await SendMcpAsync(client, request, token, ArchiveMcpSession.ModernVersion,
+                "resources/read", uri, cancellation: deadline.Token);
+            reply.EnsureSuccessStatusCode();
+            using var document = JsonDocument.Parse(await reply.Content.ReadAsStringAsync(deadline.Token));
+            return document.RootElement.Clone();
         }
     }
 
@@ -356,13 +351,12 @@ public sealed partial class ApplicationIsolationTests
         return bytes.ToArray();
     }
 
-    private static async Task<JsonElement> McpOriginalRpcAsync(ArchiveMcpSession server, string credential, string method, object parameters)
+    private static async Task<JsonElement> McpOriginalRpcAsync(ArchiveMcpSession server, string credential, string method,
+        object parameters, CancellationToken cancellation = default)
     {
         string request = McpOriginalRequest(method, parameters);
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(request + "\n"));
-        using var output = new StringWriter();
-        await server.ServeAsync(new ArchiveMcpLines(input), output, credential, CancellationToken.None);
-        using var response = JsonDocument.Parse(output.ToString());
+        var body = await RunMcpRpcAsync(server, credential, request, ArchiveMcpSession.ModernVersion, cancellation);
+        using var response = JsonDocument.Parse(body!);
         return response.RootElement.Clone();
     }
 

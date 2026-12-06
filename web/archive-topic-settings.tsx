@@ -99,7 +99,7 @@ function TopicEditor({ selection, grant, lock, connections, created, recorded, f
       const status = failure instanceof HttpError ? failure.status : null;
       if (status === 401) lock();
       else if (action === "record" && (status === 400 || status === 409))
-        setError("Check the recording format or ask the assistant to resume the topic for a new checkpoint.");
+        setError("Check the recording format or resume the topic through MCP for a new checkpoint.");
       else if (status === 404) setError("A topic, data source, or supporting archive reference is unavailable.");
       else if (action === "create" && status === 409) setError("The maximum number of tracked topics has been reached.");
       else setError(actionErrors[action]);
@@ -163,8 +163,8 @@ function TopicEditor({ selection, grant, lock, connections, created, recorded, f
       <div className="settings-form">
         <label>Topic ID <input readOnly value={topic.id} onFocus={event => event.currentTarget.select()} /></label>
       </div>
-      <p>Give the assistant this ID and name the sources to use. Ask it to resume the topic, deliver the answer
-        and provide the source checkpoints and claims as JSON. Check that the claims match the answer you received before recording.</p>
+      <p>Use the topic ID and selected sources in the MCP client. Resume the topic to obtain source checkpoints.
+        Check that the claims match the answer you received before recording.</p>
       <details>
         <summary>Recording format</summary>
         <p>Use a sources array with one checkpoint and claims array per source. Each claim needs its text and

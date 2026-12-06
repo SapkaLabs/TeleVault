@@ -5,9 +5,9 @@ const path = "/api/v1/access/archive-connections";
 const pair = z.object({ account: accountId, chat: chatId });
 const source = z.object({ id: z.uuid(), name: z.string(), revision: z.int(), chats: z.array(pair) });
 const settings = z.object({
-  has_token: z.boolean(), default_enabled: z.boolean(), default_source_id: z.uuid(), sources: z.array(source),
+  has_token: z.boolean(), default_enabled: z.boolean(), default_source_id: z.uuid(), sources: z.array(source), endpoint: z.url(),
 });
-const issued = z.object({ token: z.string(), archive_id: z.string() });
+const issued = z.object({ token: z.string() });
 const defaultStatus = z.object({ enabled: z.boolean() });
 
 export type ArchiveSource = z.infer<typeof source>;

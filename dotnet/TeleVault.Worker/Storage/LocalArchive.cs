@@ -123,13 +123,18 @@ public sealed class LocalArchive
             var recovery = new DetailRecoveryOperations(archive.Metadata);
             var exports = provider.GetRequiredService<PreparedChatExports>();
             var consolidation = provider.GetRequiredService<OriginalConsolidation>();
+            var connections = provider.GetRequiredService<ArchiveConnections>();
+            var topics = provider.GetRequiredService<ArchiveTopics>();
+            var mcp = new ArchiveMcpSession(connections, new(reader, archive.Metadata),
+                () => provider.GetRequiredService<BrowserWorker>().ViewerOrigin, topics, originals);
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
                 app.MapLocalReaders(access, new LocalReaders(archive.Metadata, access, TimeProvider.System));
-                app.MapArchiveConnections(access, provider.GetRequiredService<ArchiveConnections>(), archive.Metadata.Identity.Value);
-                app.MapArchiveTopics(access, provider.GetRequiredService<ArchiveTopics>());
+                app.MapArchiveConnections(access, connections);
+                app.MapArchiveTopics(access, topics);
+                app.MapArchiveMcp(mcp);
                 app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata),
-                    new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports, provider.GetRequiredService<ArchiveConnections>()));
+                    new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports, connections));
                 app.MapArchiveWork(access, work);
                 app.MapOriginalConsolidation(access, consolidation);
                 app.MapArchiveReader(access, reader, localFiles, repair, recovery);
@@ -143,18 +148,6 @@ public sealed class LocalArchive
                 () => ViewerOriginFor(archive.Metadata.Identity).Read());
         });
         services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());
-        services.AddHostedService(provider =>
-        {
-            var mounted = provider.GetRequiredService<MountedArchive>();
-            var archive = mounted.Metadata;
-            var connections = provider.GetRequiredService<ArchiveConnections>();
-            var reader = new AssistantArchiveReader(provider.GetRequiredService<ReaderOperations>(), archive);
-            var browser = provider.GetRequiredService<BrowserWorker>();
-            var topics = provider.GetRequiredService<ArchiveTopics>();
-            var originals = new OriginalOperations(archive, mounted.BinaryStore);
-            return new ArchiveMcpTransport(archive.Identity.Value,
-                () => new ArchiveMcpSession(connections, reader, () => browser.ViewerOrigin, topics, originals));
-        });
     }
 
     internal void EnableViewerInstallation(Action<X509Certificate2> trust)

@@ -26,14 +26,21 @@ public sealed partial class ApplicationIsolationTests
         using var fixture = new ArchiveFixture();
         var archive = fixture.Metadata;
         var connections = new ArchiveConnections(archive);
+        Uri? origin = null;
+        var server = new ArchiveMcpSession(connections, new(fixture.Reader, archive), () => origin);
         var browser = new BrowserWorker(fixture.Root,
-            (app, access) => app.MapArchiveConnections(access, connections, archive.Identity.Value),
+            (app, access) =>
+            {
+                app.MapArchiveConnections(access, connections);
+                app.MapArchiveMcp(server);
+            },
             archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null);
         await browser.StartAsync(CancellationToken.None);
         try
         {
-            var origin = browser.ViewerOrigin!;
+            origin = browser.ViewerOrigin!;
             using var client = new HttpClient { BaseAddress = origin };
+            using var mcp = new HttpClient { BaseAddress = origin };
             client.DefaultRequestHeaders.Add("Origin", origin.GetLeftPart(UriPartial.Authority));
             using var anonymous = await client.PostAsync(ArchiveSettingsPath + "/token", null);
             Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
@@ -42,6 +49,8 @@ public sealed partial class ApplicationIsolationTests
             var grant = await login.Content.ReadFromJsonAsync<JsonElement>();
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", grant.GetProperty("bearer").GetString());
             var initial = await client.GetFromJsonAsync<JsonElement>(ArchiveSettingsPath);
+            Assert.AreEqual(new Uri(origin, "/mcp").AbsoluteUri, initial.GetProperty("endpoint").GetString());
+            Assert.IsFalse(initial.TryGetProperty("archive_id", out _));
             Assert.IsFalse(initial.GetProperty("has_token").GetBoolean());
             Assert.IsFalse(initial.GetProperty("default_enabled").GetBoolean());
             Assert.AreEqual(0, initial.GetProperty("sources").GetArrayLength());
@@ -51,8 +60,40 @@ public sealed partial class ApplicationIsolationTests
             Assert.IsTrue(issue.Headers.CacheControl!.NoStore);
             var tokenSetup = await issue.Content.ReadFromJsonAsync<JsonElement>();
             string token = tokenSetup.GetProperty("token").GetString()!;
-            Assert.AreEqual(archive.Identity.Value, tokenSetup.GetProperty("archive_id").GetString());
-            var server = new ArchiveMcpSession(connections, new(fixture.Reader, archive), () => origin);
+            Assert.IsFalse(tokenSetup.TryGetProperty("archive_id", out _));
+            const string initialize = """
+                {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}
+                """;
+            const string initialized = """{"jsonrpc":"2.0","method":"notifications/initialized"}""";
+            const string list = """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""";
+            using var noToken = await SendMcpAsync(mcp, initialize, null);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, noToken.StatusCode);
+            Assert.AreEqual("Bearer", noToken.Headers.WwwAuthenticate.Single().Scheme);
+            using var viewerToken = await SendMcpAsync(mcp, initialize, client.DefaultRequestHeaders.Authorization.Parameter);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, viewerToken.StatusCode);
+            using var wrongOrigin = await SendMcpAsync(mcp, initialize, token, origin: "https://foreign.example.test");
+            Assert.AreEqual(HttpStatusCode.Forbidden, wrongOrigin.StatusCode);
+            using var noStream = await mcp.GetAsync("/mcp");
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, noStream.StatusCode);
+            using var liveness = await SendMcpAsync(mcp, initialize, token);
+            liveness.EnsureSuccessStatusCode();
+            Assert.IsFalse(liveness.Headers.Contains("Mcp-Session-Id"));
+            Assert.AreEqual(ArchiveMcpSession.LegacyVersion, (await liveness.Content.ReadFromJsonAsync<JsonElement>())
+                .GetProperty("result").GetProperty("protocolVersion").GetString());
+            using var notification = await SendMcpAsync(mcp, initialized, token, ArchiveMcpSession.LegacyVersion);
+            Assert.AreEqual(HttpStatusCode.Accepted, notification.StatusCode);
+            Assert.AreEqual("", await notification.Content.ReadAsStringAsync());
+            using var tools = await SendMcpAsync(mcp, list, token, ArchiveMcpSession.LegacyVersion);
+            tools.EnsureSuccessStatusCode();
+            using var malformed = await SendMcpAsync(mcp, "{", token);
+            Assert.AreEqual(HttpStatusCode.BadRequest, malformed.StatusCode);
+            using var oversized = await SendMcpAsync(mcp, new string(' ', 16_385) + list, token);
+            Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+            using var mismatch = await SendMcpAsync(mcp, ArchiveToolRequest("archive_sources", new { }),
+                token, ArchiveMcpSession.ModernVersion, "tools/call", "archive_chats");
+            Assert.AreEqual(HttpStatusCode.BadRequest, mismatch.StatusCode);
+            Assert.AreEqual(-32020, (await mismatch.Content.ReadFromJsonAsync<JsonElement>())
+                .GetProperty("error").GetProperty("code").GetInt32());
             Assert.AreEqual(0, (await Call("archive_sources", new { })).GetProperty("evidence").GetArrayLength());
             var disabled = await Call("archive_chats", new { sourceId = ArchiveSourceId.Default.Value });
             Assert.AreEqual("target_unavailable", disabled.GetProperty("error").GetString());
@@ -106,8 +147,8 @@ public sealed partial class ApplicationIsolationTests
             var former = token;
             token = replacement.GetProperty("token").GetString()!;
             Assert.AreNotEqual(former, token);
-            Assert.AreEqual("connection_unavailable", (await CallArchiveMcpAsync(server, former, "archive_sources", new { }))
-                .GetProperty("error").GetString());
+            using var replaced = await SendMcpAsync(mcp, list, former);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, replaced.StatusCode);
             Assert.AreEqual("invalid_tool_arguments", (await Call("archive_chats", new { sourceId, cursor = next }))
                 .GetProperty("error").GetString());
             Assert.IsFalse((await client.GetStringAsync(ArchiveSettingsPath)).Contains(token, StringComparison.Ordinal));
@@ -125,9 +166,17 @@ public sealed partial class ApplicationIsolationTests
                 .GetProperty("error").GetString());
             using var revoke = await client.DeleteAsync(ArchiveSettingsPath + "/token");
             Assert.AreEqual(HttpStatusCode.NoContent, revoke.StatusCode);
-            Assert.AreEqual("connection_unavailable", (await Call("archive_sources", new { })).GetProperty("error").GetString());
+            using var revoked = await SendMcpAsync(mcp, list, token);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
 
-            Task<JsonElement> Call(string tool, object args) => CallArchiveMcpAsync(server, token, tool, args);
+            async Task<JsonElement> Call(string tool, object args)
+            {
+                using var response = await SendMcpAsync(mcp, ArchiveToolRequest(tool, args), token,
+                    ArchiveMcpSession.ModernVersion, "tools/call", tool);
+                response.EnsureSuccessStatusCode();
+                Assert.AreEqual("application/json", response.Content.Headers.ContentType!.MediaType);
+                return ParseArchiveToolResult(await response.Content.ReadAsStringAsync());
+            }
         }
         finally { await browser.StopAsync(CancellationToken.None); }
     }

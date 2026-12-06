@@ -17,7 +17,7 @@ const configuration = build({
   return module.exports.ArchiveConnectionSettings;
 });
 
-test("Archive assistant config uses one token and edits overlapping data sources independently", async t => {
+test("MCP settings expose the HTTP endpoint and edit overlapping sources independently", async t => {
   const Settings = await configuration;
   const { window } = new JSDOM('<div id="fixture"></div>');
   const { document } = window;
@@ -34,6 +34,7 @@ test("Archive assistant config uses one token and edits overlapping data sources
   const token = "c".repeat(64);
   const grant = "b".repeat(64);
   const defaultId = "d4065ad0-6d0a-4c78-92a9-0fd49b548291";
+  const endpoint = "http://synthetic-archive.localhost:41234/mcp";
   const projects = { id: "41000000-aaaa-4aaa-aaaa-aaaaaaaaaaaa", name: "Projects", revision: 0, chats: [{ account: 1, chat: 2 }] };
   const community = { id: "42000000-bbbb-4bbb-bbbb-bbbbbbbbbbbb", name: "Community", revision: 0, chats: projects.chats };
   const createRequests = [];
@@ -49,11 +50,13 @@ test("Archive assistant config uses one token and edits overlapping data sources
       desired_revision: 0, applied_revision: 0, peer_kind: "group", preview: "", source_time: null,
     }] });
     if (url === "/api/v1/access/archive-topics") return Response.json([]);
-    if (url === base) return Response.json({ has_token: false, default_enabled: false, default_source_id: defaultId, sources: [] });
+    if (url === base) return Response.json({
+      has_token: false, default_enabled: false, default_source_id: defaultId, sources: [], endpoint,
+    });
     if (url === base + "/token") {
       tokenRequests.push(options.method);
       if (options.method === "DELETE") return new Response(null, { status: 204 });
-      return Response.json({ archive_id: "a".repeat(32), token });
+      return Response.json({ token });
     }
     if (url === base + "/default") {
       const data = JSON.parse(options.body);
@@ -86,10 +89,20 @@ test("Archive assistant config uses one token and edits overlapping data sources
   });
 
   await act(async () => root.render(createElement(Settings, { grant, lock: () => assert.fail("Viewer unexpectedly locked") })));
+  assert.equal(document.querySelector("h2").textContent, "MCP");
+  assert.equal(input("MCP endpoint").value, endpoint);
+  assert.equal(input("Archive ID"), undefined);
+  assert.deepEqual(JSON.parse(document.querySelector("textarea").value), {
+    mcpServers: {
+      "televault-archive": { type: "http", url: endpoint, headers: { Authorization: "Bearer <your API token>" } },
+    },
+  });
   assert.equal(input("Enable Default").checked, false);
   assert.equal(input("API token"), undefined);
   await click(button("Issue API token"));
   assert.equal(input("API token").value, token);
+  assert.equal(input("API token").closest("fieldset").querySelector("legend").textContent, "API tokens");
+  assert.ok(!document.querySelector("textarea").value.includes(token));
   await click(button("Done"));
   assert.equal(input("API token"), undefined);
   await click(input("Enable Default"));

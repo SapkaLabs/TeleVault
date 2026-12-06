@@ -9,15 +9,23 @@ namespace TeleVault.Worker.Browser;
 internal static class ArchiveConnectionEndpoints
 {
     internal static void MapArchiveConnections(this WebApplication app, OwnerBrowserAccess access,
-        ArchiveConnections connections, string archiveId)
+        ArchiveConnections connections)
     {
         const string path = "/api/v1/access/archive-connections";
         var routes = app.MapGroup(path);
-        routes.MapGet("", (HttpRequest request) => TypedResults.Ok(connections.Settings(Owner(request))))
+        routes.MapGet("", (HttpRequest request) =>
+        {
+            var settings = connections.Settings(Owner(request));
+            return TypedResults.Ok(new
+            {
+                settings.HasToken, settings.DefaultEnabled, settings.DefaultSourceId, settings.Sources,
+                Endpoint = $"{request.Scheme}://{request.Host}{BrowserAccessEndpoints.McpPath}",
+            });
+        })
             .WithName("ReadArchiveSourceSettings").WithSummary("Read the user's MCP token status and named archive source settings");
 
         routes.MapPost("/token", (HttpRequest request) =>
-            TypedResults.Ok(new { Token = connections.IssueToken(Owner(request)), ArchiveId = archiveId }))
+            TypedResults.Ok(new { Token = connections.IssueToken(Owner(request)) }))
             .WithName("IssueArchiveMcpToken").WithSummary("Issue a token for the application user and revoke the previous token");
 
         routes.MapDelete("/token", (HttpRequest request) =>

@@ -95,14 +95,15 @@ export function ArchiveConnectionSettings({ grant, lock }: { grant: BrowserGrant
     : settings?.mcp.sources;
   return <><section className="account-settings local-reader-settings">
     <header className="local-reader-heading">
-      <div><h2>Archive assistant</h2><p>Use one local MCP connection to share the data sources you select.</p></div>
+      <div><h2>MCP</h2><p>Connect a local MCP client to the data sources you select.</p></div>
     </header>
-    {failed && <p className="error" role="alert">Could not load archive settings.{" "}
+    {failed && <p className="error" role="alert">Could not load MCP settings.{" "}
       <button type="button" className="quiet" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
-    {!settings && !failed && <p role="status">Loading archive settings…</p>}
+    {!settings && !failed && <p role="status">Loading MCP settings…</p>}
     {settings && <>
+      <label>MCP endpoint <input readOnly value={settings.mcp.endpoint} onFocus={event => event.currentTarget.select()} /></label>
       <fieldset disabled={busy}>
-        <legend>Local MCP connection</legend>
+        <legend>API tokens</legend>
         {!confirm && <div className="settings-form">
           {settings.mcp.has_token ? <>
             <button type="button" onClick={() => setConfirm("issue")}>Replace API token</button>
@@ -115,13 +116,27 @@ export function ArchiveConnectionSettings({ grant, lock }: { grant: BrowserGrant
           <button type="button" className="quiet" onClick={() => setConfirm(null)}>Cancel</button>
         </div>}
         {setup && <div className="settings-form">
-          <p>Copy these values for your local MCP registration. The API token is shown once.</p>
-          <label>Archive ID <input readOnly value={setup.archive_id} onFocus={event => event.currentTarget.select()} /></label>
+          <p>Copy this API token now. It is shown once.</p>
           <label>API token <input readOnly value={setup.token} autoComplete="off" spellCheck={false}
             onFocus={event => event.currentTarget.select()} /></label>
           <button type="button" className="quiet" onClick={() => setSetup(null)}>Done</button>
         </div>}
       </fieldset>
+      <details>
+        <summary>Client configuration</summary>
+        <p>Use Streamable HTTP and pass the API token in the Authorization header.</p>
+        <label>MCP configuration
+          <textarea readOnly rows={11} value={JSON.stringify({
+            mcpServers: {
+              "televault-archive": {
+                type: "http",
+                url: settings.mcp.endpoint,
+                headers: { Authorization: "Bearer <your API token>" },
+              },
+            },
+          }, null, 2)} onFocus={event => event.currentTarget.select()} />
+        </label>
+      </details>
       <header className="local-reader-heading">
         <h3>Named data sources</h3>
         <button type="button" onClick={() => { setNotice(""); setSelection({ kind: "new" }); }}>Add data source</button>

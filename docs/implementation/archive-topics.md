@@ -1,10 +1,10 @@
 # Tracked archive topics
 
-Use **Viewer → Configuration → Archive assistant → Tracked topics** while signed in as the owner. Choose **Track topic**, name the topic, and select its named data sources. Copy the topic ID when you want to resume the topic in a new assistant conversation. Name each source the assistant should use for that answer. [Archive assistant setup](archive-assistant.md) · [Implementation issue](https://github.com/SapkaLabs/TeleVault/issues/259)
+Use **Viewer → Configuration → MCP → Tracked topics** while signed in as the owner. Choose **Track topic**, name the topic, and select its named data sources. Copy the topic ID to resume it through MCP. [TeleVault MCP setup](archive-assistant.md) · [Implementation issue](https://github.com/SapkaLabs/TeleVault/issues/259)
 
 ## Resume and record an answer
 
-1. Ask the assistant to use `archive_sources` to find the chosen IDs and call `archive_topic_resume` with the topic ID and each `sourceId`. Each source returns its saved claims and the observations added since its last confirmed answer. If the tool returns `next`, pass it as `cursor` until it returns a `checkpoint`.
+1. Use `archive_sources` to find the chosen IDs and call `archive_topic_resume` with the topic ID and each `sourceId`. Each source returns its saved claims and the observations added since its last confirmed answer. If the tool returns `next`, pass it as `cursor` until it returns a `checkpoint`.
 2. Ask for a fresh lookup when `needsFreshLookup` is true. Compare authorized claims and cite the supporting observations. Identify any unavailable source, membership change or gap that limits the answer.
 3. After receiving the answer, paste its recording JSON into that topic's **Delivered answer JSON** field. Check the claims and attributions against the answer, then choose **Record delivered answer**. Use one checkpoint and claims array per covered source. An empty claims array records a covered source with no supported finding. If a source was unavailable, omit it to keep its earlier comparison point.
 
