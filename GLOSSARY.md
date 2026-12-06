@@ -57,7 +57,7 @@ The captured history and coverage belonging to one connected Telegram account wi
 
 **Named data source**
 
-A collection of archived chats that an **Application user** makes available to an assistant under one name. TeleVault maintains the built-in collection automatically, and the user selects the members of each custom collection.
+A collection of archived chats that an **Application user** makes available to an assistant under one name. TeleVault maintains the built-in source automatically, and the user can include the same chat in several custom sources.
 
 **Account dashboard**:
 The workspace home for monitoring capture and archive work across its Telegram accounts and opening an account's Viewer or Configuration.
