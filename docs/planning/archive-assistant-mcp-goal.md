@@ -10,6 +10,8 @@ Implement the single-connection MCP server in the current TeleVault checkout on 
 
 ## Verify through the normal entry points
 
+Support only MCP 2026-07-28 at the loopback endpoint. Preserve the agreed database upgrade path for retained archive contents.
+
 Use synthetic archives and the actual configuration and MCP interfaces. Prove that a legacy token or reference has no access under the new settings. Put Workshop in both Projects and Community, obtain an attachment reference through Projects, then remove Workshop from Projects. The next Projects read using that reference must fail while Community can still retrieve the original. Cover credential revocation, workspace isolation, Default’s opt-in and automatic membership, and media with and without associated worker data. Run the relevant .NET tests, web build and configuration-panel tests. Check documentation links and pinned reference hashes. [Build and verification commands](../implementation/dotnet11-development-build.md#build-and-verify)
 
 ## Independent review and completion

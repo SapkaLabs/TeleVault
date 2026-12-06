@@ -195,7 +195,7 @@ public sealed partial class ApplicationIsolationTests
     }
 
     [TestMethod]
-    public async Task McpCanDiscoverModernToolsAndListThemAfterTheLegacyHandshake()
+    public async Task McpDiscoversToolsAndReportsTheSingleSupportedVersion()
     {
         using var fixture = new ArchiveFixture();
         var connections = new ArchiveConnections(fixture.Metadata);
@@ -203,36 +203,20 @@ public sealed partial class ApplicationIsolationTests
         string token = connections.IssueToken(owner);
         var grant = connections.Create(owner, "Projects", [new(fixture.First.Scope.AccountId, fixture.FirstChat)]);
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
-        const string requests = """
-            {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
-            {"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
-            {"jsonrpc":"2.0","method":"notifications/initialized"}
-            {"jsonrpc":"2.0","id":3,"method":"tools/list"}
-            {"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
-            """;
-        var lines = await ListResponsesAsync(requests);
-        Assert.HasCount(4, lines);
-        using var discovery = JsonDocument.Parse(lines[0]);
-        using var initialized = JsonDocument.Parse(lines[1]);
-        using var listed = JsonDocument.Parse(lines[2]);
-        using var listedModern = JsonDocument.Parse(lines[3]);
+        using var discovery = JsonDocument.Parse(await RunMcpRpcAsync(server, token, McpOriginalRequest("server/discover", new { })));
         var discoveryResult = discovery.RootElement.GetProperty("result");
-        Assert.AreEqual(ArchiveMcpSession.ModernVersion, discoveryResult.GetProperty("supportedVersions")[0].GetString());
+        CollectionAssert.AreEqual(new[] { ArchiveMcpSession.ProtocolVersion },
+            discoveryResult.GetProperty("supportedVersions").EnumerateArray().Select(item => item.GetString()).ToArray());
         AssertCacheHints(discoveryResult);
-        Assert.AreEqual(ArchiveMcpSession.LegacyVersion, initialized.RootElement.GetProperty("result").GetProperty("protocolVersion").GetString());
-        var legacyResult = listed.RootElement.GetProperty("result");
-        Assert.IsFalse(legacyResult.TryGetProperty("ttlMs", out _));
-        Assert.IsFalse(legacyResult.TryGetProperty("cacheScope", out _));
-        Assert.AreEqual("archive_sources", legacyResult.GetProperty("tools")[0].GetProperty("name").GetString());
-        AssertSourceSchema(legacyResult);
-        var modernResult = listedModern.RootElement.GetProperty("result");
-        AssertCacheHints(modernResult);
-        AssertSourceSchema(modernResult);
-        string modernList = requests.Split('\n')[^1];
 
-        const string invalidCursor =
-            """{"jsonrpc":"2.0","id":5,"method":"tools/list","params":{"cursor":"unexpected","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}""";
-        using var invalid = JsonDocument.Parse((await ListResponsesAsync(invalidCursor)).Single());
+        string list = McpOriginalRequest("tools/list", new { });
+        using var listed = JsonDocument.Parse(await RunMcpRpcAsync(server, token, list));
+        var tools = listed.RootElement.GetProperty("result");
+        Assert.AreEqual("archive_sources", tools.GetProperty("tools")[0].GetProperty("name").GetString());
+        AssertCacheHints(tools);
+        AssertSourceSchema(tools);
+        using var invalid = JsonDocument.Parse(await RunMcpRpcAsync(server, token,
+            McpOriginalRequest("tools/list", new { cursor = "unexpected" })));
         Assert.AreEqual(-32602, invalid.RootElement.GetProperty("error").GetProperty("code").GetInt32());
 
         var revision = connections.Update(owner, grant.Id, grant.Revision, "Project Notes", []);
@@ -240,22 +224,9 @@ public sealed partial class ApplicationIsolationTests
         var renamed = await CallArchiveMcpAsync(server, token, "archive_sources", new { });
         Assert.AreEqual("Project Notes", renamed.GetProperty("evidence")[0].GetProperty("name").GetString());
         connections.RevokeToken(owner);
-        using var revoked = JsonDocument.Parse((await ListResponsesAsync(modernList)).Single());
+        using var revoked = JsonDocument.Parse(await RunMcpRpcAsync(server, token, list));
         Assert.IsFalse(revoked.RootElement.TryGetProperty("result", out _));
         Assert.AreEqual(-32603, revoked.RootElement.GetProperty("error").GetProperty("code").GetInt32());
-
-        async Task<string[]> ListResponsesAsync(string inputText)
-        {
-            var responses = new List<string>();
-            foreach (var request in inputText.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var version = request.Contains(ArchiveMcpSession.ModernVersion, StringComparison.Ordinal)
-                    ? ArchiveMcpSession.ModernVersion : ArchiveMcpSession.LegacyVersion;
-                if (await RunMcpRpcAsync(server, token, request, version) is { } response)
-                    responses.Add(response);
-            }
-            return [.. responses];
-        }
 
         static void AssertCacheHints(JsonElement result)
         {
@@ -291,23 +262,22 @@ public sealed partial class ApplicationIsolationTests
         const string requests = """
             {"jsonrpc":"2.0","id":1,"method":"\uD800"}
             {"jsonrpc":"2.0","id":2,"method":"ping","params":{"\uD800":true}}
-            {"jsonrpc":"2.0","id":3,"method":"ping"}
             """;
         try
         {
             using var client = new HttpClient { BaseAddress = browser.ViewerOrigin };
-            var lines = requests.Split('\n');
-            foreach (var invalid in lines.Take(2))
+            foreach (var invalid in requests.Split('\n'))
             {
                 using var error = await SendMcpAsync(client, invalid, token);
                 Assert.AreEqual(HttpStatusCode.BadRequest, error.StatusCode);
                 using var body = JsonDocument.Parse(await error.Content.ReadAsStringAsync());
                 Assert.AreEqual(-32700, body.RootElement.GetProperty("error").GetProperty("code").GetInt32());
             }
-            using var response = await SendMcpAsync(client, lines[2], token);
+            using var response = await SendMcpAsync(client, McpOriginalRequest("ping", new { }), token,
+                ArchiveMcpSession.ProtocolVersion, "ping");
             response.EnsureSuccessStatusCode();
             using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            Assert.AreEqual(3, result.RootElement.GetProperty("id").GetInt32());
+            Assert.AreEqual(1, result.RootElement.GetProperty("id").GetInt32());
             Assert.IsTrue(result.RootElement.TryGetProperty("result", out _));
         }
         finally { await browser.StopAsync(CancellationToken.None); }
@@ -315,21 +285,21 @@ public sealed partial class ApplicationIsolationTests
 
     private static async Task<JsonElement> CallArchiveMcpAsync(ArchiveMcpSession server, string credential, string name, object arguments)
     {
-        var response = await RunMcpRpcAsync(server, credential, ArchiveToolRequest(name, arguments), ArchiveMcpSession.ModernVersion);
-        return ParseArchiveToolResult(response!);
+        var response = await RunMcpRpcAsync(server, credential, ArchiveToolRequest(name, arguments));
+        return ParseArchiveToolResult(response);
     }
 
-    private static async Task<string?> RunMcpRpcAsync(ArchiveMcpSession server, string credential, string request,
-        string version, CancellationToken cancellation = default)
+    private static async Task<string> RunMcpRpcAsync(ArchiveMcpSession server, string credential, string request,
+        CancellationToken cancellation = default)
     {
         using var payload = JsonDocument.Parse(request, ArchiveMcpSession.DocumentOptions);
         string? body = null;
-        await server.RespondAsync(payload.RootElement, credential, version, (_, response, _) =>
+        await server.RespondAsync(payload.RootElement, credential, ArchiveMcpSession.ProtocolVersion, (_, response, _) =>
         {
             body = response;
             return Task.CompletedTask;
         }, cancellation);
-        return body;
+        return body!;
     }
 
     private static async Task<HttpResponseMessage> SendMcpAsync(HttpClient client, string request, string? credential,
@@ -360,7 +330,7 @@ public sealed partial class ApplicationIsolationTests
             {
                 _meta = new Dictionary<string, object>
                 {
-                    ["io.modelcontextprotocol/protocolVersion"] = ArchiveMcpSession.ModernVersion,
+                    ["io.modelcontextprotocol/protocolVersion"] = ArchiveMcpSession.ProtocolVersion,
                     ["io.modelcontextprotocol/clientCapabilities"] = new { },
                 },
                 name,
@@ -372,7 +342,7 @@ public sealed partial class ApplicationIsolationTests
     {
         using var response = JsonDocument.Parse(frame);
         Assert.IsTrue(response.RootElement.TryGetProperty("result", out var result), response.RootElement.GetRawText());
-        Assert.AreEqual(ArchiveMcpSession.ModernVersion, result.GetProperty("_meta").GetProperty("televault/protocolVersion").GetString());
+        Assert.AreEqual(ArchiveMcpSession.ProtocolVersion, result.GetProperty("_meta").GetProperty("televault/protocolVersion").GetString());
         using var body = JsonDocument.Parse(result.GetProperty("content")[0].GetProperty("text").GetString()!);
         return body.RootElement.Clone();
     }

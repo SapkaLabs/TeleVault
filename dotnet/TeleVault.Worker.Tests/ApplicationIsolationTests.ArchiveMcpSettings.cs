@@ -64,45 +64,50 @@ public sealed partial class ApplicationIsolationTests
             const string initialize = """
                 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}
                 """;
-            const string initialized = """{"jsonrpc":"2.0","method":"notifications/initialized"}""";
-            const string list = """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""";
-            using var noToken = await SendMcpAsync(mcp, initialize, null);
+            string discover = McpOriginalRequest("server/discover", new { });
+            string list = McpOriginalRequest("tools/list", new { });
+            const string version = ArchiveMcpSession.ProtocolVersion;
+            using var noToken = await SendMcpAsync(mcp, discover, null, version, "server/discover");
             Assert.AreEqual(HttpStatusCode.Unauthorized, noToken.StatusCode);
             Assert.AreEqual("Bearer", noToken.Headers.WwwAuthenticate.Single().Scheme);
-            using var viewerToken = await SendMcpAsync(mcp, initialize, client.DefaultRequestHeaders.Authorization.Parameter);
+            using var viewerToken = await SendMcpAsync(mcp, discover, client.DefaultRequestHeaders.Authorization.Parameter,
+                version, "server/discover");
             Assert.AreEqual(HttpStatusCode.Unauthorized, viewerToken.StatusCode);
-            using var wrongOrigin = await SendMcpAsync(mcp, initialize, token, origin: "https://foreign.example.test");
+            using var wrongOrigin = await SendMcpAsync(mcp, discover, token, version, "server/discover", origin: "https://foreign.example.test");
             Assert.AreEqual(HttpStatusCode.Forbidden, wrongOrigin.StatusCode);
             using var noStream = await mcp.GetAsync("/mcp");
             Assert.AreEqual(HttpStatusCode.MethodNotAllowed, noStream.StatusCode);
-            using var liveness = await SendMcpAsync(mcp, initialize, token);
-            liveness.EnsureSuccessStatusCode();
-            Assert.IsFalse(liveness.Headers.Contains("Mcp-Session-Id"));
-            Assert.AreEqual(ArchiveMcpSession.LegacyVersion, (await liveness.Content.ReadFromJsonAsync<JsonElement>())
-                .GetProperty("result").GetProperty("protocolVersion").GetString());
-            using var notification = await SendMcpAsync(mcp, initialized, token, ArchiveMcpSession.LegacyVersion);
-            Assert.AreEqual(HttpStatusCode.Accepted, notification.StatusCode);
-            Assert.AreEqual("", await notification.Content.ReadAsStringAsync());
-            using var tools = await SendMcpAsync(mcp, list, token, ArchiveMcpSession.LegacyVersion);
+            using var discovery = await SendMcpAsync(mcp, discover, token, version, "server/discover");
+            discovery.EnsureSuccessStatusCode();
+            Assert.IsFalse(discovery.Headers.Contains("Mcp-Session-Id"));
+            var supported = (await discovery.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetProperty("supportedVersions");
+            CollectionAssert.AreEqual(new[] { version }, supported.EnumerateArray().Select(item => item.GetString()).ToArray());
+            using var tools = await SendMcpAsync(mcp, list, token, version, "tools/list");
             tools.EnsureSuccessStatusCode();
-            const string batchVersion = "2025-03-26";
-            using var negotiate = await SendMcpAsync(mcp,
-                initialize.Replace(ArchiveMcpSession.LegacyVersion, batchVersion, StringComparison.Ordinal), token);
-            negotiate.EnsureSuccessStatusCode();
-            Assert.AreEqual(ArchiveMcpSession.LegacyVersion, (await negotiate.Content.ReadFromJsonAsync<JsonElement>())
-                .GetProperty("result").GetProperty("protocolVersion").GetString());
-            using var unsupported = await SendMcpAsync(mcp, list, token, batchVersion);
-            Assert.AreEqual(HttpStatusCode.BadRequest, unsupported.StatusCode);
-            var versionError = (await unsupported.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error");
-            Assert.AreEqual(-32022, versionError.GetProperty("code").GetInt32());
-            Assert.IsFalse(versionError.GetProperty("data").GetProperty("supported").EnumerateArray()
-                .Any(version => version.GetString() == batchVersion));
-            using var malformed = await SendMcpAsync(mcp, "{", token);
+            using var missingVersion = await SendMcpAsync(mcp, initialize, token);
+            Assert.AreEqual(HttpStatusCode.BadRequest, missingVersion.StatusCode);
+            var headerError = (await missingVersion.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error");
+            Assert.AreEqual(-32020, headerError.GetProperty("code").GetInt32());
+            foreach (var oldVersion in new[] { "2025-03-26", "2025-06-18", "2025-11-25" })
+            {
+                using var unsupported = await SendMcpAsync(mcp, initialize, token, oldVersion, "initialize");
+                Assert.AreEqual(HttpStatusCode.BadRequest, unsupported.StatusCode);
+                var versionError = (await unsupported.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error");
+                Assert.AreEqual(-32022, versionError.GetProperty("code").GetInt32());
+                CollectionAssert.AreEqual(new[] { version }, versionError.GetProperty("data").GetProperty("supported")
+                    .EnumerateArray().Select(item => item.GetString()).ToArray());
+            }
+            using var noHandshake = await SendMcpAsync(mcp, McpOriginalRequest("initialize", new { }),
+                token, version, "initialize");
+            Assert.AreEqual(HttpStatusCode.NotFound, noHandshake.StatusCode);
+            Assert.AreEqual(-32601, (await noHandshake.Content.ReadFromJsonAsync<JsonElement>())
+                .GetProperty("error").GetProperty("code").GetInt32());
+            using var malformed = await SendMcpAsync(mcp, "{", token, version, "tools/list");
             Assert.AreEqual(HttpStatusCode.BadRequest, malformed.StatusCode);
             using var oversized = await SendMcpAsync(mcp, new string(' ', 16_385) + list, token);
             Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
             using var mismatch = await SendMcpAsync(mcp, ArchiveToolRequest("archive_sources", new { }),
-                token, ArchiveMcpSession.ModernVersion, "tools/call", "archive_chats");
+                token, ArchiveMcpSession.ProtocolVersion, "tools/call", "archive_chats");
             Assert.AreEqual(HttpStatusCode.BadRequest, mismatch.StatusCode);
             Assert.AreEqual(-32020, (await mismatch.Content.ReadFromJsonAsync<JsonElement>())
                 .GetProperty("error").GetProperty("code").GetInt32());
@@ -184,7 +189,7 @@ public sealed partial class ApplicationIsolationTests
             async Task<JsonElement> Call(string tool, object args)
             {
                 using var response = await SendMcpAsync(mcp, ArchiveToolRequest(tool, args), token,
-                    ArchiveMcpSession.ModernVersion, "tools/call", tool);
+                    ArchiveMcpSession.ProtocolVersion, "tools/call", tool);
                 response.EnsureSuccessStatusCode();
                 Assert.AreEqual("application/json", response.Content.Headers.ContentType!.MediaType);
                 return ParseArchiveToolResult(await response.Content.ReadAsStringAsync());

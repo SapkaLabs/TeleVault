@@ -37,7 +37,7 @@ internal static class ArchiveMcpHttpEndpoint
         using var authorized = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, principal.Revoked);
         using var read = CancellationTokenSource.CreateLinkedTokenSource(authorized.Token);
         read.CancelAfter(TimeSpan.FromSeconds(5));
-        string version = Header(request, "MCP-Protocol-Version") ?? ArchiveMcpSession.LegacyVersion;
+        string? version = Header(request, "MCP-Protocol-Version");
         try
         {
             using var payload = await ReadRpcAsync(request.Body, read.Token);
@@ -59,12 +59,10 @@ internal static class ArchiveMcpHttpEndpoint
         bool HeadersMatch(string method, string? name) => Header(request, "Mcp-Method") == method &&
             (name is null || name.Length != 0 && DecodeName(Header(request, "Mcp-Name")) == name);
 
-        async Task WriteAsync(int status, string? body, CancellationToken cancellation)
+        async Task WriteAsync(int status, string body, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
             response.StatusCode = status;
-            if (body is null)
-                return;
             response.ContentType = "application/json";
             await response.WriteAsync(body, cancellation);
         }

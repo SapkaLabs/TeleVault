@@ -124,7 +124,7 @@ export function ArchiveConnectionSettings({ grant, lock }: { grant: BrowserGrant
       </fieldset>
       <details>
         <summary>Client configuration</summary>
-        <p>Use Streamable HTTP and pass the API token in the Authorization header.</p>
+        <p>Use an MCP 2026-07-28 client with Streamable HTTP. Pass the API token in the Authorization header.</p>
         <label>MCP configuration
           <textarea readOnly rows={11} value={JSON.stringify({
             mcpServers: {

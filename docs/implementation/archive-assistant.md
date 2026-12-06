@@ -4,7 +4,7 @@
 
 1. Sign in to TeleVault as the archive owner. Open **Configuration → MCP** and copy the **MCP endpoint** URL.
 2. Under **API tokens**, choose **Issue API token** and copy the token while it is displayed.
-3. Configure a local MCP client to use Streamable HTTP with the endpoint URL and the header `Authorization: Bearer <your API token>`. [Example client configuration](../../plugins/televault-archive/mcp.json)
+3. Configure a local MCP 2026-07-28 client to use Streamable HTTP with the endpoint URL and the header `Authorization: Bearer <your API token>`. [Example client configuration](../../plugins/televault-archive/mcp.json)
 
 The endpoint uses the current loopback Viewer address. If the address changes when TeleVault restarts, copy the new URL into the client configuration. The [stable local Viewer address](dotnet11-development-build.md#install-the-viewer-in-a-browser) also provides a stable MCP endpoint.
 
@@ -30,6 +30,6 @@ Media references bind the token, named source and exact attachment. Each origina
 
 ## Transport and verification
 
-The loopback worker accepts authenticated JSON-RPC POST requests at `/mcp`. It supports MCP 2026-07-28 per-request metadata and the Streamable HTTP initialization handshake in MCP 2025-11-25 and 2025-06-18. Discovery and tool lists include private, immediately stale cache hints where the protocol supports them. The worker validates the Host and any supplied Origin before authenticating the token. Each protected read resolves the current grant and checks it again before delivering content. [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+The loopback worker accepts authenticated MCP 2026-07-28 JSON-RPC POST requests at `/mcp`. Each request carries protocol metadata. Use `server/discover` to read the supported revision and capabilities. Discovery and tool lists include private, immediately stale cache hints. The worker validates the Host and any supplied Origin before authenticating the token. Each protected read resolves the current grant and checks it again before delivering content. [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
 
 The synthetic checks cover HTTP authentication, named source discovery, overlapping chats, token revocation, retained originals and worker outputs. Run the [build and verification commands](dotnet11-development-build.md#build-and-verify) and `npm --prefix web run test:unit` for the configuration-panel checks.

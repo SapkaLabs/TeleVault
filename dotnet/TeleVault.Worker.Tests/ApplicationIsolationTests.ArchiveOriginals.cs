@@ -196,10 +196,10 @@ public sealed partial class ApplicationIsolationTests
             connections.RevokeToken(owner);
             using var deniedTool = await SendMcpAsync(client, McpOriginalRequest("tools/call",
                 new { name = "archive_read_media", arguments = new { sourceId = projects.Id, uri } }),
-                token, ArchiveMcpSession.ModernVersion, "tools/call", "archive_read_media");
+                token, ArchiveMcpSession.ProtocolVersion, "tools/call", "archive_read_media");
             Assert.AreEqual(HttpStatusCode.Unauthorized, deniedTool.StatusCode);
             using var deniedResource = await SendMcpAsync(client, McpOriginalRequest("resources/read", new { uri }),
-                token, ArchiveMcpSession.ModernVersion, "resources/read", uri);
+                token, ArchiveMcpSession.ProtocolVersion, "resources/read", uri);
             Assert.AreEqual(HttpStatusCode.Unauthorized, deniedResource.StatusCode);
             Assert.AreEqual("", await deniedResource.Content.ReadAsStringAsync());
         }
@@ -227,7 +227,7 @@ public sealed partial class ApplicationIsolationTests
         async Task<JsonElement> SendAsync(string userToken, string method, object parameters, string name)
         {
             using var reply = await SendMcpAsync(client, McpOriginalRequest(method, parameters), userToken,
-                ArchiveMcpSession.ModernVersion, method, name);
+                ArchiveMcpSession.ProtocolVersion, method, name);
             reply.EnsureSuccessStatusCode();
             using var rpc = JsonDocument.Parse(await reply.Content.ReadAsStringAsync());
             return rpc.RootElement.Clone();
@@ -347,7 +347,7 @@ public sealed partial class ApplicationIsolationTests
         async Task<JsonElement> ReadResponse()
         {
             string request = McpOriginalRequest("resources/read", new { uri });
-            using var reply = await SendMcpAsync(client, request, token, ArchiveMcpSession.ModernVersion,
+            using var reply = await SendMcpAsync(client, request, token, ArchiveMcpSession.ProtocolVersion,
                 "resources/read", uri, cancellation: deadline.Token);
             reply.EnsureSuccessStatusCode();
             using var document = JsonDocument.Parse(await reply.Content.ReadAsStringAsync(deadline.Token));
@@ -379,8 +379,8 @@ public sealed partial class ApplicationIsolationTests
         object parameters, CancellationToken cancellation = default)
     {
         string request = McpOriginalRequest(method, parameters);
-        var body = await RunMcpRpcAsync(server, credential, request, ArchiveMcpSession.ModernVersion, cancellation);
-        using var response = JsonDocument.Parse(body!);
+        var body = await RunMcpRpcAsync(server, credential, request, cancellation);
+        using var response = JsonDocument.Parse(body);
         return response.RootElement.Clone();
     }
 
@@ -392,7 +392,7 @@ public sealed partial class ApplicationIsolationTests
         }).EnumerateObject().ToDictionary(item => item.Name, item => (object)item.Value);
         @params["_meta"] = new Dictionary<string, object>
         {
-            ["io.modelcontextprotocol/protocolVersion"] = ArchiveMcpSession.ModernVersion,
+            ["io.modelcontextprotocol/protocolVersion"] = ArchiveMcpSession.ProtocolVersion,
             ["io.modelcontextprotocol/clientCapabilities"] = new { },
         };
         return JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method, @params });
