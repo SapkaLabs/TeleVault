@@ -41,8 +41,11 @@ async function authorize(event, target) {
   const client = await self.clients.get(event.clientId);
   if (!client || client.type !== "window") return denied();
   const opening = new URL(client.url);
+  const linkedOriginal = archivedLinkPath.test(opening.pathname) && mediaPath.test(target.pathname) && !target.search &&
+    /^[1-9]\d{0,18}$/.test(opening.searchParams.get("history") ?? "") &&
+    opening.searchParams.get("original") === target.pathname.split("/").at(-1);
   if (opening.origin !== self.location.origin ||
-      (opening.pathname !== "/" && !viewerPath.test(opening.pathname) && !launchPath.test(opening.pathname))) {
+      (opening.pathname !== "/" && !viewerPath.test(opening.pathname) && !launchPath.test(opening.pathname) && !linkedOriginal)) {
     return denied();
   }
 

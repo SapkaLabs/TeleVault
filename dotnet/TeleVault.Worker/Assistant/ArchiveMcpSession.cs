@@ -159,17 +159,23 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         string unavailable = Error(id, -32602, "Archive original unavailable");
         if (GetString(parameters, "uri") is not { } uri)
             return Error(id, -32602, "Invalid resource URI");
+        if (!AdmitCall())
+            return Error(id, -32603, "Archive busy");
         try
         {
             delivery = connections.ReadForDelivery(credential, (connection, principal, _) =>
-                new McpToolDelivery(Result(id, new
+            {
+                var resource = ArchiveMcpOriginalTool.ReadResource(
+                    originals ?? throw new ArchiveOriginalUnavailableException(), connection, principal, uri, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                return new McpToolDelivery(Result(id, new
                 {
                     resultType = modern ? "complete" : null,
                     ttlMs = modern ? 0 : (int?)null,
                     cacheScope = modern ? "private" : null,
-                    contents = new[] { ArchiveMcpOriginalTool.ReadResource(
-                        originals ?? throw new ArchiveOriginalUnavailableException(), connection, principal, uri, cancellation) },
-                }), unavailable));
+                    contents = new[] { resource },
+                }), unavailable);
+            });
             return delivery.Content.Response;
         }
         catch (ArgumentException)
