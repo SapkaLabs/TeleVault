@@ -6,6 +6,7 @@ namespace TeleVault.Application;
 internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMetadata archive)
 {
     private const int TextLimit = 2_000;
+    private const int AttachmentPreviewLimit = 16;
 
     internal IReadOnlyList<ArchiveSourceChatSummary> Chats(Principal principal, ArchiveSourceIdentity source, GrantedChat? after, int count) =>
         AccessAdmission.InWorkspace(principal, source.Workspace, () => archive.ReadArchiveSourceChats(source, after, count));
@@ -69,7 +70,7 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
                 : null;
             return new AssistantMessage(row.Anchor.Chat, row.Anchor.Message, row.Observation, Clip(row.Text), row.SentAt,
                 row.EditedAt, row.ObservedAt, reply, row.Deleted, links[new(account, row.Anchor)],
-                PostLinks(row.Text, row.Entities), Attachments(row.Media));
+                row.Media.Count != 0);
         }).ToArray(),
             timeline.Older ? timeline.Rows[0].Anchor : null,
             timeline.Newer ? timeline.Rows[^1].Anchor : null,
@@ -83,7 +84,7 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
         var page = reader.History(principal, scope, anchor, after, around);
         var reference = new ArchiveMessageReference(account, anchor);
         string citation = Citations(principal, viewer, [reference], cancellation)[reference];
-        return new AssistantRevisions(page.Revisions.Select(revision => Revision(revision, Clip(revision.Text))).ToArray(),
+        return new AssistantRevisions(page.Revisions.Select(revision => Revision(revision, preview: true)).ToArray(),
             page.CurrentObservation, page.FirstSeenEdited, page.Next, citation, Coverage(principal, scope, anchor.Chat));
     }
 
@@ -94,7 +95,7 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
         var page = reader.History(principal, scope, anchor, null, observation);
         var revision = page.Revisions.SingleOrDefault(item => item.Id == observation) ?? throw new KeyNotFoundException();
         var reference = new ArchiveMessageReference(account, anchor);
-        return (Revision(revision, revision.Text), Citations(principal, viewer, [reference], cancellation)[reference],
+        return (Revision(revision, preview: false), Citations(principal, viewer, [reference], cancellation)[reference],
             Coverage(principal, scope, anchor.Chat));
     }
 
@@ -110,25 +111,45 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
         CancellationToken cancellation) => AccessAdmission.InChat(principal, scope, anchor.Chat,
         () => archive.ReadCompressedCopy(scope, anchor, media, principal.ApplicationUser, cancellation));
 
-    private static AssistantRevision Revision(ReaderRevision revision, string? text) =>
-        new(revision.Id, text, revision.SentAt, revision.EditedAt, revision.SeenAt, revision.Provenance, revision.Resolution,
-            revision.Deleted, Attachments(revision.Media), PostLinks(revision.Text, revision.Entities));
-
-    private static AssistantAttachmentReference[] Attachments(IReadOnlyList<ReaderMedia> media) =>
-        media.Select(item => new AssistantAttachmentReference(item.Id, item.Name, item.Mime, item.State,
-            item.HasRetainedOriginal, item.Transcript)).ToArray();
+    private static AssistantRevision Revision(ReaderRevision revision, bool preview)
+    {
+        var media = preview ? revision.Media.Take(AttachmentPreviewLimit) : revision.Media;
+        return new(revision.Id, preview ? Clip(revision.Text) : revision.Text, revision.SentAt, revision.EditedAt, revision.SeenAt,
+            revision.Provenance, revision.Resolution, revision.Deleted, revision.Media.Count,
+            media.Select(item => new AssistantAttachmentReference(item.Id, Clip(item.Name, 512), Clip(item.Mime, 128), item.State,
+                item.HasRetainedOriginal, preview ? null : item.Transcript)).ToArray(),
+            preview ? null : PostLinks(revision.Text, revision.Entities));
+    }
 
     private static AssistantPostLink[] PostLinks(string? text, IReadOnlyList<ArchivedTextEntity>? entities)
     {
         if (text is null || entities is null)
             return [];
-        return entities.Where(entity => entity.Kind is ArchivedTextKind.Url or ArchivedTextKind.TextUrl &&
-            entity.Offset >= 0 && entity.Length > 0 && entity.Offset <= text.Length - entity.Length)
-            .Select(entity =>
+        List<AssistantPostLink> links = [];
+        foreach (var entity in entities)
+        {
+            if (entity.Kind is not (ArchivedTextKind.Url or ArchivedTextKind.TextUrl or ArchivedTextKind.Email) ||
+                entity.Offset < 0 || entity.Length <= 0 || entity.Offset > text.Length - entity.Length)
+                continue;
+
+            string label = text.Substring(entity.Offset, entity.Length);
+            string? target = entity.Kind switch
             {
-                string label = text.Substring(entity.Offset, entity.Length);
-                return new AssistantPostLink(label, entity.Value ?? label);
-            }).ToArray();
+                ArchivedTextKind.TextUrl => entity.Value,
+                ArchivedTextKind.Email => System.Net.Mail.MailAddress.TryCreate(label, out var address) &&
+                    address.Address == label && address.Host.Contains('.') ? "mailto:" + label : null,
+                _ => label,
+            };
+            if (target is not { Length: > 0 and <= 2048 } || target.Any(character => character <= ' ' || character == '\u007f'))
+                continue;
+            if (entity.Kind == ArchivedTextKind.Url && !target.Contains(':') &&
+                Uri.TryCreate("https://" + target, UriKind.Absolute, out var host) && host.Host.Contains('.'))
+                target = "https://" + target;
+            if (Uri.TryCreate(target, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == "mailto" || uri.Scheme is "https" or "http" or "tg" && uri.UserInfo.Length == 0))
+                links.Add(new(entity.Offset, entity.Length, target));
+        }
+        return links.ToArray();
     }
 
     private string Coverage(Principal principal, AccountArchive scope, long chat) =>
@@ -137,22 +158,21 @@ internal sealed class AssistantArchiveReader(ReaderOperations reader, IArchiveMe
 
     private static string ViewerLink(Uri viewer, Guid handle) => new Uri(viewer, $"/message-links/{handle:N}").AbsoluteUri;
 
-    private static string? Clip(string? text) => text is { Length: > TextLimit }
-        ? string.Concat(text.AsSpan(0, char.IsHighSurrogate(text[TextLimit - 1]) ? TextLimit - 1 : TextLimit), "…") : text;
+    private static string? Clip(string? text, int limit = TextLimit) => text is not null && text.Length > limit
+        ? string.Concat(text.AsSpan(0, char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit), "…") : text;
 }
 
 internal sealed record AssistantMessage(long Chat, long Message, long Observation, string? Text, long? SentAt, long? EditedAt,
-    long? ObservedAt, AssistantReply? Reply, bool Deleted, string Citation, IReadOnlyList<AssistantPostLink>? Links = null,
-    IReadOnlyList<AssistantAttachmentReference>? Attachments = null);
-internal sealed record AssistantPostLink(string Text, string Url);
+    long? ObservedAt, AssistantReply? Reply, bool Deleted, string Citation, bool? HasAttachments = null);
+internal sealed record AssistantPostLink(int Offset, int Length, string Url);
 internal sealed record AssistantReply(long Chat, long Message, string Citation);
 internal sealed record AssistantSearch(IReadOnlyList<AssistantMessage> Messages, long? Next, string Evidence, string Coverage);
 internal sealed record AssistantHistory(IReadOnlyList<AssistantMessage> Messages, ReaderAnchor? Older, ReaderAnchor? Newer, string Coverage);
 internal sealed record CitedBriefMessage(AssistantEvidenceMessage Message, string Citation);
 internal sealed record AssistantBriefEvidence(IReadOnlyList<CitedBriefMessage> Messages, long Through, long? Next, string Coverage);
 internal sealed record AssistantRevision(long Observation, string? Text, long? SentAt, long? EditedAt, long? ObservedAt,
-    ReaderProvenance Origin, ReaderResolution Resolution, bool Deleted, IReadOnlyList<AssistantAttachmentReference> Attachments,
-    IReadOnlyList<AssistantPostLink> Links);
+    ReaderProvenance Origin, ReaderResolution Resolution, bool Deleted, int AttachmentCount,
+    IReadOnlyList<AssistantAttachmentReference> Attachments, IReadOnlyList<AssistantPostLink>? Links);
 internal sealed record AssistantAttachmentReference(long MediaRevision, string? Filename, string? Mime, ReaderMediaAvailability Availability,
     bool HasRetainedOriginal, ReaderTranscriptSummary? Transcript);
 internal sealed record AssistantRevisions(IReadOnlyList<AssistantRevision> Revisions, long? CurrentObservation, bool FirstSeenEdited,

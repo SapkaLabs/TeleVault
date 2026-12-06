@@ -132,7 +132,7 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
         using var writer = new StreamWriter(output, Utf8, leaveOpen: true) { NewLine = "\n" };
         // A revoked or disconnected worker can stop halfway through a pipe write.
         // Only complete frames cross into the MCP client's stdout.
-        var frames = new ArchiveMcpLines(pipe, maximumLineLength: 2 * 1024 * 1024);
+        var frames = new ArchiveMcpLines(pipe, maximumLineLength: ArchiveMcpLines.MaximumResponseBytes);
         while (await frames.ReadAsync(cancellation).ConfigureAwait(false) is { } frame)
         {
             await writer.WriteLineAsync(frame.AsMemory(), cancellation).ConfigureAwait(false);
@@ -145,6 +145,7 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
 
 internal sealed class ArchiveMcpLines(Stream input, int maximumLineLength = 16 * 1024)
 {
+    internal const int MaximumResponseBytes = 2 * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly byte[] _buffer = new byte[4096];
     private int _position;

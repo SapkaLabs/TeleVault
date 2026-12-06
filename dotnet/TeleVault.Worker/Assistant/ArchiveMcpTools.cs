@@ -20,6 +20,7 @@ internal static class ArchiveMcpTools
     private const string Revisions = "archive_message_revisions";
     private const string Post = "archive_post";
     private const int ChatPageSize = 50;
+    private const int PostPageSize = 32;
     private static readonly object Identifier = new { type = "string", pattern = "^[1-9][0-9]{0,18}$" };
     private static readonly object SourceId = new { type = "string", format = "uuid" };
     private static readonly object String = new { type = "string" };
@@ -41,9 +42,9 @@ internal static class ArchiveMcpTools
         Describe(Revisions, "Read captured versions of one message. Use observation for context around a revision or next as cursor.",
             ["sourceId", "account", "chat", "message"],
             new { sourceId = SourceId, account = Identifier, chat = Identifier, message = Identifier, observation = Identifier, cursor = String }),
-        Describe(Post, "Read one exact captured post, its full text, links and attachment references.",
+        Describe(Post, "Read one exact captured post, its full text, links and attachment references. Use next as cursor for further links or attachments.",
             ["sourceId", "account", "chat", "message", "observation"],
-            new { sourceId = SourceId, account = Identifier, chat = Identifier, message = Identifier, observation = Identifier }),
+            new { sourceId = SourceId, account = Identifier, chat = Identifier, message = Identifier, observation = Identifier, cursor = String }),
         Describe(ArchiveMcpOriginalTool.Name, "Read or link the original for an exact post and attachment. Also lists associated worker outputs.",
             ["sourceId", "account", "chat", "message", "observation", "mediaRevision"],
             new { sourceId = SourceId, account = Identifier, chat = Identifier, message = Identifier, observation = Identifier,
@@ -143,12 +144,20 @@ internal static class ArchiveMcpTools
         long account = RequiredId(args, "account");
         var anchor = new ReaderAnchor(RequiredId(args, "chat"), RequiredId(args, "message"));
         long observation = RequiredId(args, "observation");
+        var scope = ArchiveMcpPageCursor.For(source, Post, account, anchor.Chat, message: anchor.Message, observation: observation);
+        int offset = OptionalString(args, "cursor") is { } cursor ? (int)scope.DecodePosition(cursor) : 0;
         var (post, citation, coverage) = reader.Post(principal, origin, account, anchor, observation, cancellation);
+        var links = post.Links ?? [];
+        int nextOffset = offset + PostPageSize;
         return new
         {
-            account, chat = anchor.Chat, message = anchor.Message, post.Observation, post.Text, post.Links,
+            account, chat = anchor.Chat, message = anchor.Message, post.Observation, post.Text,
+            links = links.Skip(offset).Take(PostPageSize).ToArray(),
             post.SentAt, post.EditedAt, post.ObservedAt, post.Origin, post.Resolution, post.Deleted, citation, coverage,
-            attachments = post.Attachments.Select(media => ArchiveMcpOriginalTool.Attachment(source, account, anchor, observation, media)).ToArray(),
+            post.AttachmentCount,
+            attachments = post.Attachments.Skip(offset).Take(PostPageSize)
+                .Select(media => ArchiveMcpOriginalTool.Attachment(source, account, anchor, observation, media)).ToArray(),
+            next = nextOffset < Math.Max(links.Count, post.AttachmentCount) ? scope.Encode(nextOffset) : null,
         };
     }
 

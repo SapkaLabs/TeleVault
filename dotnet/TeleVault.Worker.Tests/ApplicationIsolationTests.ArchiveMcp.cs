@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.IO.Pipelines;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -99,6 +100,77 @@ public sealed partial class ApplicationIsolationTests
         Assert.ThrowsExactly<ArchiveConnectionUnavailableException>(() => connections.OpenClientSession(token));
         var revoked = await CallArchiveMcpAsync(server, token, "archive_chats", new { sourceId = projects.Id });
         Assert.AreEqual("connection_unavailable", revoked.GetProperty("error").GetString());
+    }
+
+    [TestMethod]
+    public async Task McpStdioPagesLinkHeavyHistoryAndReturnsExactPostDetailsInBoundedPages()
+    {
+        using var fixture = new ArchiveFixture();
+        long account = fixture.First.Scope.AccountId;
+        long chat = fixture.FirstChat;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        var connections = new ArchiveConnections(fixture.Metadata);
+        string token = connections.IssueToken(owner);
+        var sourceId = connections.Create(owner, "Projects", [new(account, chat)]).Id;
+
+        const string email = "team@example.test";
+        const string visible = "guide.example.test/path";
+        const string labelWithoutTarget = "wrong.example.test";
+        const string text = "A " + email + " " + visible + " " + labelWithoutTarget;
+        var entities = Enumerable.Range(0, 35)
+            .Select(index => new ArchivedTextEntity(ArchivedTextKind.TextUrl, 0, 1,
+                $"https://links.example.test/{index}/" + new string('x', 1_500))).ToList();
+        entities.Add(new(ArchivedTextKind.Email, text.IndexOf(email, StringComparison.Ordinal), email.Length));
+        entities.Add(new(ArchivedTextKind.Url, text.IndexOf(visible, StringComparison.Ordinal), visible.Length));
+        entities.Add(new(ArchivedTextKind.TextUrl, text.IndexOf(labelWithoutTarget, StringComparison.Ordinal), labelWithoutTarget.Length));
+        var media = Enumerable.Range(0, 35).Select(index => new CapturedMedia(CapturedMediaKind.Document, 100 + index,
+            "application/octet-stream", $"fixture-{index}.bin", null)).ToImmutableArray();
+        var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
+        fixture.CommitFixtures(Enumerable.Range(18, 52).Select(id => (CaptureInput)new MessageObservation(peer, id,
+            new(0, id - 15), [(byte)id], new PresentMessage(text, id == 69 ? media : [], Entities: [.. entities]))).ToArray());
+
+        string pipeId = Guid.NewGuid().ToString("N");
+        using var transport = new ArchiveMcpTransport(pipeId, () =>
+            new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await transport.StartAsync(deadline.Token);
+        try
+        {
+            var history = (await Call("archive_history", new { sourceId, account, chat })).GetProperty("evidence");
+            string older = history.GetProperty("older").GetString()!;
+            var prior = (await Call("archive_history", new { sourceId, account, chat, direction = "before", cursor = older }))
+                .GetProperty("evidence").GetProperty("messages");
+            Assert.IsTrue(prior.GetArrayLength() > 0);
+            var latest = history.GetProperty("messages").EnumerateArray().Last();
+            string observation = latest.GetProperty("observation").GetString()!;
+            Assert.IsTrue(latest.GetProperty("hasAttachments").GetBoolean());
+
+            var post = (await Call("archive_post", new { sourceId, account, chat, message = 69, observation })).GetProperty("evidence");
+            Assert.AreEqual(text, post.GetProperty("text").GetString());
+            string cursor = post.GetProperty("next").GetString()!;
+            var rest = (await Call("archive_post", new { sourceId, account, chat, message = 69, observation, cursor })).GetProperty("evidence");
+            var links = post.GetProperty("links").EnumerateArray().Concat(rest.GetProperty("links").EnumerateArray())
+                .Select(link => link.GetProperty("url").GetString()).ToArray();
+            Assert.AreEqual(37, links.Length);
+            CollectionAssert.Contains(links, "mailto:" + email);
+            CollectionAssert.Contains(links, "https://" + visible);
+            CollectionAssert.DoesNotContain(links, labelWithoutTarget);
+            var attachments = post.GetProperty("attachments").EnumerateArray().Concat(rest.GetProperty("attachments").EnumerateArray())
+                .Select(item => item.GetProperty("mediaRevision").GetString()).ToHashSet();
+            Assert.AreEqual(35, attachments.Count);
+            Assert.IsFalse(rest.TryGetProperty("next", out _));
+            var wrongPost = await Call("archive_post", new { sourceId, account, chat, message = 68, observation, cursor });
+            Assert.AreEqual("invalid_tool_arguments", wrongPost.GetProperty("error").GetString());
+        }
+        finally { await transport.StopAsync(deadline.Token); }
+
+        async Task<JsonElement> Call(string name, object arguments)
+        {
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(ArchiveToolRequest(name, arguments) + "\n"));
+            using var output = new MemoryStream();
+            Assert.AreEqual(0, await ArchiveMcpTransport.RunStdioAsync(input, output, pipeId, token));
+            return ParseArchiveToolResult(Encoding.UTF8.GetString(output.ToArray()));
+        }
     }
 
     [TestMethod]
@@ -291,7 +363,14 @@ public sealed partial class ApplicationIsolationTests
 
     private static async Task<JsonElement> CallArchiveMcpAsync(ArchiveMcpSession server, string credential, string name, object arguments)
     {
-        string request = JsonSerializer.Serialize(new
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(ArchiveToolRequest(name, arguments) + "\n"));
+        using var output = new StringWriter();
+        await server.ServeAsync(new ArchiveMcpLines(input), output, credential, CancellationToken.None);
+        return ParseArchiveToolResult(output.ToString());
+    }
+
+    private static string ArchiveToolRequest(string name, object arguments) =>
+        JsonSerializer.Serialize(new
         {
             jsonrpc = "2.0", id = 1, method = "tools/call",
             @params = new
@@ -306,10 +385,9 @@ public sealed partial class ApplicationIsolationTests
                     new JsonSerializerOptions { NumberHandling = JsonNumberHandling.WriteAsString }),
             },
         });
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(request + "\n"));
-        using var output = new StringWriter();
-        await server.ServeAsync(new ArchiveMcpLines(input), output, credential, CancellationToken.None);
-        using var response = JsonDocument.Parse(output.ToString());
+    private static JsonElement ParseArchiveToolResult(string frame)
+    {
+        using var response = JsonDocument.Parse(frame);
         Assert.IsTrue(response.RootElement.TryGetProperty("result", out var result), response.RootElement.GetRawText());
         Assert.AreEqual(ArchiveMcpSession.ModernVersion, result.GetProperty("_meta").GetProperty("televault/protocolVersion").GetString());
         using var body = JsonDocument.Parse(result.GetProperty("content")[0].GetProperty("text").GetString()!);

@@ -4098,11 +4098,14 @@ public sealed partial class ApplicationIsolationTests
         internal ReaderOperations Reader { get; }
         internal WorkOperations Work => _work;
         internal IArchiveMetadata Metadata => _archive;
-        internal IArchiveMetadata ReopenArchive()
+        internal IArchiveMetadata ReopenArchive() => ReopenArchive(out _);
+
+        internal IArchiveMetadata ReopenArchive(out SqliteArchiveDatabase database)
         {
             var identity = _archive.Identity;
             _archive.Dispose();
-            return _archive = SqliteArchiveDatabase.Open(_root.FullName, identity, create: false, captureClock: _captureClock);
+            database = SqliteArchiveDatabase.Mount(_root.FullName, identity, create: false);
+            return _archive = new TeleVault.Data.ArchiveOperations(database, identity, _captureClock);
         }
         internal string Root => _root.FullName;
         internal ArchiveWorkSnapshot ReadWork(Principal principal, long? account, bool includeFinished) =>

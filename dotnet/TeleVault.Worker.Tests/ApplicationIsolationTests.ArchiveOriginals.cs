@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.IO.Compression;
+using System.IO.Pipelines;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -252,6 +254,88 @@ public sealed partial class ApplicationIsolationTests
         static byte[] Bytes(JsonElement page) => page.GetProperty("content")[1].GetProperty("resource").GetProperty("blob").GetBytesFromBase64();
     }
 
+    [TestMethod]
+    public async Task McpCompressedResourceReportsBusyAndCanBeRetried()
+    {
+        using var fixture = new ArchiveFixture();
+        var bytes = Enumerable.Repeat((byte)'A', 4096).ToArray();
+        var sample = fixture.CaptureOfflineExportFixture(sample: (bytes,
+            new(CapturedMediaKind.Document, 98, "application/octet-stream", "synthetic.bin", bytes.Length,
+                ProtectedLocator: [7], DisplayKind: ArchivedMediaKind.File)));
+        var archive = fixture.ReopenArchive(out var database);
+        var authority = fixture.First;
+        var owner = PrincipalFixture.Local(WorkspaceA);
+        using var compressed = new MemoryStream();
+        using (var encoder = new GZipStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+            encoder.Write(bytes);
+        var manifest = archive.FindAvailableOriginal(authority.Scope, sample.Recording)!;
+        Assert.IsTrue(archive.TryRetainCompressedCopy(authority, sample.Recording, Guid.NewGuid(), manifest, compressed.ToArray()));
+
+        var connections = new ArchiveConnections(archive);
+        string token = connections.IssueToken(owner);
+        long account = authority.Scope.AccountId;
+        long chat = fixture.FirstChat;
+        var sourceId = connections.Create(owner, "Projects", [new(account, chat)]).Id;
+        var row = archive.ReadReaderHistory(authority.Scope, new(chat, 19), null).Revisions.Single();
+        var reader = new ReaderOperations(archive, sample.Store, "1.0.0", fixture.Root);
+        var server = new ArchiveMcpSession(connections, new(reader, archive), () => McpFixtureOrigin,
+            originals: new(archive, sample.Store));
+        var attachment = await CallArchiveMcpAsync(server, token, "archive_original",
+            new { sourceId, account, chat, message = 19, observation = row.Id, mediaRevision = sample.Recording.Value, delivery = "link" });
+        string uri = attachment.GetProperty("evidence").GetProperty("workerOutputs")[0].GetProperty("uri").GetString()!;
+
+        using var release = new ManualResetEventSlim();
+        using var entered = new CountdownEvent(4);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var requests = new Pipe();
+        var responses = new Pipe();
+        await using var input = requests.Reader.AsStream();
+        await using var output = new StreamWriter(responses.Writer.AsStream(), Encoding.UTF8) { NewLine = "\n" };
+        using var replies = new StreamReader(responses.Reader.AsStream(), Encoding.UTF8);
+        var serving = server.ServeAsync(new ArchiveMcpLines(input), output, token, deadline.Token);
+        byte[] request = Encoding.UTF8.GetBytes(McpOriginalRequest("resources/read", new { uri }) + "\n");
+        var reads = Enumerable.Range(0, 4).Select(_ => Task.Factory.StartNew(() => database.ReadViewer(_ =>
+        {
+            entered.Signal();
+            return release.Wait(TimeSpan.FromSeconds(10));
+        }, CancellationToken.None), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+        try
+        {
+            try
+            {
+                Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10)));
+                var blocked = await ReadResponse();
+                Assert.AreEqual("Archive busy", blocked.GetProperty("error").GetProperty("message").GetString());
+            }
+            finally
+            {
+                release.Set();
+                await Task.WhenAll(reads);
+            }
+
+            var response = await ReadResponse();
+            var resource = response.GetProperty("result").GetProperty("contents")[0];
+            Assert.AreEqual("application/gzip", resource.GetProperty("mimeType").GetString());
+            using var stream = new MemoryStream(resource.GetProperty("blob").GetBytesFromBase64());
+            using var decoder = new GZipStream(stream, CompressionMode.Decompress);
+            using var restored = new MemoryStream();
+            await decoder.CopyToAsync(restored);
+            CollectionAssert.AreEqual(bytes, restored.ToArray());
+        }
+        finally
+        {
+            await requests.Writer.CompleteAsync();
+            await serving;
+        }
+
+        async Task<JsonElement> ReadResponse()
+        {
+            await requests.Writer.WriteAsync(request, deadline.Token);
+            using var response = JsonDocument.Parse((await replies.ReadLineAsync(deadline.Token))!);
+            return response.RootElement.Clone();
+        }
+    }
+
     private sealed class McpOriginalSource(Dictionary<long, byte[]> originals) : ITelegramOriginalSource
     {
         public Task<TelegramOriginalChunk> ReadOriginalChunkAsync(TelegramOriginalRequest request, long offset)
@@ -274,6 +358,16 @@ public sealed partial class ApplicationIsolationTests
 
     private static async Task<JsonElement> McpOriginalRpcAsync(ArchiveMcpSession server, string credential, string method, object parameters)
     {
+        string request = McpOriginalRequest(method, parameters);
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(request + "\n"));
+        using var output = new StringWriter();
+        await server.ServeAsync(new ArchiveMcpLines(input), output, credential, CancellationToken.None);
+        using var response = JsonDocument.Parse(output.ToString());
+        return response.RootElement.Clone();
+    }
+
+    private static string McpOriginalRequest(string method, object parameters)
+    {
         var @params = JsonSerializer.SerializeToElement(parameters, new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
             NumberHandling = JsonNumberHandling.WriteAsString,
@@ -283,12 +377,7 @@ public sealed partial class ApplicationIsolationTests
             ["io.modelcontextprotocol/protocolVersion"] = ArchiveMcpSession.ModernVersion,
             ["io.modelcontextprotocol/clientCapabilities"] = new { },
         };
-        string request = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method, @params });
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(request + "\n"));
-        using var output = new StringWriter();
-        await server.ServeAsync(new ArchiveMcpLines(input), output, credential, CancellationToken.None);
-        using var response = JsonDocument.Parse(output.ToString());
-        return response.RootElement.Clone();
+        return JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method, @params });
     }
 
     private static JsonElement OriginalResultBody(JsonElement result)

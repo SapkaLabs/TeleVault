@@ -189,6 +189,10 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         {
             return unavailable;
         }
+        catch (ArchiveQueryBusyException)
+        {
+            return Error(id, -32603, "Archive busy");
+        }
         catch (Exception error) when (error is DbException or OperationCanceledException)
         {
             return Error(id, -32603, "Archive read failed");
@@ -331,7 +335,12 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         _meta = new Dictionary<string, string> { ["televault/protocolVersion"] = version },
     });
 
-    private static string Result(JsonElement? id, object result) => JsonSerializer.Serialize(new { jsonrpc = "2.0", id, result }, Json);
+    private static string Result(JsonElement? id, object result)
+    {
+        string frame = JsonSerializer.Serialize(new { jsonrpc = "2.0", id, result }, Json);
+        return System.Text.Encoding.UTF8.GetByteCount(frame) <= ArchiveMcpLines.MaximumResponseBytes
+            ? frame : Error(id, -32603, "Archive response exceeds the transport limit");
+    }
     private static string Error(JsonElement? id, int code, string message, object? data = null) =>
         JsonSerializer.Serialize(new RpcError(id, new { code, message, data }), Json);
 
