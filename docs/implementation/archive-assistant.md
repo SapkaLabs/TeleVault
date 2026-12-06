@@ -22,15 +22,13 @@ The synthetic Windows check uses Projects, Community and Personal. Projects cont
 
 To retain a comparison point across conversations, use [tracked archive topics](archive-topics.md).
 
-## Reading an original attachment
+## Retrieving an original attachment
 
 Use `archive_message_revisions` to find the exact attachment. Pass the account, chat, message, observation and `mediaRevision` as quoted IDs to `archive_original` on the same named connection. With `delivery: inspect`, the tool sends a retained PNG as an inline image and a retained PDF as an embedded resource, with a separate citation. It sends at most 1 MiB of original bytes per response. For a PDF requested with `delivery: link`, pass the returned `resourceUri` value as the `uri` argument to `archive_read_pdf` on the same connection. Compatible MCP clients can also use `resources/read`.
 
-Say which facts came from reading the original, give its filename and source message link, and identify the page when known. State any limits on what the client inspected. For `delivery: download`, an unsupported representation or an original over the response limit, offer the clickable Viewer link for the person to open. That link selects the exact attachment and uses the Viewer’s own access and verified download path. For an unavailable original, report the gap.
+For `delivery: download`, an unsupported representation or an original over the response limit, the tool returns a Viewer link. The link selects the exact attachment and uses the Viewer’s own access and verified download path. The tool reports when the original is unavailable.
 
-Original reads recheck the current chat grant, even when the request uses an earlier resource reference or the bytes are shared by another chat. Storage paths and download credentials stay inside TeleVault. Content already received by a client can remain in its conversation. OCR and document indexing remain deferred.
-
-The observed Windows Desktop App Server retest used GPT-6.2 Sol and read-only sessions with synthetic fixtures. Inline PNG and embedded PDF exposed the decisive visual details, including the raster-only detail on PDF page two. The same-connection tool retrieved a linked PDF, and the trace had no native resource read. The person opened the download separately and verified the original hash. Metadata, excluded and unavailable controls produced no visual answers. A focused TeleVault test separately verified the original bytes, Shared Original reuse, and denial after chat removal. A packaged Windows run still needs to follow the new link into the signed-in Viewer and verify the downloaded hash. [Attachment walkthrough](https://github.com/SapkaLabs/TeleVault/issues/252) · [Read-grant decision](https://github.com/SapkaLabs/TeleVault/issues/251)
+Original reads recheck the current chat grant, even when the request uses an earlier resource reference or the bytes are shared by another chat. Storage paths and download credentials stay inside TeleVault. A focused TeleVault test verifies the original bytes, shared-file reuse and denial after chat removal. A packaged Windows check of the signed-in Viewer download and file hash is still pending. [Read-grant decision](https://github.com/SapkaLabs/TeleVault/issues/251)
 
 ## Agreed design for one MCP connection
 
@@ -41,4 +39,10 @@ The setup instructions above describe the current build. The agreed design uses 
 
 A client can request the chats in a selected source and read their retained history, including when capture is paused or stopped. Each MCP read checks the user’s access and current source membership, including a read made with an earlier attachment reference. [Choose how one MCP connection exposes named archive sources](https://github.com/SapkaLabs/TeleVault/issues/263#issuecomment-7462077192)
 
-The recommended interface returns a stable ID and display name per source. A paged chat list or search takes that ID. TeleVault can keep indexed membership rows for custom sources and resolve Default directly from the authorized archive listing. Discovery then reads one entry per source regardless of how many chats it contains. How to carry forward existing connections and tracked topics is an open decision. [Choose how existing archive connections and tracked topics carry forward](https://github.com/SapkaLabs/TeleVault/issues/264)
+The recommended interface returns a stable ID and display name per source. A paged chat list or search takes that ID. TeleVault can keep indexed membership rows for custom sources and resolve Default directly from the authorized archive listing. Discovery then reads one entry per source regardless of how many chats it contains.
+
+Setup starts with a new user token and fresh MCP settings. The user registers the single connection and creates the desired sources. Existing source selections, tracked-topic checkpoints and old MCP references do not transfer. The archived posts and retained media stay in place and can be read through the new sources. [Choose how existing archive connections and tracked topics carry forward](https://github.com/SapkaLabs/TeleVault/issues/264#issuecomment-7462343627)
+
+### Post and media delivery
+
+Reading an archived post supplies its text and links and identifies the media attached to that captured revision. A client can retrieve the available original through the selected source. When a media worker has associated data with the file, the server also supplies that data or a scoped reference to it. For example, a PDF can have worker-produced OCR text. The post and its available media are readable both before and after that output exists. [Serve archived post text and linked media through a named source](https://github.com/SapkaLabs/TeleVault/issues/260)
