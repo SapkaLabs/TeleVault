@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.IO.Compression;
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -79,117 +80,130 @@ public sealed partial class ApplicationIsolationTests
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, archive), () => McpFixtureOrigin,
             originals: storedOriginals);
 
-        var inline = await ReadAsync(projects, scan);
-        Assert.AreEqual("available", Evidence(inline).GetProperty("availability").GetString());
-        Assert.AreEqual("retained-scan.png", Evidence(inline).GetProperty("filename").GetString());
-        Assert.AreEqual("image", inline.GetProperty("content")[1].GetProperty("type").GetString());
-        Assert.AreEqual("image/png", inline.GetProperty("content")[1].GetProperty("mimeType").GetString());
-        AssertDigest(inline.GetProperty("content")[1].GetProperty("data"), "e2205798610851c857d1e4a88a058339efb6a1caddc97ab966b73fa32a343e94");
-
-        var embedded = await ReadAsync(projects, allowed);
-        var evidence = Evidence(embedded);
-        Assert.AreEqual("embedded_original", evidence.GetProperty("access").GetString());
-        Assert.AreEqual("retained-notice.pdf", evidence.GetProperty("filename").GetString());
-        Assert.AreEqual(allowed.Observation.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            evidence.GetProperty("observation").GetString());
-        var messageLink = new Uri(evidence.GetProperty("sourceMessage").GetString()!);
-        Assert.AreEqual(new ReaderArchivedLinkTarget(account, allowed.Chat, allowed.Message, null),
-            fixture.Reader.ResolveArchivedMessageLink(owner, Guid.ParseExact(messageLink.Segments[^1], "N")));
-        AssertDigest(embedded.GetProperty("content")[1].GetProperty("resource").GetProperty("blob"),
-            "1315175209c86e02e1b5e0dd487f0e93db716ede86a38fc656bd0214d0bd2bb6");
-
-        var linked = await ReadAsync(projects, allowed, "link");
-        string uri = Evidence(linked).GetProperty("resourceUri").GetString()!;
-        Assert.AreEqual("resource_link", linked.GetProperty("content")[1].GetProperty("type").GetString());
-        var followed = await ToolAsync("archive_read_media", new { sourceId = projects.Id, uri });
-        AssertDigest(followed.GetProperty("content")[1].GetProperty("resource").GetProperty("blob"),
-            "1315175209c86e02e1b5e0dd487f0e93db716ede86a38fc656bd0214d0bd2bb6");
-        var native = (await ResourceAsync(token, uri)).GetProperty("result");
-        Assert.AreEqual(0, native.GetProperty("ttlMs").GetInt32());
-        Assert.AreEqual("private", native.GetProperty("cacheScope").GetString());
-        AssertDigest(native.GetProperty("contents")[0].GetProperty("blob"),
-            "1315175209c86e02e1b5e0dd487f0e93db716ede86a38fc656bd0214d0bd2bb6");
-
-        var download = await ReadAsync(projects, allowed, "download");
-        Assert.AreEqual("linked_original", Evidence(download).GetProperty("access").GetString());
-        var url = new Uri(Evidence(download).GetProperty("download").GetString()!);
-        Assert.AreEqual(messageLink.AbsolutePath, url.AbsolutePath);
-        Assert.AreEqual(FormattableString.Invariant($"?history={allowed.Observation}&original={allowed.MediaRevision}"), url.Query);
-        var files = Evidence(await ToolAsync("archive_post", new { sourceId = projects.Id, account,
-            chat = unavailable.Chat, message = unavailable.Message, observation = unavailable.Observation })).GetProperty("attachments");
-        Assert.AreEqual(2, files.GetArrayLength());
-        var textRow = archive.ReadReaderTimeline(authority.Scope, fixture.FirstChat, new(ReaderTimelinePage.Latest))
-            .Rows.Single(row => row.Anchor.Message == 21);
-        var text = Evidence(await ToolAsync("archive_post", new { sourceId = projects.Id, account, chat = fixture.FirstChat,
-            message = 21, observation = textRow.Observation }));
-        Assert.AreEqual("Open the workshop guide", text.GetProperty("text").GetString());
-        Assert.AreEqual("https://guide.example.test/workshop", text.GetProperty("links")[0].GetProperty("url").GetString());
-        Assert.AreEqual(0, text.GetProperty("attachments").GetArrayLength());
-
-        Assert.AreEqual("target_unavailable", Error(await ReadAsync(projects, excluded)));
-        Assert.AreEqual("target_unavailable", Error(await ReadAsync(projects, allowed with { MediaRevision = excluded.MediaRevision })));
-        Assert.AreEqual("target_unavailable", Error(await ReadAsync(projects, allowed with { Observation = scan.Observation })));
-        Assert.AreEqual("unavailable", Evidence(await ReadAsync(projects, unavailable)).GetProperty("availability").GetString());
-        var legacy = $"televault-original://{projects.Id:N}/{account}/{allowed.Chat}/{allowed.Message}/{allowed.Observation}/{allowed.MediaRevision}";
-        Assert.IsTrue((await ResourceAsync(token, legacy)).TryGetProperty("error", out _));
-        Assert.AreEqual("source_mismatch", Error(await ToolAsync("archive_read_media", new { sourceId = community.Id, uri })));
-        Assert.IsTrue((await ResourceAsync(foreignToken, uri)).TryGetProperty("error", out _));
-        Assert.AreEqual("source_mismatch", Error(await ToolAsync("archive_read_media", new { sourceId = foreign.Id, uri }, foreignToken)));
-        Assert.AreEqual("other-notice.pdf", Evidence(await ReadAsync(community, excluded)).GetProperty("filename").GetString());
-
-        var beforeWorker = await ReadAsync(projects, recording);
-        Assert.AreEqual(0, Evidence(beforeWorker).GetProperty("workerOutputs").GetArrayLength());
-        CollectionAssert.AreEqual(audio, beforeWorker.GetProperty("content")[1].GetProperty("resource").GetProperty("blob").GetBytesFromBase64());
-        var worker = new RetainedTranscripts(archive);
-        Assert.IsNotNull(worker.Admit(runtime, authority, new(recording.MediaRevision), Guid.NewGuid(), null,
-            new(TranscriptState.Available, "Synthetic worker", "Workshop audio transcript", "en")));
-        var withWorker = await ReadAsync(projects, recording);
-        CollectionAssert.AreEqual(audio, withWorker.GetProperty("content")[1].GetProperty("resource").GetProperty("blob").GetBytesFromBase64());
-        string transcriptUri = Evidence(withWorker).GetProperty("workerOutputs")[0].GetProperty("uri").GetString()!;
-        var transcript = (await ResourceAsync(token, transcriptUri)).GetProperty("result").GetProperty("contents")[0];
-        Assert.AreEqual("Workshop audio transcript", transcript.GetProperty("text").GetString());
-
-        var publishedScan = storedOriginals.Locate(owner, authority.Scope, new(scan.MediaRevision), new(scan.Chat, scan.Message))!;
-        store.DeleteErasedObject(publishedScan.Original.Key);
-        Assert.AreEqual("unavailable", Evidence(await ReadAsync(projects, scan)).GetProperty("availability").GetString());
-
-        var reading = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var finishRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var pending = Task.Run(() => connections.ReadSourceForDelivery(token, new(projects.Id), (_, _, revoked) =>
-        {
-            reading.SetResult(revoked);
-            finishRead.Task.GetAwaiter().GetResult();
-            return "Prepared original";
-        }));
-        Task<ArchiveSource>? editing = null;
+        var browser = new BrowserWorker(fixture.Root, (app, _) => app.MapArchiveMcp(server),
+            archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null);
+        await browser.StartAsync(CancellationToken.None);
+        using var client = new HttpClient { BaseAddress = browser.ViewerOrigin };
         try
         {
-            var revoked = await reading.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            editing = Task.Run(() => connections.Update(owner, projects.Id, projects.Revision, "Projects", []));
-            _ = await editing.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.IsTrue(revoked.IsCancellationRequested);
+            var inline = await ReadAsync(projects, scan);
+            Assert.AreEqual("available", Evidence(inline).GetProperty("availability").GetString());
+            Assert.AreEqual("retained-scan.png", Evidence(inline).GetProperty("filename").GetString());
+            Assert.AreEqual("image", inline.GetProperty("content")[1].GetProperty("type").GetString());
+            Assert.AreEqual("image/png", inline.GetProperty("content")[1].GetProperty("mimeType").GetString());
+            AssertDigest(inline.GetProperty("content")[1].GetProperty("data"), "e2205798610851c857d1e4a88a058339efb6a1caddc97ab966b73fa32a343e94");
+
+            var embedded = await ReadAsync(projects, allowed);
+            var evidence = Evidence(embedded);
+            Assert.AreEqual("embedded_original", evidence.GetProperty("access").GetString());
+            Assert.AreEqual("retained-notice.pdf", evidence.GetProperty("filename").GetString());
+            Assert.AreEqual(allowed.Observation.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                evidence.GetProperty("observation").GetString());
+            var messageLink = new Uri(evidence.GetProperty("sourceMessage").GetString()!);
+            Assert.AreEqual(new ReaderArchivedLinkTarget(account, allowed.Chat, allowed.Message, null),
+                fixture.Reader.ResolveArchivedMessageLink(owner, Guid.ParseExact(messageLink.Segments[^1], "N")));
+            AssertDigest(embedded.GetProperty("content")[1].GetProperty("resource").GetProperty("blob"),
+                "1315175209c86e02e1b5e0dd487f0e93db716ede86a38fc656bd0214d0bd2bb6");
+
+            var linked = await ReadAsync(projects, allowed, "link");
+            string uri = Evidence(linked).GetProperty("resourceUri").GetString()!;
+            Assert.AreEqual("resource_link", linked.GetProperty("content")[1].GetProperty("type").GetString());
+            var followed = await ToolAsync("archive_read_media", new { sourceId = projects.Id, uri });
+            AssertDigest(followed.GetProperty("content")[1].GetProperty("resource").GetProperty("blob"),
+                "1315175209c86e02e1b5e0dd487f0e93db716ede86a38fc656bd0214d0bd2bb6");
+            var native = (await ResourceAsync(token, uri)).GetProperty("result");
+            Assert.AreEqual(0, native.GetProperty("ttlMs").GetInt32());
+            Assert.AreEqual("private", native.GetProperty("cacheScope").GetString());
+            AssertDigest(native.GetProperty("contents")[0].GetProperty("blob"),
+                "1315175209c86e02e1b5e0dd487f0e93db716ede86a38fc656bd0214d0bd2bb6");
+
+            var download = await ReadAsync(projects, allowed, "download");
+            Assert.AreEqual("linked_original", Evidence(download).GetProperty("access").GetString());
+            var url = new Uri(Evidence(download).GetProperty("download").GetString()!);
+            Assert.AreEqual(messageLink.AbsolutePath, url.AbsolutePath);
+            Assert.AreEqual(FormattableString.Invariant($"?history={allowed.Observation}&original={allowed.MediaRevision}"), url.Query);
+            var files = Evidence(await ToolAsync("archive_post", new { sourceId = projects.Id, account,
+                chat = unavailable.Chat, message = unavailable.Message, observation = unavailable.Observation })).GetProperty("attachments");
+            Assert.AreEqual(2, files.GetArrayLength());
+            var textRow = archive.ReadReaderTimeline(authority.Scope, fixture.FirstChat, new(ReaderTimelinePage.Latest))
+                .Rows.Single(row => row.Anchor.Message == 21);
+            var text = Evidence(await ToolAsync("archive_post", new { sourceId = projects.Id, account, chat = fixture.FirstChat,
+                message = 21, observation = textRow.Observation }));
+            Assert.AreEqual("Open the workshop guide", text.GetProperty("text").GetString());
+            Assert.AreEqual("https://guide.example.test/workshop", text.GetProperty("links")[0].GetProperty("url").GetString());
+            Assert.AreEqual(0, text.GetProperty("attachments").GetArrayLength());
+
+            Assert.AreEqual("target_unavailable", Error(await ReadAsync(projects, excluded)));
+            Assert.AreEqual("target_unavailable", Error(await ReadAsync(projects, allowed with { MediaRevision = excluded.MediaRevision })));
+            Assert.AreEqual("target_unavailable", Error(await ReadAsync(projects, allowed with { Observation = scan.Observation })));
+            Assert.AreEqual("unavailable", Evidence(await ReadAsync(projects, unavailable)).GetProperty("availability").GetString());
+            var legacy = $"televault-original://{projects.Id:N}/{account}/{allowed.Chat}/{allowed.Message}/{allowed.Observation}/{allowed.MediaRevision}";
+            Assert.IsTrue((await ResourceAsync(token, legacy)).TryGetProperty("error", out _));
+            Assert.AreEqual("source_mismatch", Error(await ToolAsync("archive_read_media", new { sourceId = community.Id, uri })));
+            Assert.IsTrue((await ResourceAsync(foreignToken, uri)).TryGetProperty("error", out _));
+            Assert.AreEqual("source_mismatch", Error(await ToolAsync("archive_read_media", new { sourceId = foreign.Id, uri }, foreignToken)));
+            Assert.AreEqual("other-notice.pdf", Evidence(await ReadAsync(community, excluded)).GetProperty("filename").GetString());
+
+            var beforeWorker = await ReadAsync(projects, recording);
+            Assert.AreEqual(0, Evidence(beforeWorker).GetProperty("workerOutputs").GetArrayLength());
+            CollectionAssert.AreEqual(audio, beforeWorker.GetProperty("content")[1].GetProperty("resource").GetProperty("blob").GetBytesFromBase64());
+            var worker = new RetainedTranscripts(archive);
+            Assert.IsNotNull(worker.Admit(runtime, authority, new(recording.MediaRevision), Guid.NewGuid(), null,
+                new(TranscriptState.Available, "Synthetic worker", "Workshop audio transcript", "en")));
+            var withWorker = await ReadAsync(projects, recording);
+            CollectionAssert.AreEqual(audio, withWorker.GetProperty("content")[1].GetProperty("resource").GetProperty("blob").GetBytesFromBase64());
+            string transcriptUri = Evidence(withWorker).GetProperty("workerOutputs")[0].GetProperty("uri").GetString()!;
+            var transcript = (await ResourceAsync(token, transcriptUri)).GetProperty("result").GetProperty("contents")[0];
+            Assert.AreEqual("Workshop audio transcript", transcript.GetProperty("text").GetString());
+
+            var publishedScan = storedOriginals.Locate(owner, authority.Scope, new(scan.MediaRevision), new(scan.Chat, scan.Message))!;
+            store.DeleteErasedObject(publishedScan.Original.Key);
+            Assert.AreEqual("unavailable", Evidence(await ReadAsync(projects, scan)).GetProperty("availability").GetString());
+
+            var reading = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finishRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pending = Task.Run(() => connections.ReadSourceForDelivery(token, new(projects.Id), (_, _, revoked) =>
+            {
+                reading.SetResult(revoked);
+                finishRead.Task.GetAwaiter().GetResult();
+                return "Prepared original";
+            }));
+            Task<ArchiveSource>? editing = null;
+            try
+            {
+                var revoked = await reading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                editing = Task.Run(() => connections.Update(owner, projects.Id, projects.Revision, "Projects", []));
+                _ = await editing.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.IsTrue(revoked.IsCancellationRequested);
+            }
+            finally
+            {
+                finishRead.SetResult();
+                using var suppressed = await pending;
+                if (editing is not null)
+                    await editing;
+                Assert.ThrowsExactly<OperationCanceledException>(suppressed.Admit);
+            }
+            Assert.AreEqual("target_unavailable",
+                Error(await ToolAsync("archive_read_media", new { sourceId = projects.Id, uri })));
+            Assert.IsTrue((await ResourceAsync(token, uri)).TryGetProperty("error", out _));
+            Assert.AreEqual("embedded_original", Evidence(await ReadAsync(community, allowed)).GetProperty("access").GetString());
+            Assert.AreEqual("embedded_original", Evidence(await ReadAsync(community, excluded)).GetProperty("access").GetString());
+            Assert.IsTrue((await ResourceAsync(token, transcriptUri)).TryGetProperty("error", out _));
+            string communityTranscript = Evidence(await ReadAsync(community, recording)).GetProperty("workerOutputs")[0].GetProperty("uri").GetString()!;
+            Assert.AreEqual("Workshop audio transcript", (await ResourceAsync(token, communityTranscript)).GetProperty("result")
+                .GetProperty("contents")[0].GetProperty("text").GetString());
+            connections.RevokeToken(owner);
+            using var deniedTool = await SendMcpAsync(client, McpOriginalRequest("tools/call",
+                new { name = "archive_read_media", arguments = new { sourceId = projects.Id, uri } }),
+                token, ArchiveMcpSession.ModernVersion, "tools/call", "archive_read_media");
+            Assert.AreEqual(HttpStatusCode.Unauthorized, deniedTool.StatusCode);
+            using var deniedResource = await SendMcpAsync(client, McpOriginalRequest("resources/read", new { uri }),
+                token, ArchiveMcpSession.ModernVersion, "resources/read", uri);
+            Assert.AreEqual(HttpStatusCode.Unauthorized, deniedResource.StatusCode);
+            Assert.AreEqual("", await deniedResource.Content.ReadAsStringAsync());
         }
-        finally
-        {
-            finishRead.SetResult();
-            using var suppressed = await pending;
-            if (editing is not null)
-                await editing;
-            Assert.ThrowsExactly<OperationCanceledException>(suppressed.Admit);
-        }
-        Assert.AreEqual("target_unavailable",
-            Error(await ToolAsync("archive_read_media", new { sourceId = projects.Id, uri })));
-        Assert.IsTrue((await ResourceAsync(token, uri)).TryGetProperty("error", out _));
-        Assert.AreEqual("embedded_original", Evidence(await ReadAsync(community, allowed)).GetProperty("access").GetString());
-        Assert.AreEqual("embedded_original", Evidence(await ReadAsync(community, excluded)).GetProperty("access").GetString());
-        Assert.IsTrue((await ResourceAsync(token, transcriptUri)).TryGetProperty("error", out _));
-        string communityTranscript = Evidence(await ReadAsync(community, recording)).GetProperty("workerOutputs")[0].GetProperty("uri").GetString()!;
-        Assert.AreEqual("Workshop audio transcript", (await ResourceAsync(token, communityTranscript)).GetProperty("result")
-            .GetProperty("contents")[0].GetProperty("text").GetString());
-        connections.RevokeToken(owner);
-        Assert.AreEqual("connection_unavailable",
-            Error(await ToolAsync("archive_read_media", new { sourceId = projects.Id, uri })));
-        Assert.IsTrue((await ResourceAsync(token, uri)).TryGetProperty("error", out _));
+        finally { await browser.StopAsync(CancellationToken.None); }
 
         AttachmentTarget Target(long chat, long id)
         {
@@ -205,9 +219,19 @@ public sealed partial class ApplicationIsolationTests
             });
 
         async Task<JsonElement> ToolAsync(string name, object arguments, string? userToken = null) =>
-            (await McpOriginalRpcAsync(server, userToken ?? token, "tools/call", new { name, arguments })).GetProperty("result");
+            (await SendAsync(userToken ?? token, "tools/call", new { name, arguments }, name)).GetProperty("result");
+
         Task<JsonElement> ResourceAsync(string userToken, string resourceUri) =>
-            McpOriginalRpcAsync(server, userToken, "resources/read", new { uri = resourceUri });
+            SendAsync(userToken, "resources/read", new { uri = resourceUri }, resourceUri);
+
+        async Task<JsonElement> SendAsync(string userToken, string method, object parameters, string name)
+        {
+            using var reply = await SendMcpAsync(client, McpOriginalRequest(method, parameters), userToken,
+                ArchiveMcpSession.ModernVersion, method, name);
+            reply.EnsureSuccessStatusCode();
+            using var rpc = JsonDocument.Parse(await reply.Content.ReadAsStringAsync());
+            return rpc.RootElement.Clone();
+        }
 
         static MessageObservation Attachment(TelegramPeer peer, int message, int transition, long file, string name, string mime, int bytes,
             ArchivedMediaKind kind = ArchivedMediaKind.File) =>

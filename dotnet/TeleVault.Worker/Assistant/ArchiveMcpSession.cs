@@ -14,7 +14,6 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
 {
     internal const string ModernVersion = "2026-07-28";
     internal const string LegacyVersion = "2025-11-25";
-    internal const string DefaultHttpVersion = "2025-03-26";
     private const int MaximumResponseBytes = 2 * 1024 * 1024;
     private const string Instructions = """
         archive_sources lists the available data sources. Archive operations accept a sourceId.
@@ -22,7 +21,7 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
         Message results can include Viewer links, observation IDs and capture coverage.
         Media references are scoped to the token, source and exact attachment revision.
         """;
-    private static readonly string[] Versions = [ModernVersion, LegacyVersion, "2025-06-18", DefaultHttpVersion];
+    private static readonly string[] Versions = [ModernVersion, LegacyVersion, "2025-06-18"];
     internal static readonly JsonDocumentOptions DocumentOptions = new() { AllowDuplicateProperties = false, MaxDepth = 32 };
     private static readonly object ServerInfo = new { name = "televault-archive", version = "2.0.0" };
     private static readonly object Capabilities = new { tools = new { }, resources = new { } };

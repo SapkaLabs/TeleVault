@@ -37,7 +37,7 @@ internal static class ArchiveMcpHttpEndpoint
         using var authorized = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, principal.Revoked);
         using var read = CancellationTokenSource.CreateLinkedTokenSource(authorized.Token);
         read.CancelAfter(TimeSpan.FromSeconds(5));
-        string version = Header(request, "MCP-Protocol-Version") ?? ArchiveMcpSession.DefaultHttpVersion;
+        string version = Header(request, "MCP-Protocol-Version") ?? ArchiveMcpSession.LegacyVersion;
         try
         {
             using var payload = await ReadRpcAsync(request.Body, read.Token);

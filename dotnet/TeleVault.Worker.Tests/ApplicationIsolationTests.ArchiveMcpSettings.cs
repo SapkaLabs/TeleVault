@@ -85,6 +85,18 @@ public sealed partial class ApplicationIsolationTests
             Assert.AreEqual("", await notification.Content.ReadAsStringAsync());
             using var tools = await SendMcpAsync(mcp, list, token, ArchiveMcpSession.LegacyVersion);
             tools.EnsureSuccessStatusCode();
+            const string batchVersion = "2025-03-26";
+            using var negotiate = await SendMcpAsync(mcp,
+                initialize.Replace(ArchiveMcpSession.LegacyVersion, batchVersion, StringComparison.Ordinal), token);
+            negotiate.EnsureSuccessStatusCode();
+            Assert.AreEqual(ArchiveMcpSession.LegacyVersion, (await negotiate.Content.ReadFromJsonAsync<JsonElement>())
+                .GetProperty("result").GetProperty("protocolVersion").GetString());
+            using var unsupported = await SendMcpAsync(mcp, list, token, batchVersion);
+            Assert.AreEqual(HttpStatusCode.BadRequest, unsupported.StatusCode);
+            var versionError = (await unsupported.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error");
+            Assert.AreEqual(-32022, versionError.GetProperty("code").GetInt32());
+            Assert.IsFalse(versionError.GetProperty("data").GetProperty("supported").EnumerateArray()
+                .Any(version => version.GetString() == batchVersion));
             using var malformed = await SendMcpAsync(mcp, "{", token);
             Assert.AreEqual(HttpStatusCode.BadRequest, malformed.StatusCode);
             using var oversized = await SendMcpAsync(mcp, new string(' ', 16_385) + list, token);
