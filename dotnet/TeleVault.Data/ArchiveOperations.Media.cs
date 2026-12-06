@@ -125,13 +125,14 @@ internal sealed partial class ArchiveOperations
     private static IQueryable<ArchiveJob> EligibleMediaClaims(ArchiveDbContext db, AccountArchive scope, long now)
     {
         var jobs = db.InAccount<ArchiveJob>(scope).Where(row => row.Kind == ArchiveJobKind.Media);
+        var cooldowns = MediaCooldowns(jobs, now);
         return ScheduledMediaJobs(jobs).Where(row => (row.Status == ArchiveJobStatus.Ready || row.EligibleAt <= now) &&
             (row.Media!.PriorIdenticalRevisionId == null || row.Media.Acquisition != null || !jobs.Any(prior =>
                 prior.MediaId == row.Media.PriorIdenticalRevisionId &&
                 (prior.Status == ArchiveJobStatus.Ready || prior.Status == ArchiveJobStatus.Running ||
                  prior.Status == ArchiveJobStatus.RetryScheduled || prior.Status == ArchiveJobStatus.Waiting))) &&
             (row.Media.Acquisition != null && row.Media.Acquisition.Phase != MediaRecoveryPhase.Receiving ||
-             !MediaCooldowns(jobs, now).Any() && (row.Media.Kind == CapturedMediaKind.CustomEmoji ||
+             !cooldowns.Any() && (row.Media.Kind == CapturedMediaKind.CustomEmoji ||
                  !jobs.Any(other => other.PeerId == row.PeerId && other.Status == ArchiveJobStatus.Waiting &&
                      other.Condition == ArchiveJobCondition.ChatAccessUnconfirmed && other.EligibleAt > now))))
             .OrderBy(row => row.Id);
