@@ -4,6 +4,31 @@ namespace TeleVault.Data;
 
 internal sealed partial class ArchiveOperations
 {
+    public AssistantAttachmentData ReadAssistantAttachment(AccountArchive scope, ReaderAnchor anchor, long observation,
+        MediaRevisionId revision) => _database.Read(db =>
+    {
+        var media = InAttachment(db, scope, anchor).Where(row => row.Id == revision && row.ObservationId == new ObservationId(observation))
+            .Select(row => new { row.FileName, row.Mime }).SingleOrDefault() ?? throw MissingTarget();
+        var transcript = AssistantTranscripts(db, scope, revision)
+            .Select(row => new ReaderTranscriptSummary(row.Id, row.State, row.Source, row.ObservedAt, row.Language)).FirstOrDefault();
+        long? compressed = db.InAccount<ArchivedCompressedCopy>(scope).Where(row => row.MediaId == revision)
+            .Select(row => (long?)row.OutputBytes).SingleOrDefault();
+        return new AssistantAttachmentData(media.FileName, media.Mime, transcript, compressed);
+    });
+
+    public ReaderTranscriptRevision? ReadAssistantTranscript(AccountArchive scope, ReaderAnchor anchor, long observation,
+        MediaRevisionId revision) => _database.Read(db =>
+    {
+        var attachment = InAttachment(db, scope, anchor).Where(row => row.Id == revision && row.ObservationId == new ObservationId(observation));
+        return AssistantTranscripts(db, scope, revision).Where(_ => attachment.Any()).Select(row =>
+                new ReaderTranscriptRevision(new(row.Id, row.State, row.Source, row.ObservedAt, row.Language), row.Body))
+            .FirstOrDefault();
+    });
+
+    private static IOrderedQueryable<ArchivedTranscript> AssistantTranscripts(ArchiveDbContext db, AccountArchive scope,
+        MediaRevisionId revision) => db.InAccount<ArchivedTranscript>(scope).Where(row => row.MediaId == revision)
+            .OrderByDescending(row => row.State == TranscriptState.Available).ThenByDescending(row => row.Id);
+
     public long? TryRetainTranscript(LiveCaptureAuthority authority, MediaRevisionId revision, Guid delivery, long? expected,
         TranscriptResult result, MediaManifest? original = null)
     {

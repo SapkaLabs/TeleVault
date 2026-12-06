@@ -14,11 +14,12 @@ public sealed partial class ApplicationIsolationTests
         using var fixture = new ArchiveFixture();
         var owner = PrincipalFixture.Local(WorkspaceA);
         var connections = new ArchiveConnections(fixture.Metadata);
+        string token = connections.IssueToken(owner);
         var (community, communityChat) = fixture.Seed(WorkspaceA, 105, "Community");
         var (personal, personalChat) = fixture.Seed(WorkspaceA, 106, "Personal");
         var projectsGrant = connections.Create(owner, "Projects", [new(fixture.First.Scope.AccountId, fixture.FirstChat)]);
         var communityGrant = connections.Create(owner, "Community", [new(community.Scope.AccountId, communityChat)]);
-        var personalGrant = connections.Create(owner, "Personal", [new(personal.Scope.AccountId, personalChat)]);
+        connections.Create(owner, "Personal", [new(personal.Scope.AccountId, personalChat)]);
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
         var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
         fixture.CommitFixtures([
@@ -34,17 +35,17 @@ public sealed partial class ApplicationIsolationTests
             new MessageObservation(peer, 18, new(0, 3), [32], new PresentMessage("Unmentioned stargazing marker", [])),
         ], personal);
 
-        var projects = await CallArchiveMcpAsync(server, projectsGrant.Credential, "archive_brief_evidence", new { connection = "Projects" });
-        var group = await CallArchiveMcpAsync(server, communityGrant.Credential, "archive_brief_evidence", new { connection = "Community" });
-        Assert.AreEqual("Projects", projects.GetProperty("connection").GetString());
-        Assert.AreEqual("Community", group.GetProperty("connection").GetString());
+        var projects = await CallArchiveMcpAsync(server, token, "archive_brief_evidence", new { sourceId = projectsGrant.Id });
+        var group = await CallArchiveMcpAsync(server, token, "archive_brief_evidence", new { sourceId = communityGrant.Id });
+        Assert.AreEqual("Projects", projects.GetProperty("source").GetProperty("name").GetString());
+        Assert.AreEqual("Community", group.GetProperty("source").GetProperty("name").GetString());
         var correction = projects.GetProperty("evidence").GetProperty("messages").EnumerateArray().Single(item =>
             item.GetProperty("message").GetProperty("text").GetString() == "Event deadline May 12");
         Assert.AreEqual("1900002000", correction.GetProperty("message").GetProperty("editedAt").GetString());
         StringAssert.Contains(correction.GetProperty("citation").GetString(), "/message-links/");
         Assert.IsFalse(projects.GetRawText().Contains("Event deadline May 14", StringComparison.Ordinal));
-        var revisions = await CallArchiveMcpAsync(server, projectsGrant.Credential, "archive_message_revisions",
-            new { connection = "Projects", account = fixture.First.Scope.AccountId, chat = fixture.FirstChat, message = 18 });
+        var revisions = await CallArchiveMcpAsync(server, token, "archive_message_revisions",
+            new { sourceId = projectsGrant.Id, account = fixture.First.Scope.AccountId, chat = fixture.FirstChat, message = 18 });
         var retained = revisions.GetProperty("evidence");
         var versions = retained.GetProperty("revisions").EnumerateArray().ToArray();
         CollectionAssert.AreEqual(new[] { "Event deadline May 14", "Event deadline May 12" },
@@ -58,16 +59,14 @@ public sealed partial class ApplicationIsolationTests
         Assert.IsFalse(projects.GetRawText().Contains("Unmentioned stargazing marker", StringComparison.Ordinal));
         Assert.IsFalse(group.GetRawText().Contains("Unmentioned stargazing marker", StringComparison.Ordinal));
 
-        var ambiguous = await CallArchiveMcpAsync(server, projectsGrant.Credential, "archive_brief_evidence", new { });
+        var ambiguous = await CallArchiveMcpAsync(server, token, "archive_brief_evidence", new { });
         Assert.AreEqual("invalid_tool_arguments", ambiguous.GetProperty("error").GetString());
-        var wrongTool = await CallArchiveMcpAsync(server, personalGrant.Credential, "archive_brief_evidence", new { connection = "Community" });
-        Assert.AreEqual("connection_mismatch", wrongTool.GetProperty("error").GetString());
-        var wrongContext = await CallArchiveMcpAsync(server, personalGrant.Credential, "archive_history",
-            new { connection = "Community", account = personal.Scope.AccountId, chat = personalChat });
-        Assert.AreEqual("connection_mismatch", wrongContext.GetProperty("error").GetString());
-        connections.Update(owner, communityGrant.Connection.Id, 0, "Community", false, []);
-        var revoked = await CallArchiveMcpAsync(server, communityGrant.Credential, "archive_brief_evidence", new { connection = "Community" });
-        Assert.AreEqual("connection_unavailable", revoked.GetProperty("error").GetString());
+        var wrongContext = await CallArchiveMcpAsync(server, token, "archive_history",
+            new { sourceId = communityGrant.Id, account = personal.Scope.AccountId, chat = personalChat });
+        Assert.AreEqual("target_unavailable", wrongContext.GetProperty("error").GetString());
+        connections.Update(owner, communityGrant.Id, communityGrant.Revision, "Community", []);
+        var withdrawn = await CallArchiveMcpAsync(server, token, "archive_brief_evidence", new { sourceId = communityGrant.Id });
+        Assert.AreEqual(0, withdrawn.GetProperty("evidence").GetProperty("messages").GetArrayLength());
     }
 
     [TestMethod]
@@ -81,7 +80,9 @@ public sealed partial class ApplicationIsolationTests
         Assert.AreEqual(account, fixture.Second.Scope.AccountId);
         Assert.AreEqual(chat, fixture.SecondChat);
         var connections = new ArchiveConnections(fixture.Metadata);
+        string token = connections.IssueToken(owner);
         var projects = connections.Create(owner, "Projects", [new(account, chat)]);
+        string foreignToken = connections.IssueToken(other);
         var foreign = connections.Create(other, "Projects", [new(account, chat)]);
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
         var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
@@ -98,12 +99,12 @@ public sealed partial class ApplicationIsolationTests
             new MessageObservation(peer, 17, null, [200], new PresentMessage("Disputed timing for the older message", [])),
         ], authority);
 
-        var first = await CallArchiveMcpAsync(server, projects.Credential, "archive_brief_evidence", new { connection = "Projects" });
+        var first = await CallArchiveMcpAsync(server, token, "archive_brief_evidence", new { sourceId = projects.Id });
         string cursor = first.GetProperty("evidence").GetProperty("next").GetString()!;
         fixture.CommitFixtures([
             new MessageObservation(peer, 18, new(0, 34), [201], new PresentMessage("New observation after page one", [])),
         ], authority, previousReceipt: 2);
-        var second = await CallArchiveMcpAsync(server, projects.Credential, "archive_brief_evidence", new { connection = "Projects", cursor });
+        var second = await CallArchiveMcpAsync(server, token, "archive_brief_evidence", new { sourceId = projects.Id, cursor });
         var ids = first.GetProperty("evidence").GetProperty("messages").EnumerateArray()
             .Concat(second.GetProperty("evidence").GetProperty("messages").EnumerateArray())
             .Select(item => item.GetProperty("message").GetProperty("message").GetString()).ToArray();
@@ -112,9 +113,9 @@ public sealed partial class ApplicationIsolationTests
         var dispute = first.GetProperty("evidence").GetProperty("messages")[0].GetProperty("message");
         Assert.IsTrue(dispute.GetProperty("hasUnresolvedRevision").GetBoolean());
         Assert.AreEqual("pebble from A", dispute.GetProperty("text").GetString());
-        var changed = await CallArchiveMcpAsync(server, projects.Credential, "archive_message_revisions", new
+        var changed = await CallArchiveMcpAsync(server, token, "archive_message_revisions", new
         {
-            connection = "Projects", account, chat, message = 17, observation = dispute.GetProperty("activityObservation").GetString(),
+            sourceId = projects.Id, account, chat, message = 17, observation = dispute.GetProperty("activityObservation").GetString(),
         });
         var disputedRevision = changed.GetProperty("evidence").GetProperty("revisions").EnumerateArray()
             .Single(revision => revision.GetProperty("resolution").GetString() == "unresolved");
@@ -126,18 +127,18 @@ public sealed partial class ApplicationIsolationTests
         Assert.IsFalse(second.GetRawText().Contains("pebble from B", StringComparison.Ordinal));
         StringAssert.Contains(second.GetRawText(), "Visible workspace A evidence 18");
         Assert.IsFalse(second.GetRawText().Contains("New observation after page one", StringComparison.Ordinal));
-        var fresh = await CallArchiveMcpAsync(server, projects.Credential, "archive_brief_evidence", new { connection = "Projects" });
+        var fresh = await CallArchiveMcpAsync(server, token, "archive_brief_evidence", new { sourceId = projects.Id });
         StringAssert.Contains(fresh.GetRawText(), "New observation after page one");
-        var otherPage = await CallArchiveMcpAsync(server, foreign.Credential, "archive_brief_evidence", new { connection = "Projects" });
+        var otherPage = await CallArchiveMcpAsync(server, foreignToken, "archive_brief_evidence", new { sourceId = foreign.Id });
         StringAssert.Contains(otherPage.GetRawText(), "pebble from B");
-        var cross = await CallArchiveMcpAsync(server, foreign.Credential, "archive_brief_evidence", new { connection = "Projects", cursor });
+        var cross = await CallArchiveMcpAsync(server, foreignToken, "archive_brief_evidence", new { sourceId = foreign.Id, cursor });
         Assert.AreEqual("invalid_tool_arguments", cross.GetProperty("error").GetString());
 
-        connections.Update(owner, projects.Connection.Id, 0, "Projects", true, [new(account, hiddenChat)]);
-        var stale = await CallArchiveMcpAsync(server, projects.Credential, "archive_brief_evidence", new { connection = "Projects", cursor });
+        connections.Update(owner, projects.Id, 0, "Projects", [new(account, hiddenChat)]);
+        var stale = await CallArchiveMcpAsync(server, token, "archive_brief_evidence", new { sourceId = projects.Id, cursor });
         Assert.AreEqual("invalid_tool_arguments", stale.GetProperty("error").GetString());
-        var denied = await CallArchiveMcpAsync(server, projects.Credential, "archive_message_revisions",
-            new { connection = "Projects", account, chat, message = 17 });
+        var denied = await CallArchiveMcpAsync(server, token, "archive_message_revisions",
+            new { sourceId = projects.Id, account, chat, message = 17 });
         Assert.AreEqual("target_unavailable", denied.GetProperty("error").GetString());
     }
 }

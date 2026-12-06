@@ -1,3 +1,4 @@
+using System.Buffers;
 using TeleVault.Contracts;
 using TeleVault.Worker.Storage;
 
@@ -17,7 +18,7 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
         OpenCurrent(principal, reference, refresh: true);
 
     internal AssistantOriginal? ReadForAssistant(Principal principal, AccountArchive scope, ReaderAnchor attachment,
-        long observation, MediaRevisionId revision, bool includeBytes, CancellationToken cancellation)
+        long observation, MediaRevisionId revision, long? offset, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         var original = AccessAdmission.InChat(principal, scope, attachment.Chat, () =>
@@ -29,22 +30,30 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
             cancellation.ThrowIfCancellationRequested();
             using var file = store.OpenPublishedOriginal(original.Key, original.Length);
             cancellation.ThrowIfCancellationRequested();
-            if (!includeBytes || original.Length is <= 0 or > AssistantByteLimit)
+            if (offset is not { } start)
                 return new AssistantOriginal(original.FileName, original.Length, null);
 
-            // Reuse the archive's verified chunk manifests without invoking the Operator repair path.
-            var bytes = new byte[(int)original.Length];
-            for (int offset = 0; offset < bytes.Length;)
+            if (start < 0 || start > original.Length || start != 0 && start == original.Length)
+                throw new ArgumentException("Invalid original offset.");
+            var bytes = new byte[(int)Math.Min(original.Length - start, AssistantByteLimit)];
+            var buffer = ArrayPool<byte>.Shared.Rent(MediaChunk.MaximumLength);
+            try
             {
-                var chunk = archive.ReadReaderOriginalChunk(scope, revision, original, offset);
-                if (chunk.Offset != offset)
-                    throw new InvalidDataException("The original's chunks changed during the read.");
+                for (int written = 0; written < bytes.Length;)
+                {
+                    long position = start + written;
+                    var chunk = archive.ReadReaderOriginalChunk(scope, revision, original, position);
+                    cancellation.ThrowIfCancellationRequested();
+                    file.ReadVerified(chunk, buffer);
+                    int skip = (int)(position - chunk.Offset);
+                    int count = Math.Min(chunk.Length - skip, bytes.Length - written);
+                    buffer.AsSpan(skip, count).CopyTo(bytes.AsSpan(written));
+                    written += count;
+                }
                 cancellation.ThrowIfCancellationRequested();
-                file.ReadVerified(chunk, bytes.AsSpan(offset, chunk.Length));
-                cancellation.ThrowIfCancellationRequested();
-                offset += chunk.Length;
+                return new AssistantOriginal(original.FileName, original.Length, bytes);
             }
-            return new AssistantOriginal(original.FileName, original.Length, bytes);
+            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {

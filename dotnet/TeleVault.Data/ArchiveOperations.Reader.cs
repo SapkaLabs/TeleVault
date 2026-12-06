@@ -481,14 +481,18 @@ internal sealed partial class ArchiveOperations
     private static string? TruncatePreview(string? text) =>
         text is { Length: > 140 } ? text[..(char.IsHighSurrogate(text[139]) ? 139 : 140)] : text;
 
-    public ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query, long? applicationUser = null)
+    public ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query, long? applicationUser = null,
+        ArchiveSourceId? source = null)
     {
         if ((query.Page == ReaderTimelinePage.Latest) != (query.Anchor is null))
             throw new ArgumentException("Invalid conversation page.");
         return _database.Read(db =>
         {
             var summary = RequireChat(db, scope, chat);
-            var permitted = PermittedPeers(db, scope, applicationUser);
+            var permitted = source is { } selected && applicationUser is { } user
+                ? SourcePeers(db, WorkspaceKey(scope.WorkspaceId), new(user), selected)
+                    .Where(peer => peer.AccountId == new TelegramAccountId(scope.AccountId))
+                : PermittedPeers(db, scope, applicationUser);
             var route = ReadRoute(db, scope, chat, permitted);
             var boundary = query.Anchor is { } anchor ? route.Key(anchor) : null;
             int? topic = ResolveTopic(db, scope, chat, query.Topic);

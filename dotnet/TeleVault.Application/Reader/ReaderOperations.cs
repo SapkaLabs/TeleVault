@@ -156,8 +156,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderHistoryCounts HistoryCounts(Principal principal, AccountArchive scope, long chat) =>
         AccessAdmission.InChat(principal, scope, chat, () => archive.ReadHistoryCounts(scope, chat, principal.ApplicationUser));
 
-    internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query) =>
-        AccessAdmission.InChat(principal, scope, chat, () => archive.ReadReaderTimeline(scope, chat, query, principal.ApplicationUser));
+    internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query,
+        ArchiveSourceId? source = null) =>
+        AccessAdmission.InChat(principal, scope, chat, () => archive.ReadReaderTimeline(scope, chat, query, principal.ApplicationUser, source));
 
     internal ReaderCalendar Calendar(Principal principal, AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic = null) =>
         AccessAdmission.InChat(principal, scope, chat, () => archive.ReadReaderCalendar(scope, chat, month, zone, topic, principal.ApplicationUser));

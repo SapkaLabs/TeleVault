@@ -1,141 +1,202 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { createArchiveConnection, loadArchiveConnections, updateArchiveConnection,
-  type ArchiveConnection, type ArchiveConnectionChat, type ArchiveConnectionSetup } from "./archive-connections-api";
+import { issueArchiveToken, loadArchiveSettings, revokeArchiveToken, saveArchiveSource, setDefaultSource,
+  type ArchiveMcpSettings, type ArchiveMcpSetup, type ArchiveSource, type ArchiveSourceChat } from "./archive-connections-api";
 import { ChatPicker } from "./local-reader-settings";
 import { ArchiveTopicSettings } from "./archive-topic-settings";
 import { HttpError, type BrowserGrant } from "./protocol";
 import { loadAccounts, type ReaderAccount } from "./reader-api";
 
-type Selection = { kind: "new" } | { kind: "edit"; connection: ArchiveConnection };
-type Settings = { accounts: ReaderAccount[]; connections: ArchiveConnection[] };
+type Selection = { kind: "new" } | { kind: "edit"; source: ArchiveSource };
+type Settings = { accounts: ReaderAccount[]; mcp: ArchiveMcpSettings };
+type TokenAction = "issue" | "revoke";
 
 export function ArchiveConnectionSettings({ grant, lock }: { grant: BrowserGrant; lock: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [setup, setSetup] = useState<ArchiveConnectionSetup | null>(null);
+  const [setup, setSetup] = useState<ArchiveMcpSetup | null>(null);
   const [reload, setReload] = useState(0);
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<TokenAction | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
 
   useEffect(() => {
     const request = new AbortController();
     setFailed(false);
-    void Promise.all([loadAccounts(grant, request.signal), loadArchiveConnections(grant, request.signal)])
-      .then(([accounts, connections]) => {
-        if (!request.signal.aborted) setSettings({ accounts, connections });
-      }).catch((error: unknown) => {
+    void Promise.all([loadAccounts(grant, request.signal), loadArchiveSettings(grant, request.signal)])
+      .then(([accounts, mcp]) => {
+        if (!request.signal.aborted) setSettings({ accounts, mcp });
+      }).catch((failure: unknown) => {
         if (request.signal.aborted) return;
-        if (error instanceof HttpError && error.status === 401) lock();
+        if (failure instanceof HttpError && failure.status === 401) lock();
         else setFailed(true);
       });
     return () => request.abort();
   }, [grant, lock, reload]);
 
-  function saved(connection: ArchiveConnection, issued: ArchiveConnectionSetup | null) {
-    setSettings(current => current && { ...current,
-      connections: [...current.connections.filter(item => item.id !== connection.id), ...(connection.active ? [connection] : [])]
-        .sort((first, second) => first.name.localeCompare(second.name)),
-    });
-    setSelection(connection.active ? { kind: "edit", connection } : null);
-    setSetup(issued);
-    setNotice(connection.active ? "Connection saved." : "Connection revoked.");
+  function updateSettings(update: (previous: ArchiveMcpSettings) => ArchiveMcpSettings) {
+    setSettings(current => current && { ...current, mcp: update(current.mcp) });
   }
 
-  return <><section className="account-settings local-reader-settings">
-    <header className="local-reader-heading">
-      <div><h2>Archive connections</h2><p>Choose which archived chats an assistant may read through each connection.</p></div>
-      <button type="button" disabled={!settings} onClick={() => { setSetup(null); setSelection({ kind: "new" }); }}>
-        Add connection
-      </button>
-    </header>
-    {failed && <p className="error" role="alert">Could not load archive connections.{" "}
-      <button type="button" className="quiet" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
-    {!settings && !failed && <p role="status">Loading archive connections…</p>}
-    {notice && <p role="status">{notice}</p>}
-    {settings && <div className="local-reader-layout">
-      <ul className="local-reader-list" aria-label="Archive connections">
-        {settings.connections.map(connection => <li key={connection.id}>
-          <button type="button" className="quiet" disabled={!connection.active}
-            aria-pressed={selection?.kind === "edit" && selection.connection.id === connection.id}
-            onClick={() => { setSetup(null); setSelection({ kind: "edit", connection }); }}>
-            <span>{connection.name}</span><small>{connection.active ? "Active" : "Revoked"}</small>
-          </button>
-        </li>)}
-      </ul>
-      {selection && <ConnectionEditor
-        key={selection.kind === "new" ? "new" : `${selection.connection.id}:${selection.connection.revision}`}
-        grant={grant} lock={lock} accounts={settings.accounts}
-        connection={selection.kind === "edit" ? selection.connection : null} saved={saved}
-        reload={() => { setSelection(null); setReload(value => value + 1); }} />}
-    </div>}
-    {setup && <fieldset>
-      <legend>Private plugin setup for {setup.connection.name}</legend>
-      <p>Copy these values into the local plugin configuration. The credential is shown once.</p>
-      <label>Archive ID <input readOnly value={setup.archive_id} /></label>
-      <label>Connection credential <input readOnly value={setup.credential} autoComplete="off" /></label>
-      <button type="button" className="quiet" onClick={() => setSetup(null)}>Done</button>
-    </fieldset>}
-  </section>
-  {settings && <ArchiveTopicSettings grant={grant} lock={lock} connections={settings.connections} />}
-  </>;
-}
-
-function ConnectionEditor({ grant, lock, accounts, connection, saved, reload }: {
-  grant: BrowserGrant; lock: () => void; accounts: ReaderAccount[]; connection: ArchiveConnection | null;
-  saved: (connection: ArchiveConnection, issued: ArchiveConnectionSetup | null) => void; reload: () => void;
-}) {
-  const [name, setName] = useState(connection?.name ?? "");
-  const [chats, setChats] = useState(connection?.chats ?? []);
-  const [account, setAccount] = useState<ReaderAccount | null>(accounts[0] ?? null);
-  const [busy, setBusy] = useState(false);
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
-  const [error, setError] = useState("");
-  const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
-
-  async function submit(active: boolean) {
+  async function changeSettings(operation: (signal: AbortSignal) => Promise<void>, message: string) {
     if (pending.current) return;
     const request = pending.current = new AbortController();
     setBusy(true);
     setError("");
+    setNotice("");
     try {
-      if (connection) {
-        const updated = await updateArchiveConnection(grant, connection, active ? name : connection.name,
-          active ? chats : [], active, request.signal);
-        if (!request.signal.aborted) saved(updated, null);
-      } else {
-        const issued = await createArchiveConnection(grant, name, chats, request.signal);
-        if (!request.signal.aborted) saved(issued.connection, issued);
-      }
+      await operation(request.signal);
     } catch (failure: unknown) {
       if (request.signal.aborted) return;
       if (failure instanceof HttpError && failure.status === 401) lock();
-      else if (failure instanceof HttpError && failure.status === 409) setError("This name is in use, the connection changed, or the connection limit was reached.");
-      else if (failure instanceof HttpError && failure.status === 404) setError("An account, chat or connection is unavailable.");
-      else if (failure instanceof HttpError && failure.status === 400) setError("Check the name and select up to 200 chats.");
-      else setError("Could not save the connection.");
+      else setError(message);
     } finally {
       pending.current = null;
       if (!request.signal.aborted) setBusy(false);
     }
   }
 
-  function toggle(target: ArchiveConnectionChat) {
+  function changeToken(action: TokenAction) {
+    void changeSettings(async signal => {
+      let issued: ArchiveMcpSetup | null = null;
+      if (action === "issue") issued = await issueArchiveToken(grant, signal);
+      else await revokeArchiveToken(grant, signal);
+      if (signal.aborted) return;
+      setSetup(issued);
+      setConfirm(null);
+      updateSettings(previous => ({ ...previous, has_token: issued !== null }));
+      setNotice(issued ? "API token issued." : "API token revoked.");
+    }, "Could not update the API token.");
+  }
+
+  function updateDefault(enabled: boolean) {
+    void changeSettings(async signal => {
+      const saved = await setDefaultSource(grant, enabled, signal);
+      if (signal.aborted) return;
+      updateSettings(previous => ({ ...previous, default_enabled: saved }));
+      setNotice(saved ? "Default enabled." : "Default disabled.");
+    }, "Could not update Default.");
+  }
+
+  function saved(source: ArchiveSource) {
+    updateSettings(previous => ({ ...previous,
+      sources: [...previous.sources.filter(item => item.id !== source.id), source]
+        .sort((first, second) => first.name.localeCompare(second.name)),
+    }));
+    setSelection({ kind: "edit", source });
+    setNotice("Data source saved.");
+  }
+
+  const topicSources = settings?.mcp.default_enabled
+    ? [{ id: settings.mcp.default_source_id, name: "Default" }, ...settings.mcp.sources]
+    : settings?.mcp.sources;
+  return <><section className="account-settings local-reader-settings">
+    <header className="local-reader-heading">
+      <div><h2>Archive assistant</h2><p>Use one local MCP connection to share the data sources you select.</p></div>
+    </header>
+    {failed && <p className="error" role="alert">Could not load archive settings.{" "}
+      <button type="button" className="quiet" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
+    {!settings && !failed && <p role="status">Loading archive settings…</p>}
+    {settings && <>
+      <fieldset disabled={busy}>
+        <legend>Local MCP connection</legend>
+        {!confirm && <div className="settings-form">
+          {settings.mcp.has_token ? <>
+            <button type="button" onClick={() => setConfirm("issue")}>Replace API token</button>
+            <button type="button" className="quiet" onClick={() => setConfirm("revoke")}>Revoke API token</button>
+          </> : <button type="button" onClick={() => changeToken("issue")}>Issue API token</button>}
+        </div>}
+        {confirm && <div className="settings-form">
+          <p>The current token will stop working.</p>
+          <button type="button" onClick={() => changeToken(confirm)}>{confirm === "issue" ? "Replace token" : "Revoke token"}</button>
+          <button type="button" className="quiet" onClick={() => setConfirm(null)}>Cancel</button>
+        </div>}
+        {setup && <div className="settings-form">
+          <p>Copy these values for your local MCP registration. The API token is shown once.</p>
+          <label>Archive ID <input readOnly value={setup.archive_id} onFocus={event => event.currentTarget.select()} /></label>
+          <label>API token <input readOnly value={setup.token} autoComplete="off" spellCheck={false}
+            onFocus={event => event.currentTarget.select()} /></label>
+          <button type="button" className="quiet" onClick={() => setSetup(null)}>Done</button>
+        </div>}
+      </fieldset>
+      <header className="local-reader-heading">
+        <h3>Named data sources</h3>
+        <button type="button" onClick={() => { setNotice(""); setSelection({ kind: "new" }); }}>Add data source</button>
+      </header>
+      <label className="local-reader-check">
+        <input type="checkbox" disabled={busy} checked={settings.mcp.default_enabled}
+          onChange={event => updateDefault(event.target.checked)} /> Enable Default
+      </label>
+      <p>Default shares every chat in your archive, including chats added later.</p>
+      <div className="local-reader-layout">
+        <ul className="local-reader-list" aria-label="Custom data sources">
+          {settings.mcp.sources.map(source => <li key={source.id}>
+            <button type="button" className="quiet" aria-pressed={selection?.kind === "edit" && selection.source.id === source.id}
+              onClick={() => { setNotice(""); setSelection({ kind: "edit", source }); }}>{source.name}</button>
+          </li>)}
+        </ul>
+        {selection && <SourceEditor key={selection.kind === "new" ? "new" : `${selection.source.id}:${selection.source.revision}`}
+          grant={grant} lock={lock} accounts={settings.accounts}
+          source={selection.kind === "edit" ? selection.source : null} saved={saved}
+          reload={() => { setSelection(null); setReload(value => value + 1); }} />}
+      </div>
+    </>}
+    {notice && <p role="status">{notice}</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+  </section>
+  {topicSources && <ArchiveTopicSettings grant={grant} lock={lock} connections={topicSources} />}
+  </>;
+}
+
+function SourceEditor({ grant, lock, accounts, source, saved, reload }: {
+  grant: BrowserGrant; lock: () => void; accounts: ReaderAccount[]; source: ArchiveSource | null;
+  saved: (source: ArchiveSource) => void; reload: () => void;
+}) {
+  const [name, setName] = useState(source?.name ?? "");
+  const [chats, setChats] = useState(source?.chats ?? []);
+  const [account, setAccount] = useState<ReaderAccount | null>(accounts[0] ?? null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending.current) return;
+    const request = pending.current = new AbortController();
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await saveArchiveSource(grant, source, name, chats, request.signal);
+      if (!request.signal.aborted) saved(updated);
+    } catch (failure: unknown) {
+      if (request.signal.aborted) return;
+      const status = failure instanceof HttpError ? failure.status : null;
+      if (status === 401) lock();
+      else if (status === 409) setError("The name is in use, the source changed, or the source limit was reached.");
+      else if (status === 404) setError("An account, chat or data source is unavailable.");
+      else if (status === 400) setError("Enter a custom name other than Default and select up to 200 chats.");
+      else setError("Could not save the data source.");
+    } finally {
+      pending.current = null;
+      if (!request.signal.aborted) setBusy(false);
+    }
+  }
+
+  function toggle(target: ArchiveSourceChat) {
     setChats(previous => previous.some(item => item.account === target.account && item.chat === target.chat)
       ? previous.filter(item => item.account !== target.account || item.chat !== target.chat)
       : [...previous, target]);
   }
 
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void submit(true);
-  }
-
   return <form className="local-reader-editor" onSubmit={save}>
-    <h3>{connection ? connection.name : "New connection"}</h3>
+    <h3>{source ? source.name : "New data source"}</h3>
     <fieldset disabled={busy}>
       <div className="settings-form">
-        <label>Connection name <input required maxLength={64} value={name} onChange={event => setName(event.target.value)} /></label>
+        <label>Data source name <input required maxLength={64} value={name} onChange={event => setName(event.target.value)} /></label>
         {account && <label>Telegram account
           <select value={account.id} onChange={event => setAccount(accounts.find(item => String(item.id) === event.target.value) ?? null)}>
             {accounts.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
@@ -145,17 +206,10 @@ function ConnectionEditor({ grant, lock, accounts, connection, saved, reload }: 
       {account && <ChatPicker key={account.id} grant={grant} account={account.id} lock={lock}
         selected={chats.filter(item => item.account === account.id).map(item => item.chat)}
         toggle={chat => toggle({ account: account.id, chat })} />}
-      <p>{chats.length} chats selected across accounts. Select only material you may share with the assistant.</p>
-      <div className="settings-form">
-        <button type="submit">{busy ? "Saving…" : connection ? "Save connection" : "Create connection"}</button>
-        {connection && !confirmRevoke && <button type="button" className="quiet" onClick={() => setConfirmRevoke(true)}>Revoke connection</button>}
-        {confirmRevoke && <>
-          <button type="button" onClick={() => void submit(false)}>Permanently revoke</button>
-          <button type="button" className="quiet" onClick={() => setConfirmRevoke(false)}>Cancel</button>
-        </>}
-      </div>
+      <p>{chats.length} chats selected across accounts.</p>
+      <button type="submit">{busy ? "Saving…" : source ? "Save data source" : "Create data source"}</button>
     </fieldset>
     {error && <p className="error" role="alert">{error}{" "}
-      <button type="button" className="quiet" onClick={reload}>Reload connections</button></p>}
+      <button type="button" className="quiet" onClick={reload}>Reload sources</button></p>}
   </form>;
 }

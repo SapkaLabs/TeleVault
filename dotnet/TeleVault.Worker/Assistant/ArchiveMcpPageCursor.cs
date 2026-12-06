@@ -4,10 +4,14 @@ using TeleVault.Worker.Storage;
 
 namespace TeleVault.Worker.Assistant;
 
-internal sealed record ArchiveMcpPageCursor(Guid Connection, long Revision, long Account, long Chat, string Operation,
+internal sealed record ArchiveMcpPageCursor(Guid Token, Guid Source, long Revision, long Account, long Chat, string Operation,
     string? QueryDigest = null, long? Message = null)
 {
     private static readonly byte[] SigningKey = RandomNumberGenerator.GetBytes(32);
+
+    internal static ArchiveMcpPageCursor For(ArchiveSourceIdentity source, string operation, long account = 0, long chat = 0,
+        string? queryDigest = null, long? message = null) =>
+        new(source.Token.Id, source.Id, source.Revision, account, chat, operation, queryDigest, message);
 
     internal string Encode(long position) => Encode(new Page(this, position, null));
     internal string Encode(ReaderAnchor anchor) => Encode(new Page(this, anchor.Message, anchor.Chat));

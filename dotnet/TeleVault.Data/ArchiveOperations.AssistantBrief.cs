@@ -1,5 +1,4 @@
 using TeleVault.Worker.Storage;
-using TeleVault.Contracts;
 
 namespace TeleVault.Data;
 
@@ -7,11 +6,11 @@ internal sealed partial class ArchiveOperations
 {
     private const int BriefPageSize = 24;
 
-    public AssistantEvidencePage ReadAssistantBriefEvidence(Principal principal, AssistantEvidenceWindow? window, CancellationToken cancellation)
+    public AssistantEvidencePage ReadAssistantBriefEvidence(ArchiveSourceIdentity source, AssistantEvidenceWindow? window, CancellationToken cancellation)
         => _database.ReadViewer(db =>
         {
-            var key = WorkspaceKey(principal.Workspace);
-            var permitted = VisiblePeers(db, key, new(principal.ApplicationUser), db.InWorkspace<Peer>(key));
+            var key = WorkspaceKey(source.Workspace);
+            var permitted = SourcePeers(db, key, new(source.Owner), source.Source);
             var observations = db.InWorkspace<MessageObservationRow>(key).Where(row =>
                 permitted.Any(peer => peer.AccountId == row.AccountId && peer.Id == row.Message.PeerId));
             var through = window is { } saved ? new ObservationId(saved.Through) :
@@ -23,13 +22,14 @@ internal sealed partial class ArchiveOperations
                     later.Disposition == ObservationDisposition.Current && later.Id > row.Id));
             var evidence = from row in current
                            join peer in permitted on new { row.AccountId, row.Message.PeerId } equals new { peer.AccountId, PeerId = peer.Id }
-                           let revisions = retained.Where(revision => revision.AccountId == row.AccountId && revision.MessageId == row.MessageId)
                            select new
                            {
                                row.AccountId, row.Message.PeerId, peer.Name, row.Message.SourceId, row.Id, row.SentAt,
                                row.Body, row.TextEntities, row.EditedAt, row.Deleted, row.Batch.ObservedAt, row.Batch.Origin,
-                               Activity = revisions.OrderByDescending(revision => revision.Id).Select(revision => revision.Id).First(),
-                               HasUnresolvedRevision = revisions.Any(revision => revision.Disposition == ObservationDisposition.Unresolved),
+                               Activity = retained.Where(revision => revision.AccountId == row.AccountId && revision.MessageId == row.MessageId)
+                                   .OrderByDescending(revision => revision.Id).Select(revision => revision.Id).First(),
+                               HasUnresolvedRevision = retained.Any(revision => revision.AccountId == row.AccountId &&
+                                   revision.MessageId == row.MessageId && revision.Disposition == ObservationDisposition.Unresolved),
                            };
             if (window is { } continuation)
             {

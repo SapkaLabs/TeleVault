@@ -7,66 +7,101 @@ namespace TeleVault.Application;
 internal sealed class ArchiveConnections(IArchiveMetadata archive)
 {
     private readonly Lock _admission = new();
-    private readonly Dictionary<Guid, HashSet<ActiveDelivery>> _deliveries = [];
+    private readonly HashSet<ActiveDelivery> _deliveries = [];
     private readonly Dictionary<Guid, HashSet<CancellationTokenSource>> _sessions = [];
 
-    internal IReadOnlyList<ArchiveConnection> List(Principal owner) =>
-        AccessAdmission.InWorkspace(owner, owner.Workspace, () => archive.ReadArchiveConnections(owner),
-            WorkspaceRole.Owner);
+    internal ArchiveSourceSettings Settings(Principal owner) =>
+        Manage(owner, () => archive.ReadArchiveSourceSettings(owner));
 
-    internal CreatedArchiveConnection Create(Principal owner, string name, IReadOnlyList<GrantedChat> chats) =>
-        AccessAdmission.InWorkspace(owner, owner.Workspace, () =>
-        {
-            string secret = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-            lock (_admission)
-            {
-                var connection = archive.CreateArchiveConnection(owner, Guid.NewGuid(),
-                    ValidateName(name), Digest(secret), ValidateChats(chats));
-                return new CreatedArchiveConnection(connection, secret);
-            }
-        }, WorkspaceRole.Owner);
-
-    internal ArchiveConnection Update(Principal owner, Guid id, long revision, string name, bool active, IReadOnlyList<GrantedChat> chats) =>
-        AccessAdmission.InWorkspace(owner, owner.Workspace, () =>
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(revision);
-            lock (_admission)
-            {
-                var saved = archive.UpdateArchiveConnection(owner, id, revision,
-                    ValidateName(name), active, active ? ValidateChats(chats) : []);
-                if (_deliveries.Remove(id, out var deliveries))
-                    foreach (var delivery in deliveries)
-                        delivery.Revocation.Cancel();
-                if (!active && _sessions.Remove(id, out var sessions))
-                    foreach (var session in sessions)
-                        session.Cancel();
-                return saved;
-            }
-        }, WorkspaceRole.Owner);
-
-    internal ArchiveReadDelivery<T> ReadForDelivery<T>(string credential,
-        Func<ArchiveConnectionIdentity, Principal, long, CancellationToken, T> read,
-        Action? validateRelease = null, ArchiveTopicId? topic = null)
+    internal string IssueToken(Principal owner) => Manage(owner, () =>
     {
-        string digest = CredentialDigest(credential);
-        ArchiveConnectionIdentity identity;
-        WorkspaceAccess access;
-        ActiveDelivery activeDelivery;
+        string secret = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        ReplaceToken(owner, Guid.NewGuid(), Digest(secret));
+        return secret;
+    });
+
+    internal void RevokeToken(Principal owner) => Manage(owner, () =>
+    {
+        ReplaceToken(owner, Guid.Empty, null);
+        return true;
+    });
+
+    internal bool SetDefault(Principal owner, bool enabled) => Manage(owner, () =>
+    {
         lock (_admission)
         {
-            (identity, access) = Resolve(digest);
-            activeDelivery = new ActiveDelivery(identity.Workspace, identity.Owner, access.Chats, topic, new CancellationTokenSource());
-            if (!_deliveries.TryGetValue(identity.Id, out var deliveries))
-                _deliveries[identity.Id] = deliveries = [];
-            deliveries.Add(activeDelivery);
+            if (archive.SetDefaultArchiveSource(owner, enabled))
+                CancelSourceDeliveries(owner, ArchiveSourceId.Default);
+            return enabled;
+        }
+    });
+
+    internal ArchiveSource Create(Principal owner, string name, IReadOnlyList<GrantedChat> chats) =>
+        Save(owner, new(Guid.NewGuid()), null, name, chats);
+
+    internal ArchiveSource Update(Principal owner, Guid id, long revision, string name, IReadOnlyList<GrantedChat> chats)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(revision);
+        return Save(owner, new(id), revision, name, chats);
+    }
+
+    private ArchiveSource Save(Principal owner, ArchiveSourceId id, long? revision, string name, IReadOnlyList<GrantedChat> chats) =>
+        Manage(owner, () =>
+        {
+            lock (_admission)
+            {
+                var source = archive.SaveArchiveSource(owner, id.Value, revision, ValidateName(name), ValidateChats(chats));
+                CancelSourceDeliveries(owner, id);
+                return source;
+            }
+        });
+
+    private void CancelSourceDeliveries(Principal owner, ArchiveSourceId source) =>
+        CancelDeliveries(delivery => delivery.Token.Workspace == owner.Workspace && delivery.Token.User == owner.ApplicationUser &&
+            (delivery.Source is null || delivery.Source == source));
+
+    private void ReplaceToken(Principal owner, Guid token, string? digest)
+    {
+        lock (_admission)
+        {
+            Guid previous = archive.SetArchiveMcpToken(owner, token, digest);
+            CancelDeliveries(delivery => delivery.Token.Id == previous);
+            if (_sessions.Remove(previous, out var sessions))
+                foreach (var session in sessions)
+                    session.Cancel();
+        }
+    }
+
+    internal ArchiveReadDelivery<T> DiscoverForDelivery<T>(string credential, Func<IReadOnlyList<ArchiveSourceSummary>, T> describe) =>
+        ReadForDelivery(credential, null, (token, _, _, _) => describe(archive.DiscoverArchiveSources(token)), null, null);
+
+    internal ArchiveReadDelivery<T> ReadSourceForDelivery<T>(string credential, ArchiveSourceId source,
+        Func<ArchiveSourceIdentity, Principal, CancellationToken, T> read, Action? validateRelease = null,
+        ArchiveTopicId? topic = null) =>
+        ReadForDelivery(credential, source, (_, identity, principal, revoked) => read(identity!, principal, revoked),
+            validateRelease, topic);
+
+    private ArchiveReadDelivery<T> ReadForDelivery<T>(string credential, ArchiveSourceId? source,
+        Func<ArchiveMcpToken, ArchiveSourceIdentity?, Principal, CancellationToken, T> read,
+        Action? validateRelease, ArchiveTopicId? topic)
+    {
+        string digest = CredentialDigest(credential);
+        ActiveDelivery active;
+        ArchiveSourceIdentity? identity;
+        lock (_admission)
+        {
+            var token = Resolve(digest);
+            var scope = source is { } selected ? archive.ReadArchiveSourceAccess(token, selected) : default;
+            identity = scope.Identity;
+            active = new ActiveDelivery(token, source, scope.Access, topic, new CancellationTokenSource());
+            _deliveries.Add(active);
         }
 
-        var revoked = activeDelivery.Revocation.Token;
+        var revoked = active.Revocation.Token;
         try
         {
-            var principal = new Principal(identity.Reader, identity.Workspace, new ReadAdmission(access, revoked));
-            var value = read(identity, principal, access.Revision, revoked);
-            return new ArchiveReadDelivery<T>(value, revoked, AdmitRelease, Release);
+            var principal = new Principal(active.Token.User, active.Token.Workspace, new ReadAdmission(active.Access, revoked));
+            return new ArchiveReadDelivery<T>(read(active.Token, identity, principal, revoked), revoked, AdmitRelease, Release);
         }
         catch
         {
@@ -81,9 +116,14 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
             lock (_admission)
             {
                 revoked.ThrowIfCancellationRequested();
-                var (_, current) = Resolve(digest);
-                if (current.Revision != access.Revision || !current.Chats.SetEquals(access.Chats))
+                if (Resolve(digest) != active.Token)
                     throw new ArchiveConnectionUnavailableException();
+                if (source is { } selected)
+                {
+                    var (_, current) = archive.ReadArchiveSourceAccess(active.Token, selected);
+                    if (current.Revision != active.Access!.Revision || !current.Chats.SetEquals(active.Access.Chats))
+                        throw new ArchiveConnectionUnavailableException();
+                }
                 validateRelease?.Invoke();
             }
         }
@@ -92,13 +132,8 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
         {
             lock (_admission)
             {
-                if (_deliveries.TryGetValue(identity.Id, out var active))
-                {
-                    active.Remove(activeDelivery);
-                    if (active.Count == 0)
-                        _deliveries.Remove(identity.Id);
-                }
-                activeDelivery.Revocation.Dispose();
+                _deliveries.Remove(active);
+                active.Revocation.Dispose();
             }
         }
     }
@@ -107,20 +142,20 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
     {
         lock (_admission)
         {
-            var (identity, _) = Resolve(CredentialDigest(credential));
-            if (!_sessions.TryGetValue(identity.Id, out var sessions))
-                _sessions[identity.Id] = sessions = [];
+            var token = Resolve(CredentialDigest(credential));
+            if (!_sessions.TryGetValue(token.Id, out var sessions))
+                _sessions[token.Id] = sessions = [];
             var revoked = new CancellationTokenSource();
             sessions.Add(revoked);
             return new PrincipalStreamLease(revoked.Token, () =>
             {
                 lock (_admission)
                 {
-                    if (_sessions.TryGetValue(identity.Id, out var active))
+                    if (_sessions.TryGetValue(token.Id, out var active))
                     {
                         active.Remove(revoked);
                         if (active.Count == 0)
-                            _sessions.Remove(identity.Id);
+                            _sessions.Remove(token.Id);
                     }
                     revoked.Dispose();
                 }
@@ -129,31 +164,33 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
     }
 
     internal void RevokeTopicAfter(Principal owner, ArchiveTopicId topic, Action forget) =>
-        RevokeAfter(forget, delivery => delivery.Workspace == owner.Workspace && delivery.Owner == owner.ApplicationUser &&
+        RevokeAfter(forget, delivery => delivery.Token.Workspace == owner.Workspace && delivery.Token.User == owner.ApplicationUser &&
             delivery.Topic == topic);
 
     internal void RevokeAccountAfter(AccountArchive scope, Action erase) =>
-        RevokeAfter(erase, delivery => delivery.Workspace == scope.WorkspaceId &&
-            delivery.Chats.Any(chat => chat.Account == scope.AccountId));
+        RevokeAfter(erase, delivery => delivery.Token.Workspace == scope.WorkspaceId &&
+            delivery.Access?.Chats.Any(chat => chat.Account == scope.AccountId) == true);
 
     private void RevokeAfter(Action mutation, Func<ActiveDelivery, bool> affected)
     {
         lock (_admission)
         {
             mutation();
-            foreach (var active in _deliveries.Values.SelectMany(bucket => bucket).Where(affected).ToArray())
-                active.Revocation.Cancel();
+            CancelDeliveries(affected);
         }
     }
 
-    private (ArchiveConnectionIdentity Identity, WorkspaceAccess Access) Resolve(string digest)
+    private void CancelDeliveries(Func<ActiveDelivery, bool> affected)
     {
-        var identity = archive.ReadArchiveConnectionIdentity(digest) ?? throw new ArchiveConnectionUnavailableException();
-        var access = archive.ReadWorkspaceAccess(identity.Workspace, identity.Reader);
-        if (access is not { Role: WorkspaceRole.Reader, Accounts.Count: 0 })
-            throw new ArchiveConnectionUnavailableException();
-        return (identity, access);
+        foreach (var active in _deliveries.Where(affected))
+            active.Revocation.Cancel();
     }
+
+    private ArchiveMcpToken Resolve(string digest) =>
+        archive.ReadArchiveMcpToken(digest) ?? throw new ArchiveConnectionUnavailableException();
+
+    private static T Manage<T>(Principal owner, Func<T> operation) =>
+        AccessAdmission.InWorkspace(owner, owner.Workspace, operation, WorkspaceRole.Owner);
 
     private static string Digest(string secret) => Convert.ToHexStringLower(SHA256.HashData(Convert.FromHexString(secret)));
 
@@ -164,8 +201,9 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
     {
         ArgumentNullException.ThrowIfNull(name);
         string normalized = name.Trim();
-        if (normalized.Length is < 1 or > 64 || normalized.Any(char.IsControl))
-            throw new ArgumentException("Choose a connection name of up to 64 characters.");
+        if (normalized.Length is < 1 or > 64 || normalized.Any(char.IsControl) ||
+            normalized.Equals(ArchiveSourceId.DefaultName, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose a custom source name of up to 64 characters.");
         return normalized;
     }
 
@@ -177,7 +215,7 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
         return chats.Distinct().OrderBy(chat => chat.Account).ThenBy(chat => chat.Chat).ToArray();
     }
 
-    private sealed class ReadAdmission(WorkspaceAccess access, CancellationToken revoked) : IPrincipalAdmission
+    private sealed class ReadAdmission(WorkspaceAccess? access, CancellationToken revoked) : IPrincipalAdmission
     {
         public T Admit<T>(Func<T> operation)
         {
@@ -186,12 +224,13 @@ internal sealed class ArchiveConnections(IArchiveMetadata archive)
         }
 
         public T Admit<T>(Func<T> operation, ArchiveAccessTarget target, WorkspaceRole role) =>
-            Admit(() => role == WorkspaceRole.Reader && target.IsAllowed(access) ? operation() : throw new KeyNotFoundException());
+            Admit(() => role == WorkspaceRole.Reader && access is not null && target.IsAllowed(access)
+                ? operation() : throw new KeyNotFoundException());
 
-        public PrincipalStreamLease OpenStream() => throw new InvalidOperationException("Archive connections cannot open browser delivery.");
+        public PrincipalStreamLease OpenStream() => throw new InvalidOperationException("Archive MCP cannot open browser delivery.");
     }
 
-    private sealed record ActiveDelivery(long Workspace, long Owner, IReadOnlySet<GrantedChat> Chats, ArchiveTopicId? Topic,
+    private sealed record ActiveDelivery(ArchiveMcpToken Token, ArchiveSourceId? Source, WorkspaceAccess? Access, ArchiveTopicId? Topic,
         CancellationTokenSource Revocation);
 }
 

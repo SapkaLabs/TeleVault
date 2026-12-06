@@ -15,7 +15,7 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203100000_ArchiveTopics";
+    public override string LastMigrationId => "20261206184946_NamedArchiveSources";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -90,47 +90,6 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     {
                         Id = 1L
                     });
-            });
-
-        modelBuilder.Entity("TeleVault.Data.ArchiveClientGrant", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("CredentialDigest")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("NormalizedName")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<long>("OwnerId")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("ReaderId")
-                    .HasColumnType("INTEGER");
-
-                b.Property<long>("WorkspaceId")
-                    .HasColumnType("INTEGER");
-
-                b.HasKey("Id");
-
-                b.HasIndex("CredentialDigest")
-                    .IsUnique();
-
-                b.HasIndex("WorkspaceId", "NormalizedName")
-                    .IsUnique();
-
-                b.HasIndex("WorkspaceId", "OwnerId");
-
-                b.HasIndex("WorkspaceId", "ReaderId");
-
-                b.ToTable("ArchiveClientGrant");
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchiveErasureFile", b =>
@@ -217,6 +176,58 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "AccountId", "Status", "Kind", "EligibleAt", "Id");
 
                 b.ToTable("ArchiveJob");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchiveMcpSettings", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("OwnerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("DefaultEnabled")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("DefaultRevision")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("TokenDigest")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("TokenId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "OwnerId");
+
+                b.HasIndex("TokenDigest")
+                    .IsUnique();
+
+                b.ToTable("ArchiveMcpSettings");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchiveSourceChat", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("OwnerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("SourceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("AccountId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PeerId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "OwnerId", "SourceId", "AccountId", "PeerId");
+
+                b.HasIndex("WorkspaceId", "AccountId", "PeerId");
+
+                b.ToTable("ArchiveSourceChat");
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchiveStore", b =>
@@ -1273,12 +1284,12 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("WorkspaceId", "AccountId", "BlobId");
 
-                b.HasIndex("WorkspaceId", "AccountId", "Outcome", "WaitingPeerId", "MediaId")
-                    .HasDatabaseName("IX_MediaAcquisition_AccessWait");
-
                 b.HasIndex("WorkspaceId", "AccountId", "Received", "BlobId")
                     .HasDatabaseName("IX_MediaAcquisition_DuplicateCandidates")
                     .HasFilter("Phase = 5 AND Damaged = 0");
+
+                b.HasIndex("WorkspaceId", "AccountId", "Outcome", "WaitingPeerId", "MediaId")
+                    .HasDatabaseName("IX_MediaAcquisition_AccessWait");
 
                 b.ToTable("MediaAcquisition");
             });
@@ -1501,6 +1512,36 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "AccountId", "MessageId", "StreamKind", "StreamId", "Pts");
 
                 b.ToTable("MessageObservationRow");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.NamedArchiveSource", b =>
+            {
+                b.Property<long>("WorkspaceId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("OwnerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("NormalizedName")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Revision")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "OwnerId", "Id");
+
+                b.HasIndex("WorkspaceId", "OwnerId", "NormalizedName")
+                    .IsUnique();
+
+                b.ToTable("NamedArchiveSource");
             });
 
         modelBuilder.Entity("TeleVault.Data.ObservationResolution", b =>
@@ -2105,21 +2146,6 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("TeleVault.Data.ArchiveClientGrant", b =>
-            {
-                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
-                    .WithMany()
-                    .HasForeignKey("WorkspaceId", "OwnerId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
-                    .WithMany()
-                    .HasForeignKey("WorkspaceId", "ReaderId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("TeleVault.Data.ArchiveErasureFile", b =>
             {
                 b.HasOne("TeleVault.Data.TelegramAccount", null)
@@ -2153,6 +2179,30 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Media");
 
                 b.Navigation("Peer");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchiveMcpSettings", b =>
+            {
+                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OwnerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("TeleVault.Data.ArchiveSourceChat", b =>
+            {
+                b.HasOne("TeleVault.Data.Peer", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "AccountId", "PeerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("TeleVault.Data.NamedArchiveSource", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OwnerId", "SourceId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("TeleVault.Data.ArchiveTopic", b =>
@@ -2702,6 +2752,15 @@ partial class ArchiveDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Batch");
 
                 b.Navigation("Message");
+            });
+
+        modelBuilder.Entity("TeleVault.Data.NamedArchiveSource", b =>
+            {
+                b.HasOne("TeleVault.Data.WorkspaceMembership", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OwnerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("TeleVault.Data.ObservationResolution", b =>

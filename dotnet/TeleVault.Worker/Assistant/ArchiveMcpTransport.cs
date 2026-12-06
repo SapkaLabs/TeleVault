@@ -56,9 +56,9 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
         string? archive = Environment.GetEnvironmentVariable("TELEVAULT_ARCHIVE_ID");
         try
         {
-            string? path = Environment.GetEnvironmentVariable("TELEVAULT_MCP_CREDENTIAL_FILE");
+            string? path = Environment.GetEnvironmentVariable("TELEVAULT_MCP_TOKEN_FILE");
             string? credential = path is null
-                ? Environment.GetEnvironmentVariable("TELEVAULT_MCP_CREDENTIAL")
+                ? Environment.GetEnvironmentVariable("TELEVAULT_MCP_TOKEN")
                 : await ReadCredentialAsync(path).ConfigureAwait(false);
             return await RunStdioAsync(standardInput, standardOutput, archive, credential).ConfigureAwait(false);
         }
@@ -93,11 +93,10 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
         {
             using var pipe = new NamedPipeClientStream(".", PipePrefix + archive, PipeDirection.InOut, Options);
             await pipe.ConnectAsync(3_000).ConfigureAwait(false);
-            using var output = new StreamWriter(pipe, Utf8, leaveOpen: true) { NewLine = "\n", AutoFlush = true };
-            await output.WriteLineAsync(credential).ConfigureAwait(false);
+            await WritePipeFrameAsync(pipe, credential!, CancellationToken.None).ConfigureAwait(false);
 
             using var closed = new CancellationTokenSource();
-            var requests = CopyRequestsAsync(new ArchiveMcpLines(standardInput), output, closed.Token);
+            var requests = CopyRequestsAsync(new ArchiveMcpLines(standardInput), pipe, closed.Token);
             var responses = CopyResponsesAsync(pipe, standardOutput, closed.Token);
             var first = await Task.WhenAny(requests, responses).ConfigureAwait(false);
             await first.ConfigureAwait(false);
@@ -114,15 +113,19 @@ internal sealed class ArchiveMcpTransport(string archiveId, Func<ArchiveMcpSessi
         }
     }
 
-    private static async Task CopyRequestsAsync(ArchiveMcpLines input, StreamWriter pipe, CancellationToken cancellation)
+    private static async Task CopyRequestsAsync(ArchiveMcpLines input, Stream pipe, CancellationToken cancellation)
     {
         while (await input.ReadAsync(cancellation).ConfigureAwait(false) is { } request)
         {
             if (request.Length > 0)
-                await pipe.WriteLineAsync(request.AsMemory(), cancellation).ConfigureAwait(false);
+                await WritePipeFrameAsync(pipe, request, cancellation).ConfigureAwait(false);
         }
-        await pipe.WriteLineAsync(ReadOnlyMemory<char>.Empty, cancellation).ConfigureAwait(false);
+        await WritePipeFrameAsync(pipe, "", cancellation).ConfigureAwait(false);
     }
+
+    // At EOF the worker closes the pipe after draining its response. There is no buffered writer to flush on that closed pipe.
+    private static ValueTask WritePipeFrameAsync(Stream pipe, string frame, CancellationToken cancellation) =>
+        pipe.WriteAsync(Utf8.GetBytes(frame + "\n").AsMemory(), cancellation);
 
     private static async Task CopyResponsesAsync(Stream pipe, Stream output, CancellationToken cancellation)
     {
