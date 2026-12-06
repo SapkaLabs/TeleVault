@@ -55,6 +55,10 @@ A captured message state or source-deletion notice seen through a connected Tele
 **Account archive**:
 The captured history and coverage belonging to one connected Telegram account within a workspace. Another account's observations do not silently fill or replace it, even when both observe the same chat.
 
+**Named data source**
+
+A collection of archived chats that an **Application user** makes available to an assistant under one name. TeleVault maintains the built-in collection automatically, and the user selects the members of each custom collection.
+
 **Account dashboard**:
 The workspace home for monitoring capture and archive work across its Telegram accounts and opening an account's Viewer or Configuration.
 
