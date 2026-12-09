@@ -1,3 +1,4 @@
+import type { AnimationItem } from "lottie-web";
 import { type Media } from "./reader-api";
 
 export type StickerFormat = "image" | "video" | "tgs" | "unsupported";
@@ -120,4 +121,35 @@ export async function decodeSticker(body: ReadableStream<Uint8Array>) {
   const json = await readLimited(new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip")), 512 * 1024);
   const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(json));
   return inlineStickerAnimation(parsed);
+}
+
+export function mountStickerAnimation(surface: HTMLElement, source: string,
+  ready: (player: AnimationItem) => void, failed: () => void) {
+  const operation = new AbortController();
+  const { signal } = operation;
+  let player: AnimationItem | undefined;
+
+  function reportFailure() {
+    if (!signal.aborted) failed();
+  }
+
+  async function load() {
+    const response = await fetch(source, { signal, cache: "no-store" });
+    if (!response.ok || !response.body) throw new Error("Archive animation unavailable.");
+    const data = await decodeSticker(response.body);
+    if (signal.aborted) return;
+    const { default: lottie } = await import("lottie-web/build/player/lottie_light_canvas");
+    if (signal.aborted) return;
+    const animation = lottie.loadAnimation({ container: surface, renderer: "canvas", animationData: data, loop: true, autoplay: false });
+    player = animation;
+    animation.addEventListener("data_failed", reportFailure);
+    animation.addEventListener("DOMLoaded", () => {
+      if (signal.aborted) return;
+      animation.goToAndStop(0, true);
+      ready(animation);
+    });
+  }
+
+  void load().catch(reportFailure);
+  return () => { operation.abort(); player?.destroy(); };
 }

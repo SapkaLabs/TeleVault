@@ -40,7 +40,8 @@ public sealed partial class ApplicationIsolationTests
         var files = new FixtureArchiveFiles();
         var identity = fixture.Metadata.Identity;
         var clock = new ArchiveFixture.FixedClock(fixture.DashboardTime);
-        var store = new ViewerOriginStore(fixture.Root, identity, protector, files, clock);
+        const string host = "installed-viewer.localhost";
+        var store = new ViewerCertificateStore(fixture.Root, identity, host, protector, files, clock);
         Assert.IsNull(store.Read());
 
         Assert.ThrowsExactly<InvalidOperationException>(() => store.Enroll(_ => throw new InvalidOperationException("Trust declined")));
@@ -53,27 +54,25 @@ public sealed partial class ApplicationIsolationTests
             trusted = publicCertificate.Thumbprint;
         });
         using var first = store.Read()!;
-        using var second = new ViewerOriginStore(fixture.Root, identity, protector, files, clock).Read()!;
-        Assert.AreEqual(first.HostName, second.HostName);
-        Assert.AreEqual(first.Port, second.Port);
-        Assert.AreEqual(trusted, first.Certificate.Thumbprint);
-        Assert.AreEqual(trusted, second.Certificate.Thumbprint);
-        Assert.IsTrue(second.Certificate.HasPrivateKey);
-        Assert.IsTrue(second.Certificate.MatchesHostname(second.HostName, allowWildcards: false, allowCommonName: false));
-        Assert.IsFalse(second.Certificate.MatchesHostname("another.localhost", allowWildcards: false, allowCommonName: false));
+        using var second = new ViewerCertificateStore(fixture.Root, identity, host, protector, files, clock).Read()!;
+        Assert.AreEqual(trusted, first.Thumbprint);
+        Assert.AreEqual(trusted, second.Thumbprint);
+        Assert.IsTrue(second.HasPrivateKey);
+        Assert.IsTrue(second.MatchesHostname(host, allowWildcards: false, allowCommonName: false));
+        Assert.IsNull(new ViewerCertificateStore(fixture.Root, identity, "another.localhost", protector, files, clock).Read());
 
-        string address;
-        using (var initial = new OwnerLoopback(first))
+        int port;
+        using (var initial = new OwnerLoopback(host, 0, secure: true))
         {
-            address = initial.Origin;
-            Assert.StartsWith("https://", address);
+            port = initial.Port;
+            Assert.AreEqual($"https://{host}:{port}", initial.Origin);
             initial.SocketFor(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, initial.Port)).Listen(1);
-            Assert.ThrowsExactly<IOException>(() => new OwnerLoopback(second));
+            Assert.ThrowsExactly<IOException>(() => new OwnerLoopback(host, port, secure: true));
         }
-        using (var resumed = new OwnerLoopback(second))
-            Assert.AreEqual(address, resumed.Origin);
+        using (var resumed = new OwnerLoopback(host, port, secure: true))
+            Assert.AreEqual($"https://{host}:{port}", resumed.Origin);
 
-        using var publicCertificate = X509CertificateLoader.LoadCertificate(first.Certificate.RawData);
+        using var publicCertificate = X509CertificateLoader.LoadCertificate(first.RawData);
         var trust = new X509ChainPolicy
         {
             TrustMode = X509ChainTrustMode.CustomRootTrust,
@@ -86,18 +85,17 @@ public sealed partial class ApplicationIsolationTests
         await using var server = new SslStream(new HandshakeStream(clientBytes.Reader, serverBytes.Writer));
         await using var client = new SslStream(new HandshakeStream(serverBytes.Reader, clientBytes.Writer));
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await Task.WhenAll(server.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = second.Certificate }, deadline.Token),
-            client.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = second.HostName, CertificateChainPolicy = trust }, deadline.Token));
+        await Task.WhenAll(server.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = second }, deadline.Token),
+            client.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host, CertificateChainPolicy = trust }, deadline.Token));
         Assert.IsTrue(client.IsAuthenticated && server.IsEncrypted);
 
         var afterExpiry = new ArchiveFixture.FixedClock(fixture.DashboardTime.AddYears(1).AddDays(1));
-        var renewal = new ViewerOriginStore(fixture.Root, identity, protector, files, afterExpiry);
+        var renewal = new ViewerCertificateStore(fixture.Root, identity, host, protector, files, afterExpiry);
         Assert.IsNull(renewal.Read());
         renewal.Enroll(_ => { });
         using var renewed = renewal.Read()!;
-        Assert.AreEqual(first.Port, renewed.Port);
-        Assert.AreEqual(first.HostName, renewed.HostName);
-        Assert.AreNotEqual(first.Certificate.Thumbprint, renewed.Certificate.Thumbprint);
+        Assert.IsTrue(renewed.MatchesHostname(host, allowWildcards: false, allowCommonName: false));
+        Assert.AreNotEqual(first.Thumbprint, renewed.Thumbprint);
     }
 
     // Connect both TLS endpoints in memory without starting a host or changing Windows trust.
@@ -160,12 +158,12 @@ public sealed partial class ApplicationIsolationTests
         fixture.CaptureChatGroups();
         long forum = fixture.CaptureForum(captureBeforeDiscovery: true);
         fixture.CaptureForumPins();
-        var originStore = new ViewerOriginStore(fixture.Root, fixture.Metadata.Identity, new FixtureViewerProtector(),
+        var originStore = new ViewerCertificateStore(fixture.Root, fixture.Metadata.Identity, McpFixtureOrigin.Host, new FixtureViewerProtector(),
             new FixtureArchiveFiles(), new ArchiveFixture.FixedClock(fixture.DashboardTime));
         if (stable)
             originStore.Enroll(_ => { });
-        using var origin = originStore.Read();
-        using var binding = new OwnerLoopback(origin);
+        using var certificate = originStore.Read();
+        using var binding = new OwnerLoopback(McpFixtureOrigin.Host, 0, secure: certificate is not null);
         var account = fixture.First.Scope.AccountId;
         long chat = fixture.FirstChat;
         var (unshared, unsharedChat) = fixture.Seed(WorkspaceA, 103, "Unshared Viewer");
@@ -827,7 +825,7 @@ public sealed partial class ApplicationIsolationTests
         var administrator = fixture.ConfigureAdministrator(access);
         string owner = administrator.SignIn(ArchiveFixture.ExportPassword);
         var readers = new LocalReaders(fixture.Metadata, access, clock);
-        using var binding = new OwnerLoopback();
+        using var binding = new OwnerLoopback(McpFixtureOrigin.Host, 0);
         var wire = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -2069,7 +2067,7 @@ public sealed partial class ApplicationIsolationTests
             new SourceTransition(0, 7), [5], new PresentMessage("Revised caption with no attachment", [], EditedAt: 1_700_000_001))], previousReceipt: 3);
         Assert.IsEmpty(fixture.Reader.MessageInformation(principal, scope, anchor).Media);
 
-        using var binding = new OwnerLoopback();
+        using var binding = new OwnerLoopback(McpFixtureOrigin.Host, 0);
         var clock = new ArchiveFixture.FixedClock(fixture.DashboardTime);
         var ownerAccess = new OwnerBrowserAccess(WorkspaceA, clock, (_, _) => new WorkspaceAccess(WorkspaceRole.Owner, 1, [scope.AccountId]));
         var readerAccess = new OwnerBrowserAccess(WorkspaceA, clock, (_, _) => new WorkspaceAccess(WorkspaceRole.Reader, 1, [scope.AccountId]));
@@ -4098,11 +4096,14 @@ public sealed partial class ApplicationIsolationTests
         internal ReaderOperations Reader { get; }
         internal WorkOperations Work => _work;
         internal IArchiveMetadata Metadata => _archive;
-        internal IArchiveMetadata ReopenArchive()
+        internal IArchiveMetadata ReopenArchive() => ReopenArchive(out _);
+
+        internal IArchiveMetadata ReopenArchive(out SqliteArchiveDatabase database)
         {
             var identity = _archive.Identity;
             _archive.Dispose();
-            return _archive = SqliteArchiveDatabase.Open(_root.FullName, identity, create: false, captureClock: _captureClock);
+            database = SqliteArchiveDatabase.Mount(_root.FullName, identity, create: false);
+            return _archive = new TeleVault.Data.ArchiveOperations(database, identity, _captureClock);
         }
         internal string Root => _root.FullName;
         internal ArchiveWorkSnapshot ReadWork(Principal principal, long? account, bool includeFinished) =>

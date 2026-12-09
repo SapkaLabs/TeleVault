@@ -191,12 +191,8 @@ internal sealed partial class ArchiveOperations
                 return null;
 
             bool backfillRunning = db.Set<ArchiveJob>().Any(row => row.Status == ArchiveJobStatus.Running && row.Kind == ArchiveJobKind.Backfill);
-            var job = db.InAccount<ArchiveJob>(scope).Where(row => row.Peer.Selected &&
-                (row.Kind == ArchiveJobKind.Reconciliation || row.Kind == ArchiveJobKind.Backfill && !backfillRunning) &&
-                (row.Status == ArchiveJobStatus.Ready || row.EligibleAt <= now &&
-                    (row.Status == ArchiveJobStatus.RetryScheduled || row.Status == ArchiveJobStatus.Waiting &&
-                        (row.Condition == ArchiveJobCondition.Offline || row.Condition == ArchiveJobCondition.Telegram ||
-                         row.Condition == ArchiveJobCondition.Authorization))))
+            var job = EligibleTelegramReadJobs(db, scope, now)
+                .Where(row => row.Kind == ArchiveJobKind.Reconciliation || row.Kind == ArchiveJobKind.Backfill && !backfillRunning)
                 .Include(row => row.Peer).Include(row => row.Cursor).OrderBy(row => row.Id).FirstOrDefault();
             if (job is null)
                 return null;
@@ -211,6 +207,13 @@ internal sealed partial class ArchiveOperations
                 TrackClaim(scope, claimed.Attempt);
         });
     }
+
+    private static IQueryable<ArchiveJob> EligibleTelegramReadJobs(ArchiveDbContext db, AccountArchive scope, long now) =>
+        db.InAccount<ArchiveJob>(scope).Where(row => row.Peer.Selected &&
+            (row.Status == ArchiveJobStatus.Ready || row.EligibleAt <= now &&
+                (row.Status == ArchiveJobStatus.RetryScheduled || row.Status == ArchiveJobStatus.Waiting &&
+                    (row.Condition == ArchiveJobCondition.Offline || row.Condition == ArchiveJobCondition.Telegram ||
+                     row.Condition == ArchiveJobCondition.Authorization))));
 
     public bool TryCommitTelegramHistory(TelegramHistoryClaim claim, TelegramHistoryPage page)
     {

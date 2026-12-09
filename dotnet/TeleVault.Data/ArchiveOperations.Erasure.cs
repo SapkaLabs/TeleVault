@@ -39,6 +39,11 @@ internal sealed partial class ArchiveOperations
         // The append-only SaveChanges guard still applies to all ordinary writes. This explicit lifecycle
         // operation uses scoped statements in dependency order so the database checks every reference.
         EraseTopicEvidence(db, scope);
+        var affectedSources = db.InAccount<ArchiveSourceChat>(scope);
+        db.InWorkspace<NamedArchiveSource>(account.WorkspaceId)
+            .Where(source => affectedSources.Any(chat => chat.OwnerId == source.OwnerId && chat.SourceId == source.Id))
+            .ExecuteUpdate(row => row.SetProperty(value => value.Revision, value => value.Revision + 1));
+        EraseRows<ArchiveSourceChat>(db, scope);
         EraseRows<TelegramChatGrant>(db, scope);
         EraseRows<ReaderChangeSettings>(db, scope);
         EraseRows<OwnMessageCleanupRow>(db, scope);

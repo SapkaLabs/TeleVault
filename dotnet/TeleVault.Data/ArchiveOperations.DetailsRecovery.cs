@@ -96,11 +96,7 @@ internal sealed partial class ArchiveOperations
             RecoverInterrupted(db, scope, now);
             if (!HasClaimSlot(db, scope))
                 return null;
-            var job = db.InAccount<ArchiveJob>(scope).Where(row => row.Kind == ArchiveJobKind.RecoverDetails &&
-                row.Peer.Selected && (row.Status == ArchiveJobStatus.Ready || row.EligibleAt <= now &&
-                (row.Status == ArchiveJobStatus.RetryScheduled || row.Status == ArchiveJobStatus.Waiting &&
-                 (row.Condition == ArchiveJobCondition.Offline || row.Condition == ArchiveJobCondition.Telegram ||
-                  row.Condition == ArchiveJobCondition.Authorization))))
+            var job = EligibleTelegramReadJobs(db, scope, now).Where(row => row.Kind == ArchiveJobKind.RecoverDetails)
                 .Include(row => row.Peer).OrderBy(row => row.Id).FirstOrDefault();
             if (job is null)
                 return null;

@@ -1,129 +1,216 @@
-using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using TeleVault.Application;
 using TeleVault.Contracts;
 using TeleVault.Worker.Storage;
 using static TeleVault.Worker.Assistant.ArchiveMcpSession;
+using static TeleVault.Worker.Assistant.ArchiveMcpTools;
 
 namespace TeleVault.Worker.Assistant;
 
 internal static class ArchiveMcpOriginalTool
 {
     internal const string Name = "archive_original";
-    internal const string ReadPdfName = "archive_read_pdf";
-    private const string Prefix = "televault-original://";
+    internal const string ReadName = "archive_read_media";
+    private const string Prefix = "televault-media:";
     private const string Pdf = "application/pdf";
+    private static readonly byte[] SigningKey = RandomNumberGenerator.GetBytes(32);
+
+    internal static object Attachment(ArchiveSourceIdentity source, long account, ReaderAnchor anchor, long observation,
+        AssistantAttachmentReference media)
+    {
+        var target = new AttachmentTarget(account, anchor, observation, media.MediaRevision);
+        return new
+        {
+            media.MediaRevision, media.Filename, media.Mime, media.Availability, media.HasRetainedOriginal,
+            reference = Reference(source, target, MediaOutput.Original),
+            metadataReference = Reference(source, target, MediaOutput.Metadata),
+            transcriptReference = media.Transcript is null ? null : Reference(source, target, MediaOutput.Transcript),
+        };
+    }
 
     internal static ArchiveOriginalToolResult Read(OriginalOperations originals, AssistantArchiveReader reader,
-        ArchiveConnectionIdentity connection, Principal principal, Uri viewer, string name, JsonElement args,
-        CancellationToken cancellation)
+        ArchiveSourceIdentity source, Principal principal, Uri viewer, string name, JsonElement args, CancellationToken cancellation)
     {
-        var delivery = name == ReadPdfName ? Delivery.PdfLinkRead : ArchiveMcpTools.OptionalString(args, "delivery") switch
+        if (name == ReadName)
         {
-            null or "inspect" => Delivery.Inspect,
-            "link" => Delivery.Link,
-            "download" => Delivery.Download,
-            _ => throw new ArgumentException(),
-        };
-        var target = delivery == Delivery.PdfLinkRead
-            ? ParseReference(connection.Id, GetString(args, "uri"))
-            : new Attachment(ArchiveMcpTools.RequiredId(args, "account"),
-                new ReaderAnchor(ArchiveMcpTools.RequiredId(args, "chat"), ArchiveMcpTools.RequiredId(args, "message")),
-                ArchiveMcpTools.RequiredId(args, "observation"),
-                new MediaRevisionId(ArchiveMcpTools.RequiredId(args, "mediaRevision")));
-        var original = Load(originals, principal, target, delivery != Delivery.Download, cancellation);
-        var reference = new ArchiveMessageReference(target.Account, target.Anchor);
-        string sourceMessage = reader.Citations(principal, viewer, [reference], cancellation)[reference];
-        string revisionLink = sourceMessage + FormattableString.Invariant($"?history={target.Observation}");
-        string? download = null;
-        string? resourceUri = null;
-        string access = "person_download";
-        List<object> content = [];
-        if (original.Bytes is { } bytes && bytes.AsSpan().StartsWith("%PDF-"u8))
-        {
-            resourceUri = Reference(connection.Id, target);
-            if (delivery == Delivery.Link)
-            {
-                access = "linked_pdf";
-                content.Add(new { type = "resource_link", uri = resourceUri, name = "Archived PDF", mimeType = Pdf });
-            }
-            else
-            {
-                access = "embedded_pdf";
-                content.Add(new { type = "resource", resource = PdfResource(resourceUri, bytes) });
-            }
-        }
-        else if (delivery == Delivery.PdfLinkRead)
-            throw new ArchiveOriginalUnavailableException();
-        else if (delivery == Delivery.Inspect && original.Bytes is { } png &&
-                 OriginalPreviewTypes.FromPrefix(png) == OriginalPreviewType.Png)
-        {
-            access = "image";
-            content.Add(new { type = "image", mimeType = "image/png", data = png });
-        }
-        if (access == "person_download")
-        {
-            download = revisionLink + FormattableString.Invariant($"&original={target.Media.Value}");
-            content.Add(new { type = "text", text = $"[Open in Viewer to save the original]({download})" });
+            string uri = GetString(args, "uri") ?? throw new ArgumentException();
+            var reference = ParseReference(uri);
+            RequireReference(source, reference);
+            long? offset = OptionalId(args, "offset");
+            if (offset.HasValue && reference.Output != MediaOutput.Original)
+                throw new ArgumentException();
+            return ReadOutput(originals, reader, source, principal, viewer, reference.Target, reference.Output, offset ?? 0, cancellation);
         }
 
+        var target = new AttachmentTarget(RequiredId(args, "account"),
+            new ReaderAnchor(RequiredId(args, "chat"), RequiredId(args, "message")), RequiredId(args, "observation"),
+            RequiredId(args, "mediaRevision"));
+        return OptionalString(args, "delivery") switch
+        {
+            null or "inspect" => ReadOutput(originals, reader, source, principal, viewer, target, MediaOutput.Original, 0, cancellation),
+            "link" => ReadOutput(originals, reader, source, principal, viewer, target, MediaOutput.Metadata, null, cancellation),
+            "download" => ReadOutput(originals, reader, source, principal, viewer, target, MediaOutput.Metadata, null, cancellation,
+                viewerDownload: true),
+            _ => throw new ArgumentException(),
+        };
+    }
+
+    internal static object ReadResource(OriginalOperations originals, AssistantArchiveReader reader, ArchiveSourceIdentity source,
+        Principal principal, MediaReference reference, string uri, CancellationToken cancellation)
+    {
+        RequireReference(source, reference);
+        var target = reference.Target;
+        var scope = new AccountArchive(source.Workspace, target.Account);
+        switch (reference.Output)
+        {
+            case MediaOutput.Original:
+                var original = originals.ReadForAssistant(principal, scope, target.Anchor, target.Observation, target.Media, null, cancellation);
+                if (original is null || original.Length > OriginalOperations.AssistantByteLimit)
+                    throw new ArchiveOriginalUnavailableException();
+                var verified = originals.ReadForAssistant(principal, scope, target.Anchor, target.Observation, target.Media, 0, cancellation);
+                if (verified is not { Bytes: { } bytes } || bytes.LongLength != verified.Length)
+                    throw new ArchiveOriginalUnavailableException();
+                return Blob(uri, DetectMime(bytes), bytes);
+            case MediaOutput.Transcript:
+                var transcript = reader.AttachmentText(principal, scope, target.Anchor, target.Observation, target.Media)
+                    ?? throw new ArchiveOriginalUnavailableException();
+                return Text(uri, transcript.Text ?? transcript.Summary.State.ToString());
+            case MediaOutput.CompressedCopy:
+                _ = reader.Attachment(principal, scope, target.Anchor, target.Observation, target.Media);
+                return Blob(uri, "application/gzip", reader.AttachmentCompressedCopy(principal, scope, target.Anchor, target.Media, cancellation));
+            case MediaOutput.Metadata:
+                var metadata = reader.Attachment(principal, scope, target.Anchor, target.Observation, target.Media);
+                return Text(uri, JsonSerializer.Serialize(new { workerOutputs = WorkerOutputs(source, target, metadata) },
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web)), "application/json");
+            default:
+                throw new ArgumentException();
+        }
+    }
+
+    private static ArchiveOriginalToolResult ReadOutput(OriginalOperations originals, AssistantArchiveReader reader,
+        ArchiveSourceIdentity source, Principal principal, Uri viewer, AttachmentTarget target, MediaOutput output, long? offset,
+        CancellationToken cancellation, bool viewerDownload = false)
+    {
+        var scope = new AccountArchive(source.Workspace, target.Account);
+        var metadata = reader.Attachment(principal, scope, target.Anchor, target.Observation, target.Media);
+        var message = new ArchiveMessageReference(target.Account, target.Anchor);
+        string citation = reader.Citations(principal, viewer, [message], cancellation)[message];
+        string revisionLink = citation + FormattableString.Invariant($"?history={target.Observation}");
+        string resourceUri = Reference(source, target, MediaOutput.Original);
+        var original = output is MediaOutput.Original or MediaOutput.Metadata
+            ? originals.ReadForAssistant(principal, scope, target.Anchor, target.Observation, target.Media,
+                output == MediaOutput.Original ? offset : null, cancellation)
+            : null;
+        string access = output switch
+        {
+            MediaOutput.Transcript => "worker_text",
+            MediaOutput.CompressedCopy => "worker_copy",
+            _ => original is null ? "unavailable" : original.Bytes is null ? "linked_original" : "embedded_original",
+        };
+        List<object> content = [];
+        long? nextOffset = null;
+        if (original?.Bytes is { } bytes)
+        {
+            long end = offset.GetValueOrDefault() + bytes.LongLength;
+            nextOffset = end < original.Length ? end : null;
+            bool whole = offset == 0 && nextOffset is null;
+            string mime = whole ? DetectMime(bytes) : "application/octet-stream";
+            if (mime == "image/png")
+                content.Add(new { type = "image", mimeType = mime, data = bytes });
+            else
+                content.Add(new { type = "resource", resource = Blob(resourceUri, mime, bytes) });
+        }
+        else if (original is not null)
+        {
+            content.Add(new { type = "resource_link", uri = resourceUri, name = "Archived original" });
+        }
+        else if (output is MediaOutput.Transcript or MediaOutput.CompressedCopy)
+        {
+            string outputUri = Reference(source, target, output);
+            content.Add(new { type = "resource", resource = ReadResource(originals, reader, source, principal,
+                new(source.Token.Id, source.Id, target, output), outputUri, cancellation) });
+        }
         return new(new
         {
             access,
-            original.Filename,
-            original.Length,
-            sourceMessage,
+            availability = output is MediaOutput.Original or MediaOutput.Metadata
+                ? original is null ? "unavailable" : "available" : null,
+            metadata.Filename,
+            metadata.Mime,
+            original?.Length,
+            sourceMessage = citation,
             sourceRevision = revisionLink,
             account = target.Account,
             chat = target.Anchor.Chat,
             message = target.Anchor.Message,
             observation = target.Observation,
             mediaRevision = target.Media.Value,
-            resourceUri,
-            download,
+            resourceUri = original is null ? null : resourceUri,
+            offset = output == MediaOutput.Original ? offset : null,
+            nextOffset,
+            download = viewerDownload && original is not null
+                ? revisionLink + FormattableString.Invariant($"&original={target.Media.Value}") : null,
+            workerOutputs = WorkerOutputs(source, target, metadata),
         }, content);
     }
 
-    internal static object ReadResource(OriginalOperations originals, ArchiveConnectionIdentity connection, Principal principal,
-        string uri, CancellationToken cancellation)
+    private static object[] WorkerOutputs(ArchiveSourceIdentity source, AttachmentTarget target, AssistantAttachmentData media)
     {
-        var target = ParseReference(connection.Id, uri);
-        var original = Load(originals, principal, target, true, cancellation);
-        return original.Bytes is { } bytes && bytes.AsSpan().StartsWith("%PDF-"u8)
-            ? PdfResource(uri, bytes)
-            : throw new ArchiveOriginalUnavailableException();
+        List<object> outputs = [];
+        if (media.Transcript is { } transcript)
+            outputs.Add(new { kind = "transcript", transcript.State, transcript.Source, transcript.Language,
+                uri = Reference(source, target, MediaOutput.Transcript) });
+        if (media.CompressedBytes is { } length)
+            outputs.Add(new { kind = "compressed_copy", length, uri = Reference(source, target, MediaOutput.CompressedCopy) });
+        return outputs.ToArray();
     }
 
-    private static AssistantOriginal Load(OriginalOperations originals, Principal principal, Attachment target,
-        bool includeBytes, CancellationToken cancellation) =>
-        originals.ReadForAssistant(principal, new(principal.Workspace, target.Account), target.Anchor, target.Observation,
-            target.Media, includeBytes, cancellation) ?? throw new ArchiveOriginalUnavailableException();
+    private static object Blob(string uri, string mimeType, byte[] bytes) => new { uri, mimeType, blob = bytes };
+    private static object Text(string uri, string text, string mimeType = "text/plain") => new { uri, mimeType, text };
 
-    private static object PdfResource(string uri, byte[] bytes) => new { uri, mimeType = Pdf, blob = bytes };
+    private static string DetectMime(byte[] bytes) => bytes.AsSpan().StartsWith("%PDF-"u8) ? Pdf :
+        OriginalPreviewTypes.FromPrefix(bytes) == OriginalPreviewType.Png ? "image/png" : "application/octet-stream";
 
-    // This reference identifies a target within a named connection. The current grant still authorizes every read.
-    private static string Reference(Guid connection, Attachment target) =>
-        FormattableString.Invariant($"{Prefix}{connection:N}/{target.Account}/{target.Anchor.Chat}/{target.Anchor.Message}/{target.Observation}/{target.Media.Value}");
-
-    private static Attachment ParseReference(Guid connection, string? uri)
+    private static string Reference(ArchiveSourceIdentity source, AttachmentTarget target, MediaOutput output)
     {
-        if (uri is null || uri.Length > 160 || !uri.StartsWith(Prefix, StringComparison.Ordinal))
-            throw new ArgumentException();
-        var parts = uri[Prefix.Length..].Split('/');
-        if (parts.Length != 6 || !Guid.TryParseExact(parts[0], "N", out var named))
-            throw new ArgumentException();
-        if (named != connection)
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new MediaReference(source.Token.Id, source.Id, target, output));
+        return Prefix + Convert.ToBase64String(payload).TrimEnd('=').Replace('+', '-').Replace('/', '_') +
+            "." + Convert.ToHexStringLower(HMACSHA256.HashData(SigningKey, payload));
+    }
+
+    internal static MediaReference ParseReference(string uri)
+    {
+        if (uri.Length > 768 || !uri.StartsWith(Prefix, StringComparison.Ordinal))
+            throw new ArgumentException("Invalid archive media reference.");
+        int separator = uri.IndexOf('.', Prefix.Length);
+        if (separator <= Prefix.Length || uri.Length - separator != 65)
+            throw new ArgumentException("Invalid archive media reference.");
+        try
+        {
+            string encoded = uri[Prefix.Length..separator].Replace('-', '+').Replace('_', '/');
+            byte[] payload = Convert.FromBase64String(encoded.PadRight((encoded.Length + 3) / 4 * 4, '='));
+            byte[] signature = Convert.FromHexString(uri[(separator + 1)..]);
+            if (CryptographicOperations.FixedTimeEquals(HMACSHA256.HashData(SigningKey, payload), signature) &&
+                JsonSerializer.Deserialize<MediaReference>(payload) is { } reference)
+                return reference;
+        }
+        catch (FormatException) { }
+        throw new ArgumentException("Invalid archive media reference.");
+    }
+
+    private static void RequireReference(ArchiveSourceIdentity source, MediaReference reference)
+    {
+        if (reference.Token != source.Token.Id || reference.Source != source.Id)
             throw new ArchiveConnectionMismatchException();
-        return new(ParseId(parts[1]), new(ParseId(parts[2]), ParseId(parts[3])), ParseId(parts[4]), new(ParseId(parts[5])));
     }
 
-    private static long ParseId(string text) =>
-        text is { Length: > 0 and <= 19 } && text[0] is >= '1' and <= '9' && text.All(char.IsAsciiDigit) &&
-        long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
-            ? id : throw new ArgumentException();
-
-    private enum Delivery { Inspect, Link, Download, PdfLinkRead }
-    private sealed record Attachment(long Account, ReaderAnchor Anchor, long Observation, MediaRevisionId Media);
+    internal enum MediaOutput { Original, Metadata, Transcript, CompressedCopy }
+    internal sealed record AttachmentTarget(long Account, ReaderAnchor Anchor, long Observation, long MediaRevision)
+    {
+        internal MediaRevisionId Media => new(MediaRevision);
+    }
+    internal sealed record MediaReference(Guid Token, Guid Source, AttachmentTarget Target, MediaOutput Output);
 }
 
 internal sealed record ArchiveOriginalToolResult(object Evidence, IReadOnlyList<object> Content);

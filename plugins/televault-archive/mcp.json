@@ -2,12 +2,10 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
   "mcpServers": {
     "televault-archive": {
-      "type": "stdio",
-      "command": "TeleVault.exe",
-      "args": ["--archive-mcp"],
-      "env": {
-        "TELEVAULT_ARCHIVE_ID": "REPLACE_WITH_ARCHIVE_ID",
-        "TELEVAULT_MCP_CREDENTIAL_FILE": "REPLACE_WITH_PRIVATE_CREDENTIAL_FILE_PATH"
+      "type": "http",
+      "url": "REPLACE_WITH_MCP_ENDPOINT",
+      "headers": {
+        "Authorization": "Bearer REPLACE_WITH_API_TOKEN"
       }
     }
   }

@@ -10,23 +10,28 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     AdministratorCredentials? ReadAdministrator();
     bool TrySetAdministrator(AdministratorCredentials? expected, AdministratorCredentials updated);
     WorkspaceAccess? ReadWorkspaceAccess(long workspace, long applicationUser);
-    IReadOnlyList<ArchiveConnection> ReadArchiveConnections(Principal owner);
-    ArchiveConnection CreateArchiveConnection(Principal owner, Guid id, string name, string digest, IReadOnlyList<GrantedChat> chats);
-    ArchiveConnection UpdateArchiveConnection(Principal owner, Guid id, long revision, string name, bool active,
-        IReadOnlyList<GrantedChat> chats);
-    ArchiveConnectionIdentity? ReadArchiveConnectionIdentity(string digest);
+    ArchiveSourceSettings ReadArchiveSourceSettings(Principal owner);
+    Guid SetArchiveMcpToken(Principal owner, Guid tokenId, string? digest);
+    bool SetDefaultArchiveSource(Principal owner, bool enabled);
+    ArchiveSource SaveArchiveSource(Principal owner, Guid id, long? revision, string name, IReadOnlyList<GrantedChat> chats);
+    ArchiveMcpToken? ReadArchiveMcpToken(string digest);
+    IReadOnlyList<ArchiveSourceSummary> DiscoverArchiveSources(ArchiveMcpToken token);
+    (ArchiveSourceIdentity Identity, WorkspaceAccess Access) ReadArchiveSourceAccess(ArchiveMcpToken token, ArchiveSourceId source);
+    IReadOnlyList<ArchiveSourceChatSummary> ReadArchiveSourceChats(ArchiveSourceIdentity source, GrantedChat? after, int count);
+    AssistantAttachmentData ReadAssistantAttachment(AccountArchive scope, ReaderAnchor anchor, long observation, MediaRevisionId revision);
+    ReaderTranscriptRevision? ReadAssistantTranscript(AccountArchive scope, ReaderAnchor anchor, long observation, MediaRevisionId revision);
     IReadOnlyList<ArchiveTopicSummary> ReadArchiveTopics(Principal owner);
     ArchiveTopicSummary CreateArchiveTopic(Principal owner, ArchiveTopicId id, string name, Guid[] connections);
     void ForgetArchiveTopic(Principal owner, ArchiveTopicId id);
     bool HasArchiveTopicConfirmation(Principal owner, ArchiveTopicId id, Guid confirmation, string requestDigest);
     void RecordDeliveredTopicAnswer(Principal owner, ArchiveTopicId id, Guid confirmation, string requestDigest,
         TopicDelivery[] sources, CancellationToken cancellation);
-    TopicResumeSnapshot ReadArchiveTopic(Principal principal, ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
+    TopicResumeSnapshot ReadArchiveTopic(Principal principal, ArchiveSourceIdentity connection, long grantRevision, ArchiveTopicId id,
         TopicCheckpoint? continuation, CancellationToken cancellation);
-    void AdmitArchiveTopicRead(Principal principal, ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
+    void AdmitArchiveTopicRead(Principal principal, ArchiveSourceIdentity connection, long grantRevision, ArchiveTopicId id,
         TopicResumeSnapshot page);
     bool ReadKnownCaptureGap(AccountArchive scope);
-    AssistantEvidencePage ReadAssistantBriefEvidence(Principal principal, AssistantEvidenceWindow? window, CancellationToken cancellation);
+    AssistantEvidencePage ReadAssistantBriefEvidence(ArchiveSourceIdentity source, AssistantEvidenceWindow? window, CancellationToken cancellation);
     IReadOnlyDictionary<ArchiveMessageReference, Guid> GetOrCreateReaderMessageLinks(Principal principal,
         IReadOnlyList<ArchiveMessageReference> targets, CancellationToken cancellation);
     IReadOnlyList<LocalReaderAccount> ReadLocalReaders(long workspace, long? reader = null);
@@ -94,7 +99,8 @@ internal interface IArchiveMetadata : ICaptureArchive, IArchiveOriginals, IDispo
     ReaderEditedPage ReadEditedMessages(AccountArchive scope, long chat, string? text, ReaderEditedCursor? after, long? applicationUser = null);
     ReaderDeletedPage ReadDeletedMessages(AccountArchive scope, long chat, string? text, ReaderDeletedCursor? after, long? applicationUser = null);
     ReaderHistoryCounts ReadHistoryCounts(AccountArchive scope, long chat, long? applicationUser = null);
-    ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query, long? applicationUser = null);
+    ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query, long? applicationUser = null,
+        ArchiveSourceId? source = null);
     ReaderCalendar ReadReaderCalendar(AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic, long? applicationUser = null);
     ReaderCalendarJump FindReaderCalendarAnchor(AccountArchive scope, long chat, DateOnly? day, TimeZoneInfo zone, int? topic, long? applicationUser = null);
     ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null);

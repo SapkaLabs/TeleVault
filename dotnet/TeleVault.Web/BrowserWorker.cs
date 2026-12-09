@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
@@ -14,7 +15,7 @@ namespace TeleVault.Worker.Browser;
 
 internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerBrowserAccess> mapArchiveEndpoints,
     Func<long, long, WorkspaceAccess?> resolveMembership, Func<OwnerBrowserAccess, LocalAdministrator> createAdministrator,
-    Func<StableViewerOrigin?> openStableOrigin) : IHostedService
+    Func<X509Certificate2?> openCertificate, string hostName, int port) : IHostedService
 {
     private Run? _running;
 
@@ -25,13 +26,13 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        var stable = openStableOrigin();
+        var certificate = openCertificate();
         OwnerLoopback? reserved = null;
         var access = new OwnerBrowserAccess(workspace: 1, TimeProvider.System, resolveMembership);
         WebApplication? app = null;
         try
         {
-            var loopback = reserved = new OwnerLoopback(stable);
+            var loopback = reserved = new OwnerLoopback(hostName, port, certificate is not null);
             var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
             {
                 Args = [],
@@ -52,8 +53,8 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
             void ConfigureEndpoint(ListenOptions endpoint)
             {
                 endpoint.Protocols = HttpProtocols.Http1;
-                if (stable is not null)
-                    endpoint.UseHttps(new HttpsConnectionAdapterOptions { ServerCertificate = stable.Certificate });
+                if (certificate is not null)
+                    endpoint.UseHttps(new HttpsConnectionAdapterOptions { ServerCertificate = certificate });
             }
             builder.Services.ConfigureHttpJsonOptions(options =>
             {
@@ -73,7 +74,7 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
             app.MapBrowserAccess(access, administrator, loopback, assets);
             mapArchiveEndpoints(app, access);
             await app.StartAsync(cancellationToken).ConfigureAwait(false);
-            Volatile.Write(ref _running, new Run(app, loopback, access, administrator, stable));
+            Volatile.Write(ref _running, new Run(app, loopback, access, administrator, certificate));
         }
         catch
         {
@@ -86,7 +87,7 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
             finally
             {
                 reserved?.Dispose();
-                stable?.Dispose();
+                certificate?.Dispose();
             }
             throw;
         }
@@ -105,11 +106,11 @@ internal sealed class BrowserWorker(string assets, Action<WebApplication, OwnerB
             finally
             {
                 active.Loopback.Dispose();
-                active.Stable?.Dispose();
+                active.Certificate?.Dispose();
             }
         }
     }
 
     private sealed record Run(WebApplication App, OwnerLoopback Loopback, OwnerBrowserAccess Access, LocalAdministrator Administrator,
-        StableViewerOrigin? Stable);
+        X509Certificate2? Certificate);
 }

@@ -9,33 +9,63 @@ namespace TeleVault.Worker.Browser;
 internal static class ArchiveConnectionEndpoints
 {
     internal static void MapArchiveConnections(this WebApplication app, OwnerBrowserAccess access,
-        ArchiveConnections connections, string archiveId)
+        ArchiveConnections connections)
     {
-        var routes = app.MapGroup("/api/v1/access/archive-connections");
+        const string path = "/api/v1/access/archive-connections";
+        var routes = app.MapGroup(path);
         routes.MapGet("", (HttpRequest request) =>
-            TypedResults.Ok(connections.List(access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request)))))
-            .WithName("ListArchiveConnections").WithSummary("List the owner’s named archive connections");
-
-        routes.MapPost("", async (HttpRequest request, CancellationToken cancellation) =>
         {
-            var owner = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
-            var input = await BrowserAccessEndpoints.ReadBodyAsync<CreateConnectionRequest>(request, cancellation, BrowserAccessEndpoints.BodyLimit);
-            var created = connections.Create(owner, input.Name, input.Chats);
-            return TypedResults.Json(new { created.Connection, created.Credential, ArchiveId = archiveId }, statusCode: StatusCodes.Status201Created);
-        }).WithName("CreateArchiveConnection").WithSummary("Create a read-only archive connection and return its credential once");
+            var settings = connections.Settings(Owner(request));
+            return TypedResults.Ok(new
+            {
+                settings.HasToken, settings.DefaultEnabled, settings.DefaultSourceId, settings.Sources,
+                Endpoint = $"{request.Scheme}://{request.Host}{BrowserAccessEndpoints.McpPath}",
+            });
+        })
+            .WithName("ReadArchiveSourceSettings").WithSummary("Read the user's MCP token status and named archive source settings");
 
-        routes.MapPut("/{id:guid}", async (Guid id, HttpRequest request, CancellationToken cancellation) =>
+        routes.MapPost("/token", (HttpRequest request) =>
+            TypedResults.Ok(new { Token = connections.IssueToken(Owner(request)) }))
+            .WithName("IssueArchiveMcpToken").WithSummary("Issue a token for the application user and revoke the previous token");
+
+        routes.MapDelete("/token", (HttpRequest request) =>
         {
-            var owner = access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
-            var input = await BrowserAccessEndpoints.ReadBodyAsync<UpdateConnectionRequest>(request, cancellation, BrowserAccessEndpoints.BodyLimit);
-            return TypedResults.Ok(connections.Update(owner, id, input.Revision, input.Name, input.Active, input.Chats));
-        }).WithName("UpdateArchiveConnection").WithSummary("Edit or revoke a named archive connection");
+            connections.RevokeToken(Owner(request));
+            return TypedResults.NoContent();
+        }).WithName("RevokeArchiveMcpToken").WithSummary("Revoke the application user's MCP token");
+
+        routes.MapPut("/default", async (HttpRequest request, CancellationToken cancellation) =>
+        {
+            var owner = Owner(request);
+            var input = await BrowserAccessEndpoints.ReadBodyAsync<DefaultSourceRequest>(request, cancellation, BrowserAccessEndpoints.BodyLimit);
+            return TypedResults.Ok(new { Enabled = connections.SetDefault(owner, input.Enabled) });
+        }).WithName("SetDefaultArchiveSource").WithSummary("Set whether Default shares the authorized archive");
+
+        routes.MapPost("/sources", async (HttpRequest request, CancellationToken cancellation) =>
+        {
+            var owner = Owner(request);
+            var input = await BrowserAccessEndpoints.ReadBodyAsync<CreateSourceRequest>(request, cancellation, BrowserAccessEndpoints.BodyLimit);
+            var source = connections.Create(owner, input.Name, input.Chats);
+            return TypedResults.Created($"{path}/sources/{source.Id:D}", source);
+        }).WithName("CreateArchiveSource").WithSummary("Create a custom archive data source");
+
+        routes.MapPut("/sources/{id:guid}", async (Guid id, HttpRequest request, CancellationToken cancellation) =>
+        {
+            var owner = Owner(request);
+            var input = await BrowserAccessEndpoints.ReadBodyAsync<UpdateSourceRequest>(request, cancellation, BrowserAccessEndpoints.BodyLimit);
+            return TypedResults.Ok(connections.Update(owner, id, input.Revision, input.Name, input.Chats));
+        }).WithName("UpdateArchiveSource").WithSummary("Edit a custom archive data source's name and chats");
+
+        Principal Owner(HttpRequest request) => access.ResolvePrincipal(BrowserAccessEndpoints.Bearer(request));
     }
 
-    /// <summary>The label and explicitly selected account and chat pairs for a new connection.</summary>
-    private sealed record CreateConnectionRequest([property: JsonRequired] string Name, [property: JsonRequired] GrantedChat[] Chats);
+    /// <summary>Whether to expose all authorized archived chats through Default.</summary>
+    private sealed record DefaultSourceRequest([property: JsonRequired] bool Enabled);
 
-    /// <summary>A revision-checked edit or permanent revocation of a named archive connection.</summary>
-    private sealed record UpdateConnectionRequest([property: JsonRequired] long Revision, [property: JsonRequired] string Name,
-        [property: JsonRequired] bool Active, [property: JsonRequired] GrantedChat[] Chats);
+    /// <summary>The label and selected account and chat pairs for a custom data source.</summary>
+    private sealed record CreateSourceRequest([property: JsonRequired] string Name, [property: JsonRequired] GrantedChat[] Chats);
+
+    /// <summary>A revision-checked edit of a custom data source.</summary>
+    private sealed record UpdateSourceRequest([property: JsonRequired] long Revision, [property: JsonRequired] string Name,
+        [property: JsonRequired] GrantedChat[] Chats);
 }

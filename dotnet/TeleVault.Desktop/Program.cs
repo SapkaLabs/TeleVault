@@ -5,7 +5,6 @@ using System.Runtime.Versioning;
 using Avalonia.Threading;
 using TeleVault.Diagnostics;
 using TeleVault.Worker;
-using TeleVault.Worker.Assistant;
 using TeleVault.Worker.Storage;
 
 namespace TeleVault.Desktop;
@@ -20,8 +19,6 @@ internal static class Program
     {
         if (!OperatingSystem.IsWindows())
             return 1;
-        if (args is ["--archive-mcp"])
-            return ArchiveMcpTransport.RunStdioAsync(Console.OpenStandardInput(), Console.OpenStandardOutput()).GetAwaiter().GetResult();
         try
         {
             return Run(args);
@@ -72,7 +69,7 @@ internal static class Program
         var service = new DesktopService(archive, diagnostics, new WindowsBrowserLauncher(),
             WindowsViewerCertificateTrust.TrustCurrentUser, new WindowsArchiveDesktopShell());
         var lifecycle = new DesktopLifecycle(service);
-        var app = new DesktopApplication(service, lifecycle, diagnostics, data.Root,
+        var app = new DesktopApplication(service, lifecycle, diagnostics, data,
             window => instance.Listen(command => HandleRequest(command, window, diagnostics)));
         try
         {

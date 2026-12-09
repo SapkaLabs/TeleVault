@@ -17,6 +17,13 @@ public sealed class DataDirectoryTests
         {
             string source = Directory.CreateDirectory(Path.Combine(parent.FullName, "source")).FullName;
             var data = DataDirectory.Open(source);
+            Assert.AreEqual("televault.localhost", data.ReadViewerAddress().Host);
+            Assert.AreEqual(50905, data.ReadViewerAddress().Port);
+            var address = data.SaveViewerAddress("  My-Viewer.LocalHost  ", 52001);
+            Assert.AreEqual("my-viewer.localhost", address.Host);
+            Assert.ThrowsExactly<InvalidDataException>(() => data.SaveViewerAddress("example.test", 52001));
+            Assert.ThrowsExactly<InvalidDataException>(() => data.SaveViewerAddress("https://viewer.localhost", 52001));
+            Assert.ThrowsExactly<InvalidDataException>(() => data.SaveViewerAddress("viewer.localhost", 0));
             data.SaveLogLevel("WARN");
             using (var mounted = Archive(data).Open())
                 mounted.Metadata.CreateTelegramAccount(1, "Synthetic account");
@@ -29,6 +36,7 @@ public sealed class DataDirectoryTests
             Directory.Move(source, destination);
             var moved = DataDirectory.Open(destination);
             Assert.AreEqual("WARN", moved.LogLevel);
+            Assert.AreEqual(address, moved.ReadViewerAddress());
             using (var reopened = Archive(moved).Open())
                 Assert.AreEqual("Synthetic account", reopened.Metadata.ReadTelegramSetup(1).Accounts.Single().Name);
 

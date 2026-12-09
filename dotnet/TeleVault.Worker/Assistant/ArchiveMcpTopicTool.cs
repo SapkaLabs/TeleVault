@@ -10,29 +10,21 @@ internal static class ArchiveMcpTopicTool
 {
     internal const string Name = "archive_topic_resume";
 
-    internal static ArchiveTopicId ParseTopic(JsonElement parameters) =>
-        Guid.TryParseExact(GetString(Get(parameters, "arguments"), "topic"), "D", out var id) && id != Guid.Empty
+    internal static ArchiveTopicId ParseTopic(JsonElement args) =>
+        Guid.TryParseExact(GetString(args, "topic"), "D", out var id) && id != Guid.Empty
             ? new(id) : throw new ArgumentException("Provide the tracked topic ID from the Viewer.");
 
     internal static (object Evidence, Action Admit) Read(ArchiveTopics topics, AssistantArchiveReader reader,
-        ArchiveConnectionIdentity connection, Principal principal, long revision, Uri origin, ArchiveTopicId topic, JsonElement parameters,
+        ArchiveSourceIdentity connection, Principal principal, Uri origin, ArchiveTopicId topic, JsonElement args,
         CancellationToken cancellation)
     {
-        var args = Get(parameters, "arguments");
-        if (args.EnumerateObject().Any(field => field.Name is not ("topic" or "cursor" or "connection")))
-            throw new ArgumentException("Provide the tracked topic ID from the Viewer.");
-        var requested = Get(args, "connection");
-        if (requested.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.String))
-            throw new ArgumentException("Provide the name of the selected connection.");
-        if (requested.ValueKind == JsonValueKind.String && !connection.Name.Equals(requested.GetString(), StringComparison.OrdinalIgnoreCase))
-            throw new ArchiveConnectionMismatchException();
         var cursor = Get(args, "cursor") switch
         {
             { ValueKind: JsonValueKind.Undefined } => null,
             { ValueKind: JsonValueKind.String } value => value.GetString(),
             _ => throw new ArgumentException("Invalid topic cursor."),
         };
-        var (page, position) = topics.Resume(principal, connection, revision, topic.Value, cursor, cancellation);
+        var (page, position) = topics.Resume(principal, connection, connection.Revision, topic.Value, cursor, cancellation);
         var references = page.PriorClaims.SelectMany(claim => claim.Evidence)
             .Select(reference => new ArchiveMessageReference(reference.Account, new(reference.Chat, reference.Message)))
             .Concat(page.Observations.Select(observation => new ArchiveMessageReference(observation.Account,
@@ -69,6 +61,6 @@ internal static class ArchiveMcpTopicTool
             Observations = changes,
             Next = page.NextAfter.HasValue ? position : null,
             Checkpoint = page.NextAfter.HasValue ? null : position,
-        }, () => topics.AdmitResume(principal, connection, revision, topic.Value, page));
+        }, () => topics.AdmitResume(principal, connection, connection.Revision, topic.Value, page));
     }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { type ArchiveConnection } from "./archive-connections-api";
+import { type ArchiveSourceOption } from "./archive-connections-api";
 import {
   createArchiveTopic, forgetArchiveTopic, loadArchiveTopics, parseDeliveredAnswer, recordDeliveredAnswer, type ArchiveTopic,
 } from "./archive-topics-api";
@@ -15,7 +15,7 @@ const actionErrors: Record<TopicAction, string> = {
 };
 
 export function ArchiveTopicSettings({ grant, lock, connections }: {
-  grant: BrowserGrant; lock: () => void; connections: ArchiveConnection[];
+  grant: BrowserGrant; lock: () => void; connections: ArchiveSourceOption[];
 }) {
   const [topics, setTopics] = useState<ArchiveTopic[] | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -48,18 +48,17 @@ export function ArchiveTopicSettings({ grant, lock, connections }: {
     setNotice("Topic forgotten.");
   }
 
-  const activeConnections = connections.filter(connection => connection.active);
   return <section className="account-settings local-reader-settings">
     <header className="local-reader-heading">
       <div><h2>Tracked topics</h2><p>Keep a private comparison point for answers you choose to track.</p></div>
-      <button type="button" disabled={!topics || activeConnections.length === 0}
+      <button type="button" disabled={!topics || connections.length === 0}
         onClick={() => { setNotice(""); setSelection({ kind: "new" }); }}>Track topic</button>
     </header>
     {loadError && <p className="error" role="alert">Could not load tracked topics.{" "}
       <button type="button" className="quiet" onClick={() => setReload(value => value + 1)}>Retry</button></p>}
     {!topics && !loadError && <p role="status">Loading tracked topics…</p>}
     {notice && <p role="status">{notice}</p>}
-    {topics?.length === 0 && activeConnections.length === 0 && <p>Create an archive connection to track a topic.</p>}
+    {topics?.length === 0 && connections.length === 0 && <p>Add a data source to track a topic.</p>}
     {topics && <div className="local-reader-layout">
       <ul className="local-reader-list" aria-label="Tracked topics">
         {topics.map(topic => <li key={topic.id}>
@@ -69,14 +68,14 @@ export function ArchiveTopicSettings({ grant, lock, connections }: {
         </li>)}
       </ul>
       {selection && <TopicEditor key={selection.kind === "topic" ? selection.topic.id : selection.kind}
-        selection={selection} grant={grant} lock={lock} connections={activeConnections} created={created}
+        selection={selection} grant={grant} lock={lock} connections={connections} created={created}
         recorded={() => setNotice("Delivered answer recorded.")} forgotten={forgotten} />}
     </div>}
   </section>;
 }
 
 function TopicEditor({ selection, grant, lock, connections, created, recorded, forgotten }: {
-  selection: Selection; grant: BrowserGrant; lock: () => void; connections: ArchiveConnection[];
+  selection: Selection; grant: BrowserGrant; lock: () => void; connections: ArchiveSourceOption[];
   created: (topic: ArchiveTopic) => void; recorded: () => void; forgotten: (topic: ArchiveTopic) => void;
 }) {
   const [name, setName] = useState("");
@@ -100,8 +99,8 @@ function TopicEditor({ selection, grant, lock, connections, created, recorded, f
       const status = failure instanceof HttpError ? failure.status : null;
       if (status === 401) lock();
       else if (action === "record" && (status === 400 || status === 409))
-        setError("Check the recording format or ask the assistant to resume the topic for a new checkpoint.");
-      else if (status === 404) setError("A topic, connection, or supporting archive reference is unavailable.");
+        setError("Check the recording format or resume the topic through MCP for a new checkpoint.");
+      else if (status === 404) setError("A topic, data source, or supporting archive reference is unavailable.");
       else if (action === "create" && status === 409) setError("The maximum number of tracked topics has been reached.");
       else setError(actionErrors[action]);
     } finally {
@@ -140,7 +139,7 @@ function TopicEditor({ selection, grant, lock, connections, created, recorded, f
     <h3>Track a topic</h3>
     <fieldset disabled={busy}>
       <label>Topic name <input required maxLength={100} value={name} onChange={event => setName(event.target.value)} /></label>
-      <fieldset><legend>Named connections</legend>
+      <fieldset><legend>Named data sources</legend>
         {connections.map(connection => <div key={connection.id}>
           <label><input type="checkbox" checked={selected.includes(connection.id)}
             disabled={selected.length === 8 && !selected.includes(connection.id)}
@@ -164,11 +163,11 @@ function TopicEditor({ selection, grant, lock, connections, created, recorded, f
       <div className="settings-form">
         <label>Topic ID <input readOnly value={topic.id} onFocus={event => event.currentTarget.select()} /></label>
       </div>
-      <p>Give the assistant this ID and name the connections to use. Ask it to resume the topic, deliver the answer
-        and provide the source checkpoints and claims as JSON. Check that the claims match the answer you received before recording.</p>
+      <p>Use the topic ID and selected sources in the MCP client. Resume the topic to obtain source checkpoints.
+        Check that the claims match the answer you received before recording.</p>
       <details>
         <summary>Recording format</summary>
-        <p>Use a sources array with one checkpoint and claims array per connection. Each claim needs its text and
+        <p>Use a sources array with one checkpoint and claims array per source. Each claim needs its text and
           evidence array with quoted account, chat, message and observation IDs. Include mediaRevision for attachment evidence.</p>
       </details>
       <div className="settings-form">

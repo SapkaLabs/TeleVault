@@ -61,7 +61,7 @@ internal sealed class ArchiveTopics(IArchiveMetadata archive, ArchiveConnections
         return true;
     }, WorkspaceRole.Owner);
 
-    internal (TopicResumeSnapshot Page, string Position) Resume(Principal principal, ArchiveConnectionIdentity connection, long revision, Guid topic,
+    internal (TopicResumeSnapshot Page, string Position) Resume(Principal principal, ArchiveSourceIdentity connection, long revision, Guid topic,
         string? cursor, CancellationToken cancellation)
     {
         var continuation = cursor is null ? null : Unprotect(cursor);
@@ -70,10 +70,11 @@ internal sealed class ArchiveTopics(IArchiveMetadata archive, ArchiveConnections
             throw new ArgumentException("Use a continuation for this topic and connection.");
         var page = AccessAdmission.InWorkspace(principal, principal.Workspace, () =>
             archive.ReadArchiveTopic(principal, connection, revision, new(topic), continuation, cancellation));
-        return (page, Protect(new(new(topic, connection.Id, page.PreviousDelivery, revision, page.ScopeDigest, page.Through), page.NextAfter)));
+        return (page, Protect(new(new(topic, connection.Id, connection.Token.Id, page.PreviousDelivery,
+            revision, page.ScopeDigest, page.Through), page.NextAfter)));
     }
 
-    internal void AdmitResume(Principal principal, ArchiveConnectionIdentity connection, long revision, Guid topic, TopicResumeSnapshot page)
+    internal void AdmitResume(Principal principal, ArchiveSourceIdentity connection, long revision, Guid topic, TopicResumeSnapshot page)
     {
         try { archive.AdmitArchiveTopicRead(principal, connection, revision, new(topic), page); }
         catch (KeyNotFoundException) { throw new ArchiveConnectionUnavailableException(); }

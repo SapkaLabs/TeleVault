@@ -20,7 +20,7 @@ internal sealed record TopicClaim(string Text, TopicEvidenceReference[] Evidence
 /// <summary>The completed read checkpoint and the claims delivered for its named connection.</summary>
 internal sealed record TopicDeliveryInput(string Checkpoint, TopicClaim[] Claims);
 
-internal sealed record TopicPosition(Guid Topic, Guid Connection, Guid? PreviousDelivery, long GrantRevision,
+internal sealed record TopicPosition(Guid Topic, Guid Connection, Guid Token, Guid? PreviousDelivery, long GrantRevision,
     string ScopeDigest, long Through);
 
 // After is present only on the encrypted continuation sent between scan pages.

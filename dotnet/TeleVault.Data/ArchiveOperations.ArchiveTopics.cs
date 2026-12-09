@@ -68,9 +68,9 @@ internal sealed partial class ArchiveOperations
             delivered.TryGetValue(checkpoint.Connection, out var previous);
             var grant = ReadTopicGrant(db, workspaceId, ownerId, checkpoint.Connection);
             if (previous?.Confirmation != checkpoint.PreviousDelivery || grant.Revision != checkpoint.GrantRevision ||
-                grant.ScopeDigest != checkpoint.ScopeDigest)
+                grant.ScopeDigest != checkpoint.ScopeDigest || grant.Token != checkpoint.Token)
                 throw new ArchiveTopicConflictException();
-            var rows = TopicObservations(db, workspaceId, grant.Reader);
+            var rows = TopicObservations(db, workspaceId, ownerId, checkpoint.Connection);
             if (TopicClaimsWithSupport(db, workspaceId, rows, source.Claims, checkpoint.Through).Length != source.Claims.Length)
                 throw MissingTarget();
             delivered[checkpoint.Connection] = new(checkpoint.Connection, confirmation, now, grant.Revision, grant.ScopeDigest,
@@ -82,10 +82,10 @@ internal sealed partial class ArchiveOperations
             .TakeLast(MaximumRecentConfirmations).ToArray());
     });
 
-    public TopicResumeSnapshot ReadArchiveTopic(Principal principal, ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
+    public TopicResumeSnapshot ReadArchiveTopic(Principal principal, ArchiveSourceIdentity connection, long grantRevision, ArchiveTopicId id,
         TopicCheckpoint? continuation, CancellationToken cancellation) => _database.ReadViewer(db =>
     {
-        if (principal.Workspace != connection.Workspace || principal.ApplicationUser != connection.Reader)
+        if (principal.Workspace != connection.Workspace || principal.ApplicationUser != connection.Owner)
             throw new ArchiveConnectionUnavailableException();
         var workspace = WorkspaceKey(principal.Workspace);
         var owner = new ApplicationUserId(connection.Owner);
@@ -93,14 +93,15 @@ internal sealed partial class ArchiveOperations
         if (!TopicConnections(topic).Any(row => row.Id == connection.Id))
             throw MissingTarget();
         var grant = ReadTopicGrant(db, workspace, owner, connection.Id);
-        if (grant.Revision != grantRevision || grant.Reader.Value != connection.Reader)
+        if (grant.Revision != grantRevision || grant.Token != connection.Token.Id)
             throw new ArchiveConnectionUnavailableException();
         var prior = TopicDeliveries(topic).GetValueOrDefault(connection.Id);
         if (continuation is not null && (continuation.Position.PreviousDelivery != prior?.Confirmation ||
-            continuation.Position.GrantRevision != grant.Revision || continuation.Position.ScopeDigest != grant.ScopeDigest))
+            continuation.Position.GrantRevision != grant.Revision || continuation.Position.ScopeDigest != grant.ScopeDigest ||
+            continuation.Position.Token != grant.Token))
             throw new ArchiveTopicConflictException();
 
-        var rows = TopicObservations(db, workspace, grant.Reader);
+        var rows = TopicObservations(db, workspace, owner, connection.Id);
         long through = continuation?.Position.Through ?? Math.Max(prior?.Through ?? 0,
             rows.OrderByDescending(row => row.Id).Select(row => row.Id).FirstOrDefault().Value);
         var claims = prior is null ? [] : TopicClaimsWithSupport(db, workspace, rows, prior.Claims, prior.Through);
@@ -116,21 +117,21 @@ internal sealed partial class ArchiveOperations
             changes.Length > TopicPageSize ? observations[^1].Observation : null, observations);
     }, cancellation);
 
-    public void AdmitArchiveTopicRead(Principal principal, ArchiveConnectionIdentity connection, long grantRevision, ArchiveTopicId id,
+    public void AdmitArchiveTopicRead(Principal principal, ArchiveSourceIdentity connection, long grantRevision, ArchiveTopicId id,
         TopicResumeSnapshot page) =>
         _database.ReadSnapshot(db =>
     {
-        if (principal.Workspace != connection.Workspace || principal.ApplicationUser != connection.Reader)
+        if (principal.Workspace != connection.Workspace || principal.ApplicationUser != connection.Owner)
             throw new ArchiveConnectionUnavailableException();
         var workspace = WorkspaceKey(principal.Workspace);
         var owner = new ApplicationUserId(connection.Owner);
         var topic = RequireTopic(db, workspace, owner, id);
         var grant = ReadTopicGrant(db, workspace, owner, connection.Id);
-        if (grant.Revision != grantRevision || grant.Reader.Value != principal.ApplicationUser || grant.ScopeDigest != page.ScopeDigest ||
+        if (grant.Revision != grantRevision || grant.Token != connection.Token.Id || grant.ScopeDigest != page.ScopeDigest ||
             !TopicConnections(topic).Any(source => source.Id == connection.Id))
             throw new ArchiveConnectionUnavailableException();
         var prior = TopicDeliveries(topic).GetValueOrDefault(connection.Id);
-        var rows = TopicObservations(db, workspace, grant.Reader);
+        var rows = TopicObservations(db, workspace, owner, connection.Id);
         var observations = page.Observations.Select(row => new ObservationId(row.Observation)).ToArray();
         if (prior?.Confirmation != page.PreviousDelivery ||
             page.PriorClaims.Count > 0 && (prior is null || TopicClaimsWithSupport(db, workspace,
@@ -174,25 +175,26 @@ internal sealed partial class ArchiveOperations
 
     private static TopicGrant ReadTopicGrant(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId owner, Guid connection)
     {
-        var readers = db.InWorkspace<WorkspaceMembership>(workspace);
-        var grant = (from named in db.InWorkspace<ArchiveClientGrant>(workspace)
-                     join reader in readers on named.ReaderId equals reader.UserId
-                     where named.Id == connection && named.OwnerId == owner && reader.Active && reader.Role == WorkspaceRole.Reader
-                     select new { named.Name, named.ReaderId, reader.Revision }).SingleOrDefault() ?? throw MissingTarget();
-        if (AccountGrants(db, workspace, grant.ReaderId).Any())
+        var source = new ArchiveSourceId(connection);
+        var settings = McpSettings(db, workspace, owner);
+        var grant = source == ArchiveSourceId.Default && settings?.DefaultEnabled == true
+            ? (ArchiveSourceId.DefaultName, settings.DefaultRevision)
+            : NamedSources(db, workspace, owner).Where(row => row.Id == connection)
+                .Select(row => new { row.Name, row.Revision }).AsEnumerable().Select(row => (row.Name, row.Revision))
+                .SingleOrDefault();
+        if (grant.Item1 is not { } name)
             throw MissingTarget();
-        var chats = ChatGrants(db, workspace, grant.ReaderId)
-            .OrderBy(row => row.AccountId).ThenBy(row => row.PeerId)
-            .Select(row => new GrantedChat(row.AccountId.Value, row.PeerId.Value)).ToArray();
+        var chats = SourceChatKeys(db, workspace, owner, source).ToArray();
         string digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(chats)));
-        return new(grant.Name, grant.ReaderId, grant.Revision, chats, digest);
+        return new(name, settings?.TokenId ?? Guid.Empty, grant.Item2, chats, digest);
     }
 
-    private static IQueryable<MessageObservationRow> TopicObservations(ArchiveDbContext db, WorkspaceId workspace, ApplicationUserId reader)
+    private static IQueryable<MessageObservationRow> TopicObservations(ArchiveDbContext db, WorkspaceId workspace,
+        ApplicationUserId owner, Guid source)
     {
-        var chats = db.InWorkspace<TelegramChatGrant>(workspace).Where(row => row.UserId == reader);
+        var chats = SourcePeers(db, workspace, owner, new(source));
         return db.InWorkspace<MessageObservationRow>(workspace).Where(row => row.Message.Current != null &&
-            chats.Any(chat => chat.AccountId == row.AccountId && chat.PeerId == row.Message.PeerId));
+            chats.Any(chat => chat.AccountId == row.AccountId && chat.Id == row.Message.PeerId));
     }
 
     private static TopicObservation[] ReadTopicObservations(IQueryable<MessageObservationRow> rows, ObservationId after,
@@ -238,7 +240,7 @@ internal sealed partial class ArchiveOperations
                 original.ObservationId.Value == reference.Observation && original.Id.Value == reference.MediaRevision)))).ToArray();
     }
 
-    private sealed record TopicGrant(string Name, ApplicationUserId Reader, long Revision, GrantedChat[] Chats, string ScopeDigest);
+    private sealed record TopicGrant(string Name, Guid Token, long Revision, GrantedChat[] Chats, string ScopeDigest);
     private sealed record SavedTopicDelivery(Guid Connection, Guid Confirmation, DateTimeOffset At, long GrantRevision,
         string ScopeDigest, long Through, TopicClaim[] Claims, bool EvidenceErased = false);
     private sealed record SavedTopicConfirmation(Guid Id, string Digest);
