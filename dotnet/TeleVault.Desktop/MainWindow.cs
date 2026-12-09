@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using Avalonia;
@@ -9,6 +10,7 @@ using Avalonia.Threading;
 using TeleVault.Diagnostics;
 using TeleVault.Platform;
 using TeleVault.Worker;
+using TeleVault.Worker.Storage;
 
 namespace TeleVault.Desktop;
 
@@ -17,11 +19,16 @@ internal sealed class MainWindow : Window
     private readonly DesktopService _service;
     private readonly DesktopLifecycle _lifecycle;
     private readonly DiagnosticLog _diagnostics;
+    private readonly DataDirectory _data;
     private readonly Action<Window> _watchEndSession;
     private readonly TextBlock _status = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly Button _toggle = new();
     private readonly Button _openBrowser = new() { Content = "Open browser" };
     private readonly Button _installViewer = new() { Content = "Set up browser installation" };
+    private readonly TextBox _viewerHost = new();
+    private readonly TextBox _viewerPort = new();
+    private readonly Button _saveViewerAddress = new() { Content = "Save address" };
+    private readonly TextBlock _viewerAddressStatus = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly ComboBox _logLevel = new();
     private readonly TextBlock _diagnosticHealth = new();
     private readonly DispatcherTimer _diagnosticRefresh = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -32,18 +39,19 @@ internal sealed class MainWindow : Window
     private Task? _browserInteraction;
     private string? _browserError;
 
-    internal MainWindow(DesktopService service, DesktopLifecycle lifecycle, DiagnosticLog diagnostics, string dataFolder,
+    internal MainWindow(DesktopService service, DesktopLifecycle lifecycle, DiagnosticLog diagnostics, DataDirectory data,
         WindowIcon icon,
         Func<Action, Func<Task>, ITrayIcon> createTray, Action<Window> watchEndSession)
     {
         _service = service;
         _lifecycle = lifecycle;
         _diagnostics = diagnostics;
+        _data = data;
         _watchEndSession = watchEndSession;
         _tray = createTray(Reveal, ExitAsync);
         Title = "TeleVault";
         Width = 560;
-        Height = 420;
+        Height = 540;
         MinWidth = 460;
         MinHeight = 360;
         CanMaximize = false;
@@ -51,8 +59,28 @@ internal sealed class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         _watchEndSession(this);
 
-        var folder = new TextBox { Text = dataFolder, IsReadOnly = true };
+        var folder = new TextBox { Text = data.Root, IsReadOnly = true };
         AutomationProperties.SetName(folder, "Data folder");
+        AutomationProperties.SetName(_viewerHost, "Local hostname");
+        AutomationProperties.SetName(_viewerPort, "Local port");
+        var address = data.ReadViewerAddress();
+        _viewerHost.Text = address.Host;
+        _viewerPort.Text = address.Port.ToString(CultureInfo.InvariantCulture);
+        var portField = new StackPanel
+        {
+            Margin = new Thickness(12, 0, 0, 0), Spacing = 4,
+            Children = { new TextBlock { Text = "Local port" }, _viewerPort },
+        };
+        var addressFields = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,112"),
+            Children =
+            {
+                new StackPanel { Spacing = 4, Children = { new TextBlock { Text = "Local hostname" }, _viewerHost } },
+                portField,
+            },
+        };
+        Grid.SetColumn(portField, 1);
         AutomationProperties.SetName(_logLevel, "Diagnostic level");
         AutomationProperties.SetName(_diagnosticHealth, "Diagnostic health");
         _logLevel.ItemsSource = Enum.GetValues<DiagnosticLevel>().Select(DiagnosticPreferences.Name).ToArray();
@@ -75,6 +103,9 @@ internal sealed class MainWindow : Window
                 {
                     _status, actions,
                     new TextBlock { Text = "Settings", FontWeight = Avalonia.Media.FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 0) },
+                    addressFields,
+                    _saveViewerAddress,
+                    _viewerAddressStatus,
                     _installViewer,
                     new TextBlock { Text = "Data folder (database, media, logs)" }, folder,
                     new TextBlock
@@ -91,6 +122,7 @@ internal sealed class MainWindow : Window
         _toggle.Click += async (_, _) => await ToggleAsync();
         _openBrowser.Click += async (_, _) => await OpenBrowserAsync();
         _installViewer.Click += async (_, _) => await SetUpBrowserInstallationAsync();
+        _saveViewerAddress.Click += (_, _) => SaveViewerAddress();
         _logLevel.SelectionChanged += async (_, _) => await ChangeDiagnosticLevelAsync();
         _diagnosticRefresh.Tick += (_, _) => RefreshDiagnostics();
         Opened += OnFirstOpened;
@@ -179,7 +211,7 @@ internal sealed class MainWindow : Window
     private async Task SetUpBrowserInstallationAsync()
     {
         if (!await ConfirmAsync("Enable browser installation?",
-            "TeleVault will use a stable local HTTPS address. Approve the TeleVault Viewer certificate for your Windows account. " +
+            "TeleVault will use HTTPS at the configured local address. Approve the TeleVault Viewer certificate for your Windows account. " +
             "The service will restart. You can then install the Viewer from your browser.", "Enable"))
             return;
         _settingUpInstallation = true;
@@ -208,6 +240,27 @@ internal sealed class MainWindow : Window
         }
         if (started)
             await OpenBrowserAsync();
+    }
+
+    private void SaveViewerAddress()
+    {
+        try
+        {
+            if (!int.TryParse(_viewerPort.Text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port))
+                throw new InvalidDataException("Enter a port from 1024 to 65535.");
+            var address = _data.SaveViewerAddress(_viewerHost.Text ?? "", port);
+            _viewerHost.Text = address.Host;
+            _viewerPort.Text = address.Port.ToString(CultureInfo.InvariantCulture);
+            _viewerAddressStatus.Text = "Saved. The address takes effect the next time the service starts.";
+        }
+        catch (InvalidDataException error)
+        {
+            _viewerAddressStatus.Text = error.Message;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _viewerAddressStatus.Text = "The local address could not be saved.";
+        }
     }
 
     private async Task OpenBrowserAsync(Guid request = default)
@@ -291,5 +344,6 @@ internal sealed class MainWindow : Window
         _toggle.IsEnabled = _lifecycle.CanStartOrStop && _dialog is null && !_settingUpInstallation;
         _openBrowser.IsEnabled = _lifecycle.CanOpenBrowser && _browserInteraction is null && _dialog is null && !_settingUpInstallation;
         _installViewer.IsEnabled = _lifecycle.CanStartOrStop && _browserInteraction is null && _dialog is null && !_settingUpInstallation;
+        _saveViewerAddress.IsEnabled = _lifecycle.CanStartOrStop && _dialog is null && !_settingUpInstallation;
     }
 }

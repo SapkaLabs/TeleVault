@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using TeleVault.Worker.Browser;
+using TeleVault.Worker.Assistant;
 using TeleVault.Worker.Telegram;
 
 namespace TeleVault.Worker.Storage;
@@ -15,14 +16,14 @@ public sealed class LocalArchive
     private readonly DataDirectory _data;
     private readonly ISecretProtector _protector;
     private readonly IArchiveFiles _files;
-    private readonly IArchiveMetadataProvider _metadata;
+    private readonly IArchiveWriterLease _writerLease;
 
     public LocalArchive(DataDirectory data, ISecretProtector protector, IArchiveFiles files, IArchiveWriterLease writerLease)
     {
         _data = data;
         _protector = protector;
         _files = files;
-        _metadata = new SqliteArchiveProvider(writerLease);
+        _writerLease = writerLease;
     }
 
     public LocalArchive(string dataDirectory, ISecretProtector protector, IArchiveFiles files, IArchiveWriterLease writerLease)
@@ -97,16 +98,24 @@ public sealed class LocalArchive
     {
         services.AddHostedService(provider => new BrowserReplayMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
         services.AddHostedService(provider => new ArchiveRetentionMaintenance(provider.GetRequiredService<MountedArchive>().Metadata));
+        services.AddSingleton(provider => new ArchiveConnections(provider.GetRequiredService<MountedArchive>().Metadata));
+        services.AddSingleton(provider => new ArchiveTopics(provider.GetRequiredService<MountedArchive>().Metadata,
+            provider.GetRequiredService<ArchiveConnections>()));
+        services.AddSingleton(provider =>
+        {
+            var archive = provider.GetRequiredService<MountedArchive>();
+            string version = typeof(ArchiveWorkerHost).Assembly.GetName().Version!.ToString(3);
+            return new ReaderOperations(archive.Metadata, archive.BinaryStore, version, _data.Root,
+                captureLiveness: provider.GetRequiredService<CaptureLiveness>(),
+                downloadService: provider.GetRequiredService<DownloadService>(),
+                mediaProcessing: provider.GetRequiredService<MediaProcessingService>());
+        });
         services.AddSingleton(provider =>
         {
             var archive = provider.GetRequiredService<MountedArchive>();
             var api = new TelegramOperations(archive.Metadata, provider.GetRequiredService<ProtectedTelegramRegistration>(),
                 provider.GetRequiredService<TelegramAccounts>());
-            string version = typeof(ArchiveWorkerHost).Assembly.GetName().Version!.ToString(3);
-            var reader = new ReaderOperations(archive.Metadata, archive.BinaryStore, version, _data.Root,
-                captureLiveness: provider.GetRequiredService<CaptureLiveness>(),
-                downloadService: provider.GetRequiredService<DownloadService>(),
-                mediaProcessing: provider.GetRequiredService<MediaProcessingService>());
+            var reader = provider.GetRequiredService<ReaderOperations>();
             var work = new WorkOperations(archive.Metadata, archive.BinaryStore);
             var originals = new OriginalOperations(archive.Metadata, archive.BinaryStore);
             var localFiles = shell is null ? null : new DesktopOriginals(originals, shell);
@@ -114,11 +123,20 @@ public sealed class LocalArchive
             var recovery = new DetailRecoveryOperations(archive.Metadata);
             var exports = provider.GetRequiredService<PreparedChatExports>();
             var consolidation = provider.GetRequiredService<OriginalConsolidation>();
+            var connections = provider.GetRequiredService<ArchiveConnections>();
+            var topics = provider.GetRequiredService<ArchiveTopics>();
+            var address = _data.ReadViewerAddress();
+            var certificate = ViewerCertificateFor(archive.Metadata.Identity, address.Host);
+            var mcp = new ArchiveMcpSession(connections, new(reader, archive.Metadata),
+                () => provider.GetRequiredService<BrowserWorker>().ViewerOrigin, topics, originals);
             return new BrowserWorker(assetDirectory, (app, access) =>
             {
                 app.MapLocalReaders(access, new LocalReaders(archive.Metadata, access, TimeProvider.System));
+                app.MapArchiveConnections(access, connections);
+                app.MapArchiveTopics(access, topics);
+                app.MapArchiveMcp(mcp);
                 app.MapTelegramBrowser(access, api, new CapturePolicyOperations(archive.Metadata),
-                    new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports));
+                    new ArchiveErasure(archive.Metadata, archive.BinaryStore, exports, connections));
                 app.MapArchiveWork(access, work);
                 app.MapOriginalConsolidation(access, consolidation);
                 app.MapArchiveReader(access, reader, localFiles, repair, recovery);
@@ -129,19 +147,21 @@ public sealed class LocalArchive
                 new ArchiveMediaEndpoint(originals, access).Map(app);
                 new BrowserEventStream(reader, access).Map(app);
             }, archive.Metadata.ReadWorkspaceAccess, access => new LocalAdministrator(archive.Metadata, access, TimeProvider.System),
-                () => ViewerOriginFor(archive.Metadata.Identity).Read());
+                certificate.Read, address.Host, address.Port);
         });
         services.AddHostedService(provider => provider.GetRequiredService<BrowserWorker>());
     }
 
     internal void EnableViewerInstallation(Action<X509Certificate2> trust)
     {
-        if (_data.Read() is not { ArchiveReady: true, ArchiveId: { } id })
+        var config = _data.Read();
+        if (config is not { ArchiveReady: true, ArchiveId: { } id })
             throw new InvalidOperationException("Start TeleVault once before setting up browser installation.");
-        ViewerOriginFor(new ArchiveIdentity(id)).Enroll(trust);
+        ViewerCertificateFor(new ArchiveIdentity(id), config.ReadViewerAddress().Host).Enroll(trust);
     }
 
-    private ViewerOriginStore ViewerOriginFor(ArchiveIdentity identity) => new(_data.Secrets, identity, _protector, _files, TimeProvider.System);
+    private ViewerCertificateStore ViewerCertificateFor(ArchiveIdentity identity, string hostName) =>
+        new(_data.Secrets, identity, hostName, _protector, _files, TimeProvider.System);
 
     internal MountedArchive Open()
     {
@@ -198,7 +218,7 @@ public sealed class LocalArchive
         var pins = _files.PinFolder(_data.Root, create: false);
         try
         {
-            var metadata = _metadata.Open(_data.Database, identity, create);
+            var metadata = SqliteArchiveDatabase.Open(_data.Database, identity, create, _writerLease);
             try
             {
                 new NativeExportRecovery(_data.Secrets, identity, _protector, _files).Recover();

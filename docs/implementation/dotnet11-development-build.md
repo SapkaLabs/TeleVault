@@ -53,9 +53,15 @@ The directory holds `config.json`, `database\archive.sqlite3`, managed originals
 
 To back up or relocate the data, exit TeleVault from the tray and copy or move the entire directory. Supply a non-default path every time you start the app. Ordinary folder permissions and disk encryption are under the owner's control. DPAPI material needs the same Windows user and protection keys. Earlier split-profile archives stay with the builds that created them.
 
+## Configure the local address
+
+The Viewer starts at `http://televault.localhost:50905`. MCP uses the same hostname and port at `/mcp`. In Desktop Settings, edit **Local hostname** and **Local port**, then select **Save address**. The next service start uses the saved address. You can also edit `viewerHost` and `viewerPort` in the data directory's `config.json` while TeleVault is stopped.
+
+Use `localhost` or a name ending in `.localhost`, and a port from 1024 to 65535. If the port is occupied, choose another port in Desktop Settings or free the configured port.
+
 ## Install the Viewer in a browser
 
-Start TeleVault once to initialize the archive. In desktop **Settings**, choose **Set up browser installation**, then approve the TeleVault Viewer certificate for your Windows account. TeleVault restarts the worker and opens the Viewer at its stable local HTTPS address. Sign in and use your browser's install action if supported.
+Start TeleVault once to initialize the archive. In Desktop Settings, choose **Set up browser installation**, then approve the TeleVault Viewer certificate for your Windows account. TeleVault restarts and opens HTTPS at the configured hostname and port. Sign in and use your browser's install action if supported. Repeat **Set up browser installation** when adopting a new hostname for HTTPS.
 
 The installed Viewer reuses that address after the worker restarts. Start TeleVault before opening it. When the worker is unreachable, the installed Viewer shows an offline status page. Archive content and credentials stay out of its offline cache.
 

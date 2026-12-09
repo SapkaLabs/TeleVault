@@ -11,6 +11,7 @@ namespace TeleVault.Worker.Browser;
 internal static class BrowserAccessEndpoints
 {
     internal const int BodyLimit = 16 * 1024;
+    internal const string McpPath = "/mcp";
     private const string Policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self'; " +
         "img-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
@@ -29,9 +30,10 @@ internal static class BrowserAccessEndpoints
             var request = context.Request;
             var target = context.Features.Get<IHttpRequestFeature>()?.RawTarget;
             bool readOnly = HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method);
+            bool checkOrigin = request.Path == McpPath ? request.Headers.ContainsKey("Origin") : !readOnly;
             if ((loopback.Secure && !request.IsHttps) || !ExactHeader(request, "Host", loopback.Host) || target is null || !target.StartsWith('/') ||
                 target.StartsWith("//", StringComparison.Ordinal) || EndpointIsRemote(context) ||
-                !readOnly && !ExactHeader(request, "Origin", loopback.Origin))
+                checkOrigin && !ExactHeader(request, "Origin", loopback.Origin))
             {
                 response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
@@ -55,7 +57,8 @@ internal static class BrowserAccessEndpoints
                     Microsoft.AspNetCore.Http.BadHttpRequestException badRequest => badRequest.StatusCode,
                     JsonException or ArgumentException => StatusCodes.Status400BadRequest,
                     KeyNotFoundException => StatusCodes.Status404NotFound,
-                    Telegram.TelegramAccountConflictException or Storage.ReaderPreferenceConflictException or Storage.LocalReaderConflictException =>
+                    Telegram.TelegramAccountConflictException or Storage.ReaderPreferenceConflictException or Storage.LocalReaderConflictException
+                        or Storage.ArchiveConnectionConflictException or Storage.ArchiveTopicConflictException =>
                         StatusCodes.Status409Conflict,
                     TimeoutException => StatusCodes.Status408RequestTimeout,
                     _ => StatusCodes.Status503ServiceUnavailable,
@@ -145,7 +148,7 @@ internal static class BrowserAccessEndpoints
 
         foreach (var path in new[]
         {
-            "/", "/configuration/telegram-accounts", "/configuration/capture-policy", "/configuration/local-readers",
+            "/", "/configuration/telegram-accounts", "/configuration/capture-policy", "/configuration/local-readers", "/configuration/archive-connections",
             "/configuration/storage", "/profile",
             "/message-links/{handle:length(32):guid}",
             "/{account:long:min(1)}", "/{account:long:min(1)}/{chat:long:min(1)}",

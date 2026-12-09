@@ -501,12 +501,14 @@ public sealed class ArchiveMediaTransferTests
 
         string published = fixture.OriginalPath(available.Key);
         File.Move(published, published + ".missing");
-        var originals = new ArchiveOriginals(archive, store);
-        Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(1), new AccountArchive(1, 999), publishing.Claim.Revision,
-            0, available.Length, Stream.Null, CancellationToken.None));
+        var originals = new OriginalOperations(archive, store);
+        var grant = PrincipalFixture.Local(1);
+        Assert.IsNull(originals.Locate(grant, new AccountArchive(1, 999), publishing.Claim.Revision));
         Assert.AreEqual(ArchiveJobStatus.Complete, archive.ReadArchiveJobs(1, null, 0).Single(item => item.Id == job.Id).Status);
-        await Assert.ThrowsExactlyAsync<FileNotFoundException>(() => originals.CopyRangeAsync(PrincipalFixture.Local(1), publishing.Claim.Scope,
-            publishing.Claim.Revision, 0, available.Length, Stream.Null, CancellationToken.None));
+        var original = originals.Locate(grant, publishing.Claim.Scope, publishing.Claim.Revision);
+        Assert.IsNotNull(original);
+        var unavailable = Assert.ThrowsExactly<OriginalIntegrityException>(() => originals.Open(grant, original));
+        Assert.AreEqual(ArchiveJobCondition.OriginalMissing, unavailable.Fault);
         Assert.IsNull(archive.FindAvailableOriginal(publishing.Claim.Scope, publishing.Claim.Revision));
         var damaged = archive.ReadArchiveJobs(1, null, 0).Single(item => item.Id == job.Id);
         Assert.AreEqual(ArchiveJobStatus.NeedsAttention, damaged.Status);

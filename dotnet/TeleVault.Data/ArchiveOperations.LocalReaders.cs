@@ -46,14 +46,19 @@ internal sealed partial class ArchiveOperations
         if (users.Any(row => row.LocalReaderName == name))
             throw new LocalReaderConflictException("A reader already uses this name.");
         RequireLocalReaderGrantTargets(db, key, new(owner), grants);
-        var latest = users.OrderByDescending(row => row.Id).Select(row => row.Id).First();
-        var id = new ApplicationUserId(checked(latest.Value + 1));
+        var id = NextApplicationUserId(db);
         db.Add(new ApplicationUser { Id = id, LocalReaderName = name, PasswordHash = passwordHash });
         db.Add(new WorkspaceMembership { WorkspaceId = key, UserId = id, Role = WorkspaceRole.Reader, Active = true });
         SetLocalReaderGrants(db, key, id, grants);
         Audit(db, key, null, new(owner), "local-reader-created", 0);
         return new LocalReaderAccount(id.Value, name, 0, true, grants);
     });
+
+    private static ApplicationUserId NextApplicationUserId(ArchiveDbContext db)
+    {
+        var latest = db.Set<ApplicationUser>().OrderByDescending(row => row.Id).Select(row => row.Id).First();
+        return new ApplicationUserId(checked(latest.Value + 1));
+    }
 
     public LocalReaderAccount UpdateLocalReader(long workspace, long owner, long reader, long revision, bool active,
         string? passwordHash, IReadOnlyList<LocalReaderGrant> grants) => _database.Write(db =>

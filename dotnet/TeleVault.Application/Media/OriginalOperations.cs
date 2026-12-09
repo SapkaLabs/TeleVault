@@ -1,3 +1,4 @@
+using System.Buffers;
 using TeleVault.Contracts;
 using TeleVault.Worker.Storage;
 
@@ -6,6 +7,7 @@ namespace TeleVault.Application;
 internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore store)
 {
     private const WorkspaceRole OriginalAccess = WorkspaceRole.Operator;
+    internal const int AssistantByteLimit = 1024 * 1024;
 
     internal OriginalReference? Locate(Principal principal, AccountArchive scope, MediaRevisionId revision, ReaderAnchor? attachment = null) =>
         AccessAdmission.InAccount(principal, scope, () => archive.ReadReaderOriginal(scope, revision, attachment) is { } original
@@ -14,6 +16,51 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
 
     internal OpenOriginal Open(Principal principal, OriginalReference reference) =>
         OpenCurrent(principal, reference, refresh: true);
+
+    internal AssistantOriginal? ReadForAssistant(Principal principal, AccountArchive scope, ReaderAnchor attachment,
+        long observation, MediaRevisionId revision, long? offset, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var original = AccessAdmission.InChat(principal, scope, attachment.Chat, () =>
+            archive.ReadReaderOriginal(scope, revision, attachment, observation));
+        if (original is null)
+            return null;
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            using var file = store.OpenPublishedOriginal(original.Key, original.Length);
+            cancellation.ThrowIfCancellationRequested();
+            if (offset is not { } start)
+                return new AssistantOriginal(original.FileName, original.Length, null);
+
+            if (start < 0 || start > original.Length || start != 0 && start == original.Length)
+                throw new ArgumentException("Invalid original offset.");
+            var bytes = new byte[(int)Math.Min(original.Length - start, AssistantByteLimit)];
+            var buffer = ArrayPool<byte>.Shared.Rent(MediaChunk.MaximumLength);
+            try
+            {
+                for (int written = 0; written < bytes.Length;)
+                {
+                    long position = start + written;
+                    var chunk = archive.ReadReaderOriginalChunk(scope, revision, original, position);
+                    cancellation.ThrowIfCancellationRequested();
+                    file.ReadVerified(chunk, buffer);
+                    int skip = (int)(position - chunk.Offset);
+                    int count = Math.Min(chunk.Length - skip, bytes.Length - written);
+                    buffer.AsSpan(skip, count).CopyTo(bytes.AsSpan(written));
+                    written += count;
+                }
+                cancellation.ThrowIfCancellationRequested();
+                return new AssistantOriginal(original.FileName, original.Length, bytes);
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // An MCP read cannot change the archive's media or repair state.
+            return null;
+        }
+    }
 
     private OpenOriginal OpenCurrent(Principal principal, OriginalReference reference, bool refresh) => Open(principal, reference,
         offset => archive.ReadReaderOriginalChunk(reference.Scope, reference.Revision, reference.Original, offset),
@@ -90,6 +137,8 @@ internal sealed class OriginalOperations(IArchiveMetadata archive, IBinaryStore 
         public void Dispose() => file.Dispose();
     }
 }
+
+internal sealed record AssistantOriginal(string? Filename, long Length, byte[]? Bytes);
 
 internal sealed class OriginalIntegrityException(ArchiveJobCondition fault = ArchiveJobCondition.IntegrityRepair) : IOException
 {

@@ -152,7 +152,7 @@ The figures below are inherited implementation settings or engineering limits to
 
 ### MCP Delivery
 
-- **Interface** Deferred. Start with stdio and read-only client grants. Resolve an explicit client principal and expose agreed tools through the same application operations used by HTTP. Remote HTTP requires separate qualification. Filter results and convey archived text/media as untrusted data.
+- **Interface** Expose read-only MCP tools through a loopback Streamable HTTP endpoint. Resolve the client principal from its bearer token and use the same application operations as the Viewer. Filter results and convey archived text and media as untrusted data. [MCP setup](../implementation/archive-assistant.md)
 - **Authority** Access checks client, workspace, allowed Telegram accounts and read/admin grants, including revoked memberships. A local browser transport credential has a different purpose from a client grant. Cancel revoked work/delivery at operation admission.
 - **Secrets** Only client authentication material for the selected transport. No Telegram sessions, provider secrets or live browser grants in tools/resources.
 - **Bounds** Use capped clients, tool request sizes, concurrency, streamed response pages and write timeouts. Persist durable operations through Work.

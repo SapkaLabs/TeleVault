@@ -32,6 +32,19 @@ function memoryHistory() {
   };
 }
 
+test("Archive original links require a message handle and the exact observation and media revision", async () => {
+  const { readRoute } = await contract;
+  const handle = "492f36ea98114e70ad08db185da69df0";
+  const path = "/message-links/" + handle;
+  assert.deepEqual(readRoute(path, "?history=401&original=52"),
+    { kind: "message-link", handle, selection: { kind: "original", observation: 401, media: 52 } });
+  assert.deepEqual(readRoute(path, "?history=401"),
+    { kind: "message-link", handle, selection: { kind: "observation", observation: 401 } });
+  assert.deepEqual(readRoute(path, "?original=52"), { kind: "missing" });
+  assert.deepEqual(readRoute(path, "?history=401&original=0"), { kind: "missing" });
+  assert.deepEqual(readRoute(path, "?history=401&original=9007199254740992"), { kind: "missing" });
+});
+
 test("Account and chat change feeds and historical observations round-trip through navigation", async () => {
   const { changeFeedPath, observationPath, readRoute, readerNavigation } = await contract;
   const browser = memoryHistory();

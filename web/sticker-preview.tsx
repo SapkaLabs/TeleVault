@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type AnimationItem } from "lottie-web";
 import { type Media } from "./reader-api";
-import { animationBudget, decodeSticker, stickerFormat, wantsAnimation, type AnimationChoice } from "./sticker-animation";
+import { animationBudget, mountStickerAnimation, stickerFormat, wantsAnimation, type AnimationChoice } from "./sticker-animation";
 import { mediaPlayback, observeMediaVisibility, type MediaPlaybackFailure } from "./media-playback";
 
 const stickers = animationBudget(4);
@@ -43,25 +43,7 @@ export function StickerPreview({ item, label, source }: { item: Media; label: st
 
   useEffect(() => {
     if (format !== "tgs" || !visibility.viewed || !canvas.current || error) return;
-    const operation = new AbortController();
-    const surface = canvas.current;
-    let player: AnimationItem | null = null;
-    void (async () => {
-      const response = await fetch(source, { signal: operation.signal, cache: "no-store" });
-      if (!response.ok || !response.body) throw new Error("Sticker unavailable.");
-      const data = await decodeSticker(response.body);
-      if (operation.signal.aborted) return;
-      const { default: lottie } = await import("lottie-web/build/player/lottie_light_canvas");
-      if (operation.signal.aborted) return;
-      player = lottie.loadAnimation({ container: surface, renderer: "canvas", animationData: data, loop: true, autoplay: false });
-      player.addEventListener("data_failed", () => { if (!operation.signal.aborted) setError(true); });
-      player.addEventListener("DOMLoaded", () => {
-        if (operation.signal.aborted) return;
-        player?.goToAndStop(0, true);
-        setAnimation(player);
-      });
-    })().catch(() => { if (!operation.signal.aborted) setError(true); });
-    return () => { operation.abort(); player?.destroy(); };
+    return mountStickerAnimation(canvas.current, source, setAnimation, () => setError(true));
   }, [format, source, visibility.viewed, error]);
 
   useLayoutEffect(() => {

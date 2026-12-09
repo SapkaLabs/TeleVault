@@ -156,8 +156,9 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
     internal ReaderHistoryCounts HistoryCounts(Principal principal, AccountArchive scope, long chat) =>
         AccessAdmission.InChat(principal, scope, chat, () => archive.ReadHistoryCounts(scope, chat, principal.ApplicationUser));
 
-    internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query) =>
-        AccessAdmission.InChat(principal, scope, chat, () => archive.ReadReaderTimeline(scope, chat, query, principal.ApplicationUser));
+    internal ReaderTimeline Timeline(Principal principal, AccountArchive scope, long chat, ReaderTimelineQuery query,
+        ArchiveSourceId? source = null) =>
+        AccessAdmission.InChat(principal, scope, chat, () => archive.ReadReaderTimeline(scope, chat, query, principal.ApplicationUser, source));
 
     internal ReaderCalendar Calendar(Principal principal, AccountArchive scope, long chat, DateOnly month, TimeZoneInfo zone, int? topic = null) =>
         AccessAdmission.InChat(principal, scope, chat, () => archive.ReadReaderCalendar(scope, chat, month, zone, topic, principal.ApplicationUser));
@@ -217,7 +218,7 @@ internal sealed class ReaderOperations(IArchiveMetadata archive, IBinaryStore st
         CancellationToken cancellation) => _queries.CompressedCopy(principal, scope, anchor, revision, cancellation);
 
     internal ReaderHistory History(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null) =>
-        AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadReaderHistory(scope, anchor, after, around));
+        AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadReaderHistory(principal, scope, anchor, after, around));
 
     internal ReaderHistory Retained(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? observation) =>
         AccessAdmission.InChat(principal, scope, anchor.Chat, () => archive.ReadRetainedObservation(scope, anchor, observation));

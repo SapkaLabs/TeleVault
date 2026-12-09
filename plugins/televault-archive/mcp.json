@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "televault-archive": {
+      "type": "http",
+      "url": "REPLACE_WITH_MCP_ENDPOINT",
+      "headers": {
+        "Authorization": "Bearer REPLACE_WITH_API_TOKEN"
+      }
+    }
+  }
+}

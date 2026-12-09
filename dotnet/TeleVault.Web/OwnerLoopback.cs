@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 
 namespace TeleVault.Worker.Browser;
 
@@ -10,10 +9,10 @@ internal sealed class OwnerLoopback : IDisposable
     private readonly Socket _v4;
     private readonly Socket _v6;
 
-    internal OwnerLoopback(StableViewerOrigin? stable = null)
+    internal OwnerLoopback(string hostName, int port, bool secure = false)
     {
-        HostName = stable?.HostName ?? $"tv-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16))}.localhost";
-        Secure = stable is not null;
+        HostName = hostName;
+        Secure = secure;
         for (int attempt = 0; ; attempt++)
         {
             var v4 = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
@@ -21,7 +20,7 @@ internal sealed class OwnerLoopback : IDisposable
             try
             {
                 v4.ExclusiveAddressUse = true;
-                v4.Bind(new IPEndPoint(IPAddress.Loopback, stable?.Port ?? 0));
+                v4.Bind(new IPEndPoint(IPAddress.Loopback, port));
                 var endpoint = (IPEndPoint)v4.LocalEndPoint!;
                 v6 = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp)
                 {
@@ -34,17 +33,17 @@ internal sealed class OwnerLoopback : IDisposable
                 Port = endpoint.Port;
                 return;
             }
-            catch (SocketException error) when (stable is null && error.SocketErrorCode == SocketError.AddressAlreadyInUse && attempt < 4)
+            catch (SocketException error) when (port == 0 && error.SocketErrorCode == SocketError.AddressAlreadyInUse && attempt < 4)
             {
                 v6?.Dispose();
                 v4.Dispose();
             }
-            catch (SocketException error) when (stable is not null &&
+            catch (SocketException error) when (port != 0 &&
                 error.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied)
             {
                 v6?.Dispose();
                 v4.Dispose();
-                throw new IOException("The saved Viewer port is unavailable. Free the port and retry.", error);
+                throw new IOException($"Viewer port {port} is unavailable. Free it or change the port in Desktop Settings.", error);
             }
             catch
             {

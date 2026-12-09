@@ -59,6 +59,24 @@ test("The media worker obtains the signed-in tab grant on all scoped Viewer rout
   }
 });
 
+test("An exact original link relays the signed-in tab grant only for its requested download", async () => {
+  const link = origin + "/message-links/492f36ea98114e70ad08db185da69df0";
+  const download = origin + "/api/v1/accounts/2/media/17";
+  const original = worker(link + "?history=401&original=17");
+  assert.equal((await original.request(download, "viewer", "GET", "navigate")).status, 206);
+  assert.equal(original.network[0].options.headers.get("Authorization"), "Bearer " + grant);
+  assert.equal((await original.request(origin + "/api/v1/accounts/2/media/18")).status, 401);
+  assert.equal((await original.request(media)).status, 401);
+  assert.equal((await original.request(origin +
+    "/api/v1/reader/accounts/2/chats/91/exports/01234567-89ab-cdef-0123-456789abcdef")).status, 401);
+  assert.equal(original.network.length, 1);
+  for (const client of [worker(link), worker(link + "?original=17"), worker(link + "?history=401&original=17", null)]) {
+    assert.equal((await client.request(download, "viewer", "GET", "navigate")).status, 401);
+    assert.equal(client.network.length, 0);
+  }
+  assert.equal((await original.request(download, "", "GET", "navigate")).status, 401);
+});
+
 test("Installable Viewer navigates to sign-in online and uses only a public unavailable page offline", async () => {
   for (const path of ["/", "/2", "/2/91", "/2/91/messages/17?folder=8", "/2/91/topics/13",
     "/message-links/492f36ea98114e70ad08db185da69df0", "/configuration/telegram-accounts"]) {

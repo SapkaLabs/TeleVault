@@ -9,7 +9,7 @@ public sealed class Principal
     private readonly IPrincipalAdmission _admission;
 
     internal Principal(long applicationUser, long workspace, IPrincipalAdmission admission,
-        LiveCaptureAuthority? runtimeAuthority = null)
+        LiveCaptureAuthority? runtimeAuthority = null, long? membershipRevision = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(applicationUser);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workspace);
@@ -17,11 +17,13 @@ public sealed class Principal
         Workspace = workspace;
         _admission = admission;
         RuntimeAuthority = runtimeAuthority;
+        MembershipRevision = membershipRevision;
     }
 
     public long ApplicationUser { get; }
     public long Workspace { get; }
     internal LiveCaptureAuthority? RuntimeAuthority { get; }
+    internal long? MembershipRevision { get; }
 
     /// <summary>Holds current access through a bounded admission. External I/O runs outside the permit.</summary>
     public T Admit<T>(Func<T> operation) => _admission.Admit(operation);

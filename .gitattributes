@@ -7,3 +7,5 @@ third_party/telegram-archive/tests/** -text
 third_party/telegram-archive/LICENSE -text
 # Preserve the Windows native package's published license and notices.
 scripts/windows/package/dotnet-licenses/SkiaSharp-HarfBuzzSharp-*.txt -text whitespace=-blank-at-eol,-blank-at-eof
+# Preserve the exact bytes of synthetic originals used for hash verification.
+dotnet/TeleVault.Worker.Tests/Fixtures/ArchiveOriginals/* binary

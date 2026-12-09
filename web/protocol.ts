@@ -124,14 +124,6 @@ export async function loadSnapshot(grant: BrowserGrant, scope: ChatScope | null,
   return snapshot.parse(await response.json());
 }
 
-export async function setSelection(grant: BrowserGrant, scope: ChatScope, selected: boolean, expectedRevision: number) {
-  await request(`${conversationPath(scope)}/selection`, {
-    method: "PUT",
-    headers: { ...auth(grant), "Content-Type": "application/json" },
-    body: JSON.stringify({ selected, expected_revision: expectedRevision }),
-  });
-}
-
 export async function revoke(grant: BrowserGrant) {
   await request("/api/v1/access", { method: "DELETE", headers: auth(grant) });
 }

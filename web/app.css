@@ -177,8 +177,6 @@ h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; }
 .chat-search { display: grid; gap: .35rem; width: min(20rem, 100%); }
 .chat-search input, .settings-form select { padding: .55rem; border: 1px solid var(--line); border-radius: .25rem; font: inherit; }
 .policy-status { margin-top: 1rem; color: var(--muted); }
-.selection-control > p, .selection-draft { margin-top: .45rem; }
-.selection-draft button { margin: .4rem .35rem 0 0; }
 
 .original-preview {
   display: block;

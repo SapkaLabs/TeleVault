@@ -185,10 +185,10 @@ internal sealed partial class ArchiveOperations
         db.InWorkspace<TelegramRegistration>(workspace).SingleOrDefault();
 
     private static void Audit(ArchiveDbContext db, WorkspaceId workspace, TelegramAccountId? account,
-        ApplicationUserId? actor, string action, long revision) => db.Add(new SecurityAuditEvent
+        ApplicationUserId? actor, string action, long revision, Guid? archiveConnection = null) => db.Add(new SecurityAuditEvent
         {
             WorkspaceId = workspace, AccountId = account, ActorId = actor, Id = new(db.AllocateId()),
-            Action = action, Revision = revision, At = Now,
+            Action = action, Revision = revision, At = Now, ArchiveConnectionId = archiveConnection,
         });
 
     private static TelegramAccount? Account(ArchiveDbContext db, AccountArchive scope, bool includeControl = false)

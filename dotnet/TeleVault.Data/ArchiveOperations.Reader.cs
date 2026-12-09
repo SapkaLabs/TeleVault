@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using TeleVault.Contracts;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
 
@@ -480,14 +481,18 @@ internal sealed partial class ArchiveOperations
     private static string? TruncatePreview(string? text) =>
         text is { Length: > 140 } ? text[..(char.IsHighSurrogate(text[139]) ? 139 : 140)] : text;
 
-    public ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query, long? applicationUser = null)
+    public ReaderTimeline ReadReaderTimeline(AccountArchive scope, long chat, ReaderTimelineQuery query, long? applicationUser = null,
+        ArchiveSourceId? source = null)
     {
         if ((query.Page == ReaderTimelinePage.Latest) != (query.Anchor is null))
             throw new ArgumentException("Invalid conversation page.");
         return _database.Read(db =>
         {
             var summary = RequireChat(db, scope, chat);
-            var permitted = PermittedPeers(db, scope, applicationUser);
+            var permitted = source is { } selected && applicationUser is { } user
+                ? SourcePeers(db, WorkspaceKey(scope.WorkspaceId), new(user), selected)
+                    .Where(peer => peer.AccountId == new TelegramAccountId(scope.AccountId))
+                : PermittedPeers(db, scope, applicationUser);
             var route = ReadRoute(db, scope, chat, permitted);
             var boundary = query.Anchor is { } anchor ? route.Key(anchor) : null;
             int? topic = ResolveTopic(db, scope, chat, query.Topic);
@@ -801,6 +806,9 @@ internal sealed partial class ArchiveOperations
     public ReaderHistory ReadReaderHistory(AccountArchive scope, ReaderAnchor anchor, long? after, long? around = null) =>
         History(scope, anchor, after, false, null, around);
 
+    public ReaderHistory ReadReaderHistory(Principal principal, AccountArchive scope, ReaderAnchor anchor, long? after, long? around) =>
+        History(scope, anchor, after, false, null, around, principal);
+
     public ReaderPollHistory ReadReaderPollHistory(AccountArchive scope, ReaderAnchor anchor, ReaderPollCursor? after)
     {
         const int pageSize = 20;
@@ -939,7 +947,8 @@ internal sealed partial class ArchiveOperations
     public ReaderHistory ReadRetainedObservation(AccountArchive scope, ReaderAnchor anchor, long? observation) =>
         History(scope, anchor, null, true, observation);
 
-    private ReaderHistory History(AccountArchive scope, ReaderAnchor anchor, long? after, bool retained, long? observation, long? around = null)
+    private ReaderHistory History(AccountArchive scope, ReaderAnchor anchor, long? after, bool retained, long? observation, long? around = null,
+        Principal? principal = null)
     {
         if (anchor.Message <= 0 || after is <= 0 || observation is <= 0 || around is <= 0 || (after is not null && around is not null))
             throw new ArgumentException("Invalid message history position.");
@@ -947,6 +956,10 @@ internal sealed partial class ArchiveOperations
         {
             RequireChat(db, scope, anchor.Chat);
             var chat = new PeerId(anchor.Chat);
+            if (principal is not null && (principal.Workspace != scope.WorkspaceId ||
+                !VisiblePeers(db, WorkspaceKey(scope.WorkspaceId), new(principal.ApplicationUser), db.InAccount<Peer>(scope))
+                    .Any(peer => peer.Id == chat)))
+                throw MissingTarget();
             var source = new SourceMessageId(anchor.Message);
             if (retained && observation is null)
             {

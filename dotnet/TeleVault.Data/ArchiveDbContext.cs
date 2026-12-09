@@ -97,6 +97,30 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
             b.HasOne<ApplicationUser>().WithMany().HasForeignKey(row => row.UserId);
             b.HasData(new WorkspaceMembership { WorkspaceId = LocalWorkspace, UserId = LocalUser, Active = true, Role = WorkspaceRole.Owner });
         });
+        model.Entity<ArchiveMcpSettings>(settings =>
+        {
+            settings.HasKey(row => new { row.WorkspaceId, row.OwnerId });
+            settings.HasIndex(row => row.TokenDigest).IsUnique();
+            settings.HasOne<WorkspaceMembership>().WithMany()
+                .HasForeignKey(row => new { row.WorkspaceId, UserId = row.OwnerId });
+        });
+        model.Entity<NamedArchiveSource>(source =>
+        {
+            source.HasKey(row => new { row.WorkspaceId, row.OwnerId, row.Id });
+            source.HasIndex(row => new { row.WorkspaceId, row.OwnerId, row.NormalizedName }).IsUnique();
+            source.HasOne<WorkspaceMembership>().WithMany()
+                .HasForeignKey(row => new { row.WorkspaceId, UserId = row.OwnerId });
+        });
+        model.Entity<ArchiveSourceChat>(chat =>
+        {
+            chat.HasKey(row => new { row.WorkspaceId, row.OwnerId, row.SourceId, row.AccountId, row.PeerId });
+            chat.HasOne<NamedArchiveSource>().WithMany()
+                .HasForeignKey(row => new { row.WorkspaceId, row.OwnerId, Id = row.SourceId });
+            chat.HasOne<Peer>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.PeerId });
+        });
+        model.Entity<ArchiveTopic>().HasKey(row => new { row.WorkspaceId, row.OwnerId, row.Id });
+        model.Entity<ArchiveTopic>().HasOne<WorkspaceMembership>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, UserId = row.OwnerId });
         model.Entity<TelegramAccount>(b =>
         {
             b.HasKey(row => new { row.WorkspaceId, row.AccountId });
@@ -183,6 +207,7 @@ internal sealed class ArchiveDbContext(DbContextOptions<ArchiveDbContext> option
         model.Entity<CaptureInputRow>().HasOne<MessageObservationRow>().WithMany()
             .HasForeignKey(row => new { row.WorkspaceId, row.AccountId, row.RepeatedObservationId });
         Scoped<MessageObservationRow>(model).HasKey(row => new { row.WorkspaceId, row.AccountId, row.Id });
+        model.Entity<MessageObservationRow>().HasIndex(row => new { row.WorkspaceId, row.Id });
         model.Entity<MessageObservationRow>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.PollId });
         model.Entity<MessageObservationRow>().HasIndex(row => new { row.WorkspaceId, row.AccountId, row.BatchId, row.Id })
             .HasFilter("Deleted = 1 OR EditedAt IS NOT NULL");

@@ -5,6 +5,7 @@ using System.Runtime.Versioning;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using TeleVault.Worker.Browser;
 using TeleVault.Worker.Storage;
 using TeleVault.Worker.Telegram;
 
@@ -14,6 +15,8 @@ namespace TeleVault.Worker.Tests;
 [SupportedOSPlatform("windows")]
 public sealed partial class BrowserWorkerTests
 {
+    private const string BrowserFixtureHost = "synthetic-viewer.localhost";
+
     [TestMethod]
     public async Task LoopbackBootstrapAndTelegramSetupUseTheExistingWireContract()
     {
@@ -24,7 +27,7 @@ public sealed partial class BrowserWorkerTests
         try
         {
             string assets = Directory.CreateDirectory(Path.Combine(scratch.FullName, "reader")).FullName;
-            var profile = new LocalArchive(Path.Combine(scratch.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+            var profile = CreateBrowserProfile(scratch.FullName);
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);
@@ -32,8 +35,8 @@ public sealed partial class BrowserWorkerTests
             });
             await host.StartAsync();
             Uri launch = (await host.MintBrowserLaunchAsync())!;
-            Assert.IsTrue(launch.Host.StartsWith("tv-", StringComparison.Ordinal));
-            Assert.IsTrue(launch.Host.EndsWith(".localhost", StringComparison.Ordinal));
+            Assert.AreEqual(BrowserFixtureHost, launch.Host);
+            Assert.AreEqual(DataDirectory.Open(Path.Combine(scratch.FullName, "profile")).ReadViewerAddress().Port, launch.Port);
             Assert.IsTrue(launch.Fragment.StartsWith("#setup=", StringComparison.Ordinal));
             Assert.AreEqual(string.Empty, launch.Query);
 
@@ -43,6 +46,9 @@ public sealed partial class BrowserWorkerTests
             };
             using var noGrant = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Get, "/api/v1/telegram/setup");
             Assert.AreEqual(HttpStatusCode.Unauthorized, noGrant.StatusCode);
+            var otherHost = new UriBuilder(launch) { Host = "another.localhost" }.Uri;
+            using var wrongHost = await SendAsync(http, otherHost, IPAddress.Loopback, HttpMethod.Get, "/api/v1/access/status");
+            Assert.AreEqual(HttpStatusCode.Forbidden, wrongHost.StatusCode);
             using var noOrigin = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Post, "/api/v1/access/login",
                 body: new { password = "synthetic-test-password" }, origin: false);
             Assert.AreEqual(HttpStatusCode.Forbidden, noOrigin.StatusCode);
@@ -52,6 +58,11 @@ public sealed partial class BrowserWorkerTests
             Assert.IsFalse(bootstrap.Headers.Contains("Set-Cookie"));
             using var grant = JsonDocument.Parse(await bootstrap.Content.ReadAsStringAsync());
             string bearer = grant.RootElement.GetProperty("bearer").GetString()!;
+            using var mcp = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Get,
+                "/api/v1/access/archive-connections", bearer);
+            mcp.EnsureSuccessStatusCode();
+            using var mcpSettings = JsonDocument.Parse(await mcp.Content.ReadAsStringAsync());
+            Assert.AreEqual(new Uri(launch, "/mcp").AbsoluteUri, mcpSettings.RootElement.GetProperty("endpoint").GetString());
 
             using var register = await SendAsync(http, launch, IPAddress.Loopback, HttpMethod.Put, "/api/v1/telegram/setup", bearer,
                 new { api_id = 123, api_hash = "0123456789abcdef0123456789abcdef" });
@@ -79,6 +90,27 @@ public sealed partial class BrowserWorkerTests
             Assert.AreEqual(HttpStatusCode.Unauthorized, afterRevoke.StatusCode);
             await host.StopAsync();
             Assert.IsNull(await host.MintBrowserLaunchAsync());
+            await host.StartAsync();
+            var reopened = (await host.MintBrowserLaunchAsync())!;
+            Assert.AreEqual(launch.GetLeftPart(UriPartial.Authority), reopened.GetLeftPart(UriPartial.Authority));
+            using var accessStatus = await SendAsync(http, reopened, IPAddress.Loopback, HttpMethod.Get, "/api/v1/access/status");
+            using var status = JsonDocument.Parse(await accessStatus.Content.ReadAsStringAsync());
+            Assert.IsTrue(status.RootElement.GetProperty("configured").GetBoolean());
+
+            var data = DataDirectory.Open(Path.Combine(scratch.FullName, "profile"));
+            const string updatedHost = "renamed-viewer.localhost";
+            ViewerAddress updated;
+            using (var reservation = new OwnerLoopback(updatedHost, 0))
+                updated = data.SaveViewerAddress(updatedHost, reservation.Port);
+            Assert.AreEqual(reopened.GetLeftPart(UriPartial.Authority),
+                (await host.MintBrowserLaunchAsync())!.GetLeftPart(UriPartial.Authority));
+            await host.StopAsync();
+            await host.StartAsync();
+            var configured = (await host.MintBrowserLaunchAsync())!;
+            Assert.AreEqual(updated.Host, configured.Host);
+            Assert.AreEqual(updated.Port, configured.Port);
+            using var configuredStatus = await SendAsync(http, configured, IPAddress.IPv6Loopback, HttpMethod.Get, "/api/v1/access/status");
+            Assert.AreEqual(HttpStatusCode.OK, configuredStatus.StatusCode);
         }
         finally
         {
@@ -95,7 +127,7 @@ public sealed partial class BrowserWorkerTests
         var root = Directory.CreateTempSubdirectory("TeleVault-browser-login-");
         try
         {
-            var profile = new LocalArchive(Path.Combine(root.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+            var profile = CreateBrowserProfile(root.FullName);
             var diagnosticSink = new DiscoveryDiagnosticSink();
             await using var host = new ArchiveWorkerHost(services =>
             {
@@ -176,7 +208,7 @@ public sealed partial class BrowserWorkerTests
         try
         {
             IArchiveMetadata? metadata = null;
-            var profile = new LocalArchive(Path.Combine(scratch.FullName, "profile"), new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
+            var profile = CreateBrowserProfile(scratch.FullName);
             await using var host = new ArchiveWorkerHost(services =>
             {
                 profile.RegisterArchive(services);
@@ -280,6 +312,14 @@ public sealed partial class BrowserWorkerTests
         public Task<bool> DiscoverAsync(bool restart, Func<IReadOnlyList<DiscoveredTelegramChat>, bool> publish) =>
             throw new TelegramDiscoveryUnavailableException(TelegramDiscoveryProblem.RateLimited, rpcCode: 420, retryAfterSeconds: 19);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private static LocalArchive CreateBrowserProfile(string root)
+    {
+        var data = DataDirectory.Open(Path.Combine(root, "profile"));
+        using var reservation = new OwnerLoopback(BrowserFixtureHost, 0);
+        data.SaveViewerAddress(BrowserFixtureHost, reservation.Port);
+        return new LocalArchive(data, new DpapiSecretProtector(), new WindowsArchiveFiles(), new WindowsArchiveWriterLease());
     }
 
     private static async Task<HttpResponseMessage> SignInAsync(HttpClient http, Uri launch, IPAddress address)

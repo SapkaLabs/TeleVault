@@ -43,6 +43,35 @@ internal sealed class WorkspaceMembership : IWorkspaceRow
     public long Revision { get; set; }
 }
 
+internal sealed class ArchiveMcpSettings : IWorkspaceRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public ApplicationUserId OwnerId { get; init; }
+    public Guid TokenId { get; set; }
+    public string? TokenDigest { get; set; }
+    public bool DefaultEnabled { get; set; }
+    public long DefaultRevision { get; set; }
+}
+
+internal sealed class NamedArchiveSource : IWorkspaceRow
+{
+    public Guid Id { get; init; }
+    public WorkspaceId WorkspaceId { get; init; }
+    public ApplicationUserId OwnerId { get; init; }
+    public string Name { get; set; } = null!;
+    public string NormalizedName { get; set; } = null!;
+    public long Revision { get; set; }
+}
+
+internal sealed class ArchiveSourceChat : IAccountRow
+{
+    public WorkspaceId WorkspaceId { get; init; }
+    public ApplicationUserId OwnerId { get; init; }
+    public Guid SourceId { get; init; }
+    public TelegramAccountId AccountId { get; init; }
+    public PeerId PeerId { get; init; }
+}
+
 internal sealed class TelegramAccountGrant : IAccountRow
 {
     public WorkspaceId WorkspaceId { get; init; }
@@ -74,6 +103,7 @@ internal sealed class SecurityAuditEvent : IWorkspaceRow
     public SecurityAuditId Id { get; init; }
     public ApplicationUserId? ActorId { get; init; }
     public TelegramAccountId? AccountId { get; init; }
+    public Guid? ArchiveConnectionId { get; init; }
     public string Action { get; init; } = "";
     public long Revision { get; init; }
     public long At { get; init; }
