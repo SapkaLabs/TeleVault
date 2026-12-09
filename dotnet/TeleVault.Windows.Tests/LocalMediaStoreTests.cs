@@ -80,7 +80,7 @@ public sealed class LocalMediaStoreTests
     }
 
     [TestMethod]
-    public async Task ArchivedOriginalRangeRequiresItsWorkspaceAndAccountAndMustBeAvailable()
+    public void ArchivedOriginalRangeRequiresItsWorkspaceAndAccountAndMustBeAvailable()
     {
         using var fixture = new MediaArchive();
         using var metadata = SqliteArchiveDatabase.Open(Path.Combine(fixture.Root, "database"), fixture.Identity, create: true);
@@ -127,32 +127,37 @@ public sealed class LocalMediaStoreTests
         seed.Parameters.AddWithValue("$chunk", chunk.Sha256.ToArray());
         seed.ExecuteNonQuery();
 
-        var originals = new ArchiveOriginals(metadata, fixture.Store);
+        var publication = new SharedOriginals(metadata, fixture.Store);
+        var originals = new OriginalOperations(metadata, fixture.Store);
         var scope = new AccountArchive(10, 20);
         var revision = new MediaRevisionId(1);
-        using var output = new MemoryStream();
-        Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(10), scope, revision, 2, 3, output, CancellationToken.None));
+        var grant = PrincipalFixture.Local(10);
+        Assert.IsNull(originals.Locate(grant, scope, revision));
         var claim = new MediaPublication(scope, revision, JobId: 1, AttemptId: 1, ProcessEpoch: "00112233445566778899aabbccddeeff",
             Generation: 2, PolicyRevision: 3, ControlRevision: 4);
         var runtime = AccessAdmission.ResolveRuntime(new LiveCaptureAuthority(scope, 2, 3, 4));
         var staleRuntime = AccessAdmission.ResolveRuntime(new LiveCaptureAuthority(scope, 2, 3, 3));
-        Assert.IsFalse(originals.Publish(staleRuntime, claim with { ControlRevision = 3 }, manifest));
-        Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(10), scope, revision, 2, 3, output, CancellationToken.None));
+        Assert.IsFalse(publication.Publish(staleRuntime, claim with { ControlRevision = 3 }, manifest));
+        Assert.IsNull(originals.Locate(grant, scope, revision));
 
-        Assert.IsTrue(originals.Publish(runtime, claim, manifest));
-        Assert.IsTrue(originals.Publish(runtime, claim, manifest));
+        Assert.IsTrue(publication.Publish(runtime, claim, manifest));
         seed.CommandText = "SELECT count(*) FROM BrowserNotification";
-        Assert.AreEqual(1L, seed.ExecuteScalar());
+        Assert.AreEqual(2L, seed.ExecuteScalar(), "Publication should notify both archive and work readers.");
+        Assert.IsTrue(publication.Publish(runtime, claim, manifest));
+        Assert.AreEqual(2L, seed.ExecuteScalar(), "Repeated publication should add no notifications.");
         seed.CommandText = "SELECT status FROM ArchiveJob WHERE id = 1";
         Assert.AreEqual(7L, seed.ExecuteScalar());
         seed.CommandText = "SELECT result FROM JobAttempt WHERE id = 1";
         Assert.AreEqual(1L, seed.ExecuteScalar());
 
-        Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(10), new AccountArchive(11, 20), revision, 2, 3, output, CancellationToken.None));
-        Assert.IsFalse(await originals.CopyRangeAsync(PrincipalFixture.Local(10), new AccountArchive(10, 21), revision, 2, 3, output, CancellationToken.None));
-        Assert.AreEqual(0, output.Length);
-        Assert.IsTrue(await originals.CopyRangeAsync(PrincipalFixture.Local(10), scope, revision, 2, 3, output, CancellationToken.None));
-        CollectionAssert.AreEqual("igi"u8.ToArray(), output.ToArray());
+        Assert.ThrowsExactly<KeyNotFoundException>(() => originals.Locate(grant, new AccountArchive(11, 20), revision));
+        Assert.IsNull(originals.Locate(grant, new AccountArchive(10, 21), revision));
+        var reference = originals.Locate(grant, scope, revision);
+        Assert.IsNotNull(reference);
+        using var file = originals.Open(grant, reference);
+        var buffer = new byte[bytes.Length];
+        var block = file.ReadBlock(grant, 2, buffer);
+        CollectionAssert.AreEqual("igi"u8.ToArray(), buffer.AsSpan((int)(2 - block.Offset), 3).ToArray());
     }
 
     private sealed class MediaArchive : IDisposable
