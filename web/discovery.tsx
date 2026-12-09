@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod/mini";
 import { Follow, type Navigate } from "./dashboard";
 import { PreviewDialog } from "./own-message-preview";
-import { auth, chatView, HttpError, request, setSelection, type BrowserGrant, type Chat } from "./protocol";
+import { auth, chatView, HttpError, request, type BrowserGrant, type Chat } from "./protocol";
 import { configurationPath } from "./reader-route";
 import { loadSetup, type TelegramAccount } from "./telegram";
 
@@ -45,63 +45,6 @@ export async function loadCatalog(grant: BrowserGrant, account: Chat["account"],
   const result = catalog.parse(await response.json());
   if (result.chats.some(chat => chat.account !== account)) throw new Error("Unexpected account in the capture policy.");
   return result;
-}
-
-export function SelectionControl({ grant, item, lock, changed }: {
-  grant: BrowserGrant;
-  item: Chat;
-  lock: () => void;
-  changed?: () => void;
-}) {
-  const [pending, setPending] = useState(false);
-  const [draft, setDraft] = useState<{ selected: boolean } | null>(null);
-  const [error, setError] = useState("");
-
-  async function save(selected: boolean, revision: number) {
-    setPending(true);
-    setError("");
-    try {
-      await setSelection(grant, item, selected, revision);
-      setDraft(null);
-      changed?.();
-    } catch (failure) {
-      if (failure instanceof HttpError && failure.status === 401) {
-        lock();
-      } else if (failure instanceof HttpError && failure.status === 409) {
-        setDraft({ selected });
-        setError("Selection changed in another tab. Your choice is saved as a draft.");
-        changed?.();
-      } else {
-        setError("Could not save the selection. Try again.");
-      }
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function reapply() {
-    if (!draft) return;
-    try {
-      const latest = await loadCatalog(grant, item.account, 0, "");
-      await save(draft.selected, latest.revisions.desired);
-    } catch (failure) {
-      if (failure instanceof HttpError && failure.status === 401) lock();
-      else setError("Could not check the current selection. Your draft is still available.");
-    }
-  }
-
-  return <div className="selection-control">
-    <button className="primary" disabled={pending || draft !== null}
-      onClick={() => void save(!item.selected, item.desired_revision)}>
-      {item.selected ? "Stop capturing this chat" : "Select for capture"}
-    </button>
-    {error && <p className="error" role="alert">{error}</p>}
-    {draft && <div className="selection-draft">
-      <p>{draft.selected ? "Draft choice: select this chat." : "Draft choice: stop capturing this chat."}</p>
-      <button className="quiet" disabled={pending} onClick={() => void reapply()}>Reapply selection</button>
-      <button className="quiet" disabled={pending} onClick={() => { setDraft(null); setError(""); }}>Discard draft</button>
-    </div>}
-  </div>;
 }
 
 export function Discovery({ grant, sequence, lock, initialAccount, navigate }: {
