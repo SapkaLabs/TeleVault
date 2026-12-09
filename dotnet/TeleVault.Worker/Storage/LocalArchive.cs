@@ -16,14 +16,14 @@ public sealed class LocalArchive
     private readonly DataDirectory _data;
     private readonly ISecretProtector _protector;
     private readonly IArchiveFiles _files;
-    private readonly IArchiveMetadataProvider _metadata;
+    private readonly IArchiveWriterLease _writerLease;
 
     public LocalArchive(DataDirectory data, ISecretProtector protector, IArchiveFiles files, IArchiveWriterLease writerLease)
     {
         _data = data;
         _protector = protector;
         _files = files;
-        _metadata = new SqliteArchiveProvider(writerLease);
+        _writerLease = writerLease;
     }
 
     public LocalArchive(string dataDirectory, ISecretProtector protector, IArchiveFiles files, IArchiveWriterLease writerLease)
@@ -218,7 +218,7 @@ public sealed class LocalArchive
         var pins = _files.PinFolder(_data.Root, create: false);
         try
         {
-            var metadata = _metadata.Open(_data.Database, identity, create);
+            var metadata = SqliteArchiveDatabase.Open(_data.Database, identity, create, _writerLease);
             try
             {
                 new NativeExportRecovery(_data.Secrets, identity, _protector, _files).Recover();
