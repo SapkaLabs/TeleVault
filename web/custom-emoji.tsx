@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { type AnimationItem } from "lottie-web";
 import { mediaUrl } from "./media";
 import { type EmojiAsset, type EmojiAssets } from "./reader-api";
-import { animationBudget, decodeSticker } from "./sticker-animation";
+import { animationBudget, mountStickerAnimation } from "./sticker-animation";
 import { mediaPlayback, observeMediaVisibility, type MediaPlaybackFailure } from "./media-playback";
 
 const emojiAnimations = animationBudget(8);
@@ -75,26 +75,10 @@ function EmojiOriginal({ asset, account, label, still }: {
 
   useEffect(() => {
     if (asset.format !== "tgs" || !viewed || failed || !canvas.current) return;
-    const operation = new AbortController();
-    const surface = canvas.current;
-    let original: AnimationItem | null = null;
-    void (async () => {
-      const response = await fetch(source, { signal: operation.signal, cache: "no-store" });
-      if (!response.ok || !response.body) throw new Error("Custom emoji unavailable.");
-      const data = await decodeSticker(response.body);
-      if (operation.signal.aborted) return;
-      const { default: lottie } = await import("lottie-web/build/player/lottie_light_canvas");
-      if (operation.signal.aborted) return;
-      original = lottie.loadAnimation({ container: surface, renderer: "canvas", animationData: data, loop: true, autoplay: false });
-      original.addEventListener("data_failed", () => { if (!operation.signal.aborted) setAssetError(true); });
-      original.addEventListener("DOMLoaded", () => {
-        if (operation.signal.aborted) return;
-        original?.goToAndStop(0, true);
-        setPlayer(original);
-        setReady(true);
-      });
-    })().catch(() => { if (!operation.signal.aborted) setAssetError(true); });
-    return () => { operation.abort(); original?.destroy(); };
+    return mountStickerAnimation(canvas.current, source, animation => {
+      setPlayer(animation);
+      setReady(true);
+    }, () => setAssetError(true));
   }, [asset.format, source, viewed, failed]);
 
   useLayoutEffect(() => {
