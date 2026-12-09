@@ -17,6 +17,11 @@ public sealed partial class ApplicationIsolationTests
 {
     private static readonly Uri McpFixtureOrigin = new("http://synthetic-archive.localhost:41234");
 
+    private static ArchiveMcpSession CreateArchiveMcpSession(ArchiveFixture fixture, ArchiveConnections connections,
+        ArchiveTopics? topics = null, Func<Uri?>? viewer = null) => new(connections,
+            new(fixture.Reader, fixture.Metadata), viewer ?? (() => McpFixtureOrigin),
+            topics ?? new(fixture.Metadata, connections), fixture.MapOriginals(fixture.CreateBinaryStore()));
+
     [TestMethod]
     public async Task McpReadsOnlyTheCurrentGrantAndReturnsViewerCitations()
     {
@@ -48,7 +53,7 @@ public sealed partial class ApplicationIsolationTests
             .. Enumerable.Range(20, 24).Select(id => new MessageObservation(permitted, id, new(0, id - 14), [(byte)id],
                 new PresentMessage("pebble", []))),
         ], authority);
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
+        var server = CreateArchiveMcpSession(fixture, connections);
 
         var chats = await CallArchiveMcpAsync(server, token, "archive_chats", new { sourceId = projects.Id });
         Assert.HasCount(1, chats.GetProperty("evidence").GetProperty("chats").EnumerateArray().ToArray());
@@ -136,7 +141,7 @@ public sealed partial class ApplicationIsolationTests
             new(0, position), [255, (byte)position], new PresentMessage(longBody, longNames, SentAt: 1, EditedAt: position))).ToArray(),
             previousReceipt: 2);
 
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
+        var server = CreateArchiveMcpSession(fixture, connections);
         var history = (await Call("archive_history", new { sourceId, account, chat })).GetProperty("evidence");
         string older = history.GetProperty("older").GetString()!;
         var prior = (await Call("archive_history", new { sourceId, account, chat, direction = "before", cursor = older }))
@@ -183,7 +188,7 @@ public sealed partial class ApplicationIsolationTests
         var owner = PrincipalFixture.Local(WorkspaceA);
         string token = connections.IssueToken(owner);
         var connection = connections.Create(owner, "Projects", [new(account, chat)]);
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
+        var server = CreateArchiveMcpSession(fixture, connections);
         var query = new { sourceId = connection.Id, account, chat, query = "missing" };
         var quiet = (await CallArchiveMcpAsync(server, token, "archive_search", query)).GetProperty("evidence");
         Assert.AreEqual("no_matches", quiet.GetProperty("evidence").GetString());
@@ -202,7 +207,7 @@ public sealed partial class ApplicationIsolationTests
         var owner = PrincipalFixture.Local(WorkspaceA);
         string token = connections.IssueToken(owner);
         var grant = connections.Create(owner, "Projects", [new(fixture.First.Scope.AccountId, fixture.FirstChat)]);
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
+        var server = CreateArchiveMcpSession(fixture, connections);
         using var discovery = JsonDocument.Parse(await RunMcpRpcAsync(server, token, McpOriginalRequest("server/discover", new { })));
         var discoveryResult = discovery.RootElement.GetProperty("result");
         CollectionAssert.AreEqual(new[] { ArchiveMcpSession.ProtocolVersion },
@@ -255,7 +260,7 @@ public sealed partial class ApplicationIsolationTests
         using var fixture = new ArchiveFixture();
         var connections = new ArchiveConnections(fixture.Metadata);
         string token = connections.IssueToken(PrincipalFixture.Local(WorkspaceA));
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
+        var server = CreateArchiveMcpSession(fixture, connections);
         var browser = new BrowserWorker(fixture.Root, (app, _) => app.MapArchiveMcp(server),
             fixture.Metadata.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null, McpFixtureOrigin.Host, 0);
         await browser.StartAsync(CancellationToken.None);

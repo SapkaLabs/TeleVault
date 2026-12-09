@@ -10,7 +10,7 @@ using TeleVault.Worker.Storage;
 namespace TeleVault.Worker.Assistant;
 
 internal sealed class ArchiveMcpSession(ArchiveConnections connections, AssistantArchiveReader reader, Func<Uri?> viewer,
-    ArchiveTopics? topics = null, OriginalOperations? originals = null)
+    ArchiveTopics topics, OriginalOperations originals)
 {
     internal const string ProtocolVersion = "2026-07-28";
     private const int MaximumResponseBytes = 2 * 1024 * 1024;
@@ -169,7 +169,7 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
             {
                 using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellation, revoked);
                 var resource = ArchiveMcpOriginalTool.ReadResource(
-                    originals ?? throw new ArchiveOriginalUnavailableException(), reader, source, principal, reference, uri, stopped.Token);
+                    originals, reader, source, principal, reference, uri, stopped.Token);
                 stopped.Token.ThrowIfCancellationRequested();
                 return new McpToolDelivery(Result(id, new
                 {
@@ -276,7 +276,7 @@ internal sealed class ArchiveMcpSession(ArchiveConnections connections, Assistan
                 using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellation, revoked);
                 object value;
                 if (topicId is { } tracked)
-                    (value, admitTopic) = ArchiveMcpTopicTool.Read(topics ?? throw new KeyNotFoundException(), reader,
+                    (value, admitTopic) = ArchiveMcpTopicTool.Read(topics, reader,
                         source, principal, viewer() ?? throw new ArchiveConnectionUnavailableException(), tracked, args, stopped.Token);
                 else
                     value = ArchiveMcpTools.Read(reader, source, principal, viewer, name, args, stopped.Token, originals);

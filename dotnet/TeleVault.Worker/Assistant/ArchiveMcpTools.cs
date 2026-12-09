@@ -76,7 +76,7 @@ internal static class ArchiveMcpTools
             ? new(value) : throw new ArgumentException();
 
     internal static object Read(AssistantArchiveReader reader, ArchiveSourceIdentity source, Principal principal, Func<Uri?> viewer,
-        string name, JsonElement args, CancellationToken cancellation, OriginalOperations? originals)
+        string name, JsonElement args, CancellationToken cancellation, OriginalOperations originals)
     {
         if (name == Chats)
             return ReadChats(reader, principal, source, args);
@@ -90,7 +90,7 @@ internal static class ArchiveMcpTools
             Revisions => ReadRevisions(reader, principal, origin, source, args, cancellation),
             Post => ReadPost(reader, principal, origin, source, args, cancellation),
             ArchiveMcpOriginalTool.Name or ArchiveMcpOriginalTool.ReadName => ArchiveMcpOriginalTool.Read(
-                originals ?? throw new KeyNotFoundException(), reader, source, principal, origin, name, args, cancellation),
+                originals, reader, source, principal, origin, name, args, cancellation),
             _ => throw new ArgumentException(),
         };
     }

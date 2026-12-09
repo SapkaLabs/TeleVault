@@ -20,7 +20,7 @@ public sealed partial class ApplicationIsolationTests
         var projectsGrant = connections.Create(owner, "Projects", [new(fixture.First.Scope.AccountId, fixture.FirstChat)]);
         var communityGrant = connections.Create(owner, "Community", [new(community.Scope.AccountId, communityChat)]);
         connections.Create(owner, "Personal", [new(personal.Scope.AccountId, personalChat)]);
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
+        var server = CreateArchiveMcpSession(fixture, connections);
         var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
         fixture.CommitFixtures([
             new MessageObservation(peer, 18, new(0, 3), [12], new PresentMessage("Event deadline May 14", [], SentAt: 1_900_000_000)),
@@ -84,7 +84,7 @@ public sealed partial class ApplicationIsolationTests
         var projects = connections.Create(owner, "Projects", [new(account, chat)]);
         string foreignToken = connections.IssueToken(other);
         var foreign = connections.Create(other, "Projects", [new(account, chat)]);
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin);
+        var server = CreateArchiveMcpSession(fixture, connections);
         var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
         var hidden = new TelegramPeer(TelegramPeerKind.Group, 444);
         Assert.IsTrue(fixture.Metadata.TryPublishTelegramDiscovery(fixture.First, [new(hidden, "Excluded chat")]));

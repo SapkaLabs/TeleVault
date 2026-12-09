@@ -22,7 +22,7 @@ public sealed partial class ApplicationIsolationTests
         long chat = fixture.FirstChat;
         var named = connections.Create(owner, "Projects", [new(account, chat)]);
         var topics = new ArchiveTopics(fixture.Metadata, connections);
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin, topics);
+        var server = CreateArchiveMcpSession(fixture, connections, topics);
         var peer = new TelegramPeer(TelegramPeerKind.Group, 99);
         fixture.CommitFixtures([
             new MessageObservation(peer, (int)Message, new(0, 3), [2], new PresentMessage("The workshop is at North Hall.", [], SentAt: 10)),
@@ -63,7 +63,7 @@ public sealed partial class ApplicationIsolationTests
         Assert.ThrowsExactly<ArchiveTopicConflictException>(() => topics.RecordDelivered(owner, topic.Id, initialReceipt,
             [initialDelivery with { Claims = [] }]));
         server = new ArchiveMcpSession(connections, new(new(reopened, null!, "1.0.0", fixture.Root), reopened),
-            () => McpFixtureOrigin, topics);
+            () => McpFixtureOrigin, topics, fixture.MapOriginals(fixture.CreateBinaryStore()));
         var compared = await Resume(server, token, named, topic.Id);
         Assert.AreEqual("The workshop is at North Hall.", compared.GetProperty("priorClaims")[0].GetProperty("text").GetString());
         Assert.AreEqual("known_account_capture_gap", compared.GetProperty("coverage").GetString());
@@ -119,7 +119,7 @@ public sealed partial class ApplicationIsolationTests
         var connections = new ArchiveConnections(archive);
         string token = connections.IssueToken(owner);
         var topics = new ArchiveTopics(archive, connections);
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, archive), () => McpFixtureOrigin, topics);
+        var server = CreateArchiveMcpSession(fixture, connections, topics);
         var projects = connections.Create(owner, "Projects", [new(account, chat), new(account, otherChat)]);
         var community = connections.Create(owner, "Community", [new(account, otherChat)]);
         var topic = topics.Create(owner, "Workshop", [projects.Id, community.Id]);
@@ -199,7 +199,7 @@ public sealed partial class ApplicationIsolationTests
         string token = connections.IssueToken(owner);
         var topics = new ArchiveTopics(fixture.Metadata, connections);
         var source = connections.Create(owner, "Workshop", [new(fixture.First.Scope.AccountId, fixture.FirstChat)]);
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin, topics);
+        var server = CreateArchiveMcpSession(fixture, connections, topics);
         var topic = topics.Create(owner, "Workshop", [source.Id]);
         var start = await Resume(server, token, source, topic.Id);
         topics.RecordDelivered(owner, topic.Id, Guid.NewGuid(), [new(Checkpoint(start), [])]);
@@ -234,7 +234,7 @@ public sealed partial class ApplicationIsolationTests
         var scope = fixture.First.Scope;
         var source = connections.Create(owner, "Projects", [new(scope.AccountId, fixture.FirstChat)]);
         var topic = topics.Create(owner, "Topic", [source.Id]);
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, archive), () => McpFixtureOrigin, topics);
+        var server = CreateArchiveMcpSession(fixture, connections, topics);
         var baseline = await Resume(server, token, source, topic.Id);
         var observation = long.Parse(baseline.GetProperty("observations")[0].GetProperty("observation").GetString()!);
         const string claim = "pebble from A";
@@ -277,7 +277,8 @@ public sealed partial class ApplicationIsolationTests
         var topics = new ArchiveTopics(fixture.Metadata, connections);
         var grant = connections.Create(owner, "Projects", [new(scope.AccountId, anchor.Chat)]);
         var topic = topics.Create(owner, "Recording", [grant.Id]);
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin, topics);
+        var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin,
+            topics, fixture.MapOriginals(sample.Store));
         var read = await CallArchiveMcpAsync(server, token, "archive_message_revisions", new
         {
             sourceId = grant.Id, account = scope.AccountId, chat = anchor.Chat, message = anchor.Message,

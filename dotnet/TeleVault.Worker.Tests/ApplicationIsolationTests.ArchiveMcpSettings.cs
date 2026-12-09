@@ -27,7 +27,7 @@ public sealed partial class ApplicationIsolationTests
         var archive = fixture.Metadata;
         var connections = new ArchiveConnections(archive);
         Uri? origin = null;
-        var server = new ArchiveMcpSession(connections, new(fixture.Reader, archive), () => origin);
+        var server = CreateArchiveMcpSession(fixture, connections, viewer: () => origin);
         var browser = new BrowserWorker(fixture.Root,
             (app, access) =>
             {
@@ -239,7 +239,7 @@ public sealed partial class ApplicationIsolationTests
 
         var reader = new ReaderOperations(archive, sample.Store, "1.0.0", fixture.Root);
         var server = new ArchiveMcpSession(connections, new(reader, archive), () => McpFixtureOrigin,
-            originals: new(archive, sample.Store));
+            new(archive, connections), new(archive, sample.Store));
         Assert.ThrowsExactly<ArchiveConnectionUnavailableException>(() => connections.OpenClientSession(legacyToken));
         string token = connections.IssueToken(owner);
         var source = connections.Create(owner, "Projects", [new(scope.AccountId, anchor.Chat)]);

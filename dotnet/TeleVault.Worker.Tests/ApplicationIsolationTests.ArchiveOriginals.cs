@@ -78,7 +78,7 @@ public sealed partial class ApplicationIsolationTests
         var foreign = connections.Create(foreignOwner, "Foreign",
             [new(fixture.Second.Scope.AccountId, fixture.SecondChat)]);
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, archive), () => McpFixtureOrigin,
-            originals: storedOriginals);
+            new(archive, connections), storedOriginals);
 
         var browser = new BrowserWorker(fixture.Root, (app, _) => app.MapArchiveMcp(server),
             archive.ReadWorkspaceAccess, fixture.ConfigureAdministrator, () => null, McpFixtureOrigin.Host, 0);
@@ -256,7 +256,7 @@ public sealed partial class ApplicationIsolationTests
         string token = connections.IssueToken(owner);
         var sourceId = connections.Create(owner, "Projects", [new(scope.AccountId, chat)]).Id;
         var server = new ArchiveMcpSession(connections, new(fixture.Reader, fixture.Metadata), () => McpFixtureOrigin,
-            originals: fixture.MapOriginals(sample.Store));
+            new(fixture.Metadata, connections), fixture.MapOriginals(sample.Store));
         var post = await CallArchiveMcpAsync(server, token, "archive_post", new
         {
             sourceId, account = scope.AccountId, chat, message = 19, observation = row.Id,
@@ -302,7 +302,7 @@ public sealed partial class ApplicationIsolationTests
         var row = archive.ReadReaderHistory(authority.Scope, new(chat, 19), null).Revisions.Single();
         var reader = new ReaderOperations(archive, sample.Store, "1.0.0", fixture.Root);
         var server = new ArchiveMcpSession(connections, new(reader, archive), () => McpFixtureOrigin,
-            originals: new(archive, sample.Store));
+            new(archive, connections), new(archive, sample.Store));
         var attachment = await CallArchiveMcpAsync(server, token, "archive_original",
             new { sourceId, account, chat, message = 19, observation = row.Id, mediaRevision = sample.Recording.Value, delivery = "link" });
         string uri = attachment.GetProperty("evidence").GetProperty("workerOutputs")[0].GetProperty("uri").GetString()!;
