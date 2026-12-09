@@ -1,4 +1,5 @@
 using TeleVault.Application;
+using TeleVault.Contracts;
 using System.Runtime.Versioning;
 using TeleVault.Platform.Windows;
 using System.Collections.Immutable;
@@ -141,10 +142,10 @@ public sealed class LocalMediaStoreTests
         Assert.IsNull(originals.Locate(grant, scope, revision));
 
         Assert.IsTrue(publication.Publish(runtime, claim, manifest));
-        seed.CommandText = "SELECT count(*) FROM BrowserNotification";
-        Assert.AreEqual(2L, seed.ExecuteScalar(), "Publication should notify both archive and work readers.");
+        seed.CommandText = "SELECT Resource FROM BrowserNotification ORDER BY Resource";
+        AssertPublicationNotifications();
         Assert.IsTrue(publication.Publish(runtime, claim, manifest));
-        Assert.AreEqual(2L, seed.ExecuteScalar(), "Repeated publication should add no notifications.");
+        AssertPublicationNotifications();
         seed.CommandText = "SELECT status FROM ArchiveJob WHERE id = 1";
         Assert.AreEqual(7L, seed.ExecuteScalar());
         seed.CommandText = "SELECT result FROM JobAttempt WHERE id = 1";
@@ -158,6 +159,15 @@ public sealed class LocalMediaStoreTests
         var buffer = new byte[bytes.Length];
         var block = file.ReadBlock(grant, 2, buffer);
         CollectionAssert.AreEqual("igi"u8.ToArray(), buffer.AsSpan((int)(2 - block.Offset), 3).ToArray());
+
+        void AssertPublicationNotifications()
+        {
+            using var rows = seed.ExecuteReader();
+            List<ArchiveResource> resources = [];
+            while (rows.Read())
+                resources.Add((ArchiveResource)rows.GetInt32(0));
+            CollectionAssert.AreEqual(new[] { ArchiveResource.Archive, ArchiveResource.Work }, resources);
+        }
     }
 
     private sealed class MediaArchive : IDisposable
