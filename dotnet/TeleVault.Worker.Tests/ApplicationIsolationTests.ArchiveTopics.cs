@@ -62,8 +62,7 @@ public sealed partial class ApplicationIsolationTests
         topics.RecordDelivered(owner, otherTopic.Id, null, [gardenDelivery]);
         Assert.ThrowsExactly<ArchiveTopicConflictException>(() => topics.RecordDelivered(owner, topic.Id, initialReceipt,
             [initialDelivery with { Claims = [] }]));
-        server = new ArchiveMcpSession(connections, new(new(reopened, null!, "1.0.0", fixture.Root), reopened),
-            () => McpFixtureOrigin, topics, fixture.MapOriginals(fixture.CreateBinaryStore()));
+        server = CreateArchiveMcpSession(fixture, connections, topics);
         var compared = await Resume(server, token, named, topic.Id);
         Assert.AreEqual("The workshop is at North Hall.", compared.GetProperty("priorClaims")[0].GetProperty("text").GetString());
         Assert.AreEqual("known_account_capture_gap", compared.GetProperty("coverage").GetString());

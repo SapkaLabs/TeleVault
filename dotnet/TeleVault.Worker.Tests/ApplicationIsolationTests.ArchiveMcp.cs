@@ -18,9 +18,13 @@ public sealed partial class ApplicationIsolationTests
     private static readonly Uri McpFixtureOrigin = new("http://synthetic-archive.localhost:41234");
 
     private static ArchiveMcpSession CreateArchiveMcpSession(ArchiveFixture fixture, ArchiveConnections connections,
-        ArchiveTopics? topics = null, Func<Uri?>? viewer = null) => new(connections,
-            new(fixture.Reader, fixture.Metadata), viewer ?? (() => McpFixtureOrigin),
-            topics ?? new(fixture.Metadata, connections), fixture.MapOriginals(fixture.CreateBinaryStore()));
+        ArchiveTopics? topics = null, Func<Uri?>? viewer = null)
+    {
+        var store = fixture.CreateBinaryStore();
+        var reader = fixture.ReaderWithStorage(store, new ArchiveFixture.FixedClock(fixture.DashboardTime));
+        return new(connections, new(reader, fixture.Metadata), viewer ?? (() => McpFixtureOrigin),
+            topics ?? new(fixture.Metadata, connections), fixture.MapOriginals(store));
+    }
 
     [TestMethod]
     public async Task McpReadsOnlyTheCurrentGrantAndReturnsViewerCitations()
