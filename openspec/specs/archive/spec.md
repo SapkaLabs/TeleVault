@@ -24,6 +24,15 @@ The SQLite writer SHALL check authority and commit admitted observations, requir
 - **WHEN** a capture transaction is interrupted before commit
 - **THEN** restart cannot skip the uncommitted batch and retry does not duplicate logical history.
 
+### Requirement: Durable work ownership
+
+The worker SHALL verify the current attempt and control generation when publishing a result. A repeated successful completion SHALL return the recorded outcome without a second logical effect.
+
+#### Scenario: A worker returns after losing ownership
+
+- **WHEN** an expired attempt finishes after another attempt has taken over
+- **THEN** the obsolete attempt cannot advance the checkpoint, attach an original or emit a completion event.
+
 ### Requirement: Bounded reconciliation
 
 The worker SHALL limit routine reconciliation and preserve deeper recovery for interrupted history.

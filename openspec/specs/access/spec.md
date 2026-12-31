@@ -15,6 +15,15 @@ TeleVault SHALL require administrator setup before Telegram configuration and st
 - **WHEN** an owner replaces recovery codes
 - **THEN** the previous set no longer grants recovery and the new set is shown once.
 
+### Requirement: Local browser boundary
+
+The Viewer and MCP SHALL use the same configured loopback address. The worker SHALL validate the requested host and any supplied origin before permitting protected operations.
+
+#### Scenario: Another process owns the configured port
+
+- **WHEN** the worker cannot bind the selected local address
+- **THEN** startup reports the conflict without exposing the archive on a different network interface.
+
 ### Requirement: Named readers
 
 TeleVault SHALL enforce current grants on every protected read, including links and downloads.

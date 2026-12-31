@@ -21,6 +21,18 @@ This is the 2026-12-31 migration record. The [OpenSpec index](../README.md) trac
 - [#259](issues/259.md) Tracked topics retain delivered checkpoints and recheck grants before recall. Delivery confirmation is separate from preparation.
 - [#260](issues/260.md) Exact posts, links and attachment references are available through MCP. Retrieval checks source access on each read.
 
+## Links from frozen qualification records
+
+The original qualification evidence retains its published bytes. Use these local references in place of its retired issue URLs.
+
+[241 qualification](../../qualification/241/README.md) · [#241](issues/241.md)
+
+[245 qualification](../../qualification/245/README.md) · [#245](issues/245.md)
+
+[79 qualification](../../qualification/79/README.md) · [#79](issues/79.md)
+
+[overhaul-part5 qualification](../../qualification/overhaul-part5/README.md) · [#1](issues/1.md), [#14](issues/14.md), [#15](issues/15.md), [#19](issues/19.md), [#21](issues/21.md), [#22](issues/22.md), [#23](issues/23.md), [#27](issues/27.md), [#40](issues/40.md), [#41](issues/41.md), [#73](issues/73.md), [#86](issues/86.md), [#86 comment](issues/86.md#issuecomment-7113530903), [#87](issues/87.md), [#88](issues/88.md), [#103](issues/103.md), [#104](issues/104.md), [#105](issues/105.md), [#106](issues/106.md), [#107](issues/107.md), [#109](issues/109.md), [#110](issues/110.md)
+
 ## All 223 records
 
 | Record | Subject | Disposition at migration |

@@ -70,3 +70,25 @@ The [baseline provenance](../docs/specs/baseline.md#requirement-provenance) dist
 | R20 | E; U history clarification (2026-11-12) | Preserve full captured text/media change history, including deletion observations, as explicitly clarified above. Meaningful metadata and processing provenance remain evidence-informed additions. | [Archive history and retention](specs/archive/spec.md) |
 | R21 | E | Provide export/import and archive verification appropriate to long-term ownership. | [Define portable archive restoration](changes/define-portable-restore/proposal.md) |
 | R22 | U | Provide detailed diagnostics before the first live collection, with selectable severity, launch/version correlation, and library-managed rotation and expiry. | [Windows desktop and diagnostics](specs/desktop/spec.md) · [Qualify additional desktops and long-running diagnostics](changes/qualify-additional-platforms/proposal.md) |
+
+## Acceptance scenarios
+
+These checks retain the [original proposed scenarios](../docs/specs/baseline.md#acceptance-scenarios-for-the-first-complete-vertical-slice). Their inclusion here records scope, without claiming that a test ran or passed.
+
+| Check | Expected observation | Where to verify |
+| --- | --- | --- |
+| A01 | A fresh archive allows login and named chat discovery. | [Provisioning](specs/telegram-capture/spec.md#requirement-provisioning) |
+| A02 | Restart retains both sessions. Revoking one leaves the other operational. | [Live account checks](changes/qualify-windows-release/tasks.md) |
+| A03 | Foreign workspace IDs and revoked subscriptions cannot return protected data. | [Access](specs/access/spec.md) and [MCP](specs/archive-mcp/spec.md) |
+| A04 | Concurrent edits conflict visibly. Advanced rules explain inherited selections. | [Live changes](specs/telegram-capture/spec.md#requirement-live-policy-changes) and [rules proposal](changes/extend-media-processing/tasks.md) |
+| A05 | A disconnected browser catches up or receives a resync instruction. | [Browser recovery](specs/viewer/spec.md#requirement-browser-recovery) |
+| A06 | Interrupted publication never presents partial bytes as complete. | [Media](specs/media/spec.md) and [provider proposal](changes/add-remote-storage/tasks.md) |
+| A07 | A playable derivative reports actual size and failed conversion preserves the original. | [Processing proposal](changes/extend-media-processing/tasks.md) |
+| A08 | Duplicate or forged callbacks cannot replace newer results or cross workspace boundaries. | [Processing proposal](changes/extend-media-processing/tasks.md) |
+| A09 | Insufficient storage pauses applicable work with a visible reason. | [Verified publication](specs/media/spec.md#requirement-verified-publication) |
+| A10 | An interrupted copy resumes and verifies bytes before cutover. | [Storage proposal](changes/add-remote-storage/tasks.md) |
+| A11 | Account, peer and migration boundaries prevent unrelated histories from merging. | [Archive identity](specs/archive/spec.md#requirement-observation-identity) and [selection](specs/telegram-capture/spec.md#requirement-selection-and-backfill) |
+| A12 | Excluded media retain an explanation when policy permits and can be reconsidered after a rule change. | [Rules proposal](changes/extend-media-processing/tasks.md) |
+| A13 | A retired server worker cannot commit after a new owner takes over. | [Headless proposal](changes/deploy-headless-worker/tasks.md) |
+| A14 | Restore verifies a disposable archive, its blobs and separately protected keys. | [Restore proposal](changes/define-portable-restore/tasks.md) |
+| A15 | The packaged desktop handles relocation and an actual Windows end-session event during active work. | [Windows qualification](changes/qualify-windows-release/tasks.md) |
