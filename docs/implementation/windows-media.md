@@ -29,4 +29,4 @@ cargo build --locked --release
 
 The Windows tests check no-overwrite publication, hard-link rejection, same-length corruption, an unavailable media root, a saved original surviving source deletion, transaction fencing, recovery of a published file after a writer restart, and storage admission with controlled free space. The Edge fixture checks native audio ranges, an ordinary attachment link, a large synthetic attachment, wrong-account access, a second ungranted tab, malformed ranges, and revocation during transfer.
 
-Real Telegram transfer qualification and the full Windows drive, upgrade, and recovery matrix remain in their release issues. [Storage qualification](https://github.com/SapkaLabs/TeleVault/issues/39) · [Telegram interoperability](https://github.com/SapkaLabs/TeleVault/issues/40)
+Real Telegram transfer qualification and the full Windows drive, upgrade, and recovery matrix remain in their release issues. [Storage qualification](../../openspec/history/issues/39.md) · [Telegram interoperability](../../openspec/history/issues/40.md)

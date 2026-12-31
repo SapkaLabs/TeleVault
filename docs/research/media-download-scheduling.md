@@ -1,6 +1,6 @@
 # Media download scheduling
 
-Source comparison for [Compare media scheduling and downloads with Telegram clients](https://github.com/SapkaLabs/TeleVault/issues/204). The upstream links pin Telegram Desktop at `1fdd0ea`, Telegram-Archive v9.7.0 at `f12a676`, WTelegramClient 4.4.11 at `3bc41d7` and Telethon v1.45.0 at `bad095b`. Telethon's locked source archive matches the cited tag files. The Viewer observations come from the uncommitted `media-download-work` checkout based on `a987c61a74265360fc9ff0a65101c1a5bb366542`. Viewer line numbers identify the working files inspected for this note. The evidence is source-only.
+Source comparison for [Compare media scheduling and downloads with Telegram clients](../../openspec/history/issues/204.md). The upstream links pin Telegram Desktop at `1fdd0ea`, Telegram-Archive v9.7.0 at `f12a676`, WTelegramClient 4.4.11 at `3bc41d7` and Telethon v1.45.0 at `bad095b`. Telethon's locked source archive matches the cited tag files. The Viewer observations come from the uncommitted `media-download-work` checkout based on `a987c61a74265360fc9ff0a65101c1a5bb366542`. Viewer line numbers identify the working files inspected for this note. The evidence is source-only.
 
 ## Telegram Desktop manual export
 

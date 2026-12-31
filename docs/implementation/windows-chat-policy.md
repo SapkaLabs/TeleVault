@@ -10,6 +10,6 @@ Stopping capture fences outstanding source work for the chat and preserves its a
 
 Run the [Windows build and test commands](windows-w1.md). The Rust fixture uses overlapping synthetic peer identifiers and chat names in separate accounts. It verifies empty-archive discovery, stable identity after a rename, revision conflicts, rejected stale discovery, a fenced backfill completion after deselection, and reselecting with verified progress intact. The Edge fixture goes through the normal account UI, finds same-name chats in two accounts, loads another Telegram page through the synthetic adapter, filters by name, and forces a real optimistic write conflict between authorized tabs. It then reapplies its draft and checks saved and applied revisions through deselection and reselection.
 
-The fixture exercises the production Windows archive and HTTP policy paths with synthetic Telegram responses. Live dialog discovery, capture and recovery are part of [live Telegram qualification](https://github.com/SapkaLabs/TeleVault/issues/40).
+The fixture exercises the production Windows archive and HTTP policy paths with synthetic Telegram responses. Live dialog discovery, capture and recovery are part of [live Telegram qualification](../../openspec/history/issues/40.md).
 
 [Accepted selection and policy specification](https://github.com/SapkaLabs/TeleVault/blob/e4c931d7abcdaf73960515685f39c2c93204bd6b/docs/specs/windows-mvp-policy.md)

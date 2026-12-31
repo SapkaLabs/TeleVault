@@ -6,7 +6,7 @@ Status: Windows MVP protection/recovery policy accepted. The [Windows access](ht
 Owner: TeleVault maintainers.
 Date: 2026-11-12. Overhaul update: 2026-11-22.
 
-Decision: [Choose threat boundaries, encryption and key recovery](https://github.com/SapkaLabs/TeleVault/issues/8). The human approved both proposed choices: protect Telegram secrets with Windows user-scoped protection, keep the archive in a private local folder without application-wide encryption, and allow fresh Telegram login after losing the Windows profile or moving PCs.
+Decision: [Choose threat boundaries, encryption and key recovery](../../openspec/history/issues/8.md). The human approved both proposed choices: protect Telegram secrets with Windows user-scoped protection, keep the archive in a private local folder without application-wide encryption, and allow fresh Telegram login after losing the Windows profile or moving PCs.
 
 ## 1. Scope
 
@@ -198,7 +198,7 @@ The supported recovery procedure excludes live authorization and browser grants.
 
 No portable live Telegram session export, key escrow service or archive-encryption recovery password is introduced. The fuller export/backup/restore decision remains a later stage; the MVP still needs a documented consistent local recovery check for the archive it claims to retain.
 
-Server/remote blob encryption, search/index exposure, provider-egress controls, key rotation/custody and cross-host recovery require a later-specific decision before those features ship. Application-user membership and revocation are in the overhaul foundation. Later sign-in and MCP client grants are covered by [#19](https://github.com/SapkaLabs/TeleVault/issues/19).
+Server/remote blob encryption, search/index exposure, provider-egress controls, key rotation/custody and cross-host recovery require a later-specific decision before those features ship. Application-user membership and revocation are in the overhaul foundation. Later sign-in and MCP client grants are covered by [#19](../../openspec/history/issues/19.md).
 
 ## 7. Verification and review
 
@@ -245,4 +245,4 @@ Inspected 2026-11-12. No source statement is treated as tested TeleVault behavio
 
 ## 9. Follow-up decision ownership
 
-The concrete protocol question lives in [Prototype Windows browser authorization and local handoff](https://github.com/SapkaLabs/TeleVault/issues/20), a required predecessor of the MVP interface and delivery decisions. Later server/remote encryption, recovery and processor-egress choices live in [Choose later server encryption, key recovery and provider egress](https://github.com/SapkaLabs/TeleVault/issues/21); those remain outside the local MVP gate.
+The concrete protocol question lives in [Prototype Windows browser authorization and local handoff](../../openspec/history/issues/20.md), a required predecessor of the MVP interface and delivery decisions. Later server/remote encryption, recovery and processor-egress choices live in [Choose later server encryption, key recovery and provider egress](../../openspec/history/issues/21.md); those remain outside the local MVP gate.

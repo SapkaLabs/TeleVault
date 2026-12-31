@@ -45,7 +45,7 @@ The default Windows folder is `%LOCALAPPDATA%\TeleVault`. The only startup optio
 
 The browser opened by the desktop lets you set the local administrator password. Save the eight recovery codes when shown and sign in. **Use a recovery code** sets a new password, invalidates existing tabs and replaces the entire code set. **Profile → Replace recovery codes** issues another set while signed in.
 
-Sign-in opens the account dashboard. Use **Configuration → Telegram accounts** to authorize Telegram and **Configuration → Capture policy** to select chats. From the dashboard, choose **Open viewer** on an account and select a captured chat. Keep private Telegram steps in the [owner walkthrough](https://github.com/SapkaLabs/TeleVault/issues/40).
+Sign-in opens the account dashboard. Use **Configuration → Telegram accounts** to authorize Telegram and **Configuration → Capture policy** to select chats. From the dashboard, choose **Open viewer** on an account and select a captured chat. Keep private Telegram steps in the [owner walkthrough](../../openspec/history/issues/40.md).
 
 The Viewer build upgrades earlier TeleVault SQLite archives to record captured folder, formatting, and media metadata. An upgraded archive requires a build that supports the new schema. Use separate data directories to run older and newer builds side by side.
 

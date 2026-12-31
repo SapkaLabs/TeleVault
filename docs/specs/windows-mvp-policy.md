@@ -1,6 +1,6 @@
 # Windows MVP capture, live changes and retained history
 
-Status: user-confirmed MVP policy, 2026-11-12. Resolution: [Choose policy precedence, live application and retention semantics](https://github.com/SapkaLabs/TeleVault/issues/10). The [Windows policy implementation](https://github.com/SapkaLabs/TeleVault/pull/48) exercises discovery, selection and live application with synthetic accounts.
+Status: user-confirmed MVP policy, 2026-11-12. Resolution: [Choose policy precedence, live application and retention semantics](../../openspec/history/issues/10.md). The [Windows policy implementation](https://github.com/SapkaLabs/TeleVault/pull/48) exercises discovery, selection and live application with synthetic accounts.
 
 ## Selection and initial capture
 
@@ -42,7 +42,7 @@ Synthetic example, for one scoped message identity:
 
 A logical message key must include the decided workspace/account/peer context; `id123` alone is not a global key. Record observation time separately from any source-provided creation/edit time and preserve unknown values. A source deletion observed at t3 is not proof of the exact time deletion occurred in Telegram.
 
-Replayed delivery of one transition must be duplicate-safe; a genuinely later change back to an earlier payload remains a distinct history item. Do not deduplicate the history solely by text or content hash. Backfill/reconciliation snapshots must be distinguishable from claimed source edits, and older backfill must not overwrite a newer captured edit/deletion in the current projection. Precise identity, ordering and provenance rules belong to the [archive decision](https://github.com/SapkaLabs/TeleVault/issues/12), informed by the intake/checkpoint prototype.
+Replayed delivery of one transition must be duplicate-safe; a genuinely later change back to an earlier payload remains a distinct history item. Do not deduplicate the history solely by text or content hash. Backfill/reconciliation snapshots must be distinguishable from claimed source edits, and older backfill must not overwrite a newer captured edit/deletion in the current projection. Precise identity, ordering and provenance rules belong to the [archive decision](../../openspec/history/issues/12.md), informed by the intake/checkpoint prototype.
 
 Media revisions retain their own metadata, availability and immutable references. Once bytes are captured, a later replacement/deletion cannot overwrite them or make them cleanup candidates while retained history refers to them. If an older version's bytes were never acquired and are unavailable, retain that fact; do not attach newer media to the older observation.
 
@@ -71,10 +71,10 @@ Trace R06–R10/R15–R20 and applicable A01/A02/A04/A05/A06/A09/A11/A12. No che
 ## References and implementation ownership
 
 - [Baseline](baseline.md), [glossary](../../GLOSSARY.md), [local storage](windows-mvp-storage.md), and [threat model](windows-mvp-threat-model.md).
-- [Archive identity/revisions/checkpoints](https://github.com/SapkaLabs/TeleVault/issues/12) and [durable jobs/events](https://github.com/SapkaLabs/TeleVault/issues/13) own the concrete schema, fences and replay implementation.
+- [Archive identity/revisions/checkpoints](../../openspec/history/issues/12.md) and [durable jobs/events](../../openspec/history/issues/13.md) own the concrete schema, fences and replay implementation.
 - [CQRS guidance](https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs) and [event-sourcing guidance](https://learn.microsoft.com/en-us/azure/architecture/patterns/event-sourcing) are conceptual references. The selected requirement is the captured-history/read-projection contract above, not every infrastructure or application-wide trade-off described in those patterns.
 
 
 ## Later decision ownership
 
-[Choose later advanced rule precedence, reprocessing and retention](https://github.com/SapkaLabs/TeleVault/issues/23) retains the deferred hierarchy, selectors and lifecycle automation. It does not block the selected MVP policy.
+[Choose later advanced rule precedence, reprocessing and retention](../../openspec/history/issues/23.md) retains the deferred hierarchy, selectors and lifecycle automation. It does not block the selected MVP policy.

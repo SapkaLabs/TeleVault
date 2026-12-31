@@ -3,7 +3,7 @@
 The dashboard is TeleVault’s signed-in home. It shows capture activity across the Telegram accounts the current principal can access. The Viewer opens one account archive and provides familiar Telegram-style chat browsing, with search, media, and captured history. Telegram account management lives in Configuration.
 
 - [Product baseline and requirement provenance](baseline.md)
-- [GitHub implementation backlog](https://github.com/SapkaLabs/TeleVault/issues/113)
+- [Original implementation backlog](../../openspec/history/issues/113.md)
 - [Feature-to-ticket index and upstream coverage](../planning/account-dashboard-viewer-tickets.md)
 - [Editable Pencil design](../design/televault-design-system.pen)
 
@@ -74,7 +74,7 @@ Use small Tier 1 cases for the acceptance paths below. Routine agent verificatio
 4. Feed a short sequence of live commits, edits, skipped media and source deletions to the reader. Verify reading position, media availability and observation provenance. Verify that the dark palette applies when the browser prefers light appearance.
 5. Verify keyboard and responsive state through automated interaction tests, and exercise JSON and offline HTML exports with small fixtures and configurable limits. Cloud or browser installability, real touch or assistive-technology use, and export scale can be validated separately at the applicable tier.
 
-At the first usable Viewer increment, the owner can launch the normal Windows build, sign in, open the dashboard, select an account and read a captured chat. Supply the runnable build and short instructions that state the .NET 11 Desktop and ASP.NET Core runtime requirements up front. The [existing one-account walkthrough](https://github.com/SapkaLabs/TeleVault/issues/40) tracks the owner's private live Telegram sign-in, chat selection and archive read. The Viewer backlog can close tested slices while separate validation remains pending.
+At the first usable Viewer increment, the owner can launch the normal Windows build, sign in, open the dashboard, select an account and read a captured chat. Supply the runnable build and short instructions that state the .NET 11 Desktop and ASP.NET Core runtime requirements up front. The [existing one-account walkthrough](../../openspec/history/issues/40.md) tracks the owner's private live Telegram sign-in, chat selection and archive read. The Viewer backlog can close tested slices while separate validation remains pending.
 
 If an owner walkthrough finds a defect, file the specific bug and cover the fix in the Tier 1 suite. When review is requested, focus on the shipped path, authorization and retained data, and reuse the current revision's existing test results.
 
@@ -92,6 +92,6 @@ Each [implementation ticket](../planning/account-dashboard-viewer-tickets.md) na
 
 ## Decision frontier
 
-- [Choose account Viewer sharing and download restrictions](https://github.com/SapkaLabs/TeleVault/issues/114) covers later remote/share-link rights and the precise no-download permission matrix. The local administrator flow uses the existing access model.
-- [Choose Viewer export consistency and size limits](https://github.com/SapkaLabs/TeleVault/issues/115) covers the snapshot boundary, size limits, revocation and interrupted downloads. [Choose portable export, verification and restore guarantees](https://github.com/SapkaLabs/TeleVault/issues/15) covers archive ownership and restore separately.
-- [Choose transcode profiles and external processor contracts](https://github.com/SapkaLabs/TeleVault/issues/14) retains provider selection and content-egress decisions. Viewer transcript features can use captured, authorized results with synthetic test data.
+- [Choose account Viewer sharing and download restrictions](../../openspec/history/issues/114.md) covers later remote/share-link rights and the precise no-download permission matrix. The local administrator flow uses the existing access model.
+- [Choose Viewer export consistency and size limits](../../openspec/history/issues/115.md) covers the snapshot boundary, size limits, revocation and interrupted downloads. [Choose portable export, verification and restore guarantees](../../openspec/history/issues/15.md) covers archive ownership and restore separately.
+- [Choose transcode profiles and external processor contracts](../../openspec/history/issues/14.md) retains provider selection and content-egress decisions. Viewer transcript features can use captured, authorized results with synthetic test data.

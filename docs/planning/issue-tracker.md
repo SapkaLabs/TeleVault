@@ -1,17 +1,9 @@
-# Issue tracker: GitHub
+# TeleVault work tracking
 
-Target repository: **SapkaLabs/TeleVault**. Verify `git remote -v` and `gh repo view --json nameWithOwner` from the current clone before publishing. Repository visibility is private at preparation time. No map or decision issues were created by the baseline preparation.
-
-The locally installed reference for tracker mechanics is `C:/Users/Bonda/.agents/skills/setup-matt-pocock-skills/issue-tracker-github.md`. Check available CLI flags with `gh --version` and the command's help rather than assuming a version. Use a temporary UTF-8 body file with `--body-file` for multiline issue text.
+Use [OpenSpec](../../openspec/README.md) for current requirements, change proposals and task checklists. Follow the [working agreement](../../openspec/README.md#working-agreement) for implementation and review.
 
 ## Wayfinding operations
 
-- Create the map as an issue labeled `wayfinder:map` when the user invokes the Wayfinder prompt. It indexes resolved decisions and carries the destination, notes, unresolved fog, and excluded scope.
-- Create decision tickets labeled `wayfinder:research`, `wayfinder:prototype`, `wayfinder:grilling`, or `wayfinder:task`. Establish parent/sub-issue relationships using supported GitHub operations.
-- Wire dependencies after all participating issues have real IDs. Prefer native blocking relationships; verify them by reading back. Use the documented body fallback only if the tracker genuinely lacks the feature.
-- Find the frontier among the map's open children: exclude assigned issues and issues with open blockers. Claim a ticket by assigning it to the driving developer before working it.
-- Resolve with a comment recording evidence and decision, close the ticket, then add a titled link and short gist to the map. A ticket is the authoritative decision detail; the map is an index.
-- Human-facing references use linked issue titles. Wayfinder tickets carry only the `wayfinder:` labels, not implementation-ready labels.
-- Follow the installed Wayfinder limit on decisions per session and its rules for human-in-the-loop tickets. Live human answers cannot be fabricated from an agent's preferences.
+The original maps, decision comments and dependencies are preserved in [issue history](../../openspec/history/README.md). Record new decisions in the relevant change or an architecture decision record. Mark proposed choices separately from owner decisions. Link dependent changes directly and retain evidence when archiving.
 
-Map/ticket publication belongs to a future explicit Wayfinder invocation. This document supplies the target and mechanics; it does not request issue creation on its own.
+For a historical reference ending in `/issues/123`, open [record 123](../../openspec/history/issues/123.md). A comment suffix such as `#issuecomment-7189178583` still works on the [corresponding local record](../../openspec/history/issues/192.md#issuecomment-7189178583). Published qualification files remain byte-for-byte intact and keep their original URLs.

@@ -6,7 +6,7 @@ TeleVault ships as an x64 Windows ZIP. It contains the executable, its launch in
 
 ## Run TeleVault
 
-Compare the downloaded ZIP's SHA-256 with the Windows release record. Extract the TeleVault folder and double-click `TeleVault.exe`. The control window opens, starts the service and opens the reader in your default browser. [Windows release record](https://github.com/SapkaLabs/TeleVault/issues/41)
+Compare the downloaded ZIP's SHA-256 with the Windows release record. Extract the TeleVault folder and double-click `TeleVault.exe`. The control window opens, starts the service and opens the reader in your default browser. [Windows release record](../../openspec/history/issues/41.md)
 
 **Close** and **Minimize** hide the control window in the Windows notification area. The service keeps its current state. Open the window from the TeleVault tray icon or run `TeleVault.exe` again. In a running instance, **Open browser** opens an authorized reader tab.
 
@@ -104,4 +104,4 @@ Check the archive location and retained history after opening the moved archive.
 
 Use the restore command with a verified copy. Give your recovery Windows user access to the copy, including the lock file, and choose a separate private destination. The command keeps the input copy, preserves captured history, and clears the previous registration and account authorization state before selecting the restored archive. Configure Telegram registration again and verify the same Telegram identity for each recovered account. Restoring the archive does not revoke old Telegram sessions. Review those sessions through Telegram if the previous installation is unavailable.
 
-Before replacing the executable folder for an upgrade, make a verified recovery copy. If the newer application rejects the format, keep the rejected archive and restore the pre-upgrade copy to a separate location. Recovery folders contain private archive content. The copy excludes Telegram authorization files and browser grants. [Storage qualification](https://github.com/SapkaLabs/TeleVault/issues/39)
+Before replacing the executable folder for an upgrade, make a verified recovery copy. If the newer application rejects the format, keep the rejected archive and restore the pre-upgrade copy to a separate location. Recovery folders contain private archive content. The copy excludes Telegram authorization files and browser grants. [Storage qualification](../../openspec/history/issues/39.md)

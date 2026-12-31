@@ -10,7 +10,7 @@ Message observations keep their owning workspace, account, chat and message iden
 
 A verified migration requires the predecessor's Telegram migration reference, the matching successor metadata, and a successful history access probe on the same connected account. The original histories keep their own identities. The owner sees where they join and explicit deselection takes precedence over inherited selection.
 
-Typed Telegram photo and document descriptors are protected with current-user DPAPI and bound to the account, peer, message and attachment identity. Captured media metadata and original-acquisition jobs commit with the observation. Original byte acquisition and publication are tracked separately. See the [media ticket](https://github.com/SapkaLabs/TeleVault/issues/34).
+Typed Telegram photo and document descriptors are protected with current-user DPAPI and bound to the account, peer, message and attachment identity. Captured media metadata and original-acquisition jobs commit with the observation. Original byte acquisition and publication are tracked separately. See the [media ticket](../../openspec/history/issues/34.md).
 
 ## Verification
 
@@ -28,4 +28,4 @@ cargo build --locked --release
 
 The Rust cases exercise transaction rollback, reuse of a committed receipt, independent account ownership, ambiguous deletions, a stale owner after pause and resume, history cursor recovery, protected evidence, independent Grammers positions, and migration with an explicitly deselected successor. The Edge fixture uses the normal Windows backend and synthetic Telegram responses. It verifies selected chat intake, history, deletion markers, coverage wording, account isolation and recovery after process termination.
 
-Live Telegram qualification uses separately authorized test accounts and is tracked in the [Windows interoperability gate](https://github.com/SapkaLabs/TeleVault/issues/40).
+Live Telegram qualification uses separately authorized test accounts and is tracked in the [Windows interoperability gate](../../openspec/history/issues/40.md).

@@ -1,0 +1,15 @@
+schema: spec-driven
+context: |
+  Specs describe current TeleVault contracts. Changes describe proposed behavior or pending evidence.
+  Keep explicit owner requirements, derived acceptance criteria and unresolved choices separate.
+  See openspec/README.md for scope, the glossary for terminology and docs/adr for decisions.
+  Use synthetic workspaces and Telegram peers. Never include real archive content, credentials,
+  account identifiers or deployment addresses in examples, logs or evidence.
+  Preserve the external Telegram-Archive installation and the pinned third-party snapshot.
+rules:
+  proposal:
+    - Identify affected capabilities, source requirements and outstanding owner decisions.
+  specs:
+    - Include an observable scenario for each requirement. Preserve authorization and recovery boundaries.
+  tasks:
+    - Separate implemented behavior from pending qualification and identify evidence for each check.

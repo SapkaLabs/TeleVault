@@ -1,6 +1,6 @@
 # Windows MVP archive identity and captured observations
 
-Status: user-approved product choices, 2026-11-17; technical invariants below are derived design obligations. See the [Windows capture implementation and synthetic evidence](https://github.com/SapkaLabs/TeleVault/pull/49). Authority: [Choose archive identity, observed revisions and checkpoint invariants](https://github.com/SapkaLabs/TeleVault/issues/12).
+Status: user-approved product choices, 2026-11-17; technical invariants below are derived design obligations. See the [Windows capture implementation and synthetic evidence](https://github.com/SapkaLabs/TeleVault/pull/49). Authority: [Choose archive identity, observed revisions and checkpoint invariants](../../openspec/history/issues/12.md).
 
 The human accepted separate account archive views, visible “Deleted in Telegram” markers with retained history, and continued capture through verified accessible chat migrations. Existing [capture policy](windows-mvp-policy.md), [transport ownership](windows-mvp-telegram.md), [storage](windows-mvp-storage.md) and [security](windows-mvp-threat-model.md) contracts remain binding. This decision refines R05/R06/R08/R17/R18/R20 and A02/A03/A06/A11–A13 without changing their original provenance.
 
@@ -43,7 +43,7 @@ Equal content alone is not a duplicate rule: `abc → abc123 → abc` retains th
 
 The current conversation and search are rebuildable projections of retained observations plus their resolutions. Apply source ordering only where the adapter establishes comparable order. Preserve an older backfill snapshot as historical evidence without replacing a newer live edit/deletion. A reconciliation response can establish a newer accessible current state only under a documented request/response synchronization rule; its later arrival time alone is insufficient. An unresolved ordering conflict remains visible and cannot silently change the confirmed current state. Resolutions append provenance rather than rewriting original captured evidence.
 
-This contract chooses conservative ambiguity handling instead of inventing missing source facts. The [Grammers experiment](https://github.com/SapkaLabs/TeleVault/issues/24) observed two difference messages sharing an endpoint and an account-wide deletion without a peer. Preserve each admitted revision and leave ambiguous deletions unresolved. A completed receiver batch can advance the archive checkpoint only after every outcome is durable.
+This contract chooses conservative ambiguity handling instead of inventing missing source facts. The [Grammers experiment](../../openspec/history/issues/24.md) observed two difference messages sharing an endpoint and an account-wide deletion without a peer. Preserve each admitted revision and leave ambiguous deletions unresolved. A completed receiver batch can advance the archive checkpoint only after every outcome is durable.
 
 ## Deletion and loss of access
 
@@ -65,7 +65,7 @@ This is the accepted narrow exception to “newly discovered chats remain unsele
 
 ## Durable checkpoints, backfill and fencing
 
-The account owner receives updates into bounded work and controls durable admission. Within one SQLite transaction, verify workspace/account ownership generation and applicable control/policy revision, then record either accepted observation/intake evidence or a legitimate policy outcome, and advance only the associated recoverable source progress. Include durable required follow-up work/publication intent in that transaction so a crash cannot leave content with a lost required action; the [jobs/events decision](https://github.com/SapkaLabs/TeleVault/issues/13) chooses that representation and replay lifecycle.
+The account owner receives updates into bounded work and controls durable admission. Within one SQLite transaction, verify workspace/account ownership generation and applicable control/policy revision, then record either accepted observation/intake evidence or a legitimate policy outcome, and advance only the associated recoverable source progress. Include durable required follow-up work/publication intent in that transaction so a crash cannot leave content with a lost required action; the [jobs/events decision](../../openspec/history/issues/13.md) chooses that representation and replay lifecycle.
 
 Do not advance past a selected-chat input that has not been durably retained, past an unresolved stream hole, or on failed/full storage. It is valid to advance protocol progress for an out-of-policy update only after its applicable outcome is durable; that does not claim content was archived. A bounded unresolved envelope can count as durable intake, but its projection/coverage must remain unresolved and recoverable. Once admitted durably, its projection completes even if the chat is subsequently deselected; source work and new publications still obey current control revisions.
 

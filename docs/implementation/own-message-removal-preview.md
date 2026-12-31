@@ -8,7 +8,7 @@ For a read-only check, choose **Details → Count my messages**. The Viewer show
 
 While discovery is running, the Viewer shows how many matching messages have been found. When Telegram asks discovery to wait up to 60 seconds for a page, TeleVault waits the stated interval and resumes at that page. The Viewer shows the retry time. A longer wait ends discovery and the Viewer shows when another count can start. A count can run for up to eight minutes. The Viewer labels incomplete counts as a minimum.
 
-The owner expanded cleanup to any supported chat where the connected Telegram account can remove its own messages. The owner may proceed after reviewing the number of messages without a complete backup. Each cleanup stays scoped to one account and one chat. Archived messages, revisions, and media are retained when a message is removed in Telegram or when the account leaves the chat. [Owner clarification](https://github.com/SapkaLabs/TeleVault/issues/192#issuecomment-7189178583)
+The owner expanded cleanup to any supported chat where the connected Telegram account can remove its own messages. The owner may proceed after reviewing the number of messages without a complete backup. Each cleanup stays scoped to one account and one chat. Archived messages, revisions, and media are retained when a message is removed in Telegram or when the account leaves the chat. [Owner clarification](../../openspec/history/issues/192.md#issuecomment-7189178583)
 
 ## Preview defaults for the target and time decision
 
@@ -18,7 +18,7 @@ The owner expanded cleanup to any supported chat where the connected Telegram ac
 - For **All** and **Now**, the cutoff is the start of the UTC second when the server accepts the preview. Messages in that second and later are outside this preview, even if they appear during the history walk. A fresh preview gets a new cutoff.
 - Search basic groups and supergroups with a filter for the connected account. If Telegram rejects that filter, read the chat history directly. Direct chats and broadcast channels use history reads because Telegram can omit the sender. Both paths verify the peer, authorship, and time window locally and page from newest to oldest. A date range can complete once the read reaches before **From**. Discovery collects up to 10,000 matching messages. Known Telegram visibility limits and unverified forum-wide coverage are shown as incomplete. [Telegram sender search](https://core.telegram.org/method/messages.search) · [Telegram history](https://core.telegram.org/method/messages.getHistory) · [Pinned reference search threshold](https://github.com/TelegramPlayground/PyroTGFork/blob/40056f47c6a9c5b1be3640922332de5d30ff6462/pyrogram/methods/messages/search_messages.py#L40-L64)
 
-The original group preview decisions are recorded in the issue tracker. [Target and time decision](https://github.com/SapkaLabs/TeleVault/issues/190) · [Preview issue](https://github.com/SapkaLabs/TeleVault/issues/197) · [Pinned Telegram research](https://github.com/SapkaLabs/TeleVault/blob/cfff8a82e43dce9dd7219342f734ba03f5c39002/docs/research/telegram-own-message-removal.md)
+The original group preview decisions are recorded in the issue tracker. [Target and time decision](../../openspec/history/issues/190.md) · [Preview issue](../../openspec/history/issues/197.md) · [Pinned Telegram research](https://github.com/SapkaLabs/TeleVault/blob/cfff8a82e43dce9dd7219342f734ba03f5c39002/docs/research/telegram-own-message-removal.md)
 
 ## Backup status
 
@@ -26,7 +26,7 @@ The original group preview decisions are recorded in the issue tracker. [Target 
 
 ## Confirmed authorization for removal
 
-The owner approved limiting confirmation to a workspace owner with access to the connected Telegram account. Confirmation shows the account, chat, candidate count, and missing backups. It binds removal to the exact IDs counted on the server. Losing account access or required Telegram chat permissions stops further sending. [Authorization decision](https://github.com/SapkaLabs/TeleVault/issues/191)
+The owner approved limiting confirmation to a workspace owner with access to the connected Telegram account. Confirmation shows the account, chat, candidate count, and missing backups. It binds removal to the exact IDs counted on the server. Losing account access or required Telegram chat permissions stops further sending. [Authorization decision](../../openspec/history/issues/191.md)
 
 ## Capture and removal progress requirements
 
@@ -38,7 +38,7 @@ Show live progress and numeric counts for discovery and removal. During removal,
 
 The owner chose one confirmation after discovery. TeleVault records the submitted IDs before each batch and rechecks those IDs after Telegram replies, including when the send outcome is uncertain. If every submitted ID is verified absent, the current cleanup can continue. If any result is uncertain or Telegram rate-limits the account, the cleanup stops and reports the remaining work. **Stop cleanup** prevents the next batch and lets any submitted batch finish verification.
 
-An interrupted worker restores the prior capture state on startup and checks a last submitted batch after reconnecting, when the original account and owner access still match. A stopped cleanup never sends another batch. To remove remaining messages, start a new cleanup with its own discovery and single confirmation. Existing messages, revisions, and originals continue to follow the account archive retention rules. [Recovery decision](https://github.com/SapkaLabs/TeleVault/issues/192)
+An interrupted worker restores the prior capture state on startup and checks a last submitted batch after reconnecting, when the original account and owner access still match. A stopped cleanup never sends another batch. To remove remaining messages, start a new cleanup with its own discovery and single confirmation. Existing messages, revisions, and originals continue to follow the account archive retention rules. [Recovery decision](../../openspec/history/issues/192.md)
 
 ## Run with a synthetic group
 

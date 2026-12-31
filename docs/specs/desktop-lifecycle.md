@@ -1,6 +1,6 @@
 # Desktop control window and service lifecycle
 
-The owner requested one visible desktop control window on normal launch. The browser remains the place to read the archive, connect Telegram accounts and configure capture. Windows 11 x64 is the only MVP desktop qualification target. The shutdown contract applies when another desktop OS qualifies after the MVP. [Desktop qualification scope](../adr/0009-windows-only-mvp-desktop-qualification.md) [Product requirement R02](baseline.md#requirement-provenance) · [Stop confirmation and service scope](https://github.com/SapkaLabs/TeleVault/issues/60)
+The owner requested one visible desktop control window on normal launch. The browser remains the place to read the archive, connect Telegram accounts and configure capture. Windows 11 x64 is the only MVP desktop qualification target. The shutdown contract applies when another desktop OS qualifies after the MVP. [Desktop qualification scope](../adr/0009-windows-only-mvp-desktop-qualification.md) [Product requirement R02](baseline.md#requirement-provenance) · [Stop confirmation and service scope](../../openspec/history/issues/60.md)
 
 ## What the owner controls
 
@@ -15,7 +15,7 @@ The owner requested one visible desktop control window on normal launch. The bro
 | Launch the executable again | Restore the existing owner’s window and, if started, reopen the browser. Concurrent launches must converge on one resident application, one main window, one tray icon and at most one service and archive writer. |
 | Sign out, shut down or restart the OS | Handle the OS end-session notification whether the window is visible, hidden, stopped or displaying a confirmation. Proceed without waiting for an interactive answer and release the application instance on exit. |
 
-Use a recognizable TeleVault icon for the packaged executable, native window and tray. [Windows icon ticket](https://github.com/SapkaLabs/TeleVault/issues/66)
+Use a recognizable TeleVault icon for the packaged executable, native window and tray. [Windows icon ticket](../../openspec/history/issues/66.md)
 
 On Linux desktops without a working tray, **Close** and **Minimize** both minimize to the taskbar. Keep the service running and provide **Exit TeleVault** in the control window. This rule applies when Linux desktop support is added. Windows qualifies the tray path for the MVP.
 

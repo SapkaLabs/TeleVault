@@ -1,6 +1,6 @@
 # Removing a connected account’s own Telegram group messages
 
-Source review for [Verify Telegram support for removing an account’s own group messages](https://github.com/SapkaLabs/TeleVault/issues/193), 2026-11-26. The requested operation removes only the connected Telegram account’s personally authored messages from one selected group and preserves the TeleVault archive. The API has peer-scoped ways to discover candidates and distinct deletion calls for basic groups and supergroups, including forums. Telegram’s public schemas and client source support that approach. Server acceptance, enumeration coverage and recovery behavior remain unqualified. No Telegram session or live group was accessed. [Product baseline](../specs/baseline.md) · [TeleVault glossary](../../GLOSSARY.md)
+Source review for [Verify Telegram support for removing an account’s own group messages](../../openspec/history/issues/193.md), 2026-11-26. The requested operation removes only the connected Telegram account’s personally authored messages from one selected group and preserves the TeleVault archive. The API has peer-scoped ways to discover candidates and distinct deletion calls for basic groups and supergroups, including forums. Telegram’s public schemas and client source support that approach. Server acceptance, enumeration coverage and recovery behavior remain unqualified. No Telegram session or live group was accessed. [Product baseline](../specs/baseline.md) · [TeleVault glossary](../../GLOSSARY.md)
 
 ## Resolve the selected group and the active account
 

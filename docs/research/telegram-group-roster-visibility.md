@@ -1,6 +1,6 @@
 # Telegram group roster and profile visibility
 
-Research for [Verify Telegram group roster and profile visibility](https://github.com/SapkaLabs/TeleVault/issues/187). The requested feature is a separate backup of group members and visible profiles, including changes over time. This note compares Telegram's documented behavior with two TeleVault revisions. Member and administrator below refer to Telegram roles of the connected account. The conclusions are based on documentation and source inspection.
+Research for [Verify Telegram group roster and profile visibility](../../openspec/history/issues/187.md). The requested feature is a separate backup of group members and visible profiles, including changes over time. This note compares Telegram's documented behavior with two TeleVault revisions. Member and administrator below refer to Telegram roles of the connected account. The conclusions are based on documentation and source inspection.
 
 ## What the connected account can see
 

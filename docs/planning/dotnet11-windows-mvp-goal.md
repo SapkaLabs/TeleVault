@@ -1,5 +1,7 @@
 # T3 Code goal for the TeleVault Windows 11 MVP
 
+> Historical record. Use [OpenSpec](../../openspec/README.md) for current status and instructions.
+
 Historical Windows MVP implementation brief. Its former reference compatibility and release sequence are superseded by the [overhaul clarification](../specs/baseline.md#overhaul-clarification-2026-11-21) and [final qualification](staged-delivery.md#final-overhaul-qualification).
 
 Create and pursue one persistent goal in `SapkaLabs/TeleVault`: **deliver the framework-dependent C#/.NET 11 Windows desktop MVP, qualify it for one-account Telegram collection, and publish the tested artifact and owner runbook.** Carry implementation through the 12 tickets below. Use their acceptance criteria, native GitHub blockers and merged work to track progress across sessions.
@@ -22,18 +24,18 @@ Use disposable synthetic fixtures for captures. Inspect the resulting images on 
 
 | Ticket | Deliverable | Open prerequisites when this goal was written |
 | --- | --- | --- |
-| [76](https://github.com/SapkaLabs/TeleVault/issues/76) | Qualify a maintained .NET logging provider and file target on Windows | Can start immediately |
-| [78](https://github.com/SapkaLabs/TeleVault/issues/78) | Qualify protected Telegram sessions, media renewal and recovery at the archive commit boundary | Can start immediately |
-| [79](https://github.com/SapkaLabs/TeleVault/issues/79) | Build the desktop host and platform-neutral archive worker using installed .NET 11 | Can start immediately |
-| [80](https://github.com/SapkaLabs/TeleVault/issues/80) | Port the SQLite/FTS5 writer and managed local media store, including recoverable cutover | 79 |
-| [81](https://github.com/SapkaLabs/TeleVault/issues/81) | Port account login, selection, live capture and backfill | 78, 80 |
-| [82](https://github.com/SapkaLabs/TeleVault/issues/82) | Port durable jobs, original media downloads and committed browser replay | 80, 81 |
-| [83](https://github.com/SapkaLabs/TeleVault/issues/83) | Serve the existing browser reader and administration through ASP.NET Core | 81, 82 |
-| [84](https://github.com/SapkaLabs/TeleVault/issues/84) | Restore the singleton desktop window, tray, browser reopen, archive moves and OS shutdown | 79, 80 |
-| [85](https://github.com/SapkaLabs/TeleVault/issues/85) | Integrate correlated diagnostics and native GUI/CLI level controls | 76, 79, 84 |
-| [86](https://github.com/SapkaLabs/TeleVault/issues/86) | Qualify the integrated Windows 11 candidate using synthetic archives | 82, 83, 84, 85 |
-| [40](https://github.com/SapkaLabs/TeleVault/issues/40) | Qualify live Telegram interoperability with one separately authorized owner account | 76, 86 |
-| [41](https://github.com/SapkaLabs/TeleVault/issues/41) | Publish the qualified artifact, digest, runbook and release record | 40, 86 |
+| [76](../../openspec/history/issues/76.md) | Qualify a maintained .NET logging provider and file target on Windows | Can start immediately |
+| [78](../../openspec/history/issues/78.md) | Qualify protected Telegram sessions, media renewal and recovery at the archive commit boundary | Can start immediately |
+| [79](../../openspec/history/issues/79.md) | Build the desktop host and platform-neutral archive worker using installed .NET 11 | Can start immediately |
+| [80](../../openspec/history/issues/80.md) | Port the SQLite/FTS5 writer and managed local media store, including recoverable cutover | 79 |
+| [81](../../openspec/history/issues/81.md) | Port account login, selection, live capture and backfill | 78, 80 |
+| [82](../../openspec/history/issues/82.md) | Port durable jobs, original media downloads and committed browser replay | 80, 81 |
+| [83](../../openspec/history/issues/83.md) | Serve the existing browser reader and administration through ASP.NET Core | 81, 82 |
+| [84](../../openspec/history/issues/84.md) | Restore the singleton desktop window, tray, browser reopen, archive moves and OS shutdown | 79, 80 |
+| [85](../../openspec/history/issues/85.md) | Integrate correlated diagnostics and native GUI/CLI level controls | 76, 79, 84 |
+| [86](../../openspec/history/issues/86.md) | Qualify the integrated Windows 11 candidate using synthetic archives | 82, 83, 84, 85 |
+| [40](../../openspec/history/issues/40.md) | Qualify live Telegram interoperability with one separately authorized owner account | 76, 86 |
+| [41](../../openspec/history/issues/41.md) | Publish the qualified artifact, digest, runbook and release record | 40, 86 |
 
 For each ticket, read the current issue and its linked spec. Attach the implementation revision, tests and sanitized evidence to the ticket or its linked PR. For the two Wayfinder qualifications, record the tested version, configuration, verdict and limitations before dependent code adopts a library. If a candidate fails, exercise a viable alternative and carry on with independent tickets. Escalate any change to the owner’s durability, privacy or retention requirements.
 

@@ -72,9 +72,9 @@ Inspected 2026-11-12. Documentation supports candidate mechanisms; it does not c
 - [SQLite usage guidance](https://www.sqlite.org/whentouse.html), [WAL](https://www.sqlite.org/wal.html) and [synchronous settings](https://www.sqlite.org/pragma.html#pragma_synchronous).
 - [FTS5](https://www.sqlite.org/fts5.html) and [SQLite Backup API](https://www.sqlite.org/backup.html).
 - [Windows MoveFileExW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw) and [FlushFileBuffers](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-flushfilebuffers).
-- [Completed metadata/blob research](https://github.com/SapkaLabs/TeleVault/issues/5) distinguishes local publication, durability and remote-backend guarantees.
+- [Completed metadata/blob research](../../openspec/history/issues/5.md) distinguishes local publication, durability and remote-backend guarantees.
 
 
 ## Later decision ownership
 
-[Choose later server metadata, search and remote blob backends](https://github.com/SapkaLabs/TeleVault/issues/22) retains the concrete server/remote engine and adapter choices. It follows staged delivery and the later security requirements, and does not block local MVP delivery.
+[Choose later server metadata, search and remote blob backends](../../openspec/history/issues/22.md) retains the concrete server/remote engine and adapter choices. It follows staged delivery and the later security requirements, and does not block local MVP delivery.

@@ -1,14 +1,14 @@
 # Windows MVP Telegram transport and ownership
 
-The new adapter must preserve every committed revision, reconcile accessible history and show uncertain coverage even during live capture. Stock Grammers was the Rust implementation. The earlier decisions supply historical capture and recovery scenarios for the C# adapter. [Transport history](https://github.com/SapkaLabs/TeleVault/issues/9) · [Recovery verdict](https://github.com/SapkaLabs/TeleVault/issues/24)
+The new adapter must preserve every committed revision, reconcile accessible history and show uncertain coverage even during live capture. Stock Grammers was the Rust implementation. The earlier decisions supply historical capture and recovery scenarios for the C# adapter. [Transport history](../../openspec/history/issues/9.md) · [Recovery verdict](../../openspec/history/issues/24.md)
 
 ## Selected direction and alternatives
 
 Select a .NET Telegram adapter using evidence for ordinary user accounts, protected sessions, full update/checkpoint recovery and original media. WTelegramClient is a candidate. Record pinned dependencies and licenses. [Host architecture](module-interfaces.md#telegram)
 
-Evaluate a maintained .NET client against the [adapter qualification](https://github.com/SapkaLabs/TeleVault/issues/78). If the selected client cannot preserve authorization, recovery or media invariants, document the failed case and evaluate a bounded alternative.
+Evaluate a maintained .NET client against the [adapter qualification](../../openspec/history/issues/78.md). If the selected client cannot preserve authorization, recovery or media invariants, document the failed case and evaluate a bounded alternative.
 
-The Rust reference adapter used public Grammers interfaces for protected sessions, typed login responses and complete update batches. The Windows experiment ran those interfaces at the pinned 0.12.0 revision with synthetic inputs. A library change for more precise loss reporting and a switch to TDLib were considered. The owner accepted the coverage limit to keep the MVP on the stock library. The [Windows login implementation](https://github.com/SapkaLabs/TeleVault/pull/46) integrates the adapter. [Live Telegram qualification](https://github.com/SapkaLabs/TeleVault/issues/40) remains open. [Windows prototype and alternatives](https://github.com/SapkaLabs/TeleVault/blob/aed6f5d8e14799f2c4107092853e166b3146143a/docs/prototypes/grammers-seams/README.md)
+The Rust reference adapter used public Grammers interfaces for protected sessions, typed login responses and complete update batches. The Windows experiment ran those interfaces at the pinned 0.12.0 revision with synthetic inputs. A library change for more precise loss reporting and a switch to TDLib were considered. The owner accepted the coverage limit to keep the MVP on the stock library. The [Windows login implementation](https://github.com/SapkaLabs/TeleVault/pull/46) integrates the adapter. [Live Telegram qualification](../../openspec/history/issues/40.md) remains open. [Windows prototype and alternatives](https://github.com/SapkaLabs/TeleVault/blob/aed6f5d8e14799f2c4107092853e166b3146143a/docs/prototypes/grammers-seams/README.md)
 
 ## Application registration and browser login
 
@@ -47,7 +47,7 @@ These operations describe the public behavior of the .NET adapter. Keep library 
 
 ## Recovery, revisions and media
 
-Preserve the accepted [captured-history policy](windows-mvp-policy.md): append distinct observed text/media transitions and source deletions, retain earlier captured bytes, and derive current views without allowing older backfill to overwrite newer live state. Duplicate delivery must not invent a revision; a later return to the same payload remains a distinct transition. Exact stable identity and projection ordering belong to [Choose archive identity, observed revisions and checkpoint invariants](https://github.com/SapkaLabs/TeleVault/issues/12).
+Preserve the accepted [captured-history policy](windows-mvp-policy.md): append distinct observed text/media transitions and source deletions, retain earlier captured bytes, and derive current views without allowing older backfill to overwrite newer live state. Duplicate delivery must not invent a revision; a later return to the same payload remains a distinct transition. Exact stable identity and projection ordering belong to [Choose archive identity, observed revisions and checkpoint invariants](../../openspec/history/issues/12.md).
 
 Track the restart position for each account and protocol stream. Consume a complete public receiver batch. In one generation-checked transaction, save observations or explicit policy outcomes for all items, the peer information required for recovery and the eligible checkpoint. A durable intake stage can hold the batch for later processing. Discovery and receiver synchronization can propose positions ahead of the archive. Keep those proposals staged until the archive transaction commits. If it fails, recover from the previous committed position. [Batch and restart evidence](https://github.com/SapkaLabs/TeleVault/blob/aed6f5d8e14799f2c4107092853e166b3146143a/docs/prototypes/grammers-seams/updates.md)
 
@@ -59,7 +59,7 @@ All media in selected chats remains supported policy. Refresh expired Telegram f
 
 The completed Windows probe recovered a DPAPI-protected session in a fresh process, checked owner/generation mismatches, compared partial and whole-batch restart positions, and exercised raw login replies with synthetic inputs. Two independently observed transitions can share a difference endpoint. A deletion missing a provable peer stays unresolved. Validate these behaviors in the integrated archive and preserve known and ambiguous evidence through restart. [Recorded Windows results](https://github.com/SapkaLabs/TeleVault/blob/aed6f5d8e14799f2c4107092853e166b3146143a/docs/prototypes/grammers-seams/observations.txt)
 
-Exercise the first-release live workflow with one authorized, operator-controlled Telegram account. Use synthetic fixtures for the two-account scenarios below. Verify live cross-account independence in the post-MVP follow-up. [Release qualification](https://github.com/SapkaLabs/TeleVault/issues/40) · [Two-account follow-up](https://github.com/SapkaLabs/TeleVault/issues/73)
+Exercise the first-release live workflow with one authorized, operator-controlled Telegram account. Use synthetic fixtures for the two-account scenarios below. Verify live cross-account independence in the post-MVP follow-up. [Release qualification](../../openspec/history/issues/40.md) · [Two-account follow-up](../../openspec/history/issues/73.md)
 
 - Browser setup → supported code/2FA login → named chat discovery with an empty archive → explicit selection → immediate live capture plus accessible backfill → retained text/media changes → live viewer → policy change → restart/recovery.
 - Two independent accounts; duplicate chat names; stale owner/attempt rejection; late authorization after cancellation; invalid/expired code, resend timing, wrong password and unsupported challenges; confirmed and failed logout.

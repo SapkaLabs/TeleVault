@@ -12,13 +12,13 @@ The default data folder is `%LOCALAPPDATA%\TeleVault`. To use another folder, st
 
 ## Start here
 
-1. [Baseline requirements and acceptance scenarios](docs/specs/baseline.md) — authoritative product scope, with requirement provenance.
+1. [OpenSpec](openspec/README.md) — current behavior, proposed changes, release tasks and [requirement provenance](docs/specs/baseline.md).
 2. [Architecture proposal](docs/specs/architecture.md) — candidate design, alternatives, and unresolved decisions.
 3. [Upstream feature and logic inventory](docs/research/telegram-archive.md) — pinned Telegram-Archive source references and reuse guidance.
 4. [Alternative projects](docs/research/alternatives.md) — six archive/client projects and related components, researched on 2026-11-10.
-5. [Wayfinder handoff prompt](docs/planning/wayfinder-prompt.md) — ready to use from this repository.
+5. [Migrated issue history](openspec/history/README.md) — decisions, acceptance criteria, dependencies and discussions.
 
-[Glossary](GLOSSARY.md) defines domain vocabulary. [Installed skills](docs/planning/installed-skills.md) records relevant skills on the preparation machine. [Tracker instructions](docs/planning/issue-tracker.md) configure GitHub for a future Wayfinder run.
+[Glossary](GLOSSARY.md) defines domain vocabulary. [Installed skills](docs/planning/installed-skills.md) records relevant skills on the preparation machine. Use the [OpenSpec workflow](openspec/README.md#working-agreement) for new work.
 
 ## Intended experience
 
